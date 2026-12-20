@@ -1379,9 +1379,10 @@ object FokkSearchAggregator {
                         if (ageHours >= -6L) {
                             val ageDays = (ageHours.coerceAtLeast(0L)) / 24L
                             when {
-                                ageDays <= 1L -> score += 40
-                                ageDays <= 3L -> score += 20
-                                ageDays >= 8L -> score -= 45
+                                ageDays <= 1L -> score += 65
+                                ageDays <= 3L -> score += 28
+                                ageDays in 4L..6L -> score -= 24
+                                ageDays >= 7L -> score -= 75
                             }
                         }
                     } else {
@@ -2897,7 +2898,7 @@ object FokkSearchAggregator {
                 }.sortedByDescending { it.second }
                 val freshOnly = sortedWithAge.filter { (_, tsMs) -> tsMs > 0L && (nowMs - tsMs) <= 3L * 86_400_000L }
                 results.clear()
-                results.addAll((if (freshOnly.size >= 3) freshOnly else sortedWithAge).take(max).map { it.first })
+                results.addAll((if (freshOnly.isNotEmpty()) freshOnly else sortedWithAge).take(max).map { it.first })
             }
         } catch (_: Exception) {
         } finally {

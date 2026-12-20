@@ -23820,15 +23820,22 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (answerFormatMode == FokkAiEngine.AnswerFormatMode.STORY_NARRATION && !isNewsDiscovery) {
                         return Triple("", emptyList(), "media")
                     }
+                    val isHistoryQuery = Regex("""\b(history|origin|when was|released|19\d\d|20[01]\d|classic|retrospective|throwback)\b""").containsMatchIn(qMetaLower)
+                    val curYearInt = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
                     val webCands = allSources.filter { src ->
+                        val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                        val tsYear = Regex("""\b(19\d\d|20\d\d)\b""").find(src.timestamp)?.groupValues?.get(1)?.toIntOrNull()
+                        val isStaleCoverage = !isHistoryQuery && tsYear != null && tsYear < (curYearInt - 1)
                         src.url.startsWith("http") &&
                             src.url != pageSourceUrl &&
-                            !src.domain.contains("wikipedia.org", true) &&
-                            !src.domain.contains("wikidata.org", true) &&
-                            !src.domain.contains("youtube.com", true) &&
-                            !src.domain.contains("youtu.be", true) &&
+                            !domLow.contains("wikipedia.org") &&
+                            !domLow.contains("wikidata.org") &&
+                            !domLow.contains("youtube.com") &&
+                            !domLow.contains("youtu.be") &&
+                            !domLow.contains("facebook.com") &&
+                            !isStaleCoverage &&
                             src.title.length >= 12 &&
-                            (queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(src.domain.lowercase(Locale.ROOT).removePrefix("www."))) &&
+                            (queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(domLow)) &&
                             FokkSearchAggregator.isCandidateRelevantToQuery(discoveryRelevanceAnchor, src.title, src.snippet, src.sourceType)
                     }.distinctBy {
                         it.domain.lowercase(Locale.ROOT).removePrefix("www.")
@@ -25965,6 +25972,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     fun extractFocalEntityFromReply(replyText: String, queryLower: String): String {
                         if (replyText.isBlank()) return ""
                         val rawLead = replyText.take(600)
+                        // Prioritize explicit quoted work title (e.g. 'The Script – "Hall of Fame"') for "similar songs/movies/books" follow-ups
+                        if (Regex("""\b(similar|like this|like that|other|more)\b""").containsMatchIn(queryLower)) {
+                            val quotedWork = Regex("""[“"]([^”"\n]{2,48})[”"]""").find(rawLead)?.groupValues?.get(1)?.trim()
+                            val headerArtist = Regex("""(?m)^\s*\*{0,2}([A-Z][\p{L}0-9'’.&\- ]{1,32})\s*[–—-]\s*[“"]""").find(rawLead)?.groupValues?.get(1)?.trim()
+                            if (!quotedWork.isNullOrBlank()) {
+                                return listOfNotNull(headerArtist?.takeIf { it.isNotBlank() && !quotedWork.contains(it, true) }, quotedWork).joinToString(" ")
+                            }
+                        }
                         val boldedMatches = Regex("""\*\*([^*]{2,45})\*\*""")
                             .findAll(rawLead)
                             .map { it.groupValues[1].trim() }
@@ -30181,7 +30196,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 pendingSpecialSection = ""
 
                 val numPrefix = bulletMatch.groupValues[2]
-                val contentRaw = bulletMatch.groupValues[3].trim()
+                val isNumberedLine = numPrefix.isNotBlank()
+                val contentRaw = bulletMatch.groupValues[3].trim().let { raw ->
+                    if (isNumberedLine) raw.replace(Regex("""^[—–\-:\s]+"""), "").trim().ifBlank { raw } else raw
+                }
                 // Duplicate-bullet guard: prevent repeated credits/facts entries (e.g. "Director — X" appearing twice)
                 val bulletDedupeKey = contentRaw
                     .replace(Regex("""\[\d+(?:\s*,\s*\d+)*]"""), "")
@@ -31043,6 +31061,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (focal) {
                             var authorEl = focal.querySelector('[data-testid="User-Name"]');
                             var authorTxt = authorEl ? (authorEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
+                            var timeEl = focal.querySelector('time[datetime]');
+                            var timeTxt = timeEl ? (timeEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
+                            var timeIso = timeEl ? (timeEl.getAttribute('datetime') || '').trim() : '';
+                            var postedLine = (timeTxt || timeIso) ? (timeTxt + (timeIso ? (' (' + timeIso.slice(0, 10) + ')') : '')) : '';
                             var nodes = Array.from(focal.querySelectorAll('[data-testid="tweetText"]'));
                             var texts = nodes.map(function(el) { return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
                                 .filter(function(t) { return t.length >= 2 && !/^\d[\d,.]*[KMB]?\s+(?:Views?|Reposts?|Quotes?|Likes?|Bookmarks?)$/i.test(t); });
@@ -31074,6 +31096,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (replyTexts.length > 0) texts.push('Top Replies:\n- ' + replyTexts.join('\n- '));
                             var parts = [];
                             if (authorTxt) parts.push('Author: ' + authorTxt);
+                            if (postedLine) parts.push('Posted: ' + postedLine);
                             if (texts.length > 0) parts.push(texts.join('\n\n'));
                             else parts.push('[Visual / media post with little or no caption text]');
                             return parts.join('\n\n');
@@ -31133,6 +31156,14 @@ open class MediaHubActivity : AppCompatActivity() {
                             var igLinkEl = igFocal.querySelector('a[href*="/p/"], a[href*="/reel/"]');
                             if (igLinkEl && igLinkEl.getAttribute('href')) {
                                 igParts.push('Post URL: https://' + host + igLinkEl.getAttribute('href').split('?')[0]);
+                            }
+                            var igTimeEl = igFocal.querySelector('time[datetime]');
+                            if (igTimeEl) {
+                                var igTimeTxt = (igTimeEl.innerText || '').replace(/\s+/g, ' ').trim();
+                                var igTimeIso = (igTimeEl.getAttribute('datetime') || '').trim();
+                                if (igTimeTxt || igTimeIso) {
+                                    igParts.push('Posted: ' + (igTimeTxt || igTimeIso.slice(0, 10)) + (igTimeIso ? (' (' + igTimeIso.slice(0, 10) + ')') : ''));
+                                }
                             }
                             var audioEl = igFocal.querySelector('a[href*="/audio/"], a[href*="/reels/audio/"], [aria-label*="Audio" i]');
                             var audioTxt = audioEl ? (audioEl.innerText || audioEl.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : '';
@@ -34544,7 +34575,22 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 loadPlayerAvatarAsync(avImg, avTv, bt.name, bt.hs)
                                                 nameTap.addView(avWrap)
                                             }
-                                            nameTap.addView(makeColTv(bt.name, weight = 1f, bold = true))
+                                            val isNotOut = bt.dis.equals("not out", true) ||
+                                                bt.dis.contains("batting", true) ||
+                                                bt.dis.trim() == "*" ||
+                                                bt.dis.trim().endsWith("*")
+                                            if (isNotOut) {
+                                                val nmSp = android.text.SpannableStringBuilder("${bt.name} *")
+                                                nmSp.setSpan(
+                                                    android.text.style.ForegroundColorSpan(Color.parseColor(if (isLight) "#059669" else "#34D399")),
+                                                    nmSp.length - 1,
+                                                    nmSp.length,
+                                                    android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                                                )
+                                                nameTap.addView(makeColTv("", weight = 1f, bold = true).apply { text = nmSp })
+                                            } else {
+                                                nameTap.addView(makeColTv(bt.name, weight = 1f, bold = true))
+                                            }
                                             statRow.addView(nameTap)
                                             listOf(bt.r to 26, bt.b to 26, bt.f4 to 24, bt.s6 to 24, bt.sr to 40).forEachIndexed { idxV, (v, wDp) ->
                                                 statRow.addView(makeColTv(v, widthDp = wDp, alignEnd = true, bold = idxV == 0))
@@ -34839,10 +34885,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                     "rushing" to listOf("CAR", "YDS", "AVG", "TD", "LONG"),
                                     "receiving" to listOf("REC", "YDS", "AVG", "TD", "TGTS"),
                                     "batting" to listOf("AB", "R", "H", "RBI", "BB", "SO"),
-                                    "pitching" to listOf("IP", "H", "R", "ER", "SO", "ERA")
+                                    "pitching" to listOf("IP", "H", "R", "ER", "SO", "ERA"),
+                                    "forwards" to listOf("G", "A", "PTS", "+/-", "SOG"),
+                                    "defensemen" to listOf("G", "A", "PTS", "+/-", "SOG"),
+                                    "skaters" to listOf("G", "A", "PTS", "+/-", "SOG"),
+                                    "goalies" to listOf("SV", "GA", "SA", "SV%")
                                 )
                                 val nbaPreferredCols = listOf("MIN", "PTS", "REB", "AST", "FG", "3PT")
-                                val keyCatOrder = setOf("passing", "rushing", "receiving", "batting", "pitching")
+                                val keyCatOrder = preferredColsByCat.keys
 
                                 val teamBoxEntries = mutableListOf<Pair<String, JSONArray>>()
                                 for (tpIdx in 0 until minOf(boxPlayersArr.length(), 2)) {
@@ -34915,10 +34965,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                             })
                                             for (ci in colIndices) {
+                                                val colLbl = labelList[ci]
+                                                val colWidthDp = if (colLbl.equals("C/ATT", true) || colLbl.equals("FG", true) || colLbl.equals("3PT", true) || colLbl.equals("SV%", true)) 46 else 36
                                                 hdrRow.addView(TextView(this@MediaHubActivity).apply {
-                                                    text = labelList[ci]; setTextColor(subCol); textSize = 10f; setTypeface(null, Typeface.BOLD)
+                                                    text = colLbl; setTextColor(subCol); textSize = 10f; setTypeface(null, Typeface.BOLD)
                                                     gravity = Gravity.END
-                                                    layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+                                                    layoutParams = LinearLayout.LayoutParams((colWidthDp * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
                                                 })
                                             }
                                             boxContentWrap.addView(hdrRow)
@@ -34975,13 +35027,16 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 })
                                                 pRow.addView(playerTap)
                                                 for (ci in colIndices) {
+                                                    val colLbl = labelList[ci]
+                                                    val colWidthDp = if (colLbl.equals("C/ATT", true) || colLbl.equals("FG", true) || colLbl.equals("3PT", true) || colLbl.equals("SV%", true)) 46 else 36
                                                     val sv = statsVals.optString(ci, "-")
                                                     pRow.addView(TextView(this@MediaHubActivity).apply {
-                                                        text = sv; setTextColor(if (ci == colIndices.firstOrNull() || labelList[ci].equals("PTS", true)) titleCol else subCol)
+                                                        text = sv; setTextColor(if (ci == colIndices.firstOrNull() || colLbl.equals("PTS", true)) titleCol else subCol)
                                                         textSize = 11f
-                                                        setTypeface(null, if (labelList[ci].equals("PTS", true) || labelList[ci].equals("TD", true) || labelList[ci].equals("H", true)) Typeface.BOLD else Typeface.NORMAL)
+                                                        setTypeface(null, if (colLbl.equals("PTS", true) || colLbl.equals("TD", true) || colLbl.equals("H", true) || colLbl.equals("G", true)) Typeface.BOLD else Typeface.NORMAL)
                                                         gravity = Gravity.END
-                                                        layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
+                                                        maxLines = 1
+                                                        layoutParams = LinearLayout.LayoutParams((colWidthDp * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT)
                                                     })
                                                 }
                                                 boxContentWrap.addView(pRow)
@@ -35584,12 +35639,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 }
                                             }
                                             fun lateralScore(pos: String): Int {
+                                                // Pitch renders GK at TOP attacking DOWN toward FWD at bottom,
+                                                // so the team's RIGHT flank (RB/RWB/RM/RW/-R) sits on viewer's LEFT (-2/-1)
+                                                // and the team's LEFT flank (LB/LWB/LM/LW/-L) sits on viewer's RIGHT (+2/+1).
                                                 val raw = pos.uppercase(Locale.ROOT).trim()
                                                 return when {
-                                                    raw in setOf("LB", "LWB", "LM", "LW", "AM-L", "CF-L") -> -2
-                                                    raw.endsWith("-L") -> -1
-                                                    raw in setOf("RB", "RWB", "RM", "RW", "AM-R", "CF-R") -> 2
-                                                    raw.endsWith("-R") -> 1
+                                                    raw in setOf("RB", "RWB", "RM", "RW", "AM-R", "CF-R") -> -2
+                                                    raw.endsWith("-R") -> -1
+                                                    raw in setOf("LB", "LWB", "LM", "LW", "AM-L", "CF-L") -> 2
+                                                    raw.endsWith("-L") -> 1
                                                     else -> 0
                                                 }
                                             }

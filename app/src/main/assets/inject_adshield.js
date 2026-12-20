@@ -4127,15 +4127,20 @@
                     var hdr = document.querySelector('.mobile-topbar-header, ytm-mobile-topbar-renderer');
                     var isFixedHdr = !!(hdr && getComputedStyle(hdr).position === 'fixed');
                     html.classList.toggle('fokk-yt-fixed-header', !isShorts && !isWatch && isFixedHdr);
-                    var isDark = html.hasAttribute('dark') ||
-                        html.hasAttribute('darker-dark-theme') ||
-                        html.getAttribute('dark') === 'true';
-                    if (!isDark && document.body) {
-                        var bg = getComputedStyle(document.body).backgroundColor || '';
-                        var m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
-                        if (m) {
-                            var lum = 0.299 * parseInt(m[1], 10) + 0.587 * parseInt(m[2], 10) + 0.114 * parseInt(m[3], 10);
-                            isDark = lum < 128;
+                    var isDark;
+                    if (typeof window.__fokkPreferDarkWeb === 'boolean') {
+                        isDark = window.__fokkPreferDarkWeb;
+                    } else {
+                        isDark = html.hasAttribute('dark') ||
+                            html.hasAttribute('darker-dark-theme') ||
+                            html.getAttribute('dark') === 'true';
+                        if (!isDark && document.body) {
+                            var bg = getComputedStyle(document.body).backgroundColor || '';
+                            var m = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+                            if (m) {
+                                var lum = 0.299 * parseInt(m[1], 10) + 0.587 * parseInt(m[2], 10) + 0.114 * parseInt(m[3], 10);
+                                isDark = lum < 128;
+                            }
                         }
                     }
                     html.classList.toggle('fokk-yt-dark', isDark);
@@ -4287,10 +4292,40 @@
                     '  -webkit-backdrop-filter: none !important;' +
                     '  border-top: 0.5px solid rgba(255, 255, 255, 0.10) !important;' +
                     '}' +
-                    'html.fokk-yt-light:not(.fokk-yt-watch) .mobile-topbar-header:not([data-mode="searching"]):not(:has(input)) {' +
-                    '  background-color: rgba(255, 255, 255, 0.95) !important;' +
+                    'html.fokk-yt-light:not(.fokk-yt-watch) .mobile-topbar-header,' +
+                    'html.fokk-yt-light:not(.fokk-yt-watch) ytm-mobile-topbar-renderer,' +
+                    'html.fokk-yt-light:not(.fokk-yt-watch) #header-bar {' +
+                    '  background-color: #ffffff !important;' +
+                    '  color: #0f0f0f !important;' +
                     '  backdrop-filter: none !important;' +
                     '  -webkit-backdrop-filter: none !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-slim-video-metadata-section-renderer,' +
+                    'html.fokk-yt-light ytm-slim-video-information-renderer,' +
+                    'html.fokk-yt-light ytm-slim-video-action-bar-renderer,' +
+                    'html.fokk-yt-light ytm-slim-owner-renderer,' +
+                    'html.fokk-yt-light .slim-video-metadata-header,' +
+                    'html.fokk-yt-light ytm-comments-entry-point-header-renderer,' +
+                    'html.fokk-yt-light ytm-watch-metadata,' +
+                    'html.fokk-yt-light ytm-item-section-renderer[section-identifier="comment-item-section"] {' +
+                    '  background-color: #ffffff !important;' +
+                    '  color: #0f0f0f !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-comments-entry-point-teaser-renderer,' +
+                    'html.fokk-yt-light .comments-entry-point-teaser-container {' +
+                    '  background-color: #f2f2f2 !important;' +
+                    '  color: #0f0f0f !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-slim-video-metadata-section-renderer :is(h1, h2, h3, span, p, a, div):not(button):not(button *):not([aria-label*="Subscribe" i]):not([aria-label*="Subscribe" i] *):not([class*="subscribe" i]):not([class*="subscribe" i] *):not([class*="badge" i]) {' +
+                    '  color: #0f0f0f !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-chip-cloud-chip-renderer:not([selected]) .chip-container {' +
+                    '  background-color: #f2f2f2 !important;' +
+                    '  color: #0f0f0f !important;' +
+                    '}' +
+                    'html.fokk-yt-light ytm-chip-cloud-chip-renderer[selected] .chip-container {' +
+                    '  background-color: #0f0f0f !important;' +
+                    '  color: #ffffff !important;' +
                     '}' +
                     'html.fokk-yt-light ytm-feed-filter-chip-bar-renderer,' +
                     'html.fokk-yt-light ytm-related-chip-cloud-renderer,' +

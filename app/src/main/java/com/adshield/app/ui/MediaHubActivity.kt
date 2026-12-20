@@ -2608,7 +2608,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    fun applyAppTheme(isLight: Boolean, animated: Boolean = false) {
+    fun applyAppTheme(isLight: Boolean, animated: Boolean = false, reloadWebPages: Boolean = false) {
         isDarkMode = !isLight
         val isPrivateActive = activeTab?.isPrivate == true
         applyCommandBarThemeAndSurface(isLight, isPrivateActive)
@@ -2629,6 +2629,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val savedTheme = prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default"
         val customData = if (savedTheme == "custom") getCustomWallpaperDataUri() else ""
+        val currentActiveWv = activeWebView
         tabs.forEach { tab ->
             val tabLight = if (tab.isPrivate) false else isLight
             val tabDark = !tabLight
@@ -2646,7 +2647,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
             } else if (curUrl.startsWith("http", ignoreCase = true) && !isAuthOrChallengeUrl(curUrl) && !isBenchmarkUrl(curUrl)) {
                 syncDocumentStartScripts(wv, curUrl)
-                injectDarkModeScript(wv, effectiveDarkForPage, allowYtReload = true)
+                if (reloadWebPages) {
+                    injectDarkModeScript(wv, effectiveDarkForPage, allowYtReload = false)
+                    if (wv === currentActiveWv) {
+                        wv.post { wv.reload() }
+                    } else {
+                        tab.shouldLoadOnSelect = true
+                    }
+                } else {
+                    injectDarkModeScript(wv, effectiveDarkForPage, allowYtReload = true)
+                }
             }
         }
     }
@@ -8774,8 +8784,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 (function(){
                     try {
                         var wantDark = ${if (preferDarkWeb) "true" else "false"};
+                        window.__fokkPreferDarkWeb = wantDark;
                         var root = document.documentElement;
-                        if (root) root.style.colorScheme = '$schemeStr';
+                        if (root) {
+                            root.style.colorScheme = '$schemeStr';
+                            if (!wantDark) {
+                                root.removeAttribute('dark');
+                                root.removeAttribute('darker-dark-theme');
+                            }
+                        }
                         var origMM = window.matchMedia;
                         if (typeof origMM === 'function') {
                             window.matchMedia = function(q) {
@@ -9468,6 +9485,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val mediaThemeJs = """javascript:(function(){
                 try {
                     var targetDark = ${if (enable) "true" else "false"};
+                    window.__fokkPreferDarkWeb = targetDark;
                     var targetScheme = targetDark ? 'dark' : 'light';
                     var meta = document.querySelector('meta[name="color-scheme"]');
                     if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
@@ -13552,14 +13570,14 @@ open class MediaHubActivity : AppCompatActivity() {
             val nextLight = !isAppInLightMode()
             prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, false).apply()
             prefs.edit().putBoolean(PREF_LIGHT_THEME, nextLight).apply()
-            applyAppTheme(nextLight, animated = true)
+            applyAppTheme(nextLight, animated = true, reloadWebPages = true)
             dialog.dismiss()
             Toast.makeText(this, if (nextLight) "Daylight Mode Activated" else "Dark Theme Activated", Toast.LENGTH_SHORT).show()
         }
         sheetBinding.btnMenuQuickNight.setOnLongClickListener {
             val newSync = !prefs.getBoolean(PREF_THEME_SYSTEM_SYNC, true)
             prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, newSync).apply()
-            applyAppTheme(isAppInLightMode(), animated = true)
+            applyAppTheme(isAppInLightMode(), animated = true, reloadWebPages = true)
             dialog.dismiss()
             Toast.makeText(this, if (newSync) "System Theme Sync Enabled (Auto Light/Dark)" else "System Theme Sync Disabled", Toast.LENGTH_SHORT).show()
             true
@@ -13728,7 +13746,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 .putBoolean(PREF_THEME_SYSTEM_SYNC, false)
                 .putBoolean(PREF_LIGHT_THEME, nextLight)
                 .apply()
-            applyAppTheme(nextLight, animated = true)
+            applyAppTheme(nextLight, animated = true, reloadWebPages = true)
             dialog.dismiss()
         }
 
@@ -13940,7 +13958,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 .putBoolean(PREF_THEME_SYSTEM_SYNC, false)
                 .putBoolean(PREF_LIGHT_THEME, nextLight)
                 .apply()
-            applyAppTheme(nextLight, animated = true)
+            applyAppTheme(nextLight, animated = true, reloadWebPages = true)
             dialog.dismiss()
         }
 
@@ -14088,7 +14106,7 @@ open class MediaHubActivity : AppCompatActivity() {
             prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, checked).apply()
             b.switchLightMode.isEnabled = !checked
             b.switchLightMode.alpha = if (checked) 0.45f else 1.0f
-            applyAppTheme(isAppInLightMode(), animated = true)
+            applyAppTheme(isAppInLightMode(), animated = true, reloadWebPages = true)
             b.switchLightMode.isChecked = isAppInLightMode()
             b.textLightModeDesc.text = if (isAppInLightMode()) "Light pearl appearance active" else "Dark Cyberpunk active"
             Toast.makeText(this, if (checked) "System Theme Sync Enabled (Auto Light/Dark)" else "System Theme Sync Disabled", Toast.LENGTH_SHORT).show()
@@ -14098,7 +14116,7 @@ open class MediaHubActivity : AppCompatActivity() {
             if (b.switchSystemThemeSync.isChecked) return@setOnCheckedChangeListener
             prefs.edit().putBoolean(PREF_LIGHT_THEME, checked).apply()
             b.textLightModeDesc.text = if (checked) "Light pearl appearance active" else "Dark Cyberpunk active"
-            applyAppTheme(checked, animated = true)
+            applyAppTheme(checked, animated = true, reloadWebPages = true)
             Toast.makeText(this, if (checked) "Daylight Mode Enabled" else "Dark Mode Enabled", Toast.LENGTH_SHORT).show()
         }
 

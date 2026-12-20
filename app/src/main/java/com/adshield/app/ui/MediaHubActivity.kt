@@ -332,9 +332,11 @@ open class MediaHubActivity : AppCompatActivity() {
     private var readerCss = ""
     private var summarizerScript = ""
     private var lastAiPageContext = ""   // Full page text injected as LLM context
+    private var lastAiPageContextUrl = ""
     private var lastAiPageSnapshotBitmap: Bitmap? = null
     private var lastAiPageSnapshotUrl: String = ""
     private var lastAiYouTubeCaptionUrl: String = ""
+    private var lastAiYouTubeCaptionPageUrl: String = ""
     private val aiYtTranscriptCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private var aiSummaryWatchdog: Runnable? = null
 
@@ -355,7 +357,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private suspend fun fetchYouTubeCaptionsFromTrackUrl(trackUrl: String, pageUrl: String): String =
         withContext(Dispatchers.IO) {
             if (trackUrl.isBlank()) return@withContext ""
-            val cacheKey = pageUrl.ifBlank { trackUrl }
+            val cacheKey = if (pageUrl.isNotBlank()) "$pageUrl|$trackUrl" else trackUrl
             aiYtTranscriptCache[cacheKey]?.let { return@withContext it }
             runCatching {
                 val sep = if (trackUrl.contains("?")) "&" else "?"
@@ -5091,7 +5093,7 @@ open class MediaHubActivity : AppCompatActivity() {
         haloLyricsFetchKey = key
         haloLyricsFetchInFlight = true
         haloLastLyricIndex = -99
-        val captionFallbackUrl = lastAiYouTubeCaptionUrl
+        val captionFallbackUrl = if (lastAiYouTubeCaptionPageUrl == url) lastAiYouTubeCaptionUrl else ""
 
         lifecycleScope.launch(Dispatchers.IO) {
             val localLrc = com.adshield.app.engine.FokkHaloEngine.loadCustomLrcForTrack(this@MediaHubActivity, key)
@@ -7470,6 +7472,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 if (view === activeWebView) {
+                    if (!url.isNullOrBlank()) {
+                        if (lastAiYouTubeCaptionPageUrl.isNotBlank() && lastAiYouTubeCaptionPageUrl != url) {
+                            lastAiYouTubeCaptionUrl = ""
+                            lastAiYouTubeCaptionPageUrl = ""
+                        }
+                        if (lastAiPageContextUrl.isNotBlank() && lastAiPageContextUrl != url) {
+                            lastAiPageContext = ""
+                            lastAiPageContextUrl = ""
+                        }
+                    }
                     if (url != autoHiddenMediaUrl) autoHiddenMediaUrl = null
                     if (!binding.urlInput.hasFocus() && !url.isNullOrBlank()) {
                         updateUrlBar(url, view?.title)
@@ -8555,6 +8567,14 @@ open class MediaHubActivity : AppCompatActivity() {
         previousTab?.lastActiveTime = System.currentTimeMillis()
         if (previousTab != null && previousTab !== current) {
             captureActiveTabThumbnail(previousTab)
+            if (lastAiYouTubeCaptionPageUrl != current.url) {
+                lastAiYouTubeCaptionUrl = ""
+                lastAiYouTubeCaptionPageUrl = ""
+            }
+            if (lastAiPageContextUrl != current.url) {
+                lastAiPageContext = ""
+                lastAiPageContextUrl = ""
+            }
         }
 
         activeTabIndex = index
@@ -17780,6 +17800,7 @@ open class MediaHubActivity : AppCompatActivity() {
     ) {
         val cleanCtx = contextText.take(14_000)
         lastAiPageContext = cleanCtx
+        lastAiPageContextUrl = url
         val words = cleanCtx.split(Regex("\\s+")).count { it.isNotBlank() }
         val introJson = org.json.JSONObject().apply {
             put("title", title)
@@ -18992,8 +19013,14 @@ open class MediaHubActivity : AppCompatActivity() {
             val extractedContext = json.optString("extractedContext", "").trim()
             if (extractedContext.isNotBlank() && !isHomePageUrl(activeUrl)) {
                 lastAiPageContext = FokkAiEngine.cleanDropCaps(extractedContext).take(10000)
-            } else if (isHomePageUrl(activeUrl)) {
+                lastAiPageContextUrl = activeUrl
+            } else if (isHomePageUrl(activeUrl) || lastAiPageContextUrl != activeUrl) {
                 lastAiPageContext = ""
+                lastAiPageContextUrl = ""
+            }
+            if (lastAiYouTubeCaptionPageUrl != activeUrl) {
+                lastAiYouTubeCaptionUrl = ""
+                lastAiYouTubeCaptionPageUrl = ""
             }
             val topEntitiesFromJs = mutableListOf<String>().apply {
                 val arr = json.optJSONArray("topEntities")
@@ -19237,6 +19264,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetDialog.dismiss()
                     mainHandler.postDelayed({
                         lastAiPageContext = pendingSourceChat.pageContext
+                        lastAiPageContextUrl = pendingSourceChat.url
                         showAiSummarySheet(pendingSourceChat.summaryJson, initialTab = 1)
                     }, 120L)
                 }
@@ -20504,6 +20532,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 cachedAiSummaryJson = null
                 sessionKey.let { aiChatSessions.remove(it) }
                 lastAiPageContext = ""
+                lastAiPageContextUrl = ""
+                lastAiYouTubeCaptionUrl = ""
+                lastAiYouTubeCaptionPageUrl = ""
                 Toast.makeText(this@MediaHubActivity, "AI cache cleared. Fetching fresh analysis...", Toast.LENGTH_SHORT).show()
                 mainHandler.postDelayed({
                     showSmartPageSummaryDialog(0)
@@ -22991,6 +23022,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             if (pendingCount.decrementAndGet() == 0) {
                                                 val combined = collected.joinToString("\n\n---\n\n")
                                                 lastAiPageContext = combined.take(14_000)
+                                                lastAiPageContextUrl = activeUrl
                                                 askAiQuestionFunc?.invoke("Compare these ${picked.size} open tabs side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs. Recommend the best choice clearly.\n\n$combined".take(14_500))
                                             }
                                         } else {
@@ -23004,6 +23036,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 if (pendingCount.decrementAndGet() == 0) {
                                                     val combined = collected.joinToString("\n\n---\n\n")
                                                     lastAiPageContext = combined.take(14_000)
+                                                    lastAiPageContextUrl = activeUrl
                                                     val names = picked.joinToString(" vs ") { it.title.take(36).ifBlank { "Tab" } }
                                                     askAiQuestionFunc?.invoke("Compare these ${picked.size} open tabs ($names) side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs, then state who should choose each.")
                                                 }
@@ -26457,15 +26490,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else null
 
                 // Retain active webpage context or document context for grounded research
+                val scopedAiPageContext = if (lastAiPageContextUrl.isBlank() || lastAiPageContextUrl == activeUrl || lastAiPageContextUrl == sessionKey) lastAiPageContext else ""
                 val pageCtx = when {
                     !attachedDoc.isNullOrBlank() && !isInternalOrHomePage -> {
-                        "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(5000)}\n\nACTIVE PAGE CONTEXT:\n${lastAiPageContext.take(5000)}"
+                        "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(5000)}\n\nACTIVE PAGE CONTEXT:\n${scopedAiPageContext.take(5000)}"
                     }
                     !attachedDoc.isNullOrBlank() -> {
                         "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(8500)}"
                     }
                     isInternalOrHomePage -> ""
-                    else -> lastAiPageContext.take(32000)
+                    else -> scopedAiPageContext.take(32000)
                 }
                 val historySnapshot = chatHistory.toList()
                 val cleanPageCtxForSearch = FokkAiEngine.sanitizeWebpageNoise(pageCtx)
@@ -27231,10 +27265,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     val attachPage = !isInternalOrHomePage && (queryPlan.scope == "PAGE_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
 
-                    // Fetch YouTube spoken/lyric captions on demand when the plan targets the active video
+                    // Fetch YouTube spoken/lyric captions on demand ONLY when bound to the exact active URL
                     val ytTranscript = if (attachPage && queryPlan.needsPageMedia &&
                         (sourceHost.contains("youtube.com") || sourceHost.contains("youtu.be")) &&
                         lastAiYouTubeCaptionUrl.isNotBlank() &&
+                        lastAiYouTubeCaptionPageUrl == activeUrl &&
                         !pageCtx.contains("Transcript:", ignoreCase = true)
                     ) {
                         fetchYouTubeCaptionsFromTrackUrl(lastAiYouTubeCaptionUrl, activeUrl)
@@ -31810,6 +31845,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val url = webView?.url
         if (webView == null || url.isNullOrBlank() || url.contains("fokk_start.html")) {
             lastAiPageContext = ""
+            lastAiPageContextUrl = ""
+            lastAiYouTubeCaptionUrl = ""
+            lastAiYouTubeCaptionPageUrl = ""
             val introJson = org.json.JSONObject().apply {
                 put("title", "Oryn AI")
                 put("source", "Open Web")
@@ -32079,7 +32117,28 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         var prDesc = '', prCaptionUrl = '';
                         try {
-                            var pr = window.ytInitialPlayerResponse;
+                            var curVid = '';
+                            try {
+                                var curUrlObj = new URL(window.location.href);
+                                curVid = curUrlObj.searchParams.get('v') || '';
+                                if (!curVid) {
+                                    var sm = curUrlObj.pathname.match(/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/);
+                                    if (sm) curVid = sm[1];
+                                }
+                                if (!curVid && host.indexOf('youtu.be') !== -1) {
+                                    var bm = curUrlObj.pathname.match(/^\/([A-Za-z0-9_-]{6,})/);
+                                    if (bm) curVid = bm[1];
+                                }
+                            } catch (_) {}
+                            var livePr = null;
+                            try {
+                                var mp = document.querySelector('#movie_player');
+                                if (mp && typeof mp.getPlayerResponse === 'function') livePr = mp.getPlayerResponse();
+                            } catch (_) {}
+                            var initPr = window.ytInitialPlayerResponse;
+                            var pr = (livePr && livePr.videoDetails && curVid && String(livePr.videoDetails.videoId || '') === curVid)
+                                ? livePr
+                                : ((initPr && initPr.videoDetails && curVid && String(initPr.videoDetails.videoId || '') === curVid) ? initPr : null);
                             if (pr && pr.videoDetails && pr.videoDetails.shortDescription) {
                                 prDesc = String(pr.videoDetails.shortDescription);
                             }
@@ -32177,6 +32236,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 })
             }
+            if (lastAiYouTubeCaptionPageUrl != url) {
+                lastAiYouTubeCaptionUrl = ""
+                lastAiYouTubeCaptionPageUrl = ""
+            }
+            if (lastAiPageContextUrl != url) {
+                lastAiPageContext = ""
+                lastAiPageContextUrl = ""
+            }
             webView.evaluateJavascript(contextExtractJs) { rawContext ->
                 if (!rawContext.isNullOrBlank() && rawContext != "null") {
                     val decoded = runCatching { org.json.JSONArray("[$rawContext]").optString(0, "") }.getOrDefault("")
@@ -32186,9 +32253,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     val captionUrl = extractYtCaptionTrackUrl(decoded)
                     lastAiYouTubeCaptionUrl = captionUrl
+                    lastAiYouTubeCaptionPageUrl = if (captionUrl.isNotBlank()) url else ""
                     val stripped = stripYtCaptionTrackUrl(decoded)
                     val clean = FokkAiEngine.sanitizeWebpageNoise(stripped).take(10000)
                     lastAiPageContext = clean
+                    lastAiPageContextUrl = url
                     val activeSession = aiChatSessions[url] ?: aiChatSessions[pageTitle]
                     if (activeSession != null) {
                         activeSession.pageContext = clean
@@ -32220,6 +32289,14 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         // Extract full editorial or viewport-focal social post text for LLM context (sanitized)
+        if (lastAiYouTubeCaptionPageUrl != url) {
+            lastAiYouTubeCaptionUrl = ""
+            lastAiYouTubeCaptionPageUrl = ""
+        }
+        if (lastAiPageContextUrl != url) {
+            lastAiPageContext = ""
+            lastAiPageContextUrl = ""
+        }
         webView.evaluateJavascript(contextExtractJs) { rawContext ->
             if (!rawContext.isNullOrBlank() && rawContext != "null") {
                 val decoded = runCatching { org.json.JSONArray("[$rawContext]").optString(0, "") }.getOrDefault("")
@@ -32227,9 +32304,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         rawContext.removePrefix("\"").removeSuffix("\"")
                             .replace("\\n", "\n").replace("\\t", " ").replace("\\\"", "\"")
                     }
-                lastAiYouTubeCaptionUrl = extractYtCaptionTrackUrl(decoded)
+                val captionUrl = extractYtCaptionTrackUrl(decoded)
+                lastAiYouTubeCaptionUrl = captionUrl
+                lastAiYouTubeCaptionPageUrl = if (captionUrl.isNotBlank()) url else ""
                 val stripped = stripYtCaptionTrackUrl(decoded)
                 lastAiPageContext = FokkAiEngine.sanitizeWebpageNoise(stripped).take(10000)
+                lastAiPageContextUrl = url
             }
         }
 

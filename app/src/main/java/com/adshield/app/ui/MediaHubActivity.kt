@@ -16121,7 +16121,7 @@ open class MediaHubActivity : AppCompatActivity() {
         return null
     }
 
-    private var activeOrynSourceDomains: Set<String> = emptySet()
+    @Volatile private var activeOrynSourceDomains: Set<String> = emptySet()
 
     private fun createOrgLogoView(
         nameOrDomain: String,
@@ -21329,6 +21329,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     overlayPillText: String,
                                     cornerDp: Float = 16f,
                                     marginEndPx: Int = 0,
+                                    sourceDomain: String = "",
                                     onCardClick: () -> Unit
                                 ): android.widget.FrameLayout {
                                     val frame = android.widget.FrameLayout(this@MediaHubActivity).apply {
@@ -21365,15 +21366,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                     })
                                     addOrynImageRimOverlay(frame, cornerDp, isLight)
                                     if (overlayPillText.isNotBlank()) {
-                                        frame.addView(TextView(this@MediaHubActivity).apply {
-                                            text = overlayPillText
-                                            textSize = 10.6f
-                                            typeface = orynTypeface(medium = true)
-                                            letterSpacing = -0.005f
-                                            setTextColor(Color.parseColor("#F8FAFC"))
-                                            maxLines = 1
-                                            ellipsize = TextUtils.TruncateAt.END
-                                            setShadowLayer(4f * density, 0f, 1f * density, Color.parseColor("#B3000000"))
+                                        val capRow = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = Gravity.CENTER_VERTICAL
                                             layoutParams = android.widget.FrameLayout.LayoutParams(
                                                 ViewGroup.LayoutParams.WRAP_CONTENT,
                                                 ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -21383,7 +21378,21 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 marginEnd = (10 * density).toInt()
                                                 bottomMargin = (8 * density).toInt()
                                             }
+                                        }
+                                        if (sourceDomain.contains(".")) {
+                                            capRow.addView(createEpochSourceLogoView(sourceDomain, sizeDp = 13, marginEndDp = 5))
+                                        }
+                                        capRow.addView(TextView(this@MediaHubActivity).apply {
+                                            text = overlayPillText
+                                            textSize = 10.6f
+                                            typeface = orynTypeface(medium = true)
+                                            letterSpacing = -0.005f
+                                            setTextColor(Color.parseColor("#F8FAFC"))
+                                            maxLines = 1
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            setShadowLayer(4f * density, 0f, 1f * density, Color.parseColor("#B3000000"))
                                         })
+                                        frame.addView(capRow)
                                     }
                                     return frame
                                 }
@@ -21535,15 +21544,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         Gravity.BOTTOM
                                                     )
                                                 })
-                                                paneFrame.addView(TextView(this@MediaHubActivity).apply {
-                                                    text = item.pillLabel
-                                                    textSize = 10.2f
-                                                    typeface = orynTypeface(medium = true)
-                                                    letterSpacing = -0.005f
-                                                    setTextColor(Color.parseColor("#F8FAFC"))
-                                                    maxLines = 1
-                                                    ellipsize = TextUtils.TruncateAt.END
-                                                    setShadowLayer(4f * density, 0f, 1f * density, Color.parseColor("#B3000000"))
+                                                val paneCapRow = LinearLayout(this@MediaHubActivity).apply {
+                                                    orientation = LinearLayout.HORIZONTAL
+                                                    gravity = Gravity.CENTER_VERTICAL
                                                     layoutParams = android.widget.FrameLayout.LayoutParams(
                                                         ViewGroup.LayoutParams.WRAP_CONTENT,
                                                         ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -21553,7 +21556,21 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         marginEnd = (8 * density).toInt()
                                                         bottomMargin = (7 * density).toInt()
                                                     }
+                                                }
+                                                if (item.sourceDomain.contains(".")) {
+                                                    paneCapRow.addView(createEpochSourceLogoView(item.sourceDomain, sizeDp = 12, marginEndDp = 4))
+                                                }
+                                                paneCapRow.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = item.pillLabel
+                                                    textSize = 10.2f
+                                                    typeface = orynTypeface(medium = true)
+                                                    letterSpacing = -0.005f
+                                                    setTextColor(Color.parseColor("#F8FAFC"))
+                                                    maxLines = 1
+                                                    ellipsize = TextUtils.TruncateAt.END
+                                                    setShadowLayer(4f * density, 0f, 1f * density, Color.parseColor("#B3000000"))
                                                 })
+                                                paneFrame.addView(paneCapRow)
                                                 bentoRow.addView(paneFrame)
                                             }
                                             collageOuter.addView(bentoRow)
@@ -21569,6 +21586,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     cardBmp = item.bmp,
                                                     overlayPillText = item.pillLabel,
                                                     cornerDp = 16f,
+                                                    sourceDomain = item.sourceDomain,
                                                     onCardClick = { openPhotoCard(item) }
                                                 )
                                             )
@@ -21596,6 +21614,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         overlayPillText = item.pillLabel,
                                                         cornerDp = 16f,
                                                         marginEndPx = (9 * density).toInt(),
+                                                        sourceDomain = item.sourceDomain,
                                                         onCardClick = { openPhotoCard(item) }
                                                     )
                                                 )
@@ -22758,10 +22777,45 @@ open class MediaHubActivity : AppCompatActivity() {
                                         ellipsize = TextUtils.TruncateAt.END
                                         setPadding(0, (2 * density).toInt(), 0, 0)
                                     })
+                                    // Compact translucent rating logos + scores directly inside the #1 hero banner
+                                    val heroScoreChips = chips.filter {
+                                        it.value.contains("/") || it.value.contains("%") || it.label == "Rating"
+                                    }.take(3)
+                                    if (heroScoreChips.isNotEmpty()) {
+                                        val heroMetaStrip = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = Gravity.CENTER_VERTICAL
+                                            setPadding(0, (6 * density).toInt(), 0, 0)
+                                        }
+                                        heroScoreChips.forEachIndexed { cIdx, sc ->
+                                            if (cIdx > 0) {
+                                                heroMetaStrip.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = " · "
+                                                    textSize = 11.8f
+                                                    typeface = orynTypeface(medium = true)
+                                                    setTextColor(Color.parseColor("#CBD5E1"))
+                                                })
+                                            }
+                                            if (sc.label != "Rating") {
+                                                createOrgLogoView(sc.label, sizeDp = 14, marginEndDp = 4)?.let { heroMetaStrip.addView(it) }
+                                            }
+                                            heroMetaStrip.addView(TextView(this@MediaHubActivity).apply {
+                                                text = if (sc.label == "Rating") "★ ${sc.value}" else sc.value
+                                                textSize = 12.0f
+                                                typeface = orynTypeface(semibold = true)
+                                                setTextColor(Color.WHITE)
+                                                setShadowLayer(3f * density, 0f, 1f * density, Color.parseColor("#99000000"))
+                                            })
+                                        }
+                                        bannerOverlay.addView(heroMetaStrip)
+                                    }
                                     bannerFrame.addView(bannerOverlay)
                                     mediaRowsContainer.addView(bannerFrame)
 
-                                    buildOrynChipRow(chips, isLight) { plat ->
+                                    val belowBannerChips = if (heroScoreChips.isNotEmpty()) {
+                                        chips.filter { it !in heroScoreChips }
+                                    } else chips
+                                    buildOrynChipRow(belowBannerChips, isLight) { plat ->
                                         openStreamPlatformSearch(cleanTitle, item.yearTag, plat)
                                     }?.let { chipRow ->
                                         chipRow.setPadding(0, 0, 0, (6 * density).toInt())
@@ -24262,24 +24316,35 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
 
                                             val baseMeta = lineMeta.ifBlank { lineArtist }
-                                            // Launch parallel generic metadata enrichment ONLY when no confirmed chips exist yet
-                                            val preGroundedMeta = if (extractOrynInfoChips(listOf(baseMeta, rawPremise, subtitle).joinToString(" ")).isEmpty()) {
+                                            val initialChips = extractOrynInfoChips(listOf(baseMeta, rawPremise, subtitle).joinToString(" "))
+                                            val preGroundedMeta = if (initialChips.none { it.value.contains("/") || it.value.contains("%") || it.label == "Stream" }) {
                                                 extractGroundedEntityMeta(displayTitle).first
                                             } else ""
+                                            val combinedChips = extractOrynInfoChips(listOf(baseMeta, preGroundedMeta, rawPremise, subtitle).joinToString(" "))
+                                            val hasScoreChip = combinedChips.any { it.value.contains("/") || it.value.contains("%") || it.label == "Rating" }
+                                            val hasWatchOrKeyChip = combinedChips.any {
+                                                it.label in setOf("Stream", "Price", "Where", "Record", "Stat", "League", "Club", "Author", "Founded")
+                                            }
+                                            val isWatchableList = isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)
+                                            // Enrich whenever ratings OR streaming/category-specific chips are missing (never skip just because Runtime is present!)
                                             val needsLiveMetaEnrich = !isSongListQuery &&
-                                                extractOrynInfoChips(listOf(baseMeta, preGroundedMeta, rawPremise, subtitle).joinToString(" ")).isEmpty() &&
+                                                (!hasScoreChip || (isWatchableList && !hasWatchOrKeyChip) || combinedChips.isEmpty()) &&
                                                 cleanSearchTitle.length >= 2 &&
-                                                metaEnrichBudget.incrementAndGet() <= 4
+                                                metaEnrichBudget.incrementAndGet() <= 5
                                             val liveMetaDeferred = if (needsLiveMetaEnrich) {
                                                 async {
+                                                    val qCtx = "$qMetaLower ${ansMetaLower.take(300)}"
                                                     val facetHint = when {
-                                                        isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "rating where to watch"
+                                                        isWatchableList -> "rating where to watch streaming"
+                                                        Regex("""\b(games?|gaming|ps5|xbox|nintendo|pc\s+game|steam|video\s+game|apps?|software)\b""").containsMatchIn(qCtx) -> "review score platform price"
                                                         isBookListQuery -> "rating author"
-                                                        isAppListQuery || isPodcastListQuery -> "rating"
-                                                        else -> "rating specs"
+                                                        Regex("""\b(restaurants?|cafes?|hotels?|places?|visit|travel|attractions?|food|dishes?)\b""").containsMatchIn(qCtx) -> "rating price location"
+                                                        Regex("""\b(phones?|laptops?|cars?|bikes?|watches?|headphones?|cameras?|products?|buy|best\s+.*under|specs?|compare)\b""").containsMatchIn(qCtx) -> "review score price specs"
+                                                        Regex("""\b(match|league|player|athlete|team|club|champion|tournament|season|stats?|record|goals?|runs?|wickets?|wins?|fights?)\b""").containsMatchIn(qCtx) -> "stats record league"
+                                                        else -> "key facts stats"
                                                     }
                                                     val metaQuery = listOf(cleanSearchTitle, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
-                                                    val cacheKey = "oryn_meta:${metaQuery.lowercase(Locale.ROOT)}"
+                                                    val cacheKey = "oryn_meta2:${metaQuery.lowercase(Locale.ROOT)}"
                                                     val cached = aiApiResponseCache[cacheKey]
                                                     if (cached != null) return@async if (cached == "NONE") "" else cached
                                                     val entToks = cleanSearchTitle.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
@@ -24287,24 +24352,60 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     val fetchedMeta = runCatching {
                                                         val hits = FokkSearchAggregator.fetchDuckDuckGoHtml(
                                                             query = metaQuery,
-                                                            max = 3,
+                                                            max = 4,
                                                             freshOnly = false,
                                                             connectTimeoutMs = 1500,
                                                             readTimeoutMs = 1800
                                                         )
-                                                        val verifiedText = hits.filter { h ->
+                                                        val verifiedHits = hits.filter { h ->
                                                             val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
                                                             entToks.all { hay.contains(it) }
-                                                        }.joinToString(" · ") { "${it.title}. ${it.snippet}" }
-                                                        if (verifiedText.isBlank()) {
+                                                        }
+                                                        if (verifiedHits.isEmpty()) {
                                                             ""
                                                         } else {
-                                                            extractOrynInfoChips(verifiedText)
-                                                                .take(4)
-                                                                .joinToString(" · ") { chip ->
-                                                                    if (chip.label in setOf("IMDb", "RT", "MC", "Letterboxd", "MAL")) "${chip.label} ${chip.value}"
-                                                                    else "${chip.label}: ${chip.value}"
+                                                            // Register verified hit domains thread-safely so createOrgLogoView loads real site logos
+                                                            val newDoms = verifiedHits.mapNotNull { h ->
+                                                                h.domain.trim().lowercase(Locale.ROOT).removePrefix("www.").takeIf { it.contains(".") }
+                                                            }.toSet()
+                                                            if (newDoms.isNotEmpty()) {
+                                                                synchronized(aiApiResponseCache) {
+                                                                    activeOrynSourceDomains = activeOrynSourceDomains + newDoms
                                                                 }
+                                                            }
+                                                            val outParts = mutableListOf<String>()
+                                                            val seenScoreVals = mutableSetOf<String>()
+                                                            // 1. Domain-attributed scores directly from each verified hit (works for ANY review/rating site worldwide)
+                                                            for (vh in verifiedHits) {
+                                                                val dom = vh.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
+                                                                val pubName = FokkSearchAggregator.cleanPublisherName(dom)
+                                                                val txt = "${vh.title}. ${vh.snippet}"
+                                                                if (pubName.isNotBlank() && outParts.size < 4) {
+                                                                    Regex("""\b(\d(?:\.\d)?\s*/\s*(?:5|10)|\d{2,3}\s*/\s*100|\d{2,3}\s*%)\b""").findAll(txt).firstOrNull { m ->
+                                                                        val v = m.groupValues[1].replace(" ", "")
+                                                                        val start = (m.range.first - 14).coerceAtLeast(0)
+                                                                        val end = (m.range.last + 14).coerceAtMost(txt.length)
+                                                                        val ctx = txt.substring(start, end).lowercase(Locale.ROOT)
+                                                                        val isDiscountOrNoise = Regex("""\b(off|save|discount|sale|battery|cpu|gpu|up to|down)\b""").containsMatchIn(ctx)
+                                                                        val pctOk = !v.endsWith("%") || (v.removeSuffix("%").toIntOrNull()?.let { it in 1..100 } == true)
+                                                                        !isDiscountOrNoise && pctOk && seenScoreVals.add("${pubName.lowercase(Locale.ROOT)}|$v")
+                                                                    }?.let { m ->
+                                                                        val normVal = m.groupValues[1].replace(" ", "")
+                                                                        outParts.add("$pubName $normVal")
+                                                                    }
+                                                                }
+                                                            }
+                                                            // 2. General labeled chips (Stream/Watch/Price/Record/Where/etc.) from all verified snippets
+                                                            val verifiedText = verifiedHits.joinToString(" · ") { "${it.title}. ${it.snippet}" }
+                                                            extractOrynInfoChips(verifiedText).forEach { chip ->
+                                                                if (outParts.size < 6) {
+                                                                    val formatted = if (chip.value.contains("/") || chip.value.contains("%") ||
+                                                                        chip.label in setOf("IMDb", "RT", "MC", "Letterboxd", "MAL")
+                                                                    ) "${chip.label} ${chip.value}" else "${chip.label}: ${chip.value}"
+                                                                    outParts.add(formatted)
+                                                                }
+                                                            }
+                                                            outParts.distinctBy { it.lowercase(Locale.ROOT) }.take(5).joinToString(" · ")
                                                         }
                                                     }.getOrDefault("")
                                                     if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
@@ -28027,7 +28128,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 )
                 if (!orgName.isNullOrBlank()) {
-                    createOrgLogoView(orgName, sizeDp = 15, marginEndDp = 5)?.let { addView(it) }
+                    createOrgLogoView(orgName, sizeDp = 16, marginEndDp = 5)?.let { addView(it) }
                 }
                 addView(TextView(this@MediaHubActivity).apply {
                     text = primaryText
@@ -28124,7 +28225,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val displayTxt = when {
                     chip.value.contains("/") || chip.value.contains("%") -> chip.value
                     chip.label == "Rating" -> "★ ${chip.value}"
-                    chip.label in setOf("Price", "Where", "League", "Club", "Team", "Record", "Stat", "Org", "Publisher") -> chip.value
+                    chip.label in setOf("Record", "Stat", "Founded", "Author", "Calories", "Servings", "Yield", "Prep", "Cook", "Role") -> "${chip.label}: ${chip.value}"
+                    chip.label in setOf("Price", "Where", "League", "Club", "Team", "Org", "Publisher") -> chip.value
                     else -> "${chip.label} ${chip.value}"
                 }
                 val accentText = when (chip.label) {

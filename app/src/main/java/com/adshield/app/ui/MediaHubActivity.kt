@@ -23030,6 +23030,18 @@ open class MediaHubActivity : AppCompatActivity() {
                                     maxLines = 1
                                     ellipsize = TextUtils.TruncateAt.END
                                 })
+                                val isFreshNewsRow = Regex("""(?i)\b(?:today|just now|yesterday|\d+\s*(?:m|min|mins|h|hr|hrs)\s+ago)\b""").containsMatchIn(item.subtitle)
+                                if (isFreshNewsRow) {
+                                    orgHeader.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams((5 * density).toInt(), (5 * density).toInt()).apply {
+                                            marginStart = (6 * density).toInt()
+                                        }
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                                            setColor(Color.parseColor(if (isLight) "#059669" else "#34D399"))
+                                        }
+                                    })
+                                }
                                 textCol.addView(orgHeader)
                                 textCol.addView(TextView(this@MediaHubActivity).apply {
                                     text = stripCardMarkup(item.title)
@@ -23915,6 +23927,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 else -> ""
                             }
                             val lookupSemaphore = java.util.concurrent.Semaphore(6)
+                            val metaEnrichBudget = java.util.concurrent.atomic.AtomicInteger(0)
                             val prefersIndiaStore = isSongListQuery || Locale.getDefault().country.equals("IN", ignoreCase = true) ||
                                 Regex("""\b(hindi|telugu|tamil|malayalam|kannada|marathi|punjabi|bengali|bollywood|tollywood|kollywood|india|indian)\b""")
                                     .containsMatchIn("$qMetaLower ${ansMetaLower.take(800)}")
@@ -24220,6 +24233,58 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 }
                                             }
 
+                                            val baseMeta = lineMeta.ifBlank { lineArtist }
+                                            // Launch parallel generic metadata enrichment ONLY when no confirmed chips exist yet
+                                            val preGroundedMeta = if (extractOrynInfoChips(listOf(baseMeta, rawPremise, subtitle).joinToString(" ")).isEmpty()) {
+                                                extractGroundedEntityMeta(displayTitle).first
+                                            } else ""
+                                            val needsLiveMetaEnrich = !isSongListQuery &&
+                                                extractOrynInfoChips(listOf(baseMeta, preGroundedMeta, rawPremise, subtitle).joinToString(" ")).isEmpty() &&
+                                                cleanSearchTitle.length >= 2 &&
+                                                metaEnrichBudget.incrementAndGet() <= 4
+                                            val liveMetaDeferred = if (needsLiveMetaEnrich) {
+                                                async {
+                                                    val facetHint = when {
+                                                        isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "rating where to watch"
+                                                        isBookListQuery -> "rating author"
+                                                        isAppListQuery || isPodcastListQuery -> "rating"
+                                                        else -> "rating specs"
+                                                    }
+                                                    val metaQuery = listOf(cleanSearchTitle, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
+                                                    val cacheKey = "oryn_meta:${metaQuery.lowercase(Locale.ROOT)}"
+                                                    val cached = aiApiResponseCache[cacheKey]
+                                                    if (cached != null) return@async if (cached == "NONE") "" else cached
+                                                    val entToks = cleanSearchTitle.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
+                                                    if (entToks.isEmpty()) return@async ""
+                                                    val fetchedMeta = runCatching {
+                                                        val hits = FokkSearchAggregator.fetchDuckDuckGoHtml(
+                                                            query = metaQuery,
+                                                            max = 3,
+                                                            freshOnly = false,
+                                                            connectTimeoutMs = 1500,
+                                                            readTimeoutMs = 1800
+                                                        )
+                                                        val verifiedText = hits.filter { h ->
+                                                            val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
+                                                            entToks.all { hay.contains(it) }
+                                                        }.joinToString(" · ") { "${it.title}. ${it.snippet}" }
+                                                        if (verifiedText.isBlank()) {
+                                                            ""
+                                                        } else {
+                                                            extractOrynInfoChips(verifiedText)
+                                                                .take(4)
+                                                                .joinToString(" · ") { chip ->
+                                                                    if (chip.label in setOf("IMDb", "RT", "MC", "Letterboxd", "MAL")) "${chip.label} ${chip.value}"
+                                                                    else "${chip.label}: ${chip.value}"
+                                                                }
+                                                        }
+                                                    }.getOrDefault("")
+                                                    if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
+                                                    aiApiResponseCache[cacheKey] = fetchedMeta.ifBlank { "NONE" }
+                                                    fetchedMeta
+                                                }
+                                            } else null
+
                                             val bmp = if (artUrl.startsWith("http")) {
                                                 aiInlineBitmapCache.get(artUrl)?.takeIf { !it.isRecycled } ?: runCatching {
                                                     val ic = (java.net.URL(artUrl).openConnection() as java.net.HttpURLConnection).apply {
@@ -24233,11 +24298,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 }.getOrNull()
                                             } else null
 
-                                            val baseMeta = lineMeta.ifBlank { lineArtist }
-                                            val effectiveMeta = if (extractOrynInfoChips(listOf(baseMeta, rawPremise, subtitle).joinToString(" ")).isEmpty()) {
-                                                val (gMeta, _, _) = extractGroundedEntityMeta(displayTitle)
-                                                listOf(baseMeta, gMeta).filter { it.isNotBlank() }.distinct().joinToString(" · ")
-                                            } else baseMeta
+                                            val liveMeta = liveMetaDeferred?.await().orEmpty()
+                                            val effectiveMeta = listOf(baseMeta, preGroundedMeta, liveMeta)
+                                                .filter { it.isNotBlank() }
+                                                .distinct()
+                                                .joinToString(" · ")
                                             if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank()) {
                                                 MediaRowItem(displayTitle, subtitle, bmp, previewUrl, openUrl, extractedYearTag, rawPremise, effectiveMeta)
                                             } else null
@@ -25393,10 +25458,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     val hasDefiniteFollowUpRef = history.isNotEmpty() &&
                         Regex("""\bthe\s+(?:first|second|third|fourth|fifth|next|last|new|upcoming|previous|original|main|final)?\s*(?:chapter|part|sequel|prequel|installment|movie|film|series|show|season|episode|song|track|album|book|novel|game|fight|match|event|bout|release|version|model|update|one)\b""").containsMatchIn(qLower) &&
                         qWords.drop(1).none { w -> w.firstOrNull()?.isUpperCase() == true && w.length >= 2 }
+                    // Ultra-short single-aspect follow-ups ("cast?", "price?", "release date?", "ratings?", "where to watch?", "stats?", "specs?")
+                    val isUltraShortAspectFollowUp = history.isNotEmpty() &&
+                        qWords.size <= 3 &&
+                        Regex("""^(?:cast|plot|story|ending|director|rating|ratings|review|reviews|score|scores|price|cost|spec|specs|release|date|release\s+date|where\s+to\s+watch|streaming|ott|trailer|stats?|record|standings?|rank|ranking|squad|lineup|winner|result|summary|calories|ingredients|timing|hours|location|address)\??$""").matches(qLower.trim())
                     // A query with 2+ real substantive words (e.g. "Puspa 2 trailer video", "Allu arjun top 5 songs",
                     // "Best ram charan songs", "Top crime movies in Hollywood") is a brand-new self-contained topic!
                     val looksIncomplete = history.isNotEmpty() && substantiveWords.size <= 1
-                    val isAnaphoric = hasExplicitPronounOrCorrection || hasLooseDeictic || hasDefiniteFollowUpRef || looksIncomplete
+                    val isAnaphoric = hasExplicitPronounOrCorrection || hasLooseDeictic || hasDefiniteFollowUpRef || isUltraShortAspectFollowUp || looksIncomplete
 
                     if (!isAnaphoric) {
                         // Only anchor a non-anaphoric query to the active page when it shares 2+ specific
@@ -27951,6 +28020,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         var activeCalloutGroupCard: LinearLayout? = null
+        val seenBulletKeys = mutableSetOf<String>()
 
         fun addToTarget(v: View, isCalloutGroup: Boolean = false) {
             if (!isCalloutGroup) activeCalloutGroupCard = null
@@ -28439,7 +28509,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             hRow.addView(TextView(this@MediaHubActivity).apply {
                                 text = cleanH
                                 textSize = 12f
-                                setTypeface(null, Typeface.BOLD)
+                                typeface = orynTypeface(semibold = true)
+                                letterSpacing = -0.004f
                                 setTextColor(titleCol)
                                 setSingleLine(true)
                                 maxLines = 1
@@ -28457,6 +28528,26 @@ open class MediaHubActivity : AppCompatActivity() {
                             setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
                         }
                         tbl.addView(headerUnderline)
+                        // Detect numeric columns so comparison tables automatically render subtle proportional data bars
+                        fun parseLeadingMetric(raw: String): Double? {
+                            val stripped = raw.replace(Regex("""\[[^\]]*]|\*\*|==|__|,|[$£€₹]"""), "").trim()
+                            if (stripped.length > 22) return null
+                            // Skip bare 4-digit calendar years and ISO/hyphenated dates so Year columns never get bars
+                            if (Regex("""^(?:19|20|21)\d{2}$""").matches(stripped)) return null
+                            if (Regex("""^\d{4}[-/]\d{1,2}""").containsMatchIn(stripped)) return null
+                            val m = Regex("""^~?(\d+(?:\.\d+)?)""").find(stripped) ?: return null
+                            return m.groupValues[1].toDoubleOrNull()?.takeIf { it > 0.0 }
+                        }
+                        val colMaxMetrics = DoubleArray(headers.size) { 0.0 }
+                        if (rows.size >= 2) {
+                            for (cIdx in 1 until headers.size) {
+                                val vals = rows.mapNotNull { r -> parseLeadingMetric(r.getOrElse(cIdx) { "" }) }
+                                if (vals.size >= 2 && vals.max() > vals.min()) {
+                                    colMaxMetrics[cIdx] = vals.max()
+                                }
+                            }
+                        }
+                        val barTrackCol = Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B")
                         rows.forEach { rCells ->
                             val tr = android.widget.TableRow(this@MediaHubActivity)
                             for (cIdx in headers.indices) {
@@ -28464,7 +28555,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val plainCellLen = cellRaw.replace(Regex("""\[[^\]]*]|\*\*|==|__"""), "").trim().length
                                 val keepSingleLine = if (isTwoCol) plainCellLen <= 18 else plainCellLen <= 34
                                 val startPad = if (cIdx == 0) 2 else hPadPx
-                                tr.addView(makeStyledTv(renderSpanned(cellRaw), 13.2f, isBold = (cIdx == 0)).apply {
+                                val metricMax = colMaxMetrics.getOrElse(cIdx) { 0.0 }
+                                val cellMetric = if (metricMax > 0.0) parseLeadingMetric(cellRaw) else null
+                                val tvCell = makeStyledTv(renderSpanned(cellRaw), 13.2f, isSemiBold = (cIdx == 0), isMono = (cellMetric != null)).apply {
                                     if (keepSingleLine) {
                                         setSingleLine(true)
                                         maxLines = 1
@@ -28477,8 +28570,45 @@ open class MediaHubActivity : AppCompatActivity() {
                                             (240 * density).toInt()
                                         }
                                     }
-                                    setPadding(startPad, (9 * density).toInt(), hPadPx, (9 * density).toInt())
-                                })
+                                    setPadding(startPad, (9 * density).toInt(), hPadPx, if (cellMetric != null) (4 * density).toInt() else (9 * density).toInt())
+                                }
+                                if (cellMetric != null && metricMax > 0.0) {
+                                    val cellWrap = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                    }
+                                    cellWrap.addView(tvCell)
+                                    val frac = (cellMetric / metricMax).toFloat().coerceIn(0.08f, 1f)
+                                    val barTrack = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 99f
+                                            setColor(barTrackCol)
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams(
+                                            (56 * density).toInt(),
+                                            (3.5f * density).toInt().coerceAtLeast(3)
+                                        ).apply {
+                                            marginStart = startPad
+                                            bottomMargin = (8 * density).toInt()
+                                        }
+                                    }
+                                    barTrack.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, frac)
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 99f
+                                            setColor(accentCol)
+                                        }
+                                    })
+                                    if (frac < 0.99f) {
+                                        barTrack.addView(View(this@MediaHubActivity).apply {
+                                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - frac)
+                                        })
+                                    }
+                                    cellWrap.addView(barTrack)
+                                    tr.addView(cellWrap)
+                                } else {
+                                    tr.addView(tvCell)
+                                }
                             }
                             tbl.addView(tr)
                             val divider = View(this@MediaHubActivity).apply {
@@ -29471,6 +29601,17 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 val numPrefix = bulletMatch.groupValues[2]
                 val contentRaw = bulletMatch.groupValues[3].trim()
+                // Duplicate-bullet guard: prevent repeated credits/facts entries (e.g. "Director — X" appearing twice)
+                val bulletDedupeKey = contentRaw
+                    .replace(Regex("""\[\d+(?:\s*,\s*\d+)*]"""), "")
+                    .replace(Regex("""[*_`"]"""), "")
+                    .lowercase(Locale.ROOT)
+                    .replace(Regex("""[^a-z0-9]+"""), " ")
+                    .trim()
+                if (bulletDedupeKey.length >= 10 && !seenBulletKeys.add(bulletDedupeKey)) {
+                    idx++
+                    continue
+                }
                 // Detect special single-line callout bullets like "- **Rumour:** ..." or "- **Fact check:** ..."
                 val specialBulletMatch = Regex("""^\*{0,2}(Pros|Cons|The Catch|Catch|Bottom [Ll]ine|Verdict|Rumou?r|Claim|Fact [Cc]heck|Confidence|Confirmed|Verified|Refuted|Debunked|Missing Context|Unverified|Strengths|Trade-offs|Case For|Case Against|Pro Tip|Scene Note|Behind the Track|Watch Out|Caveat)\*{0,2}\s*:\s*(.+)$""").find(contentRaw)
                 if (specialBulletMatch != null) {

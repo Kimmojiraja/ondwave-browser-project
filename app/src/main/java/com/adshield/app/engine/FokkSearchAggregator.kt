@@ -680,6 +680,153 @@ object FokkSearchAggregator {
                     conn.disconnect()
                 }
             }
+
+            // Free live ESPN /standings and /leaders JSON feeds (0 API keys — unlimited free tabular stats)
+            val wantsStandings = Regex("""\b(standings?|points?\s+table|league\s+table|table|rankings?)\b""").containsMatchIn(qLower)
+            val wantsLeaders = Regex("""\b(top\s+scorers?|scorers?|leaders?|golden\s+boot|most\s+(?:goals?|assists?|points?|rebounds?|yards?|touchdowns?|home\s+runs?)|stat\s+leaders?)\b""").containsMatchIn(qLower)
+            if (wantsStandings || wantsLeaders) {
+                val matchedLeagues = espnLeagueCatalog.filter { (_, sportPath, pattern) ->
+                    pattern.containsMatchIn(qLower) && !sportPath.startsWith("mma/") && !sportPath.startsWith("racing/")
+                }.ifEmpty {
+                    if (isGenericFootball) espnLeagueCatalog.filter { it.first == "Premier League" } else emptyList()
+                }.take(2)
+                for ((leagueName, sportPath, _) in matchedLeagues) {
+                    val webBase = if (sportPath.startsWith("soccer/")) "soccer" else sportPath.substringAfter("/")
+                    if (wantsStandings) {
+                        runCatching {
+                            val stUrl = "https://site.api.espn.com/apis/v2/sports/$sportPath/standings"
+                            val stConn = (URL(stUrl).openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 2500
+                                readTimeout = 2800
+                                setRequestProperty("User-Agent", USER_AGENT)
+                            }
+                            if (stConn.responseCode == 200) {
+                                val root = JSONObject(stConn.inputStream.bufferedReader().use { it.readText() })
+                                val groups = mutableListOf<Pair<String, org.json.JSONArray>>()
+                                root.optJSONObject("standings")?.optJSONArray("entries")?.let {
+                                    groups.add(leagueName to it)
+                                }
+                                root.optJSONArray("children")?.let { kids ->
+                                    for (k in 0 until minOf(kids.length(), 2)) {
+                                        val kid = kids.optJSONObject(k) ?: continue
+                                        val gName = kid.optString("name", leagueName).ifBlank { leagueName }
+                                        kid.optJSONObject("standings")?.optJSONArray("entries")?.let {
+                                            groups.add(gName to it)
+                                        }
+                                    }
+                                }
+                                val tableBlocks = mutableListOf<String>()
+                                val isSoccer = sportPath.startsWith("soccer/")
+                                for ((gName, entries) in groups) {
+                                    val rowLines = mutableListOf<String>()
+                                    val maxRows = minOf(entries.length(), if (groups.size > 1) 8 else 12)
+                                    for (i in 0 until maxRows) {
+                                        val entry = entries.optJSONObject(i) ?: continue
+                                        val team = entry.optJSONObject("team")?.optString("shortDisplayName", "").orEmpty()
+                                            .ifBlank { entry.optJSONObject("team")?.optString("displayName", "").orEmpty() }
+                                        if (team.isBlank()) continue
+                                        val statMap = mutableMapOf<String, String>()
+                                        entry.optJSONArray("stats")?.let { stats ->
+                                            for (sIdx in 0 until stats.length()) {
+                                                val st = stats.optJSONObject(sIdx) ?: continue
+                                                val key = st.optString("name", "").lowercase(Locale.ROOT)
+                                                val dv = st.optString("displayValue", "").trim()
+                                                if (key.isNotBlank() && dv.isNotBlank()) statMap[key] = dv
+                                            }
+                                        }
+                                        val rank = statMap["rank"] ?: "${i + 1}"
+                                        if (isSoccer) {
+                                            val gp = statMap["gamesplayed"] ?: "-"
+                                            val w = statMap["wins"] ?: "-"
+                                            val d = statMap["ties"] ?: "-"
+                                            val l = statMap["losses"] ?: "-"
+                                            val gd = statMap["pointdifferential"] ?: "-"
+                                            val pts = statMap["points"] ?: "-"
+                                            rowLines.add("$rank | $team | $gp | $w | $d | $l | $gd | $pts")
+                                        } else {
+                                            val w = statMap["wins"] ?: "-"
+                                            val l = statMap["losses"] ?: "-"
+                                            val pct = statMap["winpercent"] ?: statMap["points"] ?: "-"
+                                            val gb = statMap["gamesbehind"] ?: statMap["pointdifferential"] ?: "-"
+                                            rowLines.add("$rank | $team | $w | $l | $pct | $gb")
+                                        }
+                                    }
+                                    if (rowLines.isNotEmpty()) {
+                                        val hdr = if (isSoccer) "Rank | Team | GP | W | D | L | GD | PTS" else "Rank | Team | W | L | PCT/PTS | GB/DIFF"
+                                        tableBlocks.add("[TABLE] $gName ($hdr) ; ${rowLines.joinToString(" ; ")}")
+                                    }
+                                }
+                                if (tableBlocks.isNotEmpty()) {
+                                    val webUrl = if (sportPath.startsWith("soccer/")) "https://www.espn.com/soccer/standings/_/league/${sportPath.substringAfter("/")}" else "https://www.espn.com/$webBase/standings"
+                                    out.add(
+                                        CorroboratedSource(
+                                            title = "ESPN Live $leagueName Standings",
+                                            url = webUrl,
+                                            domain = "espn.com",
+                                            snippet = tableBlocks.joinToString(" | ").take(2400),
+                                            sourceType = "FACT_DB",
+                                            timestamp = "Today"
+                                        )
+                                    )
+                                }
+                            }
+                            stConn.disconnect()
+                        }
+                    }
+                    if (wantsLeaders) {
+                        runCatching {
+                            val ldUrl = "https://site.api.espn.com/apis/site/v2/sports/$sportPath/leaders"
+                            val ldConn = (URL(ldUrl).openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 2500
+                                readTimeout = 2800
+                                setRequestProperty("User-Agent", USER_AGENT)
+                            }
+                            if (ldConn.responseCode == 200) {
+                                val root = JSONObject(ldConn.inputStream.bufferedReader().use { it.readText() })
+                                val categories = root.optJSONArray("leaders")
+                                val tableBlocks = mutableListOf<String>()
+                                if (categories != null) {
+                                    val maxCats = minOf(categories.length(), 3)
+                                    for (cIdx in 0 until maxCats) {
+                                        val cat = categories.optJSONObject(cIdx) ?: continue
+                                        val catName = cat.optString("displayName", cat.optString("name", "Leaders")).trim()
+                                        val items = cat.optJSONArray("leaders") ?: continue
+                                        val rowLines = mutableListOf<String>()
+                                        for (i in 0 until minOf(items.length(), 10)) {
+                                            val item = items.optJSONObject(i) ?: continue
+                                            val athlete = item.optJSONObject("athlete")?.optString("displayName", "").orEmpty()
+                                            if (athlete.isBlank()) continue
+                                            val team = item.optJSONObject("team")?.optString("shortDisplayName", "").orEmpty()
+                                                .ifBlank { item.optJSONObject("team")?.optString("name", "").orEmpty() }
+                                            val valStr = item.optString("displayValue", "").trim()
+                                            if (valStr.isNotBlank()) {
+                                                rowLines.add("${i + 1} | $athlete | ${team.ifBlank { "-" }} | $valStr")
+                                            }
+                                        }
+                                        if (rowLines.isNotEmpty()) {
+                                            tableBlocks.add("[TABLE] $catName (Rank | Player | Team | $catName) ; ${rowLines.joinToString(" ; ")}")
+                                        }
+                                    }
+                                }
+                                if (tableBlocks.isNotEmpty()) {
+                                    val webUrl = if (sportPath.startsWith("soccer/")) "https://www.espn.com/soccer/stats/_/league/${sportPath.substringAfter("/")}" else "https://www.espn.com/$webBase/stats"
+                                    out.add(
+                                        CorroboratedSource(
+                                            title = "ESPN Live $leagueName Stats Leaders",
+                                            url = webUrl,
+                                            domain = "espn.com",
+                                            snippet = tableBlocks.joinToString(" | ").take(2400),
+                                            sourceType = "FACT_DB",
+                                            timestamp = "Today"
+                                        )
+                                    )
+                                }
+                            }
+                            ldConn.disconnect()
+                        }
+                    }
+                }
+            }
         }
         return out
     }
@@ -1647,14 +1794,15 @@ object FokkSearchAggregator {
                     coreKeywords.count { kw -> hay.contains(kw) } >= minCore
                 }
             }
-            val freshMatchCount = if (isNewsIntent || isLiveTodayIntent || isComparisonQuery) {
+            val freshMatchCount = if (isNewsIntent || isLiveTodayIntent) {
                 candidates.count { (src, _, _) -> src.sourceType == "FACT_DB" || isFreshEnoughForUpdate(src) }
             } else 0
-            val needsFreshEscalation = !isHistoricalQuery && (isNewsIntent || isLiveTodayIntent || isComparisonQuery) && freshMatchCount < 3
+            // Keep all API-key search providers strictly as fallback options to preserve daily/monthly quotas.
+            val needsFreshEscalation = !isHistoricalQuery && (isNewsIntent || isLiveTodayIntent) && freshMatchCount < 2
             val strongFreeCount = countStrongCandidates()
             val minNeeded = minOf(maxResults, 4)
             if (strongFreeCount < minNeeded || needsFreshEscalation) {
-                // AI-native Tavily search (previously unused!): brings clean, date-aware snippets for live, news, and comparison queries
+                // Fallback 1: Tavily Search (only when free Stage 1 sources fall short or lack fresh items)
                 if (BuildConfig.FOKK_AI_TAVILY_KEY.isNotBlank() && isProviderReady("tavily")) {
                     val tavilyQuery = if (comparisonEntities.size >= 2 && !isHistoricalQuery && !Regex("""\b20\d{2}\b""").containsMatchIn(primaryQuery)) {
                         "$primaryQuery $currentYearNow"
@@ -1811,20 +1959,25 @@ object FokkSearchAggregator {
             if (indicesToEnrich.isEmpty()) {
                 topRanked
             } else {
-                val tinyFetchRemaining = java.util.concurrent.atomic.AtomicInteger(1)
+                // Fallback TinyFish Fetch: max 1/query normally; allow up to 2 ONLY on tabular/stats-heavy queries when free static HTML had no [TABLE]
+                val isTabularOrStatsQuery = Regex("""\b(standings?|points?\s+table|league\s+table|top\s+scorers?|leaders?|stats?|statistics|box\s*score|scoreboard|compare|comparison|vs\.?|versus|specs?|specifications?|table|rankings?|ratings?)\b""")
+                    .containsMatchIn(qLower)
+                val tinyFetchRemaining = java.util.concurrent.atomic.AtomicInteger(if (isTabularOrStatsQuery) 2 else 1)
                 val enrichedMap = indicesToEnrich.map { idx ->
                     idx to async {
                         val localExcerpt = fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent, coreKeywords)
-                        if (localExcerpt.isNotBlank()) {
+                        val missingNeededTable = isTabularOrStatsQuery && !localExcerpt.contains("[TABLE]")
+                        if (localExcerpt.isNotBlank() && !missingNeededTable) {
                             localExcerpt
                         } else if (BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() &&
                             isProviderReady("tinyfish_fetch") &&
                             tinyFetchRemaining.getAndDecrement() > 0
                         ) {
-                            // Fallback to TinyFetch (max 1/query) only when in-browser Readability4J/HTTP extraction fails
-                            fetchTinyFishContent(topRanked[idx].url, coreKeywords)
+                            // Fallback to TinyFetch only when free Readability4J/HTTP extraction fails or a stats query lacks static [TABLE] data
+                            val tiny = fetchTinyFishContent(topRanked[idx].url, coreKeywords)
+                            tiny.ifBlank { localExcerpt }
                         } else {
-                            ""
+                            localExcerpt
                         }
                     }
                 }.associate { (idx, def) ->
@@ -2630,7 +2783,7 @@ object FokkSearchAggregator {
         if (!hasSportsScope) return false
 
         val asksScoreOrFixture = Regex(
-            """\b(score|scores|scoreboard|match|matches|fixture|fixtures|schedule|scheduled|result|results|live|tonight|today|yesterday|playing|standings|points table|who won|did .* win|highlights|kickoff|kick-off)\b|\b(next|last|upcoming|recent)\b.{0,30}\b(game|games|match|matches|fixture|fixtures)\b"""
+            """\b(score|scores|scoreboard|match|matches|fixture|fixtures|schedule|scheduled|result|results|live|tonight|today|yesterday|playing|standings?|points?\s+table|league\s+table|top\s+scorers?|scorers?|leaders?|golden\s+boot|rankings?|most\s+(?:goals?|assists?|points?|rebounds?|runs?|wickets?|wins?)|who won|did .* win|highlights|kickoff|kick-off)\b|\b(next|last|upcoming|recent)\b.{0,30}\b(game|games|match|matches|fixture|fixtures)\b"""
         ).containsMatchIn(q)
         val asksBusinessOrHistorical = Regex(
             """\b(wage|wages|salary|salaries|weekly wage|weekly salary|contract|contracts|pay|paid|highest[- ]paid|earning|earnings|net worth|transfer fee|market value|release clause|agent|extension|deal worth|per week|a week|per year|all[- ]time|history|historical|trophy|trophies|more titles|career stats)\b"""

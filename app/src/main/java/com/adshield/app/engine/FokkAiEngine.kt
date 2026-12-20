@@ -1148,15 +1148,40 @@ object FokkAiEngine {
      * decimals, or multi-digit figures) while ignoring list numbering and bare small prose counts.
      */
     private fun numericEvidenceTokens(text: String, includeBareNumbers: Boolean = false): Set<String> {
-        val cleaned = text.lines().joinToString("\n") { stripLeadingListOrHeading(it) }
+        val rawNoCitations = text.lines().joinToString("\n") { stripLeadingListOrHeading(it) }
             .replace(Regex("""\[\d+]"""), " ")
+        val out = mutableSetOf<String>()
+
+        // Capture structured ratings (8.4/10, 4.5/5, 88/100) before splitting hyphens
+        Regex("""(?<![\p{L}\p{N}])(\d{1,3}(?:\.\d+)?)\s*/\s*(5|10|100)(?![\p{L}\p{N}])""").findAll(rawNoCitations).forEach { m ->
+            val num = m.groupValues[1].toDoubleOrNull()
+            val den = m.groupValues[2].toIntOrNull()
+            if (num != null && den != null && num in 0.0..den.toDouble()) {
+                val ratingNum = m.groupValues[1].replace(Regex("""\.0+$"""), "")
+                out.add("rating:$ratingNum/$den")
+            }
+        }
+        // Capture cricket overs (18.4 ov, 18.4 overs, 20 ov)
+        Regex("""(?<![\p{L}\p{N}])(\d{1,3}(?:\.[0-5])?)\s*(?:ov(?:ers?|s)?\.?)\b""", RegexOption.IGNORE_CASE).findAll(rawNoCitations).forEach { m ->
+            val overNum = m.groupValues[1].replace(Regex("""\.0+$"""), "")
+            out.add("ov:$overNum")
+        }
+        // Capture cricket innings/wicket scores (245/6, 363/10) while skipping calendar dates like 12/10/2026 or decimals
+        Regex("""(?<![\p{L}\p{N}.])(\d{2,3})\s*/\s*(10|[0-9])(?![\p{L}\p{N}/])""").findAll(rawNoCitations).forEach { m ->
+            val runs = m.groupValues[1].toIntOrNull() ?: return@forEach
+            val wkts = m.groupValues[2].toIntOrNull() ?: return@forEach
+            if (runs in 10..999 && wkts in 0..10 && !(runs in 1900..2100)) {
+                out.add("wkt:$runs/$wkts")
+            }
+        }
+
+        val cleaned = rawNoCitations
             // Expand hyphenated ranges/seasons like 2025-26 or 0.3–0.5 into individual numbers too
             .replace(Regex("""(\d)[–—-](\d)"""), "$1 $2")
         val measuredRegex = Regex(
             """(?<![\p{L}\p{N}])(?:(?:₹|\$|€|£|(?:inr|rs\.?|usd|eur|gbp)\s*)\d+(?:,\d{2,3})*(?:\.\d+)?|\d+(?:,\d{2,3})*(?:\.\d+)?\s*(?:%|°\s?[cf]|(?:milli|kilo)?lit(?:er|re)s?|ml|l\b|cups?|oz|kg|g\b|mg|km|mi|mp(?:s)?|seats?|titles?|points?|billion|million|thousand|crore|lakh))""",
             RegexOption.IGNORE_CASE
         )
-        val out = mutableSetOf<String>()
         measuredRegex.findAll(cleaned).forEach { match ->
             val norm = normalizeNumericToken(match.value)
             if (norm.any(Char::isDigit)) {
@@ -1167,6 +1192,20 @@ object FokkAiEngine {
             Regex("""(?<![\p{L}\p{N}])\d+(?:,\d{2,3})*(?:\.\d+)?(?![\p{L}\p{N}])""").findAll(cleaned).forEach { m ->
                 val bare = m.value.replace(",", "")
                 if (bare.isNotBlank()) out.add(bare)
+            }
+        }
+        return out
+    }
+
+    private fun extractMatchScoreTokens(text: String): Set<String> {
+        val out = mutableSetOf<String>()
+        val noCitations = text.replace(Regex("""\[\d+]"""), " ")
+        Regex("""(?<![\p{L}\p{N}.])(\d{1,3})\s*[-–—]\s*(\d{1,3})(?![\p{L}\p{N}.])(?!\s*(?:mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|secs?|seconds?|%|m\b|cm\b|km\b|kg\b|g\b|ml\b|l\b|ov(?:ers?)?\b|pts?\b|points?\b|goals?\b))""", RegexOption.IGNORE_CASE).findAll(noCitations).forEach { m ->
+            val a = m.groupValues[1].toIntOrNull() ?: return@forEach
+            val b = m.groupValues[2].toIntOrNull() ?: return@forEach
+            if (a in 0..199 && b in 0..199 && !(a in 1900..2100)) {
+                out.add("score:$a-$b")
+                out.add("score:$b-$a") // allow reversed team order ("2-0" vs "0-2") when grounded
             }
         }
         return out
@@ -1210,6 +1249,9 @@ object FokkAiEngine {
             }
         }
         val allMeasuredNumbers = numericEvidenceTokens(allEvidence, includeBareNumbers = false)
+        val isSportsScoreContext = FokkSearchAggregator.isSportsIntentQuery(q)
+        val allScoreTokens = if (isSportsScoreContext) extractMatchScoreTokens(allEvidence) else emptySet()
+        val matchLineCueRx = Regex("""\b(?:vs\.?|versus|beat|defeat(?:ed)?|drew|won|lost|score[ds]?|final|ft|ht|result|match|game)\b""", RegexOption.IGNORE_CASE)
         val highRiskLine = Regex("""\b(?:roughly|approximately|equivalent|conversion|converted|estimate|estimated|calculated|would lift|approx\.?)\b""", RegexOption.IGNORE_CASE)
         val quotePattern = Regex("""[\"“]([^\"”\n]{24,220})[\"”]""")
         val parenConversionRx = Regex("""\s*\(([^()\n]{2,64})\)""")
@@ -1275,8 +1317,15 @@ object FokkAiEngine {
             val hasUnsupportedPrice = unsupportedMeasured.any { tok ->
                 tok.startsWith("inr:") || tok.startsWith("usd:") || tok.startsWith("eur:") || tok.startsWith("gbp:")
             }
+            val hasUnsupportedOversOrWkt = isSportsScoreContext && sources.isNotEmpty() && unsupportedMeasured.any { tok ->
+                tok.startsWith("ov:") || tok.startsWith("wkt:")
+            }
+            val hasUnsupportedMatchScore = isSportsScoreContext && sources.isNotEmpty() && matchLineCueRx.containsMatchIn(workingLine) &&
+                extractMatchScoreTokens(workingLine).any { tok -> tok !in allScoreTokens }
             val shouldDrop = hasUnverifiedQuote ||
                 hasUnsupportedPrice ||
+                hasUnsupportedOversOrWkt ||
+                hasUnsupportedMatchScore ||
                 (unsupportedMeasured.isNotEmpty() && (highRiskLine.containsMatchIn(workingLine) || unsupportedMeasured.size >= 2))
 
             if (shouldDrop) {

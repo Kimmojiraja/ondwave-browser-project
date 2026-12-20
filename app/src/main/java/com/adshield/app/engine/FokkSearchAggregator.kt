@@ -997,7 +997,10 @@ object FokkSearchAggregator {
      * "iphone ki latest price india mein kya hai" without pretending to translate Hindi prose.
      */
     internal fun normalizeHinglishSearchQuery(rawQuery: String): String {
-        val raw = rawQuery.trim().replace(Regex("""\s+"""), " ")
+        val raw = rawQuery.trim()
+            .replace(Regex("""\s+"""), " ")
+            // Generic stretched-letter normalization (e.g. "sooo" -> "so", "goood" -> "good")
+            .replace(Regex("""([A-Za-z])\1{2,}"""), "$1")
         if (raw.isBlank()) return ""
         val lower = raw.lowercase(Locale.ROOT)
         val hasHinglishCommerceCue = Regex("""\b(?:ki|ka|ke|mein|mai|me|kya|hai|kitne|daam|kimat|keemat|latest|price)\b""")
@@ -2842,9 +2845,18 @@ object FokkSearchAggregator {
                                 timestamp = pubDate.trim()
                             )
                         )
-                        if (results.size >= max) break
                     }
                 }
+                // Sort newest-first and prefer articles from the last 3 days so breaking-news roundups stay fresh
+                val dateFmt = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US)
+                val nowMs = System.currentTimeMillis()
+                val sortedWithAge = results.map { src ->
+                    val tsMs = runCatching { dateFmt.parse(src.timestamp)?.time ?: 0L }.getOrDefault(0L)
+                    src to tsMs
+                }.sortedByDescending { it.second }
+                val freshOnly = sortedWithAge.filter { (_, tsMs) -> tsMs > 0L && (nowMs - tsMs) <= 3L * 86_400_000L }
+                results.clear()
+                results.addAll((if (freshOnly.size >= 3) freshOnly else sortedWithAge).take(max).map { it.first })
             }
         } catch (_: Exception) {
         } finally {
@@ -3456,7 +3468,9 @@ object FokkSearchAggregator {
             "when", "why", "how", "yes", "now", "ook", "okay", "leave", "first", "however",
             "while", "although", "many", "most", "some", "critics", "analysts", "source",
             "sources", "french", "english", "british", "american", "indian", "spanish", "german",
-            "bottom", "line", "story", "parts", "overview", "youtube", "wikipedia", "imdb"
+            "bottom", "line", "story", "parts", "overview", "youtube", "wikipedia", "imdb",
+            "january", "february", "march", "april", "may", "june",
+            "july", "august", "september", "october", "november", "december"
         )
         // These are concepts, not image subjects. Searching PageImages for them is the main
         // reason an answer about hydration can acquire a random metro/train photo or a generic

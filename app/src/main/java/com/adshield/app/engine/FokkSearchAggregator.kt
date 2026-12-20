@@ -3468,7 +3468,9 @@ object FokkSearchAggregator {
             "when", "why", "how", "yes", "now", "ook", "okay", "leave", "first", "however",
             "while", "although", "many", "most", "some", "critics", "analysts", "source",
             "sources", "french", "english", "british", "american", "indian", "spanish", "german",
-            "bottom", "line", "story", "parts", "overview", "youtube", "wikipedia", "imdb"
+            "bottom", "line", "story", "parts", "overview", "youtube", "wikipedia", "imdb",
+            "january", "february", "march", "april", "may", "june",
+            "july", "august", "september", "october", "november", "december"
         )
         // These are concepts, not image subjects. Searching PageImages for them is the main
         // reason an answer about hydration can acquire a random metro/train photo or a generic

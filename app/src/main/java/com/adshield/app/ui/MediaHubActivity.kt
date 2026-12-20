@@ -20956,7 +20956,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                             "indian", "telugu", "hindi", "tamil", "malayalam", "kannada", "spanish",
                                             "german", "international", "bottom", "line", "story", "parts", "youtube",
                                             "wikipedia", "imdb", "britannica", "romantic", "duet", "full", "video", "song",
-                                            "lead", "cast", "producer", "director", "composer", "singer", "takeaway", "takeaways"
+                                            "lead", "cast", "producer", "director", "composer", "singer", "takeaway", "takeaways",
+                                            "january", "february", "march", "april", "may", "june",
+                                            "july", "august", "september", "october", "november", "december"
                                         )
                                         val verifiedNames = verifiedFactSources.map { src ->
                                             src.title.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "")
@@ -25386,10 +25388,15 @@ open class MediaHubActivity : AppCompatActivity() {
                             Regex("""\b(they|their|them|his|her|he|she|its|similar|such)\b""").containsMatchIn(qLower)
                     val hasLooseDeictic = Regex("""\b(other|others|these|those|this|that|it|same|one)\b""").containsMatchIn(qLower) &&
                             qWords.size <= 7
+                    // Definite-article follow-ups with no named entity (e.g. "When the second chapter is going to be released",
+                    // "Who directed the sequel", "What is the release date of the next part") refer to the previous turn!
+                    val hasDefiniteFollowUpRef = history.isNotEmpty() &&
+                        Regex("""\bthe\s+(?:first|second|third|fourth|fifth|next|last|new|upcoming|previous|original|main|final)?\s*(?:chapter|part|sequel|prequel|installment|movie|film|series|show|season|episode|song|track|album|book|novel|game|fight|match|event|bout|release|version|model|update|one)\b""").containsMatchIn(qLower) &&
+                        qWords.drop(1).none { w -> w.firstOrNull()?.isUpperCase() == true && w.length >= 2 }
                     // A query with 2+ real substantive words (e.g. "Puspa 2 trailer video", "Allu arjun top 5 songs",
                     // "Best ram charan songs", "Top crime movies in Hollywood") is a brand-new self-contained topic!
                     val looksIncomplete = history.isNotEmpty() && substantiveWords.size <= 1
-                    val isAnaphoric = hasExplicitPronounOrCorrection || hasLooseDeictic || looksIncomplete
+                    val isAnaphoric = hasExplicitPronounOrCorrection || hasLooseDeictic || hasDefiniteFollowUpRef || looksIncomplete
 
                     if (!isAnaphoric) {
                         // Only anchor a non-anaphoric query to the active page when it shares 2+ specific

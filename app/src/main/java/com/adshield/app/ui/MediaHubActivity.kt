@@ -2638,13 +2638,15 @@ open class MediaHubActivity : AppCompatActivity() {
             val safeTabData = if (tabData.length < 2000) org.json.JSONObject.quote(tabData) else "\"\""
             val wv = tab.webView ?: return@forEach
             val curUrl = wv.url.orEmpty()
+            val effectiveDarkForPage = if (isThirdPartyMediaService(curUrl)) !isLight else tabDark
             if (isHomePageUrl(curUrl) || curUrl.contains("fokk_start.html")) {
                 wv.evaluateJavascript(
                     "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTabTheme, $safeTabData, $tabLight);",
                     null
                 )
             } else if (curUrl.startsWith("http", ignoreCase = true) && !isAuthOrChallengeUrl(curUrl) && !isBenchmarkUrl(curUrl)) {
-                injectDarkModeScript(wv, tabDark, allowYtReload = true)
+                syncDocumentStartScripts(wv, curUrl)
+                injectDarkModeScript(wv, effectiveDarkForPage, allowYtReload = true)
             }
         }
     }
@@ -7103,7 +7105,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
     @SuppressLint("SetJavaScriptEnabled", "ClickableViewAccessibility")
     private fun createTab(url: String, isPrivate: Boolean = false, tabId: String = UUID.randomUUID().toString()): BrowserTab {
-        val webView = FocusedPaneWebView(this)
+        val webThemeRes = if (!isAppInLightMode() || (isPrivate && !isThirdPartyMediaService(url))) {
+            R.style.Theme_AdShield_WebDark
+        } else {
+            R.style.Theme_AdShield_WebLight
+        }
+        val webView = FocusedPaneWebView(android.view.ContextThemeWrapper(this, webThemeRes))
         if (AdShieldApp.instance.consumeNeedsWebViewCacheClear()) {
             runCatching { webView.clearCache(true) }
         }
@@ -7252,8 +7259,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     parsedHost?.let { pageHostsByWebView[view] = it }
                     val hostLowStart = parsedHost?.lowercase(Locale.ROOT).orEmpty()
                     if (hostLowStart.contains("youtube.com") || hostLowStart.contains("youtu.be")) {
-                        val wantDarkStart = if (loadingTab?.isPrivate == true) true else !isAppInLightMode()
-                        syncYouTubeThemeCookie(wantDarkStart)
+                        // Use browser theme consistently so shared CookieManager never fights between normal & private tabs
+                        syncYouTubeThemeCookie(!isAppInLightMode())
                     }
                     com.adshield.app.engine.FokkEpochPulse.clearPage(parsedHost)
                     syncDocumentStartScripts(view, pageUrl)
@@ -7575,13 +7582,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     injectWebSpeechPolyfillIfGoogle(view, pageUrl)
                     val fokkoHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
                     val isAuthPage = isAuthOrChallengeUrl(pageUrl)
-                    val wantDark = if (loadedTab?.isPrivate == true) true else !isAppInLightMode()
+                    val isMediaPage = isThirdPartyMediaService(pageUrl)
+                    val wantDark = if (isMediaPage) !isAppInLightMode() else if (loadedTab?.isPrivate == true) true else !isAppInLightMode()
                     isDarkMode = !isAppInLightMode()
                     if (wantDark && !isAuthPage && !isHomePageUrl(pageUrl)) {
                         injectDarkModeScript(view, true, allowYtReload = false)
                     } else if (!wantDark && !isHomePageUrl(pageUrl) && !isAuthPage) {
                         injectDarkModeScript(view, false, allowYtReload = false)
-                        if (!isThirdPartyMediaService(pageUrl)) {
+                        if (!isMediaPage) {
                             injectContrastGuardScript(view)
                         }
                     }
@@ -8753,14 +8761,53 @@ open class MediaHubActivity : AppCompatActivity() {
         val shouldAttach = !isBenchmarkHost(host) && !isAuthOrChallengeUrl(url) && isShieldEnabledFor(url)
         val ghostEnabled = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
         val defuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
-        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled" else "off"
+        val preferDarkWeb = !isAppInLightMode()
+        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb" else "off:$preferDarkWeb"
         if (docStartScriptState[webView] == desiredState) return
         val existing = docStartScriptHandlers.remove(webView)
         existing?.forEach { handler -> runCatching { handler.remove() } }
         docStartScriptState[webView] = desiredState
-        if (!shouldAttach) return
         val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
         try {
+            val schemeStr = if (preferDarkWeb) "dark" else "light"
+            val matchMediaShim = """
+                (function(){
+                    try {
+                        var wantDark = ${if (preferDarkWeb) "true" else "false"};
+                        var root = document.documentElement;
+                        if (root) root.style.colorScheme = '$schemeStr';
+                        var origMM = window.matchMedia;
+                        if (typeof origMM === 'function') {
+                            window.matchMedia = function(q) {
+                                var s = String(q || '').toLowerCase();
+                                if (s.indexOf('prefers-color-scheme') !== -1) {
+                                    var isDarkQ = s.indexOf('dark') !== -1;
+                                    var res = isDarkQ ? wantDark : !wantDark;
+                                    var mql = origMM.call(window, q);
+                                    return Object.assign({}, mql, {
+                                        matches: res,
+                                        media: q,
+                                        onchange: null,
+                                        addListener: function(){},
+                                        removeListener: function(){},
+                                        addEventListener: function(){},
+                                        removeEventListener: function(){},
+                                        dispatchEvent: function(){ return false; }
+                                    });
+                                }
+                                return origMM.call(window, q);
+                            };
+                        }
+                    } catch(_) {}
+                })();
+            """.trimIndent()
+            if (!isBenchmarkHost(host) && !isAuthOrChallengeUrl(url)) {
+                handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, matchMediaShim, setOf("*")))
+            }
+            if (!shouldAttach) {
+                if (handlers.isNotEmpty()) docStartScriptHandlers[webView] = handlers
+                return
+            }
             handlers.add(
                 WebViewCompat.addDocumentStartJavaScript(
                     webView,
@@ -9392,7 +9439,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val isMediaSite = isThirdPartyMediaService(curUrl)
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, enable)
+                // Never algorithmically darken native-theme media sites (prevents half-black/half-white YouTube DOM corruption)
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, enable && !isMediaSite)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
                 WebSettingsCompat.setForceDark(
@@ -9410,7 +9458,7 @@ open class MediaHubActivity : AppCompatActivity() {
             Log.e(TAG, "AMOLED Force Dark setup error", e)
         }
 
-        // For YouTube & native-theme media sites: sync their native color-scheme/dark attribute & PREF cookie without breaking video players.
+        // For YouTube & native-theme media sites: sync cookie + color-scheme + clean reload without corrupting live DOM attributes.
         if (isMediaSite) {
             val hostLow = runCatching { Uri.parse(curUrl).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
             val isYt = hostLow.contains("youtube.com") || hostLow.contains("youtu.be")
@@ -9437,13 +9485,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                 wasDark = (0.299 * parseInt(bm[1],10) + 0.587 * parseInt(bm[2],10) + 0.114 * parseInt(bm[3],10)) < 128;
                             }
                         }
-                        if (targetDark) {
-                            document.documentElement.setAttribute('dark', '');
-                            document.documentElement.setAttribute('darker-dark-theme', '');
-                        } else {
-                            document.documentElement.removeAttribute('dark');
-                            document.documentElement.removeAttribute('darker-dark-theme');
-                        }
                         try {
                             var targetF6 = targetDark ? '400' : '80000';
                             var prefMatch = document.cookie.match(/(?:^|;\s*)PREF=([^;]+)/);
@@ -9457,10 +9498,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             pairs.f6 = targetF6;
                             var nextPref = Object.keys(pairs).map(function(k) { return k + '=' + pairs[k]; }).join('&');
                             document.cookie = 'PREF=' + nextPref + ';domain=.youtube.com;path=/;max-age=31536000;SameSite=Lax';
+                            try { localStorage.setItem('ui_theme', targetDark ? 'dark' : 'light'); } catch(_) {}
                         } catch(e2) {}
                         if (typeof window.__fokkSyncYtTop === 'function') {
                             window.__fokkSyncYtTop();
                         }
+                        // Never mutate dark/darker-dark-theme attrs on a live YouTube DOM (causes half-black/half-white glitch).
+                        // Instead, reload cleanly once when the theme flips so YouTube re-renders 100% consistently.
                         if (${if (allowYtReload) "true" else "false"} && wasDark !== targetDark) {
                             var reloadKey = '__fokk_yt_theme_' + targetScheme;
                             if (sessionStorage.getItem(reloadKey) !== '1') {
@@ -32094,21 +32138,23 @@ open class MediaHubActivity : AppCompatActivity() {
         incognitoBlurOverlay?.let { return it }
         val decor = window.decorView as? android.widget.FrameLayout ?: return null
         val isApi31Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        // Pure frosted-glass blur overlay: zero logos, zero ghost icons, zero text
+        // Pure frosted-glass blur overlay: zero logos, zero ghost icons, zero text.
+        // High frost opacity guarantees private content stays unreadable even if an OEM
+        // Recents snapshot fires before RenderEffect finishes compositing its frame.
         val overlay = View(this).apply {
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 if (isApi31Plus) {
                     intArrayOf(
-                        Color.parseColor("#5C0F141F"),
-                        Color.parseColor("#441C2333"),
-                        Color.parseColor("#6B0A0E16")
+                        Color.parseColor("#D10E131F"),
+                        Color.parseColor("#C41B2436"),
+                        Color.parseColor("#DB090D15")
                     )
                 } else {
                     intArrayOf(
-                        Color.parseColor("#EB0D111A"),
-                        Color.parseColor("#F2141A28"),
-                        Color.parseColor("#ED090D14")
+                        Color.parseColor("#F50D111A"),
+                        Color.parseColor("#FA141A28"),
+                        Color.parseColor("#F7090D14")
                     )
                 }
             )
@@ -32133,7 +32179,7 @@ open class MediaHubActivity : AppCompatActivity() {
             runCatching {
                 binding.root.setRenderEffect(
                     android.graphics.RenderEffect.createBlurEffect(
-                        56f, 56f, android.graphics.Shader.TileMode.CLAMP
+                        80f, 80f, android.graphics.Shader.TileMode.CLAMP
                     )
                 )
             }

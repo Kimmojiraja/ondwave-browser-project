@@ -4690,20 +4690,20 @@ open class MediaHubActivity : AppCompatActivity() {
 
     // Fullscreen Video Zoom, Aspect Fill & ondwave Halo Engine
     private val hideVideoControlsRunnable = Runnable {
-        videoTopControlsRow?.animate()?.alpha(0f)?.setDuration(280)?.withEndAction {
+        videoTopControlsRow?.animate()?.alpha(0f)?.setDuration(180)?.withEndAction {
             videoTopControlsRow?.visibility = View.GONE
         }?.start()
     }
 
     private val hideVideoHudRunnable = Runnable {
-        videoHudText?.animate()?.alpha(0f)?.setDuration(240)?.withEndAction {
+        videoHudText?.animate()?.alpha(0f)?.setDuration(220)?.withEndAction {
             videoHudText?.visibility = View.GONE
         }?.start()
     }
 
     private fun scheduleHideVideoControls() {
         videoControlsHandler.removeCallbacks(hideVideoControlsRunnable)
-        videoControlsHandler.postDelayed(hideVideoControlsRunnable, 3500)
+        videoControlsHandler.postDelayed(hideVideoControlsRunnable, 2200)
     }
 
     private fun revealVideoControls() {
@@ -4796,7 +4796,7 @@ open class MediaHubActivity : AppCompatActivity() {
         videoHaloButton = overlay.findViewById(R.id.btnVideoHaloToggle)
         videoHaloIcon = overlay.findViewById(R.id.ivVideoHaloIcon)
         videoHaloLabel = overlay.findViewById(R.id.tvVideoHaloLabel)
-        videoSceneAiButton = overlay.findViewById(R.id.btnVideoSceneAi)
+        videoSceneAiButton = null
         haloFullscreenOverlay = overlay.findViewById(R.id.haloFullscreenOverlay)
         fullscreenHaloLyricsBox = overlay.findViewById(R.id.layoutFullscreenHaloLyrics)
         fullscreenHaloLyricCurrent = overlay.findViewById(R.id.tvFullscreenHaloLyricCurrent)
@@ -4815,9 +4815,6 @@ open class MediaHubActivity : AppCompatActivity() {
             } else {
                 showQuickFullscreenHaloPicker()
             }
-        }
-        videoSceneAiButton?.setOnClickListener {
-            launchSceneAiFromFullscreen()
         }
 
         videoScaleGestureDetector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -6490,13 +6487,21 @@ open class MediaHubActivity : AppCompatActivity() {
         return path == "/watch" || path.startsWith("/watch/")
     }
 
+    private fun isYouTubeShortsUrl(url: String?): Boolean {
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        val path = uri.path?.lowercase(Locale.ROOT).orEmpty()
+        return (host == "youtube.com" || host.endsWith(".youtube.com")) &&
+            (path == "/shorts" || path.startsWith("/shorts/"))
+    }
+
     private fun shouldAutoHideChromeOnOpen(url: String?): Boolean {
         if (isYouTubeWatchUrl(url)) return true
-        return url.orEmpty().lowercase(Locale.ROOT).contains("youtube.com/shorts")
+        return isYouTubeShortsUrl(url)
     }
 
     private fun isEdgeToEdgeMediaSite(url: String?): Boolean {
-        if (isYouTubeWatchUrl(url)) return false
+        if (isYouTubeWatchUrl(url) || isYouTubeShortsUrl(url)) return false
         val host = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
         return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
     }
@@ -6527,7 +6532,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val webIme = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
         val dockBottom = if (!isHome && !isTop && !isChromeHidden) {
             maxOf(navBottom, if (imeBottomInsetPx > navBottom) imeBottomInsetPx else 0) + dockHeightSpace
-        } else if (isYouTubeWatchUrl(activeUrl)) {
+        } else if (isYouTubeWatchUrl(activeUrl) || isYouTubeShortsUrl(activeUrl)) {
             navBottom
         } else {
             0
@@ -6681,9 +6686,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                     if (!topHex && (location.hostname || '').indexOf('youtube.com') >= 0 &&
-                        (location.pathname || '').indexOf('/watch') === 0) {
+                        ((location.pathname || '').indexOf('/watch') === 0 || (location.pathname || '').indexOf('/shorts') === 0)) {
                         var isDarkYt = document.documentElement && (document.documentElement.hasAttribute('dark') || document.documentElement.hasAttribute('darker-dark-theme'));
-                        if (isDarkYt) topHex = '#000000';
+                        if (isDarkYt || (location.pathname || '').indexOf('/shorts') === 0) topHex = '#000000';
                     }
                     if (!topHex) {
                         var meta = document.querySelector('meta[name="theme-color"]');

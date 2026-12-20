@@ -1693,7 +1693,48 @@ object FokkSearchAggregator {
             } else {
                 candidates
             }
-            val sortedCandidates = relevantCandidates.sortedByDescending { it.second }.map { it.first }
+            // Universal recency boost for time-sensitive / news / live / ranking queries across ALL feeds
+            val nowMsForSort = System.currentTimeMillis()
+            val recencyDateFormats = listOf(
+                "EEE, dd MMM yyyy HH:mm:ss Z", "EEE, dd MMM yyyy HH:mm:ss z",
+                "EEE, dd MMM yyyy", "yyyy-MM-dd'T'HH:mm:ss", "yyyy-MM-dd"
+            )
+            fun parseAgeDays(tsRaw: String): Long? {
+                val ts = tsRaw.trim()
+                if (ts.isBlank()) return null
+                val tl = ts.lowercase(Locale.ROOT)
+                if (Regex("""\b(?:just now|today|\d+\s*(?:m|min|mins|minute|minutes|h|hr|hrs|hour|hours)\s+ago)\b""").containsMatchIn(tl)) return 0L
+                if (tl.contains("yesterday")) return 1L
+                Regex("""\b(\d{1,2})\s*d(?:ays?)?\s+ago\b""").find(tl)?.groupValues?.get(1)?.toLongOrNull()?.let { return it }
+                val parsedMs = recencyDateFormats.asSequence().mapNotNull { fmt ->
+                    runCatching {
+                        java.text.SimpleDateFormat(fmt, Locale.US)
+                            .parse(ts.take(if (fmt == "yyyy-MM-dd") 10 else ts.length))?.time
+                    }.getOrNull()
+                }.firstOrNull() ?: return null
+                val diffDays = (nowMsForSort - parsedMs) / 86_400_000L
+                return if (diffDays >= -1L) diffDays.coerceAtLeast(0L) else null
+            }
+            val hasFreshCandidates = (isNewsIntent || isLiveTodayIntent) && relevantCandidates.count { (src, _, _) ->
+                (parseAgeDays(src.timestamp) ?: 999L) <= 14L
+            } >= 2
+            val sortedCandidates = relevantCandidates.sortedByDescending { (src, score, _) ->
+                if (isNewsIntent || isLiveTodayIntent || isStrictLiveUpdateQuery) {
+                    val ageDays = parseAgeDays(src.timestamp)
+                    val recencyAdj = when {
+                        ageDays == null -> 0
+                        ageDays <= 2L -> 28
+                        ageDays <= 7L -> 18
+                        ageDays <= 14L -> 10
+                        ageDays <= 30L -> 2
+                        hasFreshCandidates && ageDays > 60L -> -22
+                        else -> -8
+                    }
+                    score + recencyAdj
+                } else {
+                    score
+                }
+            }.map { it.first }
             val topRanked = if (comparisonEntities.size >= 2) {
                 val balanced = mutableListOf<CorroboratedSource>()
                 val usedUrls = mutableSetOf<String>()
@@ -2958,7 +2999,13 @@ object FokkSearchAggregator {
      * Fetches real-time web search results via DuckDuckGo Lite (reliable, fast, low-block)
      * with clean snippet extraction and spam domain filtering.
      */
-    fun fetchDuckDuckGoHtml(query: String, max: Int = 6, freshOnly: Boolean = false): List<CorroboratedSource> {
+    fun fetchDuckDuckGoHtml(
+        query: String,
+        max: Int = 6,
+        freshOnly: Boolean = false,
+        connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+        readTimeoutMs: Int = READ_TIMEOUT_MS
+    ): List<CorroboratedSource> {
         val results = mutableListOf<CorroboratedSource>()
         var conn: HttpURLConnection? = null
         try {
@@ -2981,8 +3028,8 @@ object FokkSearchAggregator {
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
                 setRequestProperty("Accept", "text/html,application/xhtml+xml")
                 setRequestProperty("Accept-Language", "en-US,en;q=0.9")
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
                 doOutput = true
             }
             conn.outputStream.use { it.write(postData) }

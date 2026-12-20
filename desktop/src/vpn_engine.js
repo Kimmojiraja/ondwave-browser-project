@@ -219,14 +219,8 @@ function isFreshSignedManifest(parsed) {
     return verifyManifestSignature(parsed);
 }
 
-const MESH_MANIFEST_URLS = [
-    'https://raw.githubusercontent.com/Kimmojiraja/fokk-project/mesh-manifest/nodes_manifest.json',
-    'https://github.com/Kimmojiraja/fokk-project/releases/download/mesh-manifest-live/nodes_manifest.json',
-    'https://raw.githubusercontent.com/Kimmojiraja/fokk-project/main/nodes_manifest.json',
-    'https://raw.githubusercontent.com/fokk-labs/fokknox/mesh-manifest/nodes_manifest.json',
-    'https://github.com/fokk-labs/fokknox/releases/download/mesh-manifest-live/nodes_manifest.json',
-    'https://raw.githubusercontent.com/fokk-labs/fokknox/main/nodes_manifest.json',
-];
+// Remote Sentinel polling disabled (Fokk Mesh Sentinel workflow removed).
+const MESH_MANIFEST_URLS = [];
 const BURNED_RELAY_HOSTS = new Set(['69.55.49.177']);
 function isSearchEngineBypassHost(host) {
     const h = String(host || '').toLowerCase().replace(/^www\./, '');

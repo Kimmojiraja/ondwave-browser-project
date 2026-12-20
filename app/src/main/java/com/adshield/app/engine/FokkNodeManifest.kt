@@ -37,15 +37,8 @@ object FokkNodeManifest {
     private const val PREFS_CACHE = "fokk_mesh_manifest_cache"
     private const val KEY_CACHED_RAW_JSON = "cached_manifest_raw_json"
 
-    // Priority order (index 0 = highest priority). All are fetched in parallel!
-    private val MANIFEST_URLS = listOf(
-        "https://raw.githubusercontent.com/Kimmojiraja/fokk-project/mesh-manifest/nodes_manifest.json",
-        "https://github.com/Kimmojiraja/fokk-project/releases/download/mesh-manifest-live/nodes_manifest.json",
-        "https://raw.githubusercontent.com/Kimmojiraja/fokk-project/main/nodes_manifest.json",
-        "https://raw.githubusercontent.com/fokk-labs/fokknox/mesh-manifest/nodes_manifest.json",
-        "https://github.com/fokk-labs/fokknox/releases/download/mesh-manifest-live/nodes_manifest.json",
-        "https://raw.githubusercontent.com/fokk-labs/fokknox/main/nodes_manifest.json"
-    )
+    // Remote Sentinel polling disabled (Fokk Mesh Sentinel workflow removed).
+    private val MANIFEST_URLS: List<String> = emptyList()
 
     private const val CACHE_TTL_MS = 3 * 60 * 60 * 1000L
     private const val FORCE_REFRESH_COOLDOWN_MS = 45_000L

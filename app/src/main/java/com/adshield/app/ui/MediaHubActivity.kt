@@ -25392,22 +25392,25 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isAnaphoric = hasExplicitPronounOrCorrection || hasLooseDeictic || looksIncomplete
 
                     if (!isAnaphoric) {
-                        // Even for self-contained queries, if the query references a person/title/entity
-                        // that is also present in the page topic (e.g. artist name on a YouTube music page),
-                        // anchor the search to the full page entity to prevent cross-domain conflation
-                        // (e.g. musician "Raghav" vs politician "Raghav", song "Closer" vs film "Closer").
-                        if (activePageTopic.isNotBlank()) {
+                        // Only anchor a non-anaphoric query to the active page when it shares 2+ specific
+                        // words with the page title AND isn't a standalone global question ("all time", "ever", "in history").
+                        val isStandaloneGlobalQuestion = Regex("""\b(?:of\s+all\s+time|ever|in\s+history|worldwide|globally|overall)\b""").containsMatchIn(qLower)
+                        if (activePageTopic.isNotBlank() && !isStandaloneGlobalQuestion) {
                             val queryLower = clean.lowercase(Locale.ROOT)
                             val topicLower = activePageTopic.lowercase(Locale.ROOT)
-                            // Extract meaningful words from the page topic (drop short filler words)
-                            val topicWords = topicLower.split(Regex("""[\s\-|–]+"""))
-                                .filter { it.length >= 3 && !it.all { c -> c.isDigit() } }
-                                .filter { w -> !setOf("the", "and", "for", "with", "from", "official", "video", "audio", "music", "lyrics", "lyric").contains(w) }
-                            // Check if any page-topic keyword appears in the user query
-                            val querySharesTopicWord = topicWords.any { tw -> queryLower.contains(tw) }
-                            // If the query mentions something that could overlap with the page topic,
-                            // prepend the full page topic to disambiguate the web search
-                            if (querySharesTopicWord && !clean.contains(activePageTopic.take(40), ignoreCase = true)) {
+                            val genericCategoryWords = setOf(
+                                "the", "and", "for", "with", "from", "official", "video", "audio", "music",
+                                "lyrics", "lyric", "full", "fight", "match", "game", "movie", "film", "song",
+                                "show", "series", "news", "live", "best", "top", "new", "vs", "ufc", "nba",
+                                "nfl", "ipl", "fifa", "f1", "wwe", "atp", "wta", "cricket", "football", "soccer"
+                            )
+                            val topicWords = topicLower.split(Regex("""[\s\-|–—/:,()]+"""))
+                                .filter { it.length >= 4 && !it.all { c -> c.isDigit() } && !genericCategoryWords.contains(it) }
+                                .distinct()
+                            val sharedTopicWords = topicWords.count { tw ->
+                                Regex("""\b${Regex.escape(tw)}\b""").containsMatchIn(queryLower)
+                            }
+                            if (sharedTopicWords >= 2 && !clean.contains(activePageTopic.take(40), ignoreCase = true)) {
                                 return "${activePageTopic.take(120)} $clean".take(320)
                             }
                         }

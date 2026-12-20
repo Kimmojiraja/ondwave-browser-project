@@ -24634,10 +24634,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                             val isWatchableList = isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)
                                             // Enrich whenever ratings OR streaming/category-specific chips are missing (never skip just because Runtime is present!)
-                                            val needsLiveMetaEnrich = !isSongListQuery &&
+                                            val metaSlot = if (!isSongListQuery &&
                                                 (!hasScoreChip || (isWatchableList && !hasWatchOrKeyChip) || combinedChips.isEmpty()) &&
-                                                cleanSearchTitle.length >= 2 &&
-                                                metaEnrichBudget.incrementAndGet() <= 5
+                                                cleanSearchTitle.length >= 2
+                                            ) metaEnrichBudget.incrementAndGet() else Int.MAX_VALUE
+                                            val needsLiveMetaEnrich = metaSlot <= 7
                                             val liveMetaDeferred = if (needsLiveMetaEnrich) {
                                                 async {
                                                     val qCtx = "$qMetaLower ${ansMetaLower.take(300)}"
@@ -24651,22 +24652,37 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         else -> "key facts stats"
                                                     }
                                                     val metaQuery = listOf(cleanSearchTitle, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
-                                                    val cacheKey = "oryn_meta2:${metaQuery.lowercase(Locale.ROOT)}"
+                                                    val cacheKey = "oryn_meta3:${metaQuery.lowercase(Locale.ROOT)}"
                                                     val cached = aiApiResponseCache[cacheKey]
-                                                    if (cached != null) return@async if (cached == "NONE") "" else cached
+                                                    if (!cached.isNullOrBlank()) return@async cached
                                                     val entToks = cleanSearchTitle.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
                                                     if (entToks.isEmpty()) return@async ""
+                                                    val requiredToks = if (entToks.size <= 2) entToks.size else kotlin.math.ceil(entToks.size * 0.75).toInt()
                                                     val fetchedMeta = runCatching {
-                                                        val hits = FokkSearchAggregator.fetchDuckDuckGoHtml(
+                                                        if (metaSlot > 1) kotlinx.coroutines.delay(((metaSlot - 1) * 180L).coerceAtMost(720L))
+                                                        var hits = FokkSearchAggregator.fetchDuckDuckGoHtml(
                                                             query = metaQuery,
                                                             max = 4,
                                                             freshOnly = false,
-                                                            connectTimeoutMs = 1500,
-                                                            readTimeoutMs = 1800
+                                                            connectTimeoutMs = 2600,
+                                                            readTimeoutMs = 3200
                                                         )
-                                                        val verifiedHits = hits.filter { h ->
+                                                        var verifiedHits = hits.filter { h ->
                                                             val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
-                                                            entToks.all { hay.contains(it) }
+                                                            entToks.count { hay.contains(it) } >= requiredToks
+                                                        }
+                                                        // Fallback to Tavily when DDG Lite rate-limits (HTTP 202) or misses the entity
+                                                        if (verifiedHits.isEmpty() && BuildConfig.FOKK_AI_TAVILY_KEY.isNotBlank()) {
+                                                            hits = FokkSearchAggregator.fetchTavilySearch(
+                                                                query = metaQuery,
+                                                                max = 3,
+                                                                freshOnly = false,
+                                                                newsTopic = false
+                                                            )
+                                                            verifiedHits = hits.filter { h ->
+                                                                val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
+                                                                entToks.count { hay.contains(it) } >= requiredToks
+                                                            }
                                                         }
                                                         if (verifiedHits.isEmpty()) {
                                                             ""
@@ -24702,7 +24718,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     }
                                                                 }
                                                             }
-                                                            // 2. General labeled chips (Stream/Watch/Price/Record/Where/etc.) from all verified snippets
+                                                            // 2. General labeled chips (Stream/Watch/Price/Record/Where/etc.) and bare named scores from all verified snippets
                                                             val verifiedText = verifiedHits.joinToString(" · ") { "${it.title}. ${it.snippet}" }
                                                             extractOrynInfoChips(verifiedText).forEach { chip ->
                                                                 if (outParts.size < 6) {
@@ -24715,8 +24731,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             outParts.distinctBy { it.lowercase(Locale.ROOT) }.take(5).joinToString(" · ")
                                                         }
                                                     }.getOrDefault("")
-                                                    if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
-                                                    aiApiResponseCache[cacheKey] = fetchedMeta.ifBlank { "NONE" }
+                                                    // Only cache non-empty verified metadata so transient DDG rate-limits/timeouts self-heal on retry
+                                                    if (fetchedMeta.isNotBlank()) {
+                                                        if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
+                                                        aiApiResponseCache[cacheKey] = fetchedMeta
+                                                    }
                                                     fetchedMeta
                                                 }
                                             } else null

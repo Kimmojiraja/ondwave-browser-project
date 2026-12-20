@@ -1216,16 +1216,21 @@ object FokkSearchAggregator {
             val ddgHtmlTertiaryDeferred = if (!tertiaryDdgQuery.isNullOrBlank()) {
                 async { fetchDuckDuckGoHtml(tertiaryDdgQuery, max = 8, freshOnly = false) }
             } else null
+            val currentYearNow = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
                 val contextHint = when {
-                    Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|premier league|football|soccer|match|season)\b""").containsMatchIn(qLower) -> "2026 stats goals assists"
-                    Regex("""\b(price|battery|camera|specs|benchmark|performance)\b""").containsMatchIn(qLower) -> "specs price review"
-                    else -> "stats overview"
+                    Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|match|season|points|runs|wickets|record)\b""").containsMatchIn(qLower) ->
+                        if (isHistoricalQuery) "stats record" else "$currentYearNow stats record"
+                    Regex("""\b(price|battery|camera|specs|benchmark|performance|review)\b""").containsMatchIn(qLower) ->
+                        if (isHistoricalQuery) "specs price review" else "$currentYearNow specs price review"
+                    Regex("""\b(movie|film|series|show|anime|book|game)\b""").containsMatchIn(qLower) ->
+                        "rating review where to watch"
+                    else -> if (isHistoricalQuery) "overview stats" else "$currentYearNow latest comparison"
                 }
                 comparisonEntities.take(4).mapIndexed { idx, entity ->
                     entity to async {
                         kotlinx.coroutines.delay((idx + 1) * 140L)
-                        fetchDuckDuckGoHtml("$entity $contextHint", max = 5, freshOnly = isLiveTodayIntent)
+                        fetchDuckDuckGoHtml("$entity $contextHint", max = 5, freshOnly = !isHistoricalQuery && (isLiveTodayIntent || isComparisonQuery))
                     }
                 }
             } else emptyList()
@@ -1623,26 +1628,49 @@ object FokkSearchAggregator {
                     }
                 }
                 if (missingEntities.isNotEmpty()) {
+                    val gapHint = if (isHistoricalQuery) "overview stats" else "$currentYearNow latest"
                     val gapResults = missingEntities.map { ent ->
-                        async { fetchDuckDuckGoHtml("$ent stats overview", max = 3, freshOnly = false) }
+                        async { fetchDuckDuckGoHtml("$ent $gapHint", max = 3, freshOnly = !isHistoricalQuery && (isLiveTodayIntent || isComparisonQuery)) }
                     }.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
                     gapResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = false) }
                 }
             }
 
-            // STAGE 2: Escalate to quota-limited / fallback APIs when Stage 1 genuinely relevant sources fall short
+            // STAGE 2: Escalate to AI-native / news APIs when Stage 1 strong (and, for time-sensitive queries, fresh) sources fall short
             fun countStrongCandidates(): Int {
                 val minCore = if (coreKeywords.size >= 2) minOf(2, coreKeywords.size) else 1
                 return candidates.count { (src, _, _) ->
-                    if (src.sourceType == "ENCYCLOPEDIA" || src.sourceType == "FACT_DB") return@count true
+                    if (src.sourceType == "FACT_DB") return@count true
+                    if (isLiveTodayIntent && src.timestamp.isNotBlank() && !isFreshEnoughForUpdate(src)) return@count false
+                    if (src.sourceType == "ENCYCLOPEDIA") return@count !isLiveTodayIntent
                     val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
                     coreKeywords.count { kw -> hay.contains(kw) } >= minCore
                 }
             }
+            val freshMatchCount = if (isNewsIntent || isLiveTodayIntent || isComparisonQuery) {
+                candidates.count { (src, _, _) -> src.sourceType == "FACT_DB" || isFreshEnoughForUpdate(src) }
+            } else 0
+            val needsFreshEscalation = !isHistoricalQuery && (isNewsIntent || isLiveTodayIntent || isComparisonQuery) && freshMatchCount < 3
             val strongFreeCount = countStrongCandidates()
             val minNeeded = minOf(maxResults, 4)
-            if (strongFreeCount < minNeeded) {
-                if (isNewsIntent) {
+            if (strongFreeCount < minNeeded || needsFreshEscalation) {
+                // AI-native Tavily search (previously unused!): brings clean, date-aware snippets for live, news, and comparison queries
+                if (BuildConfig.FOKK_AI_TAVILY_KEY.isNotBlank() && isProviderReady("tavily")) {
+                    val tavilyQuery = if (comparisonEntities.size >= 2 && !isHistoricalQuery && !Regex("""\b20\d{2}\b""").containsMatchIn(primaryQuery)) {
+                        "$primaryQuery $currentYearNow"
+                    } else primaryQuery
+                    val tavilyResults = runCatching {
+                        fetchTavilySearch(
+                            query = tavilyQuery,
+                            max = maxOf(4, minOf(maxResults, 6)),
+                            freshOnly = !isHistoricalQuery && (isLiveTodayIntent || isNewsIntent),
+                            newsTopic = isNewsIntent && !isComparisonQuery
+                        )
+                    }.getOrDefault(emptyList())
+                    tavilyResults.forEach { evaluateAndAdd(it, baseScore = 78, strictRelevance = !isBroadNewsRoundup) }
+                }
+
+                if (isNewsIntent && (countStrongCandidates() < minNeeded || needsFreshEscalation)) {
                     val newsSlots = listOf<suspend () -> List<CorroboratedSource>>(
                         { fetchGNewsApi(primaryQuery, max = 3) },
                         { fetchNewsApi(primaryQuery, max = 3) },
@@ -1656,7 +1684,7 @@ object FokkSearchAggregator {
                     paidNews.forEach { evaluateAndAdd(it, baseScore = 60, strictRelevance = true) }
                 }
 
-                // TinyFish Search fallback (unlimited search quota): fires whenever Stage 1 + news APIs have < 4 strong matches
+                // TinyFish Search fallback (unlimited search quota): fires whenever Stage 1 + Tavily/news APIs have < 4 strong matches
                 val afterNewsCount = countStrongCandidates()
                 if (afterNewsCount < minNeeded && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish")) {
                     val tinyQuery = if (primaryQuery.length >= 6) primaryQuery else cleanQuery
@@ -1883,7 +1911,8 @@ object FokkSearchAggregator {
                                     domain.contains("wikipedia") || domain.contains("wikidata") -> "ENCYCLOPEDIA"
                                     isReputableDomain(domain) -> "NEWS"
                                     else -> "WEB"
-                                }
+                                },
+                                timestamp = item.optString("published_date", "").trim()
                             )
                         )
                     }
@@ -2211,8 +2240,12 @@ object FokkSearchAggregator {
                                 timestamp = formattedDate
                             )
                         )
-                        if (results.size >= max) break
                     }
+                }
+                if (results.size > 1) {
+                    val sortedNewest = results.sortedByDescending { parseSourceTimestampMs(it.timestamp) ?: 0L }.take(max)
+                    results.clear()
+                    results.addAll(sortedNewest)
                 }
             }
         } catch (_: Exception) {
@@ -2985,8 +3018,12 @@ object FokkSearchAggregator {
                                 timestamp = formattedDate
                             )
                         )
-                        if (results.size >= max) break
                     }
+                }
+                if (results.size > 1) {
+                    val sortedNewest = results.sortedByDescending { parseSourceTimestampMs(it.timestamp) ?: 0L }.take(max)
+                    results.clear()
+                    results.addAll(sortedNewest)
                 }
             }
         } catch (_: Exception) {

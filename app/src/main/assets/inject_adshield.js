@@ -4020,7 +4020,7 @@
                 }
                 if (ytLayoutTimer) return;
                 var elapsed = Date.now() - lastYtLayoutSyncMs;
-                var delay = elapsed >= 90 ? 16 : (90 - elapsed);
+                var delay = elapsed >= 180 ? 40 : (180 - elapsed);
                 ytLayoutTimer = setTimeout(function() {
                     requestAnimationFrame(runNow);
                 }, delay);
@@ -4113,6 +4113,12 @@
                     'html.fokk-yt-watch ytm-player#player-container-id {' +
                     '  top: var(--fokk-safe-top, 0px) !important;' +
                     '  z-index: 2100 !important;' +
+                    '  background-color: #000000 !important;' +
+                    '}' +
+                    'html.fokk-yt-watch #player-container-id video,' +
+                    'html.fokk-yt-watch #movie_player video {' +
+                    '  opacity: 1 !important;' +
+                    '  visibility: visible !important;' +
                     '}' +
                     'html.fokk-yt-watch ytm-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"],' +
                     'html.fokk-yt-watch .engagement-panel-container:has(ytm-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]) {' +
@@ -4158,9 +4164,9 @@
                     '  overflow: visible !important;' +
                     '}' +
                     'html.fokk-yt-dark:not(.fokk-yt-watch) .mobile-topbar-header:not([data-mode="searching"]):not(:has(input)) {' +
-                    '  background-color: rgba(15, 15, 15, 0.78) !important;' +
-                    '  backdrop-filter: blur(24px) saturate(180%) !important;' +
-                    '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  background-color: rgba(15, 15, 15, 0.94) !important;' +
+                    '  backdrop-filter: none !important;' +
+                    '  -webkit-backdrop-filter: none !important;' +
                     '}' +
                     'html.fokk-yt-dark ytm-feed-filter-chip-bar-renderer,' +
                     'html.fokk-yt-dark ytm-related-chip-cloud-renderer,' +
@@ -4183,19 +4189,19 @@
                     '  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08) !important;' +
                     '}' +
                     'html.fokk-yt-dark ytm-chip-cloud-chip-renderer .chip-container {' +
-                    '  backdrop-filter: blur(12px) !important;' +
-                    '  -webkit-backdrop-filter: blur(12px) !important;' +
+                    '  backdrop-filter: none !important;' +
+                    '  -webkit-backdrop-filter: none !important;' +
                     '}' +
                     'html.fokk-yt-dark ytm-pivot-bar-renderer {' +
-                    '  background-color: rgba(15, 15, 15, 0.82) !important;' +
-                    '  backdrop-filter: blur(24px) saturate(180%) !important;' +
-                    '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  background-color: rgba(15, 15, 15, 0.95) !important;' +
+                    '  backdrop-filter: none !important;' +
+                    '  -webkit-backdrop-filter: none !important;' +
                     '  border-top: 0.5px solid rgba(255, 255, 255, 0.10) !important;' +
                     '}' +
                     'html.fokk-yt-light:not(.fokk-yt-watch) .mobile-topbar-header:not([data-mode="searching"]):not(:has(input)) {' +
-                    '  background-color: rgba(255, 255, 255, 0.84) !important;' +
-                    '  backdrop-filter: blur(24px) saturate(180%) !important;' +
-                    '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  background-color: rgba(255, 255, 255, 0.95) !important;' +
+                    '  backdrop-filter: none !important;' +
+                    '  -webkit-backdrop-filter: none !important;' +
                     '}' +
                     'html.fokk-yt-light ytm-feed-filter-chip-bar-renderer,' +
                     'html.fokk-yt-light ytm-related-chip-cloud-renderer,' +
@@ -4218,9 +4224,9 @@
                     '  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08) !important;' +
                     '}' +
                     'html.fokk-yt-light ytm-pivot-bar-renderer {' +
-                    '  background-color: rgba(255, 255, 255, 0.86) !important;' +
-                    '  backdrop-filter: blur(24px) saturate(180%) !important;' +
-                    '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
+                    '  background-color: rgba(255, 255, 255, 0.96) !important;' +
+                    '  backdrop-filter: none !important;' +
+                    '  -webkit-backdrop-filter: none !important;' +
                     '  border-top: 0.5px solid rgba(15, 23, 42, 0.09) !important;' +
                     '}' +
                     'html.fokk-yt-shorts * {' +

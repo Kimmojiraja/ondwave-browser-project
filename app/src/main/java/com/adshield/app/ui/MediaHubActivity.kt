@@ -22602,17 +22602,23 @@ open class MediaHubActivity : AppCompatActivity() {
                     val spanned = formatMarkdownToSpanned(text, keepCitationAnchors = true)
                     val ssb = SpannableStringBuilder(spanned)
                     val citedUrls = ssb.getSpans(0, ssb.length, URLSpan::class.java).toList()
-                    // Deduplicate inline citations: show each source publisher pill at most ONCE per answer
+                    // Deduplicate inline citations ONLY within the same line/bullet so every distinct factual claim
+                    // keeps its clickable source link badge without repeating identical pills back-to-back.
                     val firstCiteSpans = mutableSetOf<URLSpan>()
+                    val seenInThisBlock = mutableSetOf<String>()
+                    val ssbTextForCite = ssb.toString()
                     for (span in citedUrls) {
                         val h = span.url ?: continue
                         if (h.startsWith("fokkcite://")) {
+                            val startPos = ssb.getSpanStart(span).coerceAtLeast(0)
+                            val lineBucket = ssbTextForCite.take(startPos).count { it == '\n' }
                             val idx = (h.removePrefix("fokkcite://").toIntOrNull() ?: 1) - 1
                             val src = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
-                            val key = src?.let {
+                            val pubKey = src?.let {
                                 FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
                             } ?: "idx_$idx"
-                            if (seenSourceKeys.add(key)) firstCiteSpans.add(span)
+                            seenSourceKeys.add(pubKey)
+                            if (seenInThisBlock.add("$lineBucket:$pubKey")) firstCiteSpans.add(span)
                         }
                     }
                     for (urlSpan in citedUrls.reversed()) {
@@ -22898,10 +22904,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     val freshestTs = searchSources.map { it.timestamp.trim() }.firstOrNull {
                         it.equals("Today", true) || it.contains("ago", true) || it.contains("just now", true)
                     } ?: searchSources.map { it.timestamp.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
+                    val confSig = FokkAiEngine.lastResponseConfidence
+                    val showLowConf = FokkAiHonestyEngine.shouldShowUncertaintyBadge(confSig)
                     val verifyLine = buildString {
                         append(if (distinctDoms == 1) "1 source" else "$distinctDoms sources")
                         if (hasLiveFactDb) append(" · Live")
                         else if (freshestTs.isNotBlank()) append(" · $freshestTs")
+                        if (showLowConf) append(" · Verify")
                     }
                     actionRow.addView(TextView(this@MediaHubActivity).apply {
                         text = verifyLine

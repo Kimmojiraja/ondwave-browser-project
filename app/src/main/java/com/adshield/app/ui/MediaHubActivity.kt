@@ -21062,7 +21062,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.RUMOUR_STATUS ||
                     answerLower.contains("could you clarify") ||
                     answerLower.startsWith("there are no verified") ||
-                    Regex("""\b(lyrics?|calculate|solve|equation|code|python|kotlin|java|sql|json|meaning|define|definition|translate|grammar|summarize|summary|takeaways?|tldr|tl;dr|fixture|fixtures|schedule|score|scores|odds|price|prices|rate|rates)\b""").containsMatchIn(qModeLower)
+                    Regex("""\b(lyrics?|calculate|solve|equation|code|python|kotlin|java|sql|json|define|definition|translate|grammar|tldr|tl;dr|fixture|fixtures|schedule|odds)\b""").containsMatchIn(qModeLower) ||
+                    Regex("""\b(?:word|term|phrase)\s+meaning|meaning\s+of\s+(?:the\s+word|life)|(?:current|today'?s|live|gold|silver|petrol|diesel|stock|share|crypto|bitcoin)\s+(?:price|rate)s?|(?:exchange|interest|tax|currency)\s+rates?|live\s+score\b""").containsMatchIn(qModeLower)
                 val citedSearchSet = Regex("""\[(\d+)]""").findAll(answer)
                     .mapNotNull { m -> m.groupValues[1].toIntOrNull()?.minus(1)?.let { searchSources.getOrNull(it) } }
                     .toSet()
@@ -22513,13 +22514,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     (answerLooksLikeTracklist && (Regex("""\b(songs?|tracks?|albums?|soundtrack|tracklist|music|singer)\b""").containsMatchIn("$prevQMetaLower $title") || cleanAnswerText.contains("Composer", ignoreCase = true) || cleanAnswerText.contains("Singer", ignoreCase = true) || cleanAnswerText.contains("Vocalist", ignoreCase = true)))
                 )
                 val isSeriesHintQuery = Regex("""\b(series|tv\s*shows?|web\s+series|seasons?|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
-                val isMovieContextFromText = Regex("""\b(?:film|movie|series|tv\s*show|season|seasons|episodes|director|nolan|villeneuve|cast|imax|blockbuster|starring|box\s+office|theatrical|trailer|cinemat|imdb|rotten\s+tomatoes|streaming|netflix|disney\+|jiohotstar|prime\s+video)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
+                val isMovieContextFromText = Regex("""\b(?:film|movie|series|tv\s*show|season|seasons|episodes|director|cast|imax|blockbuster|starring|box\s+office|theatrical|trailer|cinemat|imdb|rotten\s+tomatoes|streaming)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
                 val isMovieListQuery = !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ && !isPageOrVideoTakeawayQ && (
                     Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?|rom-?coms?|romantic|horror|sci-?fi|action|banners?|posters?|franchise|trilogy|saga|sequels?|prequels?|installments?|watch\s+order|parts?|anime|animated|k-?drama|kdrama|sitcom|documentar(?:y|ies)|cinema|ott|netflix|prime\s+video|hotstar|director|filmography)\b""").containsMatchIn(qMetaLower) ||
                     answerHasMediaClues
                 )
                 val isBookListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery &&
-                    Regex("""\b(books?|novels?|reading\s+list|author|bibliography|herbert|published\s+in\s+(?:19|20)\d{2}\s+by)\b""").containsMatchIn("$qMetaLower ${ansMetaLower.take(650)}")
+                    Regex("""\b(books?|novels?|reading\s+list|author|bibliography|published\s+in\s+(?:19|20)\d{2}\s+by)\b""").containsMatchIn("$qMetaLower ${ansMetaLower.take(650)}")
                 val isPodcastListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery &&
                     Regex("""\b(podcasts?)\b""").containsMatchIn(qMetaLower)
                 val isAppListQuery = !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery &&
@@ -22545,7 +22546,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         hasExplicitShowcaseNoun ||
                         isMovieListQuery ||
                         isBookListQuery ||
-                        (questionMentionsTitleCasedName && (isSongListQuery || isPodcastListQuery || isAppListQuery)) ||
+                        ((questionMentionsTitleCasedName || hasTitledLineInAnswer) && (isSongListQuery || isPodcastListQuery || isAppListQuery)) ||
                         (hasTitledLineInAnswer && (isGeneralListQuery || isVisualPlaceOrProductList))
                     )
                 val isSingleSongMeaningQ = isSongListQuery &&
@@ -23752,7 +23753,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         Regex("""\b(videos?|shorts?|reels?|trailers?|highlights?|clips?|youtube)\b""").containsMatchIn(qMetaLower)
                     val isSocialPlatform = hostLow == "x.com" || hostLow.endsWith(".x.com") || hostLow.contains("twitter.com") ||
                         hostLow.contains("instagram.com") || hostLow.contains("reddit.com") || hostLow.contains("threads.net")
-                    val isNewsHost = Regex("""\b(bbc|reuters|apnews|cnn|nytimes|theguardian|washingtonpost|ndtv|thehindu|indianexpress|espncricinfo|espn|techcrunch|theverge|wired|arstechnica|bloomberg|cnbc|forbes|aljazeera)\b""").containsMatchIn(hostLow)
+                    val isNewsHost = FokkSearchAggregator.isReputableDomain(hostLow) && !hostLow.contains("wikipedia") && !hostLow.contains("wikidata")
                     val newsCount = allSources.count { it.sourceType == "NEWS" }
                     val isNewsDiscovery = newsCount >= 2 || isNewsHost ||
                         Regex("""\b(news|breaking|headlines?|latest|politics|match|score|election|economy|market|transfer|injury)\b""").containsMatchIn(qMetaLower)
@@ -28609,7 +28610,7 @@ open class MediaHubActivity : AppCompatActivity() {
             oScroll.addView(oRow)
             wrap.addView(oScroll)
         }
-        return wrap
+        return if (wrap.childCount > 0) wrap else null
     }
 
     /**

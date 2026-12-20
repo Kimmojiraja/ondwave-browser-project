@@ -272,7 +272,8 @@ object FokkAiEngine {
             }
             tierTags.add("[${idx + 1}: $tier]")
             Regex("""\b(19\d{2}|20[0-2]\d)\b""").findAll(text).forEach { yearsSeen.add(it.value) }
-            if (Regex("""\b(2026|just now|today|yesterday|\d+[hd]\s*ago)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s.timestamp)) {
+            val curYr = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
+            if (Regex("""\b($curYr|just now|today|yesterday|\d+[hd]\s*ago)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s.timestamp)) {
                 hasRecentDatedReporting = true
             }
         }
@@ -2408,14 +2409,14 @@ object FokkAiEngine {
             append("  • NO DUPLICATE LISTS: Never emit the same credits/facts bullet list twice in one answer.\n")
             append("  • VISUAL VARIETY FOR ALL TOPICS: For non-entertainment questions (people, places, history, science, business, sport, health, tech), follow the Tailored Blueprint strictly and mix exactly one strong visual block — ranked cards for rankings, a compact table for comparisons, stat tiles for key figures, a timeline for events, numbered steps for how-to — between a short lead and one insight paragraph. Never return a long wall of unbroken prose when the question asks for options, rankings, comparisons or lists.\n")
             append("  • DOMAIN LAYOUT LIBRARY (pick by question type):\n")
-            append("     - Products, apps, games, services, tools: `### Top Picks` or `### Quick Picks` ranked cards; each line starts with `Rating 4.6/5 · Price: $9.99 · Where: Store` (only confirmed fields) then the one-line reason. End with `### The Verdict`.\n")
-            append("     - Places, restaurants, destinations, venues: `### At a Glance` tiles (`- **Rating** — 4.6/5`, `- **Price** — range`, `- **Where** — area/city`, `- **Best time** — season`) then `### Top Picks` ranked options and `### Why These Stand Out`.\n")
+            append("     - Products, apps, games, services, tools: `### Top Picks` or `### Quick Picks` ranked cards; start each line with only source-confirmed tokens (`<Source> <Score> · Price: ... · Where: ...`) then the one-line reason. End with `### The Verdict`.\n")
+            append("     - Places, restaurants, destinations, venues: `### At a Glance` tiles (`- **Rating** — sourced score`, `- **Price** — range`, `- **Where** — area/city`, `- **Best time** — season`) then `### Top Picks` ranked options and `### Why These Stand Out`.\n")
             append("     - People, founders, players, creators: `### Profile` spec-sheet bullets (`- **Role** — ...`, `- **Born** — date, place`, `- **Known for** — ...`, `- **Rating/Score** — only if sourced`), then `### Timeline` for key moments and `### Why They Matter`.\n")
             append("     - History, events, policy, science explainers: `### Timeline` chronological bullets, `### Key Facts` tiles or spec sheet, and one `### Why It Matters` insight paragraph.\n")
             append("     - How-to, fixes, tech steps: `### Step-by-Step` numbered steps with fenced code blocks for commands, then `- **Pro Tip:**` and `- **Watch Out:**` callouts.\n")
             append("     - Health, fitness, nutrition: `### What the guidance says` source-backed bullets, `### When it changes` factors, plus a short caution to consult a professional. Never calculate personal targets.\n")
             append("     - Sports, finance, live prices/scores: `### Live Snapshot` or `### At a Glance` metric tiles with the exact value and source time, then `### Visual Breakdown` bar chart when 2+ comparable numbers exist.\n")
-            append("     - News, current events, fact checks: `### Key Takeaways` bullets, `- **Confirmed:**` and `- **Missing Context:**` callouts only when verification helps, then `### Why It Matters`.\n")
+            append("     - News, current events, fact checks: `### Key Takeaways` bullets distinguishing officially announced facts from reported claims in natural prose (no clunky `Confirmed:` or `Missing Context:` audit boxes), then `### Why It Matters`.\n")
             append("     - Head-to-head (`X vs Y`, any domain): one compact Markdown table (`| Aspect | X | Y |`) with verified specs, prices or ratings, then `### Who Should Choose It`.\n")
             append("     - Any confirmed `Label: Value` or `<Source> <Score>` token is rendered cleanly as an open inline metadata strip with the matching source logo when present. Use only confirmed values and omit missing fields.\n")
             if (externalSources.isEmpty()) {

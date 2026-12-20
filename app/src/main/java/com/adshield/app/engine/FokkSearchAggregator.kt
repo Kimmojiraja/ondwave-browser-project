@@ -996,9 +996,20 @@ object FokkSearchAggregator {
                 val month = cal.get(java.util.Calendar.MONTH)
                 val lastSeasonStart = if (month >= java.util.Calendar.JULY) year - 1 else year - 2
                 val completedSeason = "$lastSeasonStart-${(lastSeasonStart + 1) % 100}"
+                val seasonSubject = cleanedOneLine
+                    .replace(Regex("""\b(?:who|whom|won|win|winner|winners|champion|champions|last|this|season|and|how|many|much|titles?|do|does|did|they|them|have|has|had|the|in|of|for|is|are|was|were|which|what|a|an)\b""", RegexOption.IGNORE_CASE), " ")
+                    .replace(Regex("""[^\p{L}\p{N}'\- ]+"""), " ")
+                    .replace(Regex("""\s+"""), " ").trim()
                 val seasonQuery = q.replace(Regex("""\blast\s+season\b""", RegexOption.IGNORE_CASE), "$completedSeason season").trim()
                 if (seasonQuery.isNotBlank() && !variants.contains(seasonQuery)) {
                     variants.add(0, seasonQuery)
+                }
+                // Also query the completed season's official champion/title record when a competition is named.
+                if (seasonSubject.isNotBlank()) {
+                    val officialSeasonQuery = "$seasonSubject $completedSeason champion official total titles"
+                    if (!variants.contains(officialSeasonQuery)) {
+                        variants.add(0, officialSeasonQuery)
+                    }
                 }
             }
 

@@ -625,6 +625,24 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
                 val crispAlpha = (165f * alphaScale + 65f * liveEnergy).toInt().coerceIn(24, 245)
                 drawOledRoundedContour(canvas, w, h, cornerRadiusPx, drawPalette.accent, crispAlpha, liveEnergy * 1.15f, scaledBeat, density)
             }
+            HaloVisualStyle.BOREALIS_WAVE -> {
+                drawSmoothGradientWash(canvas, w, h, baseDepth * 0.85f, drawPalette, (primaryAlpha * 0.78f).toInt())
+                drawBorealisWaves(canvas, w, h, baseDepth, drawPalette, alphaScale, density)
+                drawCornerBlooms(canvas, w, h, baseDepth * 0.9f, drawPalette, (primaryAlpha * 0.65f).toInt(), liveEnergy)
+            }
+            HaloVisualStyle.HEARTBEAT_PULSE -> {
+                drawSmoothGradientWash(canvas, w, h, baseDepth * 0.68f, drawPalette, (primaryAlpha * 0.70f).toInt())
+                drawHeartbeatRings(canvas, w, h, cornerRadiusPx, drawPalette, alphaScale, scaledBeat, liveEnergy, density)
+            }
+            HaloVisualStyle.CYBER_CORNER -> {
+                drawSmoothGradientWash(canvas, w, h, baseDepth * 0.42f, drawPalette, (primaryAlpha * 0.55f).toInt())
+                drawCyberCornerBrackets(canvas, w, h, cornerRadiusPx, drawPalette, alphaScale, liveEnergy, scaledBeat, density)
+            }
+            HaloVisualStyle.SOLAR_HALO -> {
+                drawSmoothGradientWash(canvas, w, h, baseDepth * 0.62f, drawPalette, (primaryAlpha * 0.65f).toInt())
+                drawSolarOrbitBlooms(canvas, w, h, baseDepth, drawPalette, alphaScale, liveEnergy, density)
+                drawOledRoundedContour(canvas, w, h, cornerRadiusPx, drawPalette.accent, (primaryAlpha * 0.55f).toInt(), liveEnergy, scaledBeat, density)
+            }
         }
     }
 
@@ -885,5 +903,154 @@ class HaloAmbientOverlayView @JvmOverloads constructor(
         strokeWave(eqTopPath, palette.top)
         strokeWave(eqLeftPath, palette.left)
         strokeWave(eqRightPath, palette.right)
+    }
+
+    private fun drawBorealisWaves(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        depth: Float,
+        palette: HaloEdgePalette,
+        alphaScale: Float,
+        density: Float
+    ) {
+        val steps = 28
+        val amp = (depth * (0.48f + 0.30f * smoothBass)).coerceAtLeast(10f * density)
+        eqTopPath.reset()
+        eqBottomPath.reset()
+        for (i in 0..steps) {
+            val u = i.toFloat() / steps.toFloat()
+            val x = u * w
+            val wave1 = (0.5f + 0.5f * sin((u * 3.0 * PI + phaseRad * 0.85).toDouble()).toFloat()) * amp
+            val wave2 = (0.5f + 0.5f * cos((u * 2.4 * PI - phaseRad * 1.15).toDouble()).toFloat()) * amp * 0.9f
+            if (i == 0) {
+                eqTopPath.moveTo(x, wave1)
+                eqBottomPath.moveTo(x, h - wave2)
+            } else {
+                eqTopPath.lineTo(x, wave1)
+                eqBottomPath.lineTo(x, h - wave2)
+            }
+        }
+        val glowW = (14f * density).coerceAtLeast(8f)
+        val coreW = (2.4f * density).coerceAtLeast(1.5f)
+        val gAlpha = (74f * alphaScale).toInt().coerceIn(14, 130)
+        val cAlpha = (185f * alphaScale).toInt().coerceIn(30, 235)
+        eqGlowPaint.strokeWidth = glowW
+        eqGlowPaint.color = FokkHaloEngine.withAlpha(palette.top, gAlpha)
+        canvas.drawPath(eqTopPath, eqGlowPaint)
+        eqGlowPaint.color = FokkHaloEngine.withAlpha(palette.bottom, gAlpha)
+        canvas.drawPath(eqBottomPath, eqGlowPaint)
+        eqPaint.strokeWidth = coreW
+        eqPaint.color = FokkHaloEngine.withAlpha(FokkHaloEngine.lerpColor(palette.accent, 0xFFFFFFFF.toInt(), 0.30f), cAlpha)
+        canvas.drawPath(eqTopPath, eqPaint)
+        canvas.drawPath(eqBottomPath, eqPaint)
+    }
+
+    private fun drawHeartbeatRings(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        cornerRadiusPx: Float,
+        palette: HaloEdgePalette,
+        alphaScale: Float,
+        scaledBeat: Float,
+        liveEnergy: Float,
+        density: Float
+    ) {
+        val pulseProg = beatPhase.coerceIn(0f, 1f)
+        val fade = (1f - pulseProg) * (1f - pulseProg)
+        val inset1 = (2f * density) + pulseProg * (22f * density * thicknessScale)
+        val inset2 = (2f * density) + ((pulseProg + 0.35f) % 1f) * (20f * density * thicknessScale)
+        val a1 = ((190f * fade + 60f * liveEnergy) * alphaScale).toInt().coerceIn(12, 240)
+        val a2 = ((110f * (1f - ((pulseProg + 0.35f) % 1f)) + 40f * scaledBeat) * alphaScale).toInt().coerceIn(8, 170)
+        rimPaint.shader = null
+        rimPaint.strokeWidth = (3.0f * density * (1f + 0.35f * scaledBeat)).coerceAtLeast(2f)
+        rimPaint.color = FokkHaloEngine.withAlpha(palette.accent, a1)
+        reusableRect.set(inset1, inset1, w - inset1, h - inset1)
+        canvas.drawRoundRect(reusableRect, cornerRadiusPx, cornerRadiusPx, rimPaint)
+        rimPaint.strokeWidth = (1.6f * density).coerceAtLeast(1f)
+        rimPaint.color = FokkHaloEngine.withAlpha(FokkHaloEngine.lerpColor(palette.left, palette.right, 0.5f), a2)
+        reusableRect.set(inset2, inset2, w - inset2, h - inset2)
+        canvas.drawRoundRect(reusableRect, cornerRadiusPx, cornerRadiusPx, rimPaint)
+    }
+
+    private fun drawCyberCornerBrackets(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        cornerRadiusPx: Float,
+        palette: HaloEdgePalette,
+        alphaScale: Float,
+        liveEnergy: Float,
+        scaledBeat: Float,
+        density: Float
+    ) {
+        val segLen = (min(w, h) * 0.16f * (1f + 0.22f * smoothBass)).coerceIn(22f * density, 72f * density)
+        val pad = 4f * density
+        val glowW = (7f * density).coerceAtLeast(4f)
+        val coreW = (2.4f * density).coerceAtLeast(1.6f)
+        val aGlow = ((95f + 60f * liveEnergy) * alphaScale).toInt().coerceIn(16, 170)
+        val aCore = ((210f + 45f * scaledBeat) * alphaScale).toInt().coerceIn(36, 255)
+        fun drawBracket(path: Path, col: Int) {
+            eqGlowPaint.strokeWidth = glowW
+            eqGlowPaint.color = FokkHaloEngine.withAlpha(col, aGlow)
+            canvas.drawPath(path, eqGlowPaint)
+            eqPaint.strokeWidth = coreW
+            eqPaint.color = FokkHaloEngine.withAlpha(FokkHaloEngine.lerpColor(col, 0xFFFFFFFF.toInt(), 0.35f), aCore)
+            canvas.drawPath(path, eqPaint)
+        }
+        eqTopPath.reset()
+        eqTopPath.moveTo(pad, pad + segLen); eqTopPath.lineTo(pad, pad); eqTopPath.lineTo(pad + segLen, pad)
+        drawBracket(eqTopPath, palette.top)
+        eqRightPath.reset()
+        eqRightPath.moveTo(w - pad - segLen, pad); eqRightPath.lineTo(w - pad, pad); eqRightPath.lineTo(w - pad, pad + segLen)
+        drawBracket(eqRightPath, palette.right)
+        eqBottomPath.reset()
+        eqBottomPath.moveTo(w - pad, h - pad - segLen); eqBottomPath.lineTo(w - pad, h - pad); eqBottomPath.lineTo(w - pad - segLen, h - pad)
+        drawBracket(eqBottomPath, palette.bottom)
+        eqLeftPath.reset()
+        eqLeftPath.moveTo(pad + segLen, h - pad); eqLeftPath.lineTo(pad, h - pad); eqLeftPath.lineTo(pad, h - pad - segLen)
+        drawBracket(eqLeftPath, palette.left)
+    }
+
+    private fun drawSolarOrbitBlooms(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        depth: Float,
+        palette: HaloEdgePalette,
+        alphaScale: Float,
+        liveEnergy: Float,
+        density: Float
+    ) {
+        val perim = 2f * (w + h)
+        fun pointAt(dist: Float): Pair<Float, Float> {
+            val d = ((dist % perim) + perim) % perim
+            return when {
+                d < w -> d to 0f
+                d < w + h -> w to (d - w)
+                d < 2f * w + h -> (2f * w + h - d) to h
+                else -> 0f to (perim - d)
+            }
+        }
+        val travel = (phaseRad / (2f * PI.toFloat())) * perim
+        val radius = (depth * (1.75f + 0.35f * liveEnergy)).coerceAtLeast(28f * density)
+        val alpha = (145f * alphaScale).toInt().coerceIn(20, 210)
+        val (x1, y1) = pointAt(travel)
+        val (x2, y2) = pointAt(travel + perim * 0.5f)
+        fun drawOrb(cx: Float, cy: Float, sh: RadialGradient?) {
+            if (sh == null) return
+            reusableMatrix.reset()
+            reusableMatrix.setScale(radius, radius)
+            reusableMatrix.postTranslate(cx, cy)
+            sh.setLocalMatrix(reusableMatrix)
+            glowPaint.shader = sh
+            glowPaint.alpha = alpha
+            canvas.drawCircle(cx, cy, radius, glowPaint)
+        }
+        drawOrb(x1, y1, tlCornerShader)
+        drawOrb(x2, y2, brCornerShader)
+        glowPaint.shader = null
+        glowPaint.alpha = 255
     }
 }

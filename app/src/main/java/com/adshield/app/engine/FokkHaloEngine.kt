@@ -73,6 +73,26 @@ enum class HaloVisualStyle(
         id = "minimal_rim",
         label = "Minimal Rim",
         subtitle = "Precision razor contour for dark-room focus"
+    ),
+    BOREALIS_WAVE(
+        id = "borealis_wave",
+        label = "Borealis Wave",
+        subtitle = "Drifting northern-lights silk ribbons on top & bottom"
+    ),
+    HEARTBEAT_PULSE(
+        id = "heartbeat_pulse",
+        label = "Heartbeat Pulse",
+        subtitle = "Rhythmic dual-ring shockwaves synced to bass & BPM"
+    ),
+    CYBER_CORNER(
+        id = "cyber_corner",
+        label = "Cyber Corner",
+        subtitle = "Futuristic glowing L-brackets energized by audio bands"
+    ),
+    SOLAR_HALO(
+        id = "solar_halo",
+        label = "Solar Halo",
+        subtitle = "Twin orbiting luminous corona blooms along OLED edges"
     );
 
     companion object {

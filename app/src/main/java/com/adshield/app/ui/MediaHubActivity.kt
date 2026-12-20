@@ -4981,7 +4981,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             refreshHaloLyricStage()
             checkHaloSleepFade()
-            haloHandler.postDelayed(this, 160L)
+            haloHandler.postDelayed(this, 60L)
         }
     }
 
@@ -5009,10 +5009,14 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun ensureSyncedLyricsLoaded() {
+        val settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
         val track = currentMediaTitle.trim()
         val url = activeTab?.url.orEmpty()
         val key = "$track|${currentMediaArtist.trim()}|$url"
-        if (track.isBlank() || isHomePageUrl(url)) {
+        // In Beat Sync mode (or empty/home page), never load or render lyrics — 100% copyright-free beat lighting.
+        if (settings.syncMode != com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC ||
+            track.isBlank() || isHomePageUrl(url)
+        ) {
             haloSyncedLyrics = emptyList()
             haloLyricsFetchKey = ""
             haloLastLyricIndex = -99
@@ -5020,32 +5024,22 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         if (key == haloLyricsFetchKey || haloLyricsFetchInFlight) return
 
-        val lowerUrl = url.lowercase(Locale.ROOT)
-        val isLikelyMusicOrVideo = lowerUrl.contains("music.") ||
-            lowerUrl.contains("spotify.") ||
-            lowerUrl.contains("soundcloud.") ||
-            lowerUrl.contains("youtube.com") ||
-            lowerUrl.contains("youtu.be") ||
-            lowerUrl.contains("jiosaavn.") ||
-            lowerUrl.contains("gaana.") ||
-            currentMediaDurationMs in 15_000L..900_000L ||
-            currentMediaArtist.isNotBlank() ||
-            lastAiYouTubeCaptionUrl.isNotBlank()
-        if (!isLikelyMusicOrVideo) return
-
+        // Play Store compliant Lyrics Sync: strictly uses (1) user-imported local .LRC file
+        // or (2) the active page's own native caption/subtitle track (zero external lyrics databases).
         haloLyricsFetchKey = key
         haloLyricsFetchInFlight = true
         haloLastLyricIndex = -99
         val captionFallbackUrl = lastAiYouTubeCaptionUrl
-        val durationSnap = currentMediaDurationMs
-        val artistSnap = currentMediaArtist.trim()
 
         lifecycleScope.launch(Dispatchers.IO) {
-            var loaded = runCatching {
-                com.adshield.app.engine.FokkSearchAggregator.fetchSyncedLyricsLrc(track, artistSnap, durationSnap)
-            }.getOrDefault(emptyList())
+            val localLrc = com.adshield.app.engine.FokkHaloEngine.loadCustomLrcForTrack(this@MediaHubActivity, key)
+            var loaded = if (localLrc.isNotBlank()) {
+                com.adshield.app.engine.FokkHaloEngine.parseLrcLyrics(localLrc)
+            } else {
+                emptyList()
+            }
 
-            if (loaded.size < 4 && captionFallbackUrl.isNotBlank()) {
+            if (loaded.size < 2 && captionFallbackUrl.isNotBlank()) {
                 val body = runCatching {
                     val sep = if (captionFallbackUrl.contains("?")) "&" else "?"
                     val jUrl = if (captionFallbackUrl.contains("fmt=")) captionFallbackUrl else "${captionFallbackUrl}${sep}fmt=json3"
@@ -5080,6 +5074,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         val showLyricsStage = isActivityResumed &&
             settings.enabled &&
+            settings.syncMode == com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC &&
             settings.lyricMode != com.adshield.app.engine.HaloLyricMode.OFF &&
             isMediaPlaying &&
             !inPip &&
@@ -5353,18 +5348,23 @@ open class MediaHubActivity : AppCompatActivity() {
             com.adshield.app.engine.HaloLyricMode.entries.size
         val nextLyricMode = com.adshield.app.engine.HaloLyricMode.entries[nextLyricIdx]
 
+        val nextSyncMode = if (current.syncMode == com.adshield.app.engine.HaloSyncMode.BEAT_SYNC) {
+            com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC
+        } else {
+            com.adshield.app.engine.HaloSyncMode.BEAT_SYNC
+        }
         val labels = presets.map { p ->
             val mark = if (current.enabled && current.presetMode == p) "  ✓" else ""
             "${p.label}$mark"
         } + listOf(
             "Style: ${current.visualStyle.label}  →  ${nextStyle.label}",
-            "Lyrics: ${current.lyricMode.label}  →  ${nextLyricMode.label}",
+            "Sync: ${current.syncMode.label}  →  ${nextSyncMode.label}",
             if (current.enabled) "Turn Halo Off" else "Turn Halo On",
             "Tap to beat...",
             "Halo Studio Settings..."
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle("ondwave Halo · ${activeHaloOverlay()?.getLiveSyncLabel() ?: "Studio"}")
+            .setTitle("ondwave Halo · ${current.syncMode.label} · ${activeHaloOverlay()?.getLiveSyncLabel() ?: "Studio"}")
             .setItems(labels.toTypedArray()) { _, which ->
                 when {
                     which < presets.size -> {
@@ -5390,10 +5390,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     which == presets.size + 1 -> {
                         com.adshield.app.engine.FokkHaloEngine.saveSettings(
                             this,
-                            current.copy(lyricMode = nextLyricMode)
+                            current.copy(syncMode = nextSyncMode)
                         )
+                        haloLyricsFetchKey = ""
                         syncHaloAmbientUi()
-                        showVideoZoomHud("Lyrics · ${nextLyricMode.label}")
+                        showVideoZoomHud("Sync · ${nextSyncMode.label}")
                     }
                     which == presets.size + 2 -> {
                         val nextEnabled = !com.adshield.app.engine.FokkHaloEngine.isUserToggleEnabledRaw(this)
@@ -5720,13 +5721,15 @@ open class MediaHubActivity : AppCompatActivity() {
         titleColBox.addView(TextView(this).apply {
             text = if (isPro) "ondwave Halo" else "ondwave Halo · Pro Preview"
             setTextColor(titleCol)
-            textSize = 19f
-            setTypeface(null, Typeface.BOLD)
+            textSize = 19.5f
+            typeface = orynTypeface(bold = true)
+            letterSpacing = -0.02f
         })
         titleColBox.addView(TextView(this).apply {
-            text = "Cinema, video & music ambient lighting + synced lyrics"
+            text = "Dual-engine ambient lighting: Beat Sync & Lyrics Sync"
             setTextColor(subCol)
-            textSize = 12f
+            textSize = 11.8f
+            typeface = orynTypeface()
         })
         header.addView(titleColBox)
 
@@ -5830,6 +5833,67 @@ open class MediaHubActivity : AppCompatActivity() {
                 setPadding(0, dp(2), 0, dp(6))
             })
         }
+
+        // Sync Mode Dual Selector: Beat Sync | Lyrics Sync (Play Store safe, user-controlled)
+        addSectionLabel("SYNC ENGINE")
+        val syncModeBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillBgCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 14f * d
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(6)
+            }
+        }
+        val syncModeDesc = TextView(this).apply {
+            text = settings.syncMode.subtitle
+            setTextColor(subCol)
+            textSize = 11.2f
+            typeface = orynTypeface()
+            setPadding(dp(2), 0, dp(2), dp(10))
+        }
+        val syncModeViews = mutableMapOf<com.adshield.app.engine.HaloSyncMode, TextView>()
+        val lyricsSectionWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (settings.syncMode == com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC) View.VISIBLE else View.GONE
+        }
+        fun updateSyncModeUi() {
+            syncModeViews.forEach { (sm, tv) ->
+                val sel = settings.syncMode == sm
+                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
+                tv.background = android.graphics.drawable.GradientDrawable().apply {
+                    if (sel) setColor(accentCol) else setColor(Color.TRANSPARENT)
+                    cornerRadius = 10f * d
+                }
+            }
+            syncModeDesc.text = settings.syncMode.subtitle
+            lyricsSectionWrap.visibility = if (settings.syncMode == com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC) View.VISIBLE else View.GONE
+        }
+        com.adshield.app.engine.HaloSyncMode.entries.forEach { sm ->
+            val tv = TextView(this).apply {
+                text = sm.label
+                textSize = 12.5f
+                typeface = orynTypeface(semibold = true)
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(8), dp(10), dp(8))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                setOnClickListener {
+                    settings = settings.copy(syncMode = sm)
+                    com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+                    haloLyricsFetchKey = ""
+                    updateSyncModeUi()
+                    refreshPreviewOverlay()
+                    if (isPro) syncHaloAmbientUi()
+                }
+            }
+            syncModeViews[sm] = tv
+            syncModeBar.addView(tv)
+        }
+        root.addView(syncModeBar)
+        root.addView(syncModeDesc)
 
         // Preset Mode Chips
         addSectionLabel("COLOR SOURCE")
@@ -6013,8 +6077,15 @@ open class MediaHubActivity : AppCompatActivity() {
             refreshPreviewOverlay()
         }
 
-        // Synced Lyrics Mode & Offset Calibration
-        addSectionLabel("SYNCED LYRIC STAGE")
+        // Synced Lyrics Mode, Fine Offset Calibration & Local .LRC Importer (visible in Lyrics Sync mode)
+        lyricsSectionWrap.addView(TextView(this).apply {
+            text = "LYRICS SYNC CONTROLS"
+            setTextColor(subCol)
+            textSize = 11.5f
+            typeface = orynTypeface(semibold = true)
+            letterSpacing = 0.04f
+            setPadding(0, dp(4), 0, dp(6))
+        })
         val lyricCtrlRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -6038,7 +6109,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val tv = TextView(this).apply {
                 text = lm.label
                 textSize = 11.5f
-                setTypeface(null, Typeface.BOLD)
+                typeface = orynTypeface(semibold = true)
                 setPadding(dp(11), dp(6), dp(11), dp(6))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     marginEnd = dp(6)
@@ -6053,25 +6124,36 @@ open class MediaHubActivity : AppCompatActivity() {
             lyricModeViews[lm] = tv
             lyricCtrlRow.addView(tv)
         }
-        lyricCtrlRow.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
+        lyricsSectionWrap.addView(lyricCtrlRow)
 
+        val offsetRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(8)
+            }
+        }
         val offsetDisplayTv = TextView(this).apply {
             text = String.format(Locale.US, "%+.2fs", settings.lyricOffsetMs / 1000f)
-            textSize = 11.5f
-            setTypeface(null, Typeface.BOLD)
+            textSize = 12f
+            typeface = orynTypeface(semibold = true, mono = true)
             setTextColor(titleCol)
-            setPadding(dp(6), dp(4), dp(6), dp(4))
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         fun makeNudgeBtn(lbl: String, deltaMs: Int): TextView = TextView(this).apply {
             text = lbl
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
+            textSize = 11.2f
+            typeface = orynTypeface(semibold = true, mono = true)
             setTextColor(titleCol)
             setPadding(dp(9), dp(5), dp(9), dp(5))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(4)
+            }
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(pillBgCol)
                 setStroke(dp(1), strokeCol)
-                cornerRadius = 14f * d
+                cornerRadius = 10f * d
             }
             setOnClickListener {
                 val nextOff = (settings.lyricOffsetMs + deltaMs).coerceIn(-5000, 5000)
@@ -6081,11 +6163,64 @@ open class MediaHubActivity : AppCompatActivity() {
                 refreshHaloLyricStage()
             }
         }
-        lyricCtrlRow.addView(makeNudgeBtn("-", -250))
-        lyricCtrlRow.addView(offsetDisplayTv)
-        lyricCtrlRow.addView(makeNudgeBtn("+", 250))
-        root.addView(lyricCtrlRow)
+        offsetRow.addView(makeNudgeBtn("-250ms", -250))
+        offsetRow.addView(makeNudgeBtn("-50ms", -50))
+        offsetRow.addView(offsetDisplayTv)
+        offsetRow.addView(makeNudgeBtn("+50ms", 50))
+        offsetRow.addView(makeNudgeBtn("+250ms", 250))
+        lyricsSectionWrap.addView(offsetRow)
+
+        val lrcImportBtn = com.google.android.material.button.MaterialButton(this).apply {
+            text = "Import / Paste Your Own .LRC Timing File"
+            textSize = 12f
+            setTextColor(titleCol)
+            backgroundTintList = ColorStateList.valueOf(pillBgCol)
+            strokeColor = ColorStateList.valueOf(strokeCol)
+            strokeWidth = dp(1)
+            cornerRadius = dp(12)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)).apply {
+                bottomMargin = dp(8)
+            }
+            setOnClickListener {
+                val trackKeyNow = "${currentMediaTitle.trim()}|${currentMediaArtist.trim()}|${activeTab?.url.orEmpty()}"
+                if (currentMediaTitle.isBlank()) {
+                    Toast.makeText(this@MediaHubActivity, "Open a playing video or track first to attach local .LRC timing", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val lrcInput = EditText(this@MediaHubActivity).apply {
+                    hint = "[00:12.50] Paste your own timed LRC lines here..."
+                    minLines = 5
+                    maxLines = 10
+                    setText(com.adshield.app.engine.FokkHaloEngine.loadCustomLrcForTrack(this@MediaHubActivity, trackKeyNow))
+                    textSize = 12.5f
+                    typeface = orynTypeface(mono = true)
+                    setPadding(dp(16), dp(12), dp(16), dp(12))
+                }
+                MaterialAlertDialogBuilder(this@MediaHubActivity)
+                    .setTitle("Local .LRC for ${currentMediaTitle.take(36)}")
+                    .setMessage("Stored strictly on-device for your personal playback sync. No lyrics are uploaded or fetched externally.")
+                    .setView(lrcInput)
+                    .setPositiveButton("Save & Sync") { _, _ ->
+                        val raw = lrcInput.text?.toString().orEmpty()
+                        com.adshield.app.engine.FokkHaloEngine.saveCustomLrcForTrack(this@MediaHubActivity, trackKeyNow, raw)
+                        haloLyricsFetchKey = ""
+                        ensureSyncedLyricsLoaded()
+                        Toast.makeText(this@MediaHubActivity, "Local .LRC synced", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNeutralButton("Clear") { _, _ ->
+                        com.adshield.app.engine.FokkHaloEngine.clearCustomLrcForTrack(this@MediaHubActivity, trackKeyNow)
+                        haloLyricsFetchKey = ""
+                        ensureSyncedLyricsLoaded()
+                        Toast.makeText(this@MediaHubActivity, "Cleared local .LRC", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        }
+        lyricsSectionWrap.addView(lrcImportBtn)
+        root.addView(lyricsSectionWrap)
         updateLyricModeChips()
+        updateSyncModeUi()
 
         // Sleep Fade Timer
         addSectionLabel("SLEEP FADE TIMER")
@@ -6209,7 +6344,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         root.addView(TextView(this).apply {
-            text = "100% on-device edge sampling — no frames stored or sent anywhere. The microphone is used only when you turn on microphone beats."
+            text = "100% on-device. Lyrics Sync uses active page captions or your own .LRC file — no external lyrics databases. Mic is used only if you enable mic beat sync."
             setTextColor(subCol)
             textSize = 11f
             setPadding(0, dp(10), 0, 0)
@@ -16319,15 +16454,17 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleColBox.addView(TextView(this).apply {
-            text = "ondwave Epoch"
+            text = if (isPro) "ondwave Epoch · Pro" else "ondwave Epoch"
             setTextColor(titleCol)
-            textSize = 19f
-            setTypeface(null, Typeface.BOLD)
+            textSize = 19.5f
+            typeface = orynTypeface(bold = true)
+            letterSpacing = -0.02f
         })
         titleColBox.addView(TextView(this).apply {
-            text = "Page snapshots & live monitors"
+            text = "Live monitors, memory snapshots & privacy grade"
             setTextColor(subCol)
-            textSize = 12f
+            textSize = 11.8f
+            typeface = orynTypeface()
         })
         header.addView(titleColBox)
 
@@ -16381,6 +16518,51 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         header.addView(btnWatchCurrent)
         root.addView(header)
+
+        // Pro Intelligence Telemetry Strip (Monitors | Unread Changes | Saved Memory | Plan Cadence)
+        val initialMonitors = store.listMonitors()
+        val unreadCountInit = initialMonitors.count { it.hasUnreadChange }
+        val snapCountInit = store.getSnapshotCount()
+        val statsStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(12)
+            }
+        }
+        fun addEpochStatTile(label: String, value: String, highlight: Boolean = false, marginEndDp: Int = 8) {
+            val tile = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(11), dp(9), dp(11), dp(9))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (highlight) accentSoftCol else pillBgCol)
+                    setStroke(dp(1), if (highlight) accentCol else strokeCol)
+                    cornerRadius = 12f * d
+                }
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (marginEndDp > 0) marginEnd = dp(marginEndDp)
+                }
+            }
+            tile.addView(TextView(this).apply {
+                text = value
+                textSize = 15.5f
+                typeface = orynTypeface(semibold = true, mono = true)
+                setTextColor(if (highlight) accentCol else titleCol)
+            })
+            tile.addView(TextView(this).apply {
+                text = label
+                textSize = 10.6f
+                typeface = orynTypeface(medium = true)
+                setTextColor(subCol)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            statsStrip.addView(tile)
+        }
+        addEpochStatTile("Monitors", "${initialMonitors.size}")
+        addEpochStatTile("Updates", "$unreadCountInit", highlight = unreadCountInit > 0)
+        addEpochStatTile("Memory", "$snapCountInit")
+        addEpochStatTile("Sync", if (isPro) "1h" else "24h", marginEndDp = 0)
+        root.addView(statsStrip)
 
         // Minimal Search Input
         val searchBox = EditText(this).apply {
@@ -16475,6 +16657,79 @@ open class MediaHubActivity : AppCompatActivity() {
             tabPulse.setTextColor(if (activeSection == 2) titleCol else subCol)
 
             if (activeSection == 0) {
+                // Pro AI Monitor Briefing banner whenever user has active monitors
+                if (monitors.isNotEmpty()) {
+                    val unreadMons = monitors.count { it.hasUnreadChange }
+                    val briefBanner = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = android.view.Gravity.CENTER_VERTICAL
+                        setPadding(dp(12), dp(10), dp(12), dp(10))
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(if (unreadMons > 0) accentSoftCol else pillBgCol)
+                            setStroke(dp(1), if (unreadMons > 0) accentCol else strokeCol)
+                            cornerRadius = 12f * d
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = dp(8) }
+                        setOnClickListener {
+                            if (!isPro) {
+                                dialog.dismiss()
+                                showVpnProDialog()
+                                return@setOnClickListener
+                            }
+                            dialog.dismiss()
+                            val monDigest = monitors.take(20).joinToString("\n") { m ->
+                                val flag = if (m.hasUnreadChange) " [UPDATED]" else ""
+                                "- ${m.title} (${m.domain})$flag | Baseline: ${m.baselineValue.take(80)} | Prev: ${m.previousValue.take(80)} | Now: ${m.currentValue.take(120)}"
+                            }
+                            launchFokkAiWithCustomContext(
+                                title = "Epoch Monitor Briefing (${monitors.size} tracked)",
+                                url = "epoch://monitors",
+                                domain = "ondwave Epoch",
+                                contextText = monDigest,
+                                autoAskPrompt = "Give me a concise executive briefing across my tracked Epoch monitors: highlight every meaningful change, drop, or status shift, and tell me which pages deserve action first.",
+                                followUps = listOf(
+                                    "Which tracked items changed the most since baseline?",
+                                    "Summarize the most actionable price or status updates",
+                                    "Which monitors have stayed unchanged the longest?"
+                                )
+                            )
+                        }
+                    }
+                    val bCol = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                    }
+                    bCol.addView(TextView(this).apply {
+                        text = if (isPro) {
+                            if (unreadMons > 0) "Brief Me on $unreadMons Change${if (unreadMons > 1) "s" else ""}" else "AI Monitor Briefing"
+                        } else "AI Monitor Briefing · Pro"
+                        setTextColor(titleCol)
+                        textSize = 13f
+                        typeface = orynTypeface(semibold = true)
+                    })
+                    bCol.addView(TextView(this).apply {
+                        text = "Executive digest across ${monitors.size} tracked page${if (monitors.size > 1) "s" else ""}"
+                        setTextColor(subCol)
+                        textSize = 11.4f
+                        typeface = orynTypeface()
+                    })
+                    briefBanner.addView(bCol)
+                    briefBanner.addView(TextView(this).apply {
+                        text = if (isPro) "Brief →" else "Unlock"
+                        setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
+                        textSize = 11.4f
+                        typeface = orynTypeface(semibold = true)
+                        setPadding(dp(11), dp(6), dp(11), dp(6))
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(accentCol)
+                            cornerRadius = 16f * d
+                        }
+                    })
+                    listContainer.addView(briefBanner)
+                }
                 if (monitors.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = if (q.isBlank()) {
@@ -16734,16 +16989,25 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> "Clean"
                 }
 
+                val (gradeLetter, gradeHex) = com.adshield.app.engine.FokkEpochPulse.computePrivacyGrade(summary)
                 val statusRow = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = android.view.Gravity.CENTER_VERTICAL
                     setPadding(dp(4), dp(4), dp(4), dp(10))
                 }
-                statusRow.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(8) }
+                statusRow.addView(TextView(this).apply {
+                    text = gradeLetter
+                    textSize = 12.5f
+                    typeface = orynTypeface(bold = true, mono = true)
+                    setTextColor(Color.WHITE)
+                    gravity = android.view.Gravity.CENTER
+                    setPadding(dp(8), dp(3), dp(8), dp(3))
                     background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(statusColor)
+                        setColor(Color.parseColor(gradeHex))
+                        cornerRadius = 8f * d
+                    }
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        marginEnd = dp(9)
                     }
                 })
                 statusRow.addView(TextView(this).apply {
@@ -16751,9 +17015,31 @@ open class MediaHubActivity : AppCompatActivity() {
                     text = "${summary.pageHost} · $statusLabel · ${summary.totalThirdPartyDomains} 3rd-party"
                     setTextColor(titleCol)
                     textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
+                    typeface = orynTypeface(semibold = true)
                     maxLines = 1
                     ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                statusRow.addView(TextView(this).apply {
+                    text = "Export"
+                    textSize = 11.2f
+                    typeface = orynTypeface(semibold = true)
+                    setTextColor(accentCol)
+                    setPadding(dp(8), dp(4), dp(4), dp(4))
+                    setOnClickListener {
+                        val report = buildString {
+                            append("ondwave Epoch Privacy Report — ${summary.pageHost}\n")
+                            append("Grade: $gradeLetter · Status: $statusLabel · 3rd-Party: ${summary.totalThirdPartyDomains} · Blocked: ${summary.blockedCount}\n\n")
+                            summary.connections.take(30).forEach { c ->
+                                append("- ${c.host} (${c.category}) · ${c.hits} hits, ${c.blockedHits} blocked\n")
+                            }
+                        }
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Privacy Report: ${summary.pageHost} ($gradeLetter)")
+                            putExtra(Intent.EXTRA_TEXT, report)
+                        }
+                        runCatching { startActivity(Intent.createChooser(shareIntent, "Share Privacy Report")) }
+                    }
                 })
                 listContainer.addView(statusRow)
 
@@ -30700,16 +30986,38 @@ open class MediaHubActivity : AppCompatActivity() {
                     function pickVisible(nodes) {
                         var arr = Array.from(nodes || []);
                         var vh = window.innerHeight || 800;
-                        var best = null, bestScore = -1;
-                        for (var i = 0; i < arr.length; i++) {
-                            var r = arr[i].getBoundingClientRect();
-                            if (r.height < 60 || r.bottom <= 20 || r.top >= vh - 20) continue;
-                            var visH = Math.max(0, Math.min(vh, r.bottom) - Math.max(0, r.top));
-                            var cy = (Math.max(0, r.top) + Math.min(vh, r.bottom)) / 2;
-                            var score = visH + Math.max(0, 1 - Math.abs(cy - vh * 0.44) / (vh * 0.75)) * 220;
-                            if (score > bestScore) { bestScore = score; best = arr[i]; }
+                        // Anchor slightly above viewport center because the bottom command card sits over the lower third
+                        var targetY = vh * 0.40;
+                        var maxWrapH = vh * 2.15;
+                        var leafArr = arr.filter(function(el) {
+                            if (!el || el === document.body || el.tagName === 'MAIN') return false;
+                            return !arr.some(function(other) { return other !== el && el.contains(other); });
+                        });
+                        var pool = leafArr.length > 0 ? leafArr : arr;
+                        var best = null, bestScore = -1e9;
+                        for (var i = 0; i < pool.length; i++) {
+                            var el = pool[i];
+                            var r = el.getBoundingClientRect();
+                            if (r.height < 60 || r.height > maxWrapH || r.bottom <= 24 || r.top >= vh - 24) continue;
+                            var visTop = Math.max(0, r.top);
+                            var visBot = Math.min(vh, r.bottom);
+                            var visH = Math.max(0, visBot - visTop);
+                            var cy = (visTop + visBot) / 2;
+                            var coversFocal = (r.top <= targetY && r.bottom >= targetY) ? 340 : 0;
+                            var distPenalty = Math.abs(cy - targetY) * 1.15;
+                            var mediaEl = el.querySelector && el.querySelector('video, img[src]');
+                            var mediaBonus = 0;
+                            if (mediaEl) {
+                                var mr = mediaEl.getBoundingClientRect();
+                                if (mr.height >= 120 && mr.bottom > 24 && mr.top < vh - 24) {
+                                    var mcy = (Math.max(0, mr.top) + Math.min(vh, mr.bottom)) / 2;
+                                    mediaBonus = (mr.top <= targetY && mr.bottom >= targetY ? 260 : 90) - Math.abs(mcy - targetY) * 0.45;
+                                }
+                            }
+                            var score = coversFocal + Math.min(visH, vh * 0.85) + mediaBonus - distPenalty;
+                            if (score > bestScore) { bestScore = score; best = el; }
                         }
-                        return best || arr[0] || null;
+                        return best;
                     }
 
                     // 1. Focal Tweet on Twitter/X
@@ -30758,19 +31066,75 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
-                    // 2. Focal Instagram / Threads post & Reels
+                    // 2. Focal Instagram / Threads post & Reels (strictly picks the single post behind the command card)
                     if (host.indexOf('instagram.com') !== -1 || host.indexOf('threads.net') !== -1 || host.indexOf('threads.com') !== -1) {
-                        var igFocal = document.querySelector('[role="dialog"] article') || pickVisible(document.querySelectorAll('article, [data-pressable-container="true"], main'));
+                        var vhIg = window.innerHeight || 800;
+                        var igFocal = document.querySelector('[role="dialog"] article');
+                        if (!igFocal) {
+                            var igArticles = Array.from(document.querySelectorAll('article')).filter(function(a) {
+                                var r = a.getBoundingClientRect();
+                                return r.height >= 120 && r.height <= vhIg * 2.25 && r.bottom > 24 && r.top < vhIg - 24;
+                            });
+                            if (igArticles.length > 0) igFocal = pickVisible(igArticles);
+                        }
+                        if (!igFocal) {
+                            var pressables = Array.from(document.querySelectorAll('[data-pressable-container="true"]')).filter(function(p) {
+                                var r = p.getBoundingClientRect();
+                                return r.height >= 120 && r.height <= vhIg * 2.1 && r.bottom > 24 && r.top < vhIg - 24;
+                            });
+                            if (pressables.length > 0) igFocal = pickVisible(pressables);
+                        }
+                        if (!igFocal) {
+                            // Virtualized home feed fallback: find the post card wrapping the media closest to the focal point
+                            var targetYIg = vhIg * 0.40;
+                            var bestMedia = null, bestMDist = 1e9;
+                            Array.from(document.querySelectorAll('video, img[src]')).forEach(function(m) {
+                                var mr = m.getBoundingClientRect();
+                                if (mr.width < 180 || mr.height < 160 || mr.bottom <= 24 || mr.top >= vhIg - 24) return;
+                                var mcy = (Math.max(0, mr.top) + Math.min(vhIg, mr.bottom)) / 2;
+                                var d = Math.abs(mcy - targetYIg) - (mr.top <= targetYIg && mr.bottom >= targetYIg ? 180 : 0);
+                                if (d < bestMDist) { bestMDist = d; bestMedia = m; }
+                            });
+                            if (bestMedia) {
+                                var cur = bestMedia.parentElement;
+                                var bestWrap = bestMedia.parentElement;
+                                for (var step = 0; step < 9 && cur && cur !== document.body && cur.tagName !== 'MAIN'; step++) {
+                                    var cr = cur.getBoundingClientRect();
+                                    if (cr.height > vhIg * 1.95) break;
+                                    if (cr.height >= 200 && cur.querySelectorAll('span[dir="auto"], a[href*="/p/"], a[href*="/reel/"]').length >= 1) {
+                                        bestWrap = cur;
+                                    }
+                                    cur = cur.parentElement;
+                                }
+                                igFocal = bestWrap;
+                            }
+                        }
                         var igParts = [];
                         if (igFocal) {
+                            var igAuthorEl = igFocal.querySelector('header a[href^="/"], a[role="link"][href^="/"]');
+                            var igAuthorTxt = igAuthorEl ? (igAuthorEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
+                            if (igAuthorTxt && igAuthorTxt.length <= 48 && !/^(explore|reels|home|messages|notifications|create|profile|more)$/i.test(igAuthorTxt)) {
+                                igParts.push('Account: @' + igAuthorTxt.replace(/^@/, ''));
+                            }
+                            var igLinkEl = igFocal.querySelector('a[href*="/p/"], a[href*="/reel/"]');
+                            if (igLinkEl && igLinkEl.getAttribute('href')) {
+                                igParts.push('Post URL: https://' + host + igLinkEl.getAttribute('href').split('?')[0]);
+                            }
                             var audioEl = igFocal.querySelector('a[href*="/audio/"], a[href*="/reels/audio/"], [aria-label*="Audio" i]');
                             var audioTxt = audioEl ? (audioEl.innerText || audioEl.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : '';
                             if (audioTxt.length >= 3) igParts.push('Audio / Track: ' + audioTxt.substring(0, 140));
-                            var capNodes = Array.from(igFocal.querySelectorAll('h1, span[dir="auto"], div[dir="auto"]'));
-                            var caps = capNodes
-                                .filter(function(el){ return !el.closest('header, button, [role="button"]'); })
+                            var seenCap = {};
+                            var caps = Array.from(igFocal.querySelectorAll('h1, span[dir="auto"], div[dir="auto"]'))
+                                .filter(function(el){ return !el.closest('header, button, [role="button"], nav'); })
                                 .map(function(el){ return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
-                                .filter(function(t){ return t.length >= 3 && t.length < 1500 && !/^(like|likes|comment|comments|share|save|follow|following|view all \d+ comments|add a comment|liked by|see translation|more|\d+\s*[hwdms]?)$/i.test(t); });
+                                .filter(function(t){
+                                    if (t.length < 3 || t.length >= 1500) return false;
+                                    if (/^(like|likes|comment|comments|share|save|follow|following|view all \d+ comments|add a comment|liked by|see translation|more|\d+\s*[hwdms]?)$/i.test(t)) return false;
+                                    var k = t.toLowerCase();
+                                    if (seenCap[k]) return false;
+                                    seenCap[k] = true;
+                                    return true;
+                                });
                             if (caps.length > 0) igParts.push(caps.slice(0, 8).join('\n\n'));
                             var igAlts = Array.from(igFocal.querySelectorAll('img[alt]'))
                                 .map(function(im){ return (im.getAttribute('alt') || '').trim(); })

@@ -82,6 +82,29 @@ enum class HaloVisualStyle(
     }
 }
 
+enum class HaloSyncMode(
+    val id: String,
+    val label: String,
+    val subtitle: String
+) {
+    BEAT_SYNC(
+        id = "beat",
+        label = "Beat Sync",
+        subtitle = "Real-time acoustic/FFT & BPM-locked ambient glow"
+    ),
+    LYRICS_SYNC(
+        id = "lyrics",
+        label = "Lyrics Sync",
+        subtitle = "Active page captions or your own local .LRC file"
+    );
+
+    companion object {
+        fun fromId(id: String?): HaloSyncMode {
+            return entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: BEAT_SYNC
+        }
+    }
+}
+
 enum class HaloLyricMode(
     val id: String,
     val label: String
@@ -131,7 +154,8 @@ data class HaloSettings(
     val sensitivity: Float = 1.0f,
     val lyricMode: HaloLyricMode = HaloLyricMode.DUAL_LINE,
     val lyricOffsetMs: Int = 0,
-    val sleepTimerMinutes: Int = 0
+    val sleepTimerMinutes: Int = 0,
+    val syncMode: HaloSyncMode = HaloSyncMode.BEAT_SYNC
 )
 
 data class HaloCustomTheme(
@@ -158,6 +182,8 @@ object FokkHaloEngine {
     private const val KEY_LYRIC_MODE = "halo_lyric_mode"
     private const val KEY_LYRIC_OFFSET_MS = "halo_lyric_offset_ms"
     private const val KEY_SLEEP_TIMER_MIN = "halo_sleep_timer_min"
+    private const val KEY_SYNC_MODE = "halo_sync_mode"
+    private const val PREFS_CUSTOM_LRC = "fokk_halo_custom_lrc"
 
     val WARM_THEATER_PALETTE = HaloEdgePalette(
         top = 0xFFFF9E44.toInt(),
@@ -203,7 +229,8 @@ object FokkHaloEngine {
             sensitivity = prefs.getFloat(KEY_SENSITIVITY, 1.05f).coerceIn(0.50f, 2.0f),
             lyricMode = HaloLyricMode.fromId(prefs.getString(KEY_LYRIC_MODE, HaloLyricMode.DUAL_LINE.id)),
             lyricOffsetMs = prefs.getInt(KEY_LYRIC_OFFSET_MS, 0).coerceIn(-5000, 5000),
-            sleepTimerMinutes = prefs.getInt(KEY_SLEEP_TIMER_MIN, 0).coerceIn(0, 120)
+            sleepTimerMinutes = prefs.getInt(KEY_SLEEP_TIMER_MIN, 0).coerceIn(0, 120),
+            syncMode = HaloSyncMode.fromId(prefs.getString(KEY_SYNC_MODE, HaloSyncMode.BEAT_SYNC.id))
         )
     }
 
@@ -231,7 +258,37 @@ object FokkHaloEngine {
         edit.putString(KEY_LYRIC_MODE, settings.lyricMode.id)
         edit.putInt(KEY_LYRIC_OFFSET_MS, settings.lyricOffsetMs.coerceIn(-5000, 5000))
         edit.putInt(KEY_SLEEP_TIMER_MIN, settings.sleepTimerMinutes.coerceIn(0, 120))
+        edit.putString(KEY_SYNC_MODE, settings.syncMode.id)
         edit.apply()
+    }
+
+    private fun customLrcPrefsKey(trackKey: String): String =
+        "lrc_" + (trackKey.trim().lowercase().take(120).hashCode() and 0x7FFFFFFF).toString(16)
+
+    /** Stores user-provided .LRC text strictly locally in app-private storage (max 10 tracks). */
+    fun saveCustomLrcForTrack(context: Context, trackKey: String, rawLrc: String) {
+        val clean = rawLrc.trim().take(25_000)
+        if (trackKey.isBlank() || clean.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS_CUSTOM_LRC, Context.MODE_PRIVATE)
+        val edit = prefs.edit()
+        val k = customLrcPrefsKey(trackKey)
+        if (prefs.all.size >= 10 && !prefs.contains(k)) {
+            prefs.all.keys.firstOrNull()?.let { edit.remove(it) }
+        }
+        edit.putString(k, clean).apply()
+    }
+
+    fun loadCustomLrcForTrack(context: Context, trackKey: String): String {
+        if (trackKey.isBlank()) return ""
+        return context.getSharedPreferences(PREFS_CUSTOM_LRC, Context.MODE_PRIVATE)
+            .getString(customLrcPrefsKey(trackKey), "")
+            .orEmpty()
+    }
+
+    fun clearCustomLrcForTrack(context: Context, trackKey: String) {
+        if (trackKey.isBlank()) return
+        context.getSharedPreferences(PREFS_CUSTOM_LRC, Context.MODE_PRIVATE)
+            .edit().remove(customLrcPrefsKey(trackKey)).apply()
     }
 
     private val LRC_TAG_REGEX = Regex("""\[(\d{1,3}):(\d{2})(?:\.(\d{1,3}))?]""")

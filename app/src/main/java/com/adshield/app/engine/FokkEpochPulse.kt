@@ -169,6 +169,33 @@ object FokkEpochPulse {
         )
     }
 
+    /**
+     * Algorithmic page privacy grade (A+ through F) based on live unblocked trackers,
+     * replay/heatmap scripts, advertising endpoints, and blocked ratio.
+     */
+    fun computePrivacyGrade(summary: EpochPulseSummary): Pair<String, String> {
+        var score = 100
+        for (c in summary.connections) {
+            val activeHits = (c.hits - c.blockedHits).coerceAtLeast(0)
+            if (activeHits == 0) continue
+            score -= when (c.category) {
+                "Replay / Heatmap" -> 28
+                "Analytics" -> 12
+                "Advertising" -> 14
+                else -> 2
+            }
+        }
+        val clamped = score.coerceIn(0, 100)
+        return when {
+            clamped >= 96 -> "A+" to "#10B981"
+            clamped >= 86 -> "A" to "#10B981"
+            clamped >= 72 -> "B" to "#38BDF8"
+            clamped >= 56 -> "C" to "#F59E0B"
+            clamped >= 38 -> "D" to "#F97316"
+            else -> "F" to "#EF4444"
+        }
+    }
+
     fun getPulseHookJs(): String = """
         (function(){
             if (window.__fokkPulseHooked) return;

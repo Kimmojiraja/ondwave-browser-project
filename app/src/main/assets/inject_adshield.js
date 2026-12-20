@@ -687,15 +687,78 @@
 
             // YouTube Shorts Tap-to-Pause Handler
             // Silky smooth single-tap play/pause without opening description drawers,
-            // double-toggling, or interfering with vertical swipe reels, comments, or like buttons.
-            let shortsTouchX = 0, shortsTouchY = 0, shortsTouchTime = 0;
-            let shortsTapHandled = false;
+            // modal dark glass scrims, double-toggling, or locking vertical swipe reels.
+            let shortsTouchX = 0, shortsTouchY = 0, shortsTouchTime = 0, shortsMoved = false;
+            let shortsTapHandledUntil = 0;
             let shortsLastToggleTime = 0;
             let userExplicitPaused = false;
-            let shortsTapResetTimer = null;
+
+            function findActiveShortsVideo() {
+                const vids = document.querySelectorAll('video');
+                const cy = window.innerHeight / 2;
+                for (let i = 0; i < vids.length; i++) {
+                    const v = vids[i];
+                    const r = v.getBoundingClientRect();
+                    if (r.top <= cy && r.bottom >= cy && r.height > 100) {
+                        return v;
+                    }
+                }
+                for (let i = 0; i < vids.length; i++) {
+                    const v = vids[i];
+                    const r = v.getBoundingClientRect();
+                    if (r.top < window.innerHeight && r.bottom > 0 && r.height > 100) {
+                        return v;
+                    }
+                }
+                return null;
+            }
+
+            function tryDismissShortsOverlayScrim(target) {
+                if (!target || !target.closest) return false;
+                const backdrop = target.closest(
+                    'tp-yt-iron-overlay-backdrop, .iron-overlay-backdrop, .modal-backdrop, ' +
+                    '[class*="overlay-backdrop" i], [class*="sheet-backdrop" i], [class*="scrim" i]'
+                );
+                const sheet = target.closest('ytm-bottom-sheet-renderer, .bottom-sheet-container, .bottom-sheet-layout');
+                if (sheet) {
+                    const sr = sheet.getBoundingClientRect();
+                    const hasControls = sheet.querySelector('ytm-menu-service-item-renderer, ytm-comment-thread-renderer, ytm-share-panel-renderer, a[href], input, textarea');
+                    // Only auto-dismiss collapsed/empty bottom-sheet handles that trap the screen
+                    if (sr.height > 135 || hasControls) return false;
+                }
+                if (!backdrop && !sheet) return false;
+                try {
+                    if (backdrop) {
+                        backdrop.click();
+                        backdrop.style.setProperty('pointer-events', 'none', 'important');
+                        backdrop.style.setProperty('opacity', '0', 'important');
+                        backdrop.removeAttribute('opened');
+                    }
+                    document.querySelectorAll('ytm-bottom-sheet-renderer, .bottom-sheet-container, [role="dialog"][aria-modal="true"]').forEach(function(el) {
+                        const r = el.getBoundingClientRect();
+                        if (r.height <= 140 || el.hasAttribute('hidden')) {
+                            el.setAttribute('hidden', '');
+                            el.style.setProperty('display', 'none', 'important');
+                        }
+                    });
+                    if (document.body) {
+                        document.body.style.overflow = '';
+                        document.body.style.touchAction = '';
+                    }
+                    if (document.documentElement) {
+                        document.documentElement.style.overflow = '';
+                        document.documentElement.style.touchAction = '';
+                    }
+                    try {
+                        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true, cancelable: true }));
+                    } catch (_) {}
+                } catch (_) {}
+                return true;
+            }
 
             window.addEventListener('touchstart', function(e) {
                 if (!window.location.pathname.includes('/shorts')) return;
+                shortsMoved = false;
                 if (e.touches && e.touches.length === 1) {
                     shortsTouchX = e.touches[0].clientX;
                     shortsTouchY = e.touches[0].clientY;
@@ -703,30 +766,67 @@
                 }
             }, { capture: true, passive: true });
 
+            window.addEventListener('touchmove', function(e) {
+                if (!window.location.pathname.includes('/shorts')) return;
+                if (e.touches && e.touches.length === 1) {
+                    const dx = Math.abs(e.touches[0].clientX - shortsTouchX);
+                    const dy = Math.abs(e.touches[0].clientY - shortsTouchY);
+                    if (dx > 12 || dy > 12) {
+                        shortsMoved = true;
+                        // Never swallow follow-up interactions when user is scrolling/swiping
+                        shortsTapHandledUntil = 0;
+                    }
+                }
+            }, { capture: true, passive: true });
+
             window.addEventListener('touchend', function(e) {
                 if (!window.location.pathname.includes('/shorts')) return;
-                if (!e.changedTouches || e.changedTouches.length !== 1) return;
+                if (shortsMoved || !e.changedTouches || e.changedTouches.length !== 1) return;
 
                 const dt = Date.now() - shortsTouchTime;
                 const dx = Math.abs(e.changedTouches[0].clientX - shortsTouchX);
                 const dy = Math.abs(e.changedTouches[0].clientY - shortsTouchY);
 
-                // Precise tap detection: short touch duration (30-450ms) and minimal finger movement (< 20px)
-                if (dt >= 30 && dt < 450 && dx < 20 && dy < 20) {
+                // Clean tap detection (allow fast taps too, reject drags/long-presses)
+                if (dt >= 0 && dt < 550 && dx < 22 && dy < 22) {
                     const now = Date.now();
-                    if (now - shortsLastToggleTime < 260) return;
-
                     const target = e.target;
+
+                    // If a dark glass backdrop/collapsed sheet handle is trapping the Short, dismiss it immediately.
+                    if (tryDismissShortsOverlayScrim(target)) {
+                        if (e.cancelable) e.preventDefault();
+                        e.stopPropagation();
+                        e.stopImmediatePropagation();
+                        shortsTapHandledUntil = now + 520;
+                        shortsLastToggleTime = now;
+                        const activeVideo = findActiveShortsVideo();
+                        if (activeVideo && activeVideo.paused) {
+                            userExplicitPaused = false;
+                            activeVideo.play().catch(function() {});
+                        }
+                        return;
+                    }
+
+                    if (now - shortsLastToggleTime < 220) {
+                        if (e.cancelable) e.preventDefault();
+                        e.stopPropagation();
+                        return;
+                    }
+
                     const hitRoleBtn = target && target.closest ? target.closest('[role="button"]') : null;
                     const isSmallRoleBtn = hitRoleBtn && (function() {
                         const br = hitRoleBtn.getBoundingClientRect();
                         return br.width < window.innerWidth * 0.65 && br.height < window.innerHeight * 0.55;
                     })();
-                    // Never intercept small interactive UI controls (like, comments, share, channel link, subscribe, audio pivot)
+                    // Never intercept real interactive controls (like, comments, share, channel link, subscribe, menus, pivot bar)
                     if (target && target.closest && (
                         isSmallRoleBtn ||
                         target.closest('button') ||
                         target.closest('a') ||
+                        target.closest('input') ||
+                        target.closest('textarea') ||
+                        target.closest('ytm-engagement-panel-section-list-renderer') ||
+                        target.closest('ytm-menu-service-item-renderer') ||
                         target.closest('.pivot-bar-item-tab') ||
                         target.closest('ytm-pivot-bar-renderer') ||
                         target.closest('.reel-player-overlay-actions') ||
@@ -738,44 +838,22 @@
                         target.closest('[aria-label*="Dislike" i]') ||
                         target.closest('[aria-label*="Share" i]') ||
                         target.closest('[aria-label*="Comments" i]') ||
-                        target.closest('[aria-label*="Subscribe" i]')
+                        target.closest('[aria-label*="Subscribe" i]') ||
+                        target.closest('[aria-label*="More" i]')
                     )) {
                         return;
                     }
 
-                    // Block synthetic click event from falling through to YouTube's native overlay
+                    // Block synthetic pointerup/mouseup/click from falling through to YouTube's sheet/scrim overlay
                     if (e.cancelable) {
                         e.preventDefault();
                     }
                     e.stopPropagation();
-                    shortsTapHandled = true;
+                    e.stopImmediatePropagation();
+                    shortsTapHandledUntil = now + 520;
                     shortsLastToggleTime = now;
-                    if (shortsTapResetTimer) clearTimeout(shortsTapResetTimer);
-                    shortsTapResetTimer = setTimeout(function() { shortsTapHandled = false; }, 320);
 
-                    // Locate the active visible Short video nearest to viewport vertical center
-                    const vids = document.querySelectorAll('video');
-                    let activeVideo = null;
-                    const cy = window.innerHeight / 2;
-                    for (let i = 0; i < vids.length; i++) {
-                        const v = vids[i];
-                        const r = v.getBoundingClientRect();
-                        if (r.top <= cy && r.bottom >= cy && r.height > 100) {
-                            activeVideo = v;
-                            break;
-                        }
-                    }
-                    if (!activeVideo && vids.length > 0) {
-                        for (let i = 0; i < vids.length; i++) {
-                            const v = vids[i];
-                            const r = v.getBoundingClientRect();
-                            if (r.top < window.innerHeight && r.bottom > 0 && r.height > 100) {
-                                activeVideo = v;
-                                break;
-                            }
-                        }
-                    }
-
+                    const activeVideo = findActiveShortsVideo();
                     if (activeVideo) {
                         if (activeVideo.paused) {
                             userExplicitPaused = false;
@@ -788,16 +866,18 @@
                 }
             }, { capture: true, passive: false });
 
-            // Suppress trailing click event following a handled Shorts tap
-            window.addEventListener('click', function(e) {
-                if (!window.location.pathname.includes('/shorts')) return;
-                if (shortsTapHandled) {
-                    shortsTapHandled = false;
-                    if (e.cancelable) e.preventDefault();
-                    e.stopPropagation();
-                    e.stopImmediatePropagation();
-                }
-            }, { capture: true, passive: false });
+            // Suppress trailing pointerup/mousedown/mouseup/click following a handled Shorts tap
+            ['pointerup', 'mousedown', 'mouseup', 'click'].forEach(function(evtName) {
+                window.addEventListener(evtName, function(e) {
+                    if (!window.location.pathname.includes('/shorts')) return;
+                    if (Date.now() < shortsTapHandledUntil) {
+                        if (e.cancelable) e.preventDefault();
+                        e.stopPropagation();
+                        e.stopImmediatePropagation();
+                        if (evtName === 'click') shortsTapHandledUntil = 0;
+                    }
+                }, { capture: true, passive: false });
+            });
 
             // Prevent WebView dark selection/context scrim on Shorts video long-press
             window.addEventListener('contextmenu', function(e) {
@@ -4202,7 +4282,7 @@
                     '  -webkit-backdrop-filter: none !important;' +
                     '}' +
                     'html.fokk-yt-dark ytm-pivot-bar-renderer {' +
-                    '  background-color: rgba(15, 15, 15, 0.95) !important;' +
+                    '  background-color: #0f0f0f !important;' +
                     '  backdrop-filter: none !important;' +
                     '  -webkit-backdrop-filter: none !important;' +
                     '  border-top: 0.5px solid rgba(255, 255, 255, 0.10) !important;' +
@@ -4233,7 +4313,7 @@
                     '  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08) !important;' +
                     '}' +
                     'html.fokk-yt-light ytm-pivot-bar-renderer {' +
-                    '  background-color: rgba(255, 255, 255, 0.96) !important;' +
+                    '  background-color: #ffffff !important;' +
                     '  backdrop-filter: none !important;' +
                     '  -webkit-backdrop-filter: none !important;' +
                     '  border-top: 0.5px solid rgba(15, 23, 42, 0.09) !important;' +
@@ -4241,6 +4321,11 @@
                     'html.fokk-yt-shorts * {' +
                     '  -webkit-tap-highlight-color: transparent !important;' +
                     '  -webkit-touch-callout: none !important;' +
+                    '}' +
+                    'html.fokk-yt-shorts tp-yt-iron-overlay-backdrop:not([opened]),' +
+                    'html.fokk-yt-shorts .iron-overlay-backdrop:not(.opened) {' +
+                    '  pointer-events: none !important;' +
+                    '  opacity: 0 !important;' +
                     '}' +
                     'html.fokk-yt-shorts ytm-reel-player-overlay-renderer,' +
                     'html.fokk-yt-shorts .reel-player-overlay-renderer,' +

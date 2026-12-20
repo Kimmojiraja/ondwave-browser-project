@@ -2576,7 +2576,40 @@ open class MediaHubActivity : AppCompatActivity() {
         applyCommandBarControlTheme(lightBars)
     }
 
+    private fun syncYouTubeThemeCookie(enableDark: Boolean) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            val targetF6 = if (enableDark) "400" else "80000"
+            val hosts = listOf("https://m.youtube.com", "https://www.youtube.com")
+            for (origin in hosts) {
+                val existing = cm.getCookie(origin).orEmpty()
+                val prefRaw = existing.split(';')
+                    .map { it.trim() }
+                    .firstOrNull { it.startsWith("PREF=") }
+                    ?.removePrefix("PREF=")
+                    .orEmpty()
+                val params = linkedMapOf<String, String>()
+                if (prefRaw.isNotBlank()) {
+                    for (pair in prefRaw.split('&')) {
+                        val eq = pair.indexOf('=')
+                        if (eq > 0) {
+                            params[pair.substring(0, eq)] = pair.substring(eq + 1)
+                        }
+                    }
+                }
+                params["f6"] = targetF6
+                val nextPref = params.entries.joinToString("&") { "${it.key}=${it.value}" }
+                cm.setCookie(
+                    origin,
+                    "PREF=$nextPref; Domain=.youtube.com; Path=/; Max-Age=31536000; SameSite=Lax"
+                )
+            }
+            cm.flush()
+        }
+    }
+
     fun applyAppTheme(isLight: Boolean, animated: Boolean = false) {
+        isDarkMode = !isLight
         val isPrivateActive = activeTab?.isPrivate == true
         applyCommandBarThemeAndSurface(isLight, isPrivateActive)
 
@@ -2590,18 +2623,29 @@ open class MediaHubActivity : AppCompatActivity() {
         refreshEdgeToEdgeLayout()
         syncPageStatusBarSurface(activeWebView, activeWebView?.url)
 
+        if (!isPrivateActive) {
+            syncYouTubeThemeCookie(!isLight)
+        }
+
         val savedTheme = prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default"
         val customData = if (savedTheme == "custom") getCustomWallpaperDataUri() else ""
         tabs.forEach { tab ->
             val tabLight = if (tab.isPrivate) false else isLight
+            val tabDark = !tabLight
             val tabTheme = if (tab.isPrivate) "default" else savedTheme
             val tabData = if (tab.isPrivate) "" else customData
             val safeTabTheme = org.json.JSONObject.quote(tabTheme)
             val safeTabData = if (tabData.length < 2000) org.json.JSONObject.quote(tabData) else "\"\""
-            tab.webView?.evaluateJavascript(
-                "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTabTheme, $safeTabData, $tabLight);",
-                null
-            )
+            val wv = tab.webView ?: return@forEach
+            val curUrl = wv.url.orEmpty()
+            if (isHomePageUrl(curUrl) || curUrl.contains("fokk_start.html")) {
+                wv.evaluateJavascript(
+                    "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTabTheme, $safeTabData, $tabLight);",
+                    null
+                )
+            } else if (curUrl.startsWith("http", ignoreCase = true) && !isAuthOrChallengeUrl(curUrl) && !isBenchmarkUrl(curUrl)) {
+                injectDarkModeScript(wv, tabDark, allowYtReload = true)
+            }
         }
     }
 
@@ -7206,6 +7250,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     pageUrlsByWebView[view] = pageUrl
                     val parsedHost = runCatching { Uri.parse(pageUrl).host }.getOrNull()
                     parsedHost?.let { pageHostsByWebView[view] = it }
+                    val hostLowStart = parsedHost?.lowercase(Locale.ROOT).orEmpty()
+                    if (hostLowStart.contains("youtube.com") || hostLowStart.contains("youtu.be")) {
+                        val wantDarkStart = if (loadingTab?.isPrivate == true) true else !isAppInLightMode()
+                        syncYouTubeThemeCookie(wantDarkStart)
+                    }
                     com.adshield.app.engine.FokkEpochPulse.clearPage(parsedHost)
                     syncDocumentStartScripts(view, pageUrl)
                 }
@@ -7526,10 +7575,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     injectWebSpeechPolyfillIfGoogle(view, pageUrl)
                     val fokkoHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
                     val isAuthPage = isAuthOrChallengeUrl(pageUrl)
-                    if (isDarkMode && !isThirdPartyMediaService(pageUrl) && !isAuthPage) {
-                        injectDarkModeScript(view, true)
-                    } else if (!isDarkMode && !isThirdPartyMediaService(pageUrl) && !isHomePageUrl(pageUrl) && !isAuthPage) {
-                        injectContrastGuardScript(view)
+                    val wantDark = if (loadedTab?.isPrivate == true) true else !isAppInLightMode()
+                    isDarkMode = !isAppInLightMode()
+                    if (wantDark && !isAuthPage && !isHomePageUrl(pageUrl)) {
+                        injectDarkModeScript(view, true, allowYtReload = false)
+                    } else if (!wantDark && !isHomePageUrl(pageUrl) && !isAuthPage) {
+                        injectDarkModeScript(view, false, allowYtReload = false)
+                        if (!isThirdPartyMediaService(pageUrl)) {
+                            injectContrastGuardScript(view)
+                        }
                     }
                     val isDynamicFeedHost = fokkoHost != null && (
                         fokkoHost.contains("x.com") || fokkoHost.contains("twitter.com") ||
@@ -9328,7 +9382,7 @@ open class MediaHubActivity : AppCompatActivity() {
         webView.evaluateJavascript(js, null)
     }
 
-    private fun injectDarkModeScript(webView: WebView?, enable: Boolean) {
+    private fun injectDarkModeScript(webView: WebView?, enable: Boolean, allowYtReload: Boolean = false) {
         if (webView == null) return
         val curUrl = webView.url.orEmpty()
         if (isBenchmarkUrl(curUrl)) return
@@ -9353,13 +9407,17 @@ open class MediaHubActivity : AppCompatActivity() {
             Log.e(TAG, "AMOLED Force Dark setup error", e)
         }
 
-        // For YouTube & native-theme media sites: sync their native color-scheme/dark attribute without breaking video players.
+        // For YouTube & native-theme media sites: sync their native color-scheme/dark attribute & PREF cookie without breaking video players.
         if (isMediaSite) {
             val hostLow = runCatching { Uri.parse(curUrl).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
             val isYt = hostLow.contains("youtube.com") || hostLow.contains("youtu.be")
+            if (isYt) {
+                syncYouTubeThemeCookie(enable)
+            }
             val mediaThemeJs = """javascript:(function(){
                 try {
-                    var targetScheme = ${if (enable) "'dark'" else "'light'"};
+                    var targetDark = ${if (enable) "true" else "false"};
+                    var targetScheme = targetDark ? 'dark' : 'light';
                     var meta = document.querySelector('meta[name="color-scheme"]');
                     if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
                     meta.content = targetScheme;
@@ -9368,14 +9426,48 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!ls) { ls = document.createElement('style'); ls.id = '__fokk_theme_scheme'; (document.head || document.documentElement).appendChild(ls); }
                     ls.innerHTML = 'html, :root { color-scheme: ' + targetScheme + ' !important; }';
                     if (${if (isYt) "true" else "false"}) {
-                        if (${if (enable) "true" else "false"}) {
+                        var wasDark = document.documentElement.hasAttribute('dark') || document.documentElement.hasAttribute('darker-dark-theme');
+                        if (!wasDark && document.body) {
+                            var bg = getComputedStyle(document.body).backgroundColor || '';
+                            var bm = bg.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+                            if (bm) {
+                                wasDark = (0.299 * parseInt(bm[1],10) + 0.587 * parseInt(bm[2],10) + 0.114 * parseInt(bm[3],10)) < 128;
+                            }
+                        }
+                        if (targetDark) {
                             document.documentElement.setAttribute('dark', '');
+                            document.documentElement.setAttribute('darker-dark-theme', '');
                         } else {
                             document.documentElement.removeAttribute('dark');
+                            document.documentElement.removeAttribute('darker-dark-theme');
                         }
                         try {
-                            document.cookie = 'PREF=f6=' + (${if (enable) "'400'" else "'80000'"}) + ';domain=.youtube.com;path=/;max-age=31536000;SameSite=Lax';
+                            var targetF6 = targetDark ? '400' : '80000';
+                            var prefMatch = document.cookie.match(/(?:^|;\s*)PREF=([^;]+)/);
+                            var pairs = {};
+                            if (prefMatch && prefMatch[1]) {
+                                prefMatch[1].split('&').forEach(function(p) {
+                                    var eq = p.indexOf('=');
+                                    if (eq > 0) pairs[p.slice(0, eq)] = p.slice(eq + 1);
+                                });
+                            }
+                            pairs.f6 = targetF6;
+                            var nextPref = Object.keys(pairs).map(function(k) { return k + '=' + pairs[k]; }).join('&');
+                            document.cookie = 'PREF=' + nextPref + ';domain=.youtube.com;path=/;max-age=31536000;SameSite=Lax';
                         } catch(e2) {}
+                        if (typeof window.__fokkSyncYtTop === 'function') {
+                            window.__fokkSyncYtTop();
+                        }
+                        if (${if (allowYtReload) "true" else "false"} && wasDark !== targetDark) {
+                            var reloadKey = '__fokk_yt_theme_' + targetScheme;
+                            if (sessionStorage.getItem(reloadKey) !== '1') {
+                                sessionStorage.setItem(reloadKey, '1');
+                                sessionStorage.removeItem('__fokk_yt_theme_' + (targetDark ? 'light' : 'dark'));
+                                window.location.reload();
+                            }
+                        } else if (wasDark === targetDark) {
+                            try { sessionStorage.removeItem('__fokk_yt_theme_light'); sessionStorage.removeItem('__fokk_yt_theme_dark'); } catch(_) {}
+                        }
                     }
                 } catch(e) {}
             })();""".trimIndent()
@@ -12602,6 +12694,11 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         b.rowBurnSession.setBackgroundResource(R.drawable.bg_menu_burn_item_light)
 
+        // ondwave Halo button (above More)
+        b.btnToolHalo.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
+        b.imgMenuHaloIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#0D9488"))
+        b.textMenuHaloTitle.setTextColor(textPrimary)
+
         // More button
         b.btnMenuMoreRow.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
         b.frameMenuMoreChevron.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
@@ -13095,7 +13192,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 else -> "OFF"
             }
             sheetBinding.textMenuHaloStatus.setTextColor(
-                Color.parseColor(if (haloCfg.enabled) "#2DD4BF" else "#94A3B8")
+                Color.parseColor(
+                    if (haloCfg.enabled) {
+                        if (isAppInLightMode()) "#0F766E" else "#2DD4BF"
+                    } else {
+                        if (isAppInLightMode()) "#64748B" else "#94A3B8"
+                    }
+                )
             )
         }
 
@@ -13448,7 +13551,7 @@ open class MediaHubActivity : AppCompatActivity() {
             AppUpdateManager.checkForUpdates(this, manualCheck = true)
         }
         sheetBinding.switchDesktop.isChecked = activeTab?.isDesktop ?: false
-        sheetBinding.switchDarkMode.isChecked = isDarkMode
+        sheetBinding.switchDarkMode.isChecked = !isAppInLightMode()
                 val isBioEnabled = prefs.getBoolean(PREF_BIOMETRIC_PRIVATE_TABS, false)
         sheetBinding.switchBiometricLock.isChecked = isBioEnabled
 
@@ -13573,10 +13676,12 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         sheetBinding.switchDarkMode.setOnCheckedChangeListener { _, isChecked ->
-            isDarkMode = isChecked
-            if (!isThirdPartyMediaService(activeWebView?.url)) {
-                injectDarkModeScript(activeWebView, isDarkMode)
-            }
+            val nextLight = !isChecked
+            prefs.edit()
+                .putBoolean(PREF_THEME_SYSTEM_SYNC, false)
+                .putBoolean(PREF_LIGHT_THEME, nextLight)
+                .apply()
+            applyAppTheme(nextLight, animated = true)
             dialog.dismiss()
         }
 
@@ -13783,10 +13888,12 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         sheetBinding.rowDarkMode.setOnClickListener {
-            isDarkMode = !isDarkMode
-            if (!isThirdPartyMediaService(activeWebView?.url)) {
-                injectDarkModeScript(activeWebView, isDarkMode)
-            }
+            val nextLight = !isAppInLightMode()
+            prefs.edit()
+                .putBoolean(PREF_THEME_SYSTEM_SYNC, false)
+                .putBoolean(PREF_LIGHT_THEME, nextLight)
+                .apply()
+            applyAppTheme(nextLight, animated = true)
             dialog.dismiss()
         }
 
@@ -16562,7 +16669,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
-            setPadding(dp(18), dp(14), dp(18), dp(14))
+            isFocusable = true
+            isFocusableInTouchMode = true
+            setPadding(dp(18), dp(14), dp(18), dp(0))
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val dialogRootFrame = android.widget.FrameLayout(this).apply {
@@ -17477,10 +17586,14 @@ open class MediaHubActivity : AppCompatActivity() {
         })
 
         // Floating circular Oryn AI FAB (bottom-right, X/Twitter compose button style)
+        val fallbackNavBarH = runCatching {
+            val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
+            if (resId > 0) resources.getDimensionPixelSize(resId) else dp(48)
+        }.getOrDefault(dp(48))
         val fabAi = android.widget.FrameLayout(this).apply {
             layoutParams = android.widget.FrameLayout.LayoutParams(dp(54), dp(54), Gravity.BOTTOM or Gravity.END).apply {
                 marginEnd = dp(18)
-                bottomMargin = dp(20)
+                bottomMargin = fallbackNavBarH + dp(18)
             }
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -17524,28 +17637,60 @@ open class MediaHubActivity : AppCompatActivity() {
         })
         dialogRootFrame.addView(fabAi)
 
+        // Apply live edge-to-edge top/bottom window insets so header never leaves a gap and FAB clears 3-button nav bar
+        ViewCompat.setOnApplyWindowInsetsListener(dialogRootFrame) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+            val bottomClear = maxOf(sysBars.bottom, ime.bottom)
+            root.setPadding(dp(18), sysBars.top + dp(14), dp(18), 0)
+            listContainer.setPadding(0, 0, 0, bottomClear + dp(88))
+            (fabAi.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
+                lp.bottomMargin = bottomClear + dp(18)
+                fabAi.layoutParams = lp
+            }
+            insets
+        }
+        listContainer.setPadding(0, 0, 0, fallbackNavBarH + dp(88))
+
         renderList()
         dialog.setContentView(dialogRootFrame)
         dialog.setOnShowListener {
-            val fullH = resources.displayMetrics.heightPixels
+            dialog.window?.let { w ->
+                WindowCompat.setDecorFitsSystemWindows(w, false)
+                w.statusBarColor = bgCol
+                w.navigationBarColor = Color.TRANSPARENT
+                w.setSoftInputMode(
+                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
+                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                )
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = isLight
+                    isAppearanceLightNavigationBars = isLight
+                }
+            }
             dialogRootFrame.layoutParams = dialogRootFrame.layoutParams?.apply {
-                height = fullH
-            } ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, fullH)
+                height = ViewGroup.LayoutParams.MATCH_PARENT
+            } ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.layoutParams = sheet.layoutParams.apply {
-                    height = fullH
+                    height = ViewGroup.LayoutParams.MATCH_PARENT
                 }
+                sheet.setBackgroundColor(bgCol)
                 sheet.setPadding(0, 0, 0, 0)
                 sheet.requestLayout()
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
-                    peekHeight = fullH
-                    maxHeight = fullH
+                    maxHeight = ViewGroup.LayoutParams.MATCH_PARENT
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
                 }
             }
+            ViewCompat.requestApplyInsets(dialogRootFrame)
+            searchBox.clearFocus()
+            root.requestFocus()
         }
         dialog.show()
+        searchBox.clearFocus()
+        root.requestFocus()
     }
 
     private fun launchFokkAiWithCustomContext(

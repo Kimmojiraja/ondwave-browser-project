@@ -817,7 +817,8 @@
                     android:focusable="true"
                     android:gravity="center_vertical"
                     android:orientation="vertical"
-                    android:padding="10dp">
+                    android:paddingHorizontal="7dp"
+                    android:paddingVertical="10dp">
 
                     <ImageView
                         android:layout_width="18dp"
@@ -828,11 +829,11 @@
                     <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
 
                     <TextView
-                        android:layout_width="wrap_content"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:text="Saved\nSummaries"
                         android:textColor="@color/text_primary"
-                        android:textSize="11sp"
+                        android:textSize="10sp"
                         android:lineSpacingExtra="-1dp"
                         android:maxLines="2" />
                 </LinearLayout>
@@ -974,6 +975,7 @@
             android:paddingHorizontal="14dp">
 
             <ImageView
+                android:id="@+id/imgMenuHaloIcon"
                 android:layout_width="18dp"
                 android:layout_height="18dp"
                 android:src="@drawable/ic_sparkles"
@@ -981,6 +983,7 @@
                 android:contentDescription="ondwave Halo" />
 
             <TextView
+                android:id="@+id/textMenuHaloTitle"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="10dp"

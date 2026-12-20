@@ -194,12 +194,12 @@ class FokkAiQualityTest {
     }
 
     @Test
-    fun `extractSearchQueries expands music video scene and lyrics queries`() {
-        val sceneQueries = FokkSearchAggregator.extractSearchQueries("Avicii Waiting For Love old man going")
-        assertTrue(sceneQueries.any { it.contains("music video plot story", ignoreCase = true) })
-        assertTrue(sceneQueries.any { it.contains("avicii", ignoreCase = true) && it.contains("waiting", ignoreCase = true) })
+    fun `extractSearchQueries expands narrative scene and lyrics queries generically`() {
+        val sceneQueries = FokkSearchAggregator.extractSearchQueries("Waiting For Love music video plot")
+        assertTrue(sceneQueries.any { it.contains("plot story explained", ignoreCase = true) })
+        assertTrue(sceneQueries.any { it.contains("waiting", ignoreCase = true) && it.contains("love", ignoreCase = true) })
 
-        val lyricQueries = FokkSearchAggregator.extractSearchQueries("Avicii Waiting For Love full lyrics")
+        val lyricQueries = FokkSearchAggregator.extractSearchQueries("Waiting For Love full lyrics")
         assertTrue(lyricQueries.any { it.contains("lyrics", ignoreCase = true) && it.contains("genius", ignoreCase = true) })
     }
 
@@ -207,7 +207,7 @@ class FokkAiQualityTest {
     fun `classifyAnswerFormatMode and buildQueryFormatBlueprint vary layout by intent`() {
         assertEquals(
             FokkAiEngine.AnswerFormatMode.STORY_NARRATION,
-            FokkAiEngine.classifyAnswerFormatMode("Where did that old man going in the music video?")
+            FokkAiEngine.classifyAnswerFormatMode("Where did that character go at the end?")
         )
         assertEquals(
             FokkAiEngine.AnswerFormatMode.LYRICS_SHEET,
@@ -896,5 +896,135 @@ class FokkAiQualityTest {
         assertTrue(gated.contains("245/6"))
         assertFalse(gated.contains("299/4"))
         assertTrue(gated.contains("15-20 minutes"))
+    }
+
+    @Test
+    fun `parseQueryPlanJson validates scopes, strips leaked queries on page-only, and handles fences`() {
+        val rawFenced = """
+            <think>routing decision</think>
+            ```json
+            {"scope":"PAGE_ONLY","search_queries":["should be dropped"],"anchor_title":"Annual Report 2026","target_entity":"Annual Report 2026","needs_page_media":true,"needs_page_frame":false,"answer_kind":"TIMELINE"}
+            ```
+        """.trimIndent()
+        val pageOnly = FokkAiEngine.parseQueryPlanJson(rawFenced, isInternalPage = false)
+        assertTrue(pageOnly != null)
+        assertEquals("PAGE_ONLY", pageOnly!!.scope)
+        assertTrue(pageOnly.searchQueries.isEmpty())
+        assertTrue(pageOnly.needsPageMedia)
+        assertEquals("TIMELINE", pageOnly.answerKind)
+        assertTrue(pageOnly.isPlannedByLlm)
+
+        val internalNorm = FokkAiEngine.parseQueryPlanJson(
+            """{"scope":"PAGE_AND_WEB","search_queries":["Rust async runtime","rust async runtime","Tokio vs async-std","extra dropped"],"answer_kind":"COMPARE","is_continuation":false}""",
+            isInternalPage = true
+        )
+        assertEquals("WEB_ONLY", internalNorm!!.scope)
+        assertEquals(listOf("Rust async runtime", "Tokio vs async-std"), internalNorm.searchQueries)
+        assertEquals("COMPARE", internalNorm.answerKind)
+        assertFalse(internalNorm.isContinuation)
+
+        assertEquals(null, FokkAiEngine.parseQueryPlanJson("""{"scope":"INVALID"}""", isInternalPage = false))
+        assertEquals(null, FokkAiEngine.parseQueryPlanJson("not json at all", isInternalPage = false))
+    }
+
+    @Test
+    fun `buildFallbackQueryPlan keeps page-local queries off the web across topics`() {
+        val local = FokkAiEngine.buildFallbackQueryPlan(
+            userQuery = "Give me 5 key moments with timestamps.",
+            isInternalPage = false,
+            pageTitle = "MIT OpenCourseWare Lecture 4",
+            hasExplicitPageRef = true,
+            isPageLocalOnly = true
+        )
+        assertEquals("PAGE_ONLY", local.scope)
+        assertTrue(local.searchQueries.isEmpty())
+        assertEquals("TIMELINE", local.answerKind)
+
+        val math = FokkAiEngine.buildFallbackQueryPlan(
+            userQuery = "245 * 18",
+            isInternalPage = true
+        )
+        assertEquals("DIRECT_NO_WEB", math.scope)
+        assertTrue(math.searchQueries.isEmpty())
+
+        val hybrid = FokkAiEngine.buildFallbackQueryPlan(
+            userQuery = "Compare this product with its competitor",
+            isInternalPage = false,
+            pageTitle = "Widget Pro",
+            hasExplicitPageRef = true,
+            fallbackSearchQuery = "Widget Pro competitor comparison"
+        )
+        assertEquals("PAGE_AND_WEB", hybrid.scope)
+        assertEquals(listOf("Widget Pro competitor comparison"), hybrid.searchQueries)
+    }
+
+    @Test
+    fun `selectRelevantWikipediaSections ranks sections lexically for any domain`() {
+        val article = """
+            Ibuprofen is a nonsteroidal anti-inflammatory drug used for treating pain and fever.
+
+            == History ==
+            It was discovered in 1961 by Stewart Adams and John Nicholson.
+
+            == Adverse effects ==
+            Common adverse effects include heartburn and nausea. Long-term use may affect the kidneys.
+
+            == References ==
+            adverse effects citations list.
+        """.trimIndent()
+        val med = FokkSearchAggregator.selectRelevantWikipediaSections("Ibuprofen", article, "adverse side effects")
+        assertTrue(med.contains("heartburn and nausea"))
+        assertFalse(med.contains("discovered in 1961"))
+        assertFalse(med.contains("citations list"))
+
+        val softwareArticle = """
+            PostgreSQL is an open-source relational database management system.
+
+            == History ==
+            It evolved from the POSTGRES project at UC Berkeley.
+
+            == Architecture ==
+            PostgreSQL uses a multi-process architecture with MVCC for concurrency control.
+
+            == Adoption ==
+            Widely used in enterprise and web workloads.
+        """.trimIndent()
+        val tech = FokkSearchAggregator.selectRelevantWikipediaSections("PostgreSQL", softwareArticle, "architecture concurrency")
+        assertTrue(tech.contains("MVCC for concurrency control"))
+        assertFalse(tech.contains("UC Berkeley"))
+    }
+
+    @Test
+    fun `isNewTopicTurn avoids false resets on follow-ups and respects planner override`() {
+        val history = listOf(
+            "Recommend 5 great sci-fi films" to "1. **Arrival** — linguistic drama.\n2. **Ex Machina** — AI thriller.\n3. **Interstellar** — space epic."
+        )
+        assertFalse(FokkAiEngine.isNewTopicTurn("Which one won an Oscar?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Compare #2 and #3", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Tell me about Interstellar", history))
+        assertTrue(FokkAiEngine.isNewTopicTurn("How do I bake sourdough bread from scratch?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Completely different phrasing", history, isContinuationOverride = true))
+        assertTrue(FokkAiEngine.isNewTopicTurn("Which one won?", history, isContinuationOverride = false))
+    }
+
+    @Test
+    fun `long chat digest and sticky constraints preserve turn-1 rules past turn 8`() {
+        val longHistory = mutableListOf<Pair<String, String>>()
+        longHistory.add("Compare laptops under 60000 and answer in simple terms, no emojis" to "1. **ThinkPad E14** — reliable.\n2. **IdeaPad Slim 5** — light.")
+        for (i in 2..11) {
+            longHistory.add("Follow-up question $i about battery life" to "Battery lasts around ${i + 4} hours.")
+        }
+        val prompt = FokkAiEngine.buildEvidenceSafeUserPrompt(
+            userQuery = "What about #1 again?",
+            conversationHistory = longHistory,
+            isContinuationOverride = true
+        )
+        assertTrue(prompt.contains("STICKY USER PREFERENCES"))
+        assertTrue(prompt.contains("simple terms"))
+        assertTrue(prompt.contains("no emojis"))
+        assertTrue(prompt.contains("under 60000"))
+        assertTrue(prompt.contains("EARLIER SESSION DIGEST"))
+        assertTrue(prompt.contains("ThinkPad E14"))
+        assertFalse(prompt.contains("NEW-TOPIC LOCK"))
     }
 }

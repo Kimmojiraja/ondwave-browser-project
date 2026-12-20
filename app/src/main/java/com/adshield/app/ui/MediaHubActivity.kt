@@ -8541,6 +8541,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
         activeTabIndex = index
         current.lastActiveTime = System.currentTimeMillis()
+        if (current.isPrivate) {
+            ensureIncognitoBlurOverlay()
+        }
         if (current.isHibernated) {
             current.isHibernated = false
             current.webView?.onResume()
@@ -20928,8 +20931,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Strictly require whole-word entity overlap with question/prior question ONLY (never the LLM answer,
                 // which could echo entity names from unrelated prior context and produce wrong badges)
                 // Preserve the actual previous user turn separately from the current turn appended prior to rendering
-                val actualPrevUserQuestion = chatHistory.getOrNull(chatHistory.size - 2)?.first.orEmpty()
-                val anchorContextAllTokens = (cleanIntentQuestion + " " + title + " " + actualPrevUserQuestion)
+                val currentTurnAnchorText = "$cleanIntentQuestion $title"
+                val isShortFollowUpTurn = cleanIntentQuestion.split(Regex("""\s+""")).size <= 5 &&
+                    Regex("""\b(?:it|its|this|that|they|them|their|he|him|his|she|her|same|one|second|first|last|also|more)\b""", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(cleanIntentQuestion)
+                val actualPrevUserQuestion = if (isShortFollowUpTurn) {
+                    chatHistory.getOrNull(chatHistory.size - 2)?.first.orEmpty()
+                } else ""
+                val anchorContextAllTokens = "$currentTurnAnchorText $actualPrevUserQuestion"
                     .lowercase(Locale.ROOT)
                     .split(Regex("""[^a-z0-9]+"""))
                     .filter { it.isNotBlank() }
@@ -32081,84 +32090,59 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private var incognitoBlurOverlay: View? = null
 
-    private fun showIncognitoBlurShield() {
-        val isPrivateNow = activeTab?.isPrivate == true || isIsolatedPrivateProfile
-        if (!isPrivateNow) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
-        val decor = window.decorView as? android.widget.FrameLayout ?: return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                binding.root.setRenderEffect(
-                    android.graphics.RenderEffect.createBlurEffect(
-                        36f, 36f, android.graphics.Shader.TileMode.CLAMP
+    private fun ensureIncognitoBlurOverlay(): View? {
+        incognitoBlurOverlay?.let { return it }
+        val decor = window.decorView as? android.widget.FrameLayout ?: return null
+        val isApi31Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+        // Pure frosted-glass blur overlay: zero logos, zero ghost icons, zero text
+        val overlay = View(this).apply {
+            background = android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                if (isApi31Plus) {
+                    intArrayOf(
+                        Color.parseColor("#5C0F141F"),
+                        Color.parseColor("#441C2333"),
+                        Color.parseColor("#6B0A0E16")
                     )
-                )
-            }
-        }
-        val existing = incognitoBlurOverlay
-        if (existing != null) {
-            existing.visibility = View.VISIBLE
-            existing.bringToFront()
-            return
-        }
-        val d = resources.displayMetrics.density
-        val overlay = android.widget.FrameLayout(this).apply {
-            setBackgroundColor(Color.parseColor(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "#7A090B12" else "#E6090B12"))
+                } else {
+                    intArrayOf(
+                        Color.parseColor("#EB0D111A"),
+                        Color.parseColor("#F2141A28"),
+                        Color.parseColor("#ED090D14")
+                    )
+                }
+            )
             layoutParams = android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
+            visibility = View.GONE
             isClickable = true
-            isFocusable = true
+            isFocusable = false
         }
-        val centerCard = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding((28 * d).toInt(), (24 * d).toInt(), (28 * d).toInt(), (24 * d).toInt())
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 24f * d
-                setColor(Color.parseColor("#5C131726"))
-                setStroke((1f * d).toInt().coerceAtLeast(1), Color.parseColor("#55A855F7"))
-            }
-            layoutParams = android.widget.FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER
-            )
-        }
-        val iconCircle = android.widget.FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Color.parseColor("#33A855F7"))
-                setStroke((1f * d).toInt().coerceAtLeast(1), Color.parseColor("#66C084FC"))
-            }
-            layoutParams = LinearLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt()).apply {
-                bottomMargin = (12 * d).toInt()
-            }
-        }
-        iconCircle.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_ghost)
-            imageTintList = ColorStateList.valueOf(Color.parseColor("#C084FC"))
-            layoutParams = android.widget.FrameLayout.LayoutParams((28 * d).toInt(), (28 * d).toInt(), Gravity.CENTER)
-        })
-        centerCard.addView(iconCircle)
-        centerCard.addView(TextView(this).apply {
-            text = "Nox Stealth"
-            textSize = 16.5f
-            typeface = orynTypeface(bold = true)
-            letterSpacing = -0.01f
-            setTextColor(Color.WHITE)
-        })
-        centerCard.addView(TextView(this).apply {
-            text = "Private session blurred"
-            textSize = 12f
-            typeface = orynTypeface()
-            setTextColor(Color.parseColor("#CBD5E1"))
-            setPadding(0, (3 * d).toInt(), 0, 0)
-        })
-        overlay.addView(centerCard)
         decor.addView(overlay)
         incognitoBlurOverlay = overlay
+        return overlay
+    }
+
+    private fun showIncognitoBlurShield() {
+        val isPrivateNow = activeTab?.isPrivate == true || showingPrivateTabs || isIsolatedPrivateProfile
+        if (!isPrivateNow) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                binding.root.setRenderEffect(
+                    android.graphics.RenderEffect.createBlurEffect(
+                        56f, 56f, android.graphics.Shader.TileMode.CLAMP
+                    )
+                )
+            }
+        }
+        val overlay = ensureIncognitoBlurOverlay() ?: return
+        overlay.visibility = View.VISIBLE
+        overlay.bringToFront()
+        binding.root.invalidate()
+        (window.decorView as? View)?.invalidate()
     }
 
     private fun hideIncognitoBlurShield() {
@@ -32397,6 +32381,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     override fun onUserLeaveHint() {
         isActivityResumed = false
+        showIncognitoBlurShield()
         super.onUserLeaveHint()
         armWebMediaForBackground()
         // Picture-in-Picture disabled per user requirement

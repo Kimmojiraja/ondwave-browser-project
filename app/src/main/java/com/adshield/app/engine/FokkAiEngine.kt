@@ -2228,7 +2228,7 @@ object FokkAiEngine {
     ): String {
         val mode = classifyAnswerFormatMode(userQuery, pageHost, hasAttachedImage)
         val v = blueprintVariant(userQuery, turnCount, 5)
-        return when (mode) {
+        val baseBlueprint = when (mode) {
             AnswerFormatMode.STORY_NARRATION -> if (v % 2 == 0) {
                 "  • Chosen Format (Narrative Story Arc): Write as vivid, engaging storytelling grounded strictly in verified scene/plot facts—no robotic bullet dumps, no `==highlight==`, and NO `Bottom Line:` footer. Open with an atmospheric hook, divide into natural narrative sections (`###` headings or `### Story Progression` with `- **Scene / Beat — Title** — description` timeline beats), and end on a resonant final story moment. Scale length naturally to the depth of the story.\n"
             } else {
@@ -2310,6 +2310,12 @@ object FokkAiEngine {
                 else -> "  • Chosen Format (Insight Stack — Facts & Verdict): Open with a sharp lead. Add a 1-sentence intro before `### Key Facts` (`- **Fact** — concise context`), then `### Why It Matters`, and finish with `### The Verdict`.\n"
             }
         }
+        val sectionDiscipline = if (mode == AnswerFormatMode.LYRICS_SHEET || mode == AnswerFormatMode.QUICK_DIRECT_FACT) {
+            ""
+        } else {
+            "  • MULTI-PART SECTION RULE: Whenever the question asks for two or more distinct parts (e.g., background/details AND similar recommendations, overview AND pros/cons, facts AND examples, history AND current status), give EACH distinct part its own clear, topic-specific `###` heading. NEVER merge factual attributes and separate recommended items or follow-up categories into one flat bullet list. Keep each bullet group concise (typically 3–6 bullets) before starting the next `###` heading or prose transition.\n"
+        }
+        return baseBlueprint + sectionDiscipline
     }
 
     suspend fun queryInteractiveResearch(

@@ -7359,17 +7359,25 @@ open class MediaHubActivity : AppCompatActivity() {
                         updateUrlBar(url, view?.title)
                     }
                     if (!isHomePageUrl(url) && !binding.urlInput.hasFocus()) {
+                        var chromeUpdated = false
                         if (shouldAutoHideChromeOnOpen(url)) {
                             if (autoHiddenMediaUrl != url) {
                                 autoHiddenMediaUrl = url
                                 setBrowserChromeVisible(false, animated = false, urlOverride = url)
+                                chromeUpdated = true
                             }
                         } else if (browserChromeHidden) {
                             setBrowserChromeVisible(true, animated = false, urlOverride = url)
+                            chromeUpdated = true
                         }
+                        if (!chromeUpdated) {
+                            refreshEdgeToEdgeLayout(url)
+                            syncWebViewportInsets(view)
+                        }
+                    } else {
+                        refreshEdgeToEdgeLayout(url)
+                        syncWebViewportInsets(view)
                     }
-                    refreshEdgeToEdgeLayout(url)
-                    syncWebViewportInsets(view)
                     syncPageStatusBarSurface(view, url)
                 }
             }
@@ -7742,7 +7750,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isYouTubePage = pageHost?.contains("youtube.com") == true || pageHost?.contains("youtu.be") == true ||
                                     host.contains("youtube.com") || host.contains("googlevideo.com") || host.contains("ytimg.com")
                 if (isYouTubePage) {
-                    if (isYouTubeAdEndpoint(urlStr, hostLower)) {
+                    // Never intercept legitimate video/audio stream chunks (googlevideo.com / videoplayback)
+                    if (!isMediaRequest && isYouTubeAdEndpoint(urlStr, hostLower)) {
                         recordFilteredRequest(view, host)
                         return createBlockedResourceResponse(urlStr)
                     }

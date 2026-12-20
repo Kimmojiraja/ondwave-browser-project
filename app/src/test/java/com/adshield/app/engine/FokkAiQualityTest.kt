@@ -852,4 +852,44 @@ class FokkAiQualityTest {
         assertTrue(compEnts[0].equals("Moon Knight", ignoreCase = true))
         assertTrue(compEnts[1].equals("Daredevil", ignoreCase = true))
     }
+
+    @Test
+    fun `shouldFetchLiveSportsScoreboard triggers on standings and top scorers but rejects salary queries`() {
+        assertTrue(FokkSearchAggregator.shouldFetchLiveSportsScoreboard("Premier League standings"))
+        assertTrue(FokkSearchAggregator.shouldFetchLiveSportsScoreboard("Who are the current top scorers in the Premier League?"))
+        assertTrue(FokkSearchAggregator.shouldFetchLiveSportsScoreboard("NBA stats leaders"))
+        assertTrue(FokkSearchAggregator.shouldFetchLiveSportsScoreboard("IPL points table"))
+        assertFalse(FokkSearchAggregator.shouldFetchLiveSportsScoreboard("Haaland weekly salary and net worth"))
+    }
+
+    @Test
+    fun `applyEvidenceGroundingGate drops fabricated match scores and cricket overs while keeping verified figures and prose ranges`() {
+        val sources = listOf(
+            CorroboratedSource(
+                title = "Live Match Report",
+                url = "https://www.espn.com/soccer/report",
+                domain = "espn.com",
+                snippet = "Liverpool beat Tottenham 2-0. India finished on 245/6 in 20 overs. Haaland scored 2 goals.",
+                sourceType = "FACT_DB",
+                timestamp = "Today"
+            )
+        )
+        val draft = """
+            Liverpool beat Tottenham 2-0 in the match.
+            Liverpool beat Tottenham 5-0 in the match.
+            India finished on 245/6 in 20 overs.
+            India finished on 299/4 in 18.4 overs.
+            Haaland scored 2 goals in 15-20 minutes.
+        """.trimIndent()
+        val gated = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "Live football and cricket match scores",
+            answer = draft,
+            sources = sources
+        )
+        assertTrue(gated.contains("2-0"))
+        assertFalse(gated.contains("5-0"))
+        assertTrue(gated.contains("245/6"))
+        assertFalse(gated.contains("299/4"))
+        assertTrue(gated.contains("15-20 minutes"))
+    }
 }

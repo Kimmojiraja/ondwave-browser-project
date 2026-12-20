@@ -37,6 +37,7 @@ class FokkEpochMonitorWorker(
 
     companion object {
         private const val UNIQUE_WORK_NAME = "fokk_epoch_monitor_work"
+        const val PREF_EPOCH_NOTIFICATIONS_ENABLED = "epoch_notifications_enabled"
         private const val USER_AGENT =
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
@@ -123,6 +124,8 @@ class FokkEpochMonitorWorker(
         }
 
         private fun postChangeNotification(context: Context, mon: EpochMonitor, newValue: String) {
+            val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean(PREF_EPOCH_NOTIFICATIONS_ENABLED, true)) return
             runCatching {
                 val intent = Intent(context, MediaHubActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

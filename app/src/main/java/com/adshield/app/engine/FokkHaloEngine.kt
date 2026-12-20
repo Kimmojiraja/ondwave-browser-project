@@ -175,7 +175,9 @@ data class HaloSettings(
     val lyricMode: HaloLyricMode = HaloLyricMode.DUAL_LINE,
     val lyricOffsetMs: Int = 0,
     val sleepTimerMinutes: Int = 0,
-    val syncMode: HaloSyncMode = HaloSyncMode.BEAT_SYNC
+    val syncMode: HaloSyncMode = HaloSyncMode.BEAT_SYNC,
+    val beatSyncEnabled: Boolean = true,
+    val lyricsSyncEnabled: Boolean = false
 )
 
 data class HaloCustomTheme(
@@ -203,6 +205,8 @@ object FokkHaloEngine {
     private const val KEY_LYRIC_OFFSET_MS = "halo_lyric_offset_ms"
     private const val KEY_SLEEP_TIMER_MIN = "halo_sleep_timer_min"
     private const val KEY_SYNC_MODE = "halo_sync_mode"
+    private const val KEY_BEAT_SYNC_ENABLED = "halo_beat_sync_enabled"
+    private const val KEY_LYRICS_SYNC_ENABLED = "halo_lyrics_sync_enabled"
     private const val PREFS_CUSTOM_LRC = "fokk_halo_custom_lrc"
 
     val WARM_THEATER_PALETTE = HaloEdgePalette(
@@ -236,22 +240,27 @@ object FokkHaloEngine {
         val prefs = context.getSharedPreferences(PREFS_HALO, Context.MODE_PRIVATE)
         val isPro = VpnEngine.isProModeEnabled(context)
         val rawEnabled = prefs.getBoolean(KEY_ENABLED, isPro)
-        return HaloSettings(
-            enabled = isPro && rawEnabled,
-            presetMode = HaloPresetMode.fromId(prefs.getString(KEY_PRESET, HaloPresetMode.CINEMA_SYNC.id)),
-            intensity = prefs.getFloat(KEY_INTENSITY, 0.78f).coerceIn(0.25f, 1.0f),
-            thickness = prefs.getFloat(KEY_THICKNESS, 0.95f).coerceIn(0.45f, 1.50f),
-            speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.40f, 1.80f),
-            customPaletteIndex = prefs.getInt(KEY_CUSTOM_IDX, 0).coerceIn(0, CUSTOM_THEMES.lastIndex),
-            glowInPortraitMedia = prefs.getBoolean(KEY_PORTRAIT_MEDIA, true),
-            micBeatEnabled = prefs.getBoolean(KEY_MIC_BEAT, false),
-            visualStyle = HaloVisualStyle.fromId(prefs.getString(KEY_VISUAL_STYLE, HaloVisualStyle.AURORA_WASH.id)),
-            sensitivity = prefs.getFloat(KEY_SENSITIVITY, 1.05f).coerceIn(0.50f, 2.0f),
-            lyricMode = HaloLyricMode.fromId(prefs.getString(KEY_LYRIC_MODE, HaloLyricMode.DUAL_LINE.id)),
-            lyricOffsetMs = prefs.getInt(KEY_LYRIC_OFFSET_MS, 0).coerceIn(-5000, 5000),
-            sleepTimerMinutes = prefs.getInt(KEY_SLEEP_TIMER_MIN, 0).coerceIn(0, 120),
-            syncMode = HaloSyncMode.fromId(prefs.getString(KEY_SYNC_MODE, HaloSyncMode.BEAT_SYNC.id))
-        )
+            val legacyMode = HaloSyncMode.fromId(prefs.getString(KEY_SYNC_MODE, HaloSyncMode.BEAT_SYNC.id))
+            val beatOn = if (prefs.contains(KEY_BEAT_SYNC_ENABLED)) prefs.getBoolean(KEY_BEAT_SYNC_ENABLED, true) else true
+            val lyricsOn = if (prefs.contains(KEY_LYRICS_SYNC_ENABLED)) prefs.getBoolean(KEY_LYRICS_SYNC_ENABLED, false) else (legacyMode == HaloSyncMode.LYRICS_SYNC)
+            return HaloSettings(
+                enabled = isPro && rawEnabled,
+                presetMode = HaloPresetMode.fromId(prefs.getString(KEY_PRESET, HaloPresetMode.CINEMA_SYNC.id)),
+                intensity = prefs.getFloat(KEY_INTENSITY, 0.78f).coerceIn(0.25f, 1.0f),
+                thickness = prefs.getFloat(KEY_THICKNESS, 0.95f).coerceIn(0.45f, 1.50f),
+                speed = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.40f, 1.80f),
+                customPaletteIndex = prefs.getInt(KEY_CUSTOM_IDX, 0).coerceIn(0, CUSTOM_THEMES.lastIndex),
+                glowInPortraitMedia = prefs.getBoolean(KEY_PORTRAIT_MEDIA, true),
+                micBeatEnabled = prefs.getBoolean(KEY_MIC_BEAT, false),
+                visualStyle = HaloVisualStyle.fromId(prefs.getString(KEY_VISUAL_STYLE, HaloVisualStyle.AURORA_WASH.id)),
+                sensitivity = prefs.getFloat(KEY_SENSITIVITY, 1.05f).coerceIn(0.50f, 2.0f),
+                lyricMode = HaloLyricMode.fromId(prefs.getString(KEY_LYRIC_MODE, HaloLyricMode.DUAL_LINE.id)),
+                lyricOffsetMs = prefs.getInt(KEY_LYRIC_OFFSET_MS, 0).coerceIn(-5000, 5000),
+                sleepTimerMinutes = prefs.getInt(KEY_SLEEP_TIMER_MIN, 0).coerceIn(0, 120),
+                syncMode = if (lyricsOn) HaloSyncMode.LYRICS_SYNC else HaloSyncMode.BEAT_SYNC,
+                beatSyncEnabled = beatOn,
+                lyricsSyncEnabled = lyricsOn
+            )
     }
 
     fun isUserToggleEnabledRaw(context: Context): Boolean {
@@ -278,7 +287,9 @@ object FokkHaloEngine {
         edit.putString(KEY_LYRIC_MODE, settings.lyricMode.id)
         edit.putInt(KEY_LYRIC_OFFSET_MS, settings.lyricOffsetMs.coerceIn(-5000, 5000))
         edit.putInt(KEY_SLEEP_TIMER_MIN, settings.sleepTimerMinutes.coerceIn(0, 120))
-        edit.putString(KEY_SYNC_MODE, settings.syncMode.id)
+        edit.putString(KEY_SYNC_MODE, if (settings.lyricsSyncEnabled) HaloSyncMode.LYRICS_SYNC.id else HaloSyncMode.BEAT_SYNC.id)
+        edit.putBoolean(KEY_BEAT_SYNC_ENABLED, settings.beatSyncEnabled)
+        edit.putBoolean(KEY_LYRICS_SYNC_ENABLED, settings.lyricsSyncEnabled)
         edit.apply()
     }
 

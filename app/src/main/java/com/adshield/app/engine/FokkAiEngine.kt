@@ -675,6 +675,16 @@ object FokkAiEngine {
         s = s.replace(Regex("""==\s*(?:key\s+insight|highlight|key\s+figure|core\s+insight)\s*==\s*""", RegexOption.IGNORE_CASE), "")
         // Strip stray empty brackets like "[]" or "【】" left by citations or placeholders
         s = s.replace(Regex("""\[\s*]|【\s*】"""), "")
+        // Clean dangling punctuation left behind after citation removal (e.g. "from,,)", "(sources , ,)", ",,")
+        s = s.replace(Regex("""\s*\(\s*sources?\s*[,;:\s]*\)""", RegexOption.IGNORE_CASE), "")
+        s = s.replace(Regex("""(\b(?:from|via|per|sources?|by))\s*[,;:—–-]+\s*([.)])""", RegexOption.IGNORE_CASE), "$2")
+        s = s.replace(Regex(""",\s*,+"""), ",")
+        s = s.replace(Regex("""[—–-]\s*all\s+sourced\s*\)\s*$""", RegexOption.MULTILINE), ")")
+        s = s.replace(Regex("""\s*,\s*\)"""), ")")
+        s = s.replace(Regex("""\(\s*[,;:—–-]*\s*\)"""), "")
+        // Strip robotic self-certification/credibility brag boilerplate (start of line or mid-paragraph)
+        s = s.replace(Regex("""(?i)\s*(?:Credibility:\s*)?All\s+(?:listed|mentioned)\s+\w+\s+are\s+(?:verified|confirmed)\s+via[^.\n]*\.?(?:\s*No\s+(?:unverified|speculative)\s+[^.\n]*\.?)?"""), "")
+        s = s.replace(Regex("""(?i)\s*All\s+(?:listed|mentioned)\s+\w+\s+are\s+confirmed\s+via\s+verified\s+sources?[—–\-,\s]*no\s+speculative\s+rankings?\s+included\.?"""), "")
         // Strip trailing multi-line follow-up bullets ending in "|" if leaked outside SUGGESTED_FOLLOWUPS
         s = s.replace(Regex("""(?m)(?:\r?\n\s*[-*•]\s*[^\n]+\|\s*)+$"""), "")
         // Fix orphan bullet dots/numbers followed by a newline ("•\nRumour:" -> "- Rumour:") and strip bare empty bullets
@@ -2313,7 +2323,8 @@ object FokkAiEngine {
         val sectionDiscipline = if (mode == AnswerFormatMode.LYRICS_SHEET || mode == AnswerFormatMode.QUICK_DIRECT_FACT) {
             ""
         } else {
-            "  • MULTI-PART SECTION RULE: Whenever the question asks for two or more distinct parts (e.g., background/details AND similar recommendations, overview AND pros/cons, facts AND examples, history AND current status), give EACH distinct part its own clear, topic-specific `###` heading. NEVER merge factual attributes and separate recommended items or follow-up categories into one flat bullet list. Keep each bullet group concise (typically 3–6 bullets) before starting the next `###` heading or prose transition.\n"
+            "  • MULTI-PART SECTION & HEADING RULE: Whenever the question asks for two or more distinct parts (e.g., background/details AND recommendations, overview AND pros/cons, facts AND examples, history AND current status), give EACH distinct part its own clear, topic-specific `###` heading—never replace a heading with an italic parenthetical note like `(Ranked by...)`. NEVER merge factual attributes and separate recommendations or follow-up items into one flat bullet list. Keep unranked bullet groups concise (3–6 bullets per section) before starting the next `###` heading or prose transition.\n" +
+                "  • SINGLE-ENTRY LIST & HONESTY RULE: When presenting a ranked or counted list (e.g. 'Top N' or 'N best ...'), deliver the requested count when possible as numbered single-entry lines (`1. **Exact Title (Year)** — concise verified details`) rather than splitting the title and its metadata into two separate bullets. Never invent exact ratings, chart peaks, prices, dates, or scores not present in the sources (omit unverified numeric fields cleanly). NEVER emit robotic meta-brag lines like 'Credibility: All listed items are verified...' or 'no speculative rankings included'.\n"
         }
         return baseBlueprint + sectionDiscipline
     }

@@ -19062,7 +19062,14 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val sheetBinding = SheetAiSummaryBinding.inflate(layoutInflater)
             sheetDialog.setContentView(sheetBinding.root)
-            sheetDialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            sheetDialog.window?.let { w ->
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                val isLightBar = isAppInLightMode()
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = isLightBar
+                    isAppearanceLightNavigationBars = isLightBar
+                }
+            }
 
             val isLight = isAppInLightMode()
             val density = resources.displayMetrics.density
@@ -22875,7 +22882,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     } ?: searchSources.map { it.timestamp.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
                     val verifyLine = buildString {
                         append(if (distinctDoms == 1) "1 source" else "$distinctDoms sources")
-                        if (hasLiveFactDb) append(" · Live structured data")
+                        if (hasLiveFactDb) append(" · Live")
                         else if (freshestTs.isNotBlank()) append(" · $freshestTs")
                     }
                     actionRow.addView(TextView(this@MediaHubActivity).apply {
@@ -22883,7 +22890,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         textSize = 10.6f
                         typeface = orynTypeface(mono = true)
                         setTextColor(Color.parseColor(if (isLight) "#64748B" else "#64748B"))
-                        setPadding(0, 0, (10 * density).toInt(), 0)
+                        setPadding(0, 0, (8 * density).toInt(), 0)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
                     })
                 }
                 actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
@@ -30888,6 +30897,55 @@ open class MediaHubActivity : AppCompatActivity() {
                     continue
                 }
                 val isNumbered = numPrefix.isNotBlank()
+                // Generic split-bullet pairing: if a short standalone bold title bullet (no colon, no sentence body)
+                // is immediately followed by a metadata/detail bullet (e.g. "Peak: ... · Album: ..."), merge them
+                // into ONE clean visual entry (title + subtle metadata subtitle) with zero double bullet dots!
+                val isStandaloneTitleBullet = !isNumbered &&
+                    contentRaw.length in 3..92 &&
+                    Regex("""^\*\*[^*]{2,88}\*\*$""").matches(contentRaw) &&
+                    !contentRaw.removeSurrounding("**").trim().endsWith(":")
+                if (isStandaloneTitleBullet && idx + 1 < lines.size) {
+                    val nextBulletMatch = Regex("""^\s*([•*\-▸‣])\s+(.+)$""").find(lines[idx + 1])
+                    val nextRaw = nextBulletMatch?.groupValues?.get(2)?.trim().orEmpty()
+                    val nextLooksLikeDetails = nextRaw.isNotBlank() && (
+                        Regex("""^\*{0,2}[A-Za-z][A-Za-z0-9 &/'()-]{1,26}\*{0,2}\s*:""").containsMatchIn(nextRaw) ||
+                            nextRaw.contains(" · ")
+                        )
+                    if (nextLooksLikeDetails) {
+                        val titleClean = contentRaw.removeSurrounding("**").trim()
+                        val entryWrap = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (6 * density).toInt()
+                                bottomMargin = (11 * density).toInt()
+                            }
+                        }
+                        entryWrap.addView(makeStyledTv(renderSpanned("**$titleClean**"), 15.2f, isSemiBold = true).apply {
+                            setLineSpacing(2.4f * density, 1.18f)
+                        })
+                        entryWrap.addView(makeStyledTv(renderSpanned(nextRaw), 13.9f).apply {
+                            setTextColor(Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
+                            setLineSpacing(3.2f * density, 1.28f)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = (2 * density).toInt() }
+                        })
+                        entryWrap.addView(View(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                                topMargin = (9 * density).toInt()
+                            }
+                            setBackgroundColor(borderCol)
+                        })
+                        addToTarget(entryWrap)
+                        hasTextSinceLastVisual = true
+                        idx += 2
+                        continue
+                    }
+                }
                 val isKeyPointBullet = !isNumbered && Regex("""^\s*\*\*[^*]+\*\*""").containsMatchIn(contentRaw)
                 val row = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL

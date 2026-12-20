@@ -2608,7 +2608,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    fun applyAppTheme(isLight: Boolean, animated: Boolean = false) {
+    fun applyAppTheme(isLight: Boolean, animated: Boolean = false, reloadWebPages: Boolean = false) {
         isDarkMode = !isLight
         val isPrivateActive = activeTab?.isPrivate == true
         applyCommandBarThemeAndSurface(isLight, isPrivateActive)
@@ -2629,6 +2629,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val savedTheme = prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default"
         val customData = if (savedTheme == "custom") getCustomWallpaperDataUri() else ""
+        val currentActiveWv = activeWebView
         tabs.forEach { tab ->
             val tabLight = if (tab.isPrivate) false else isLight
             val tabDark = !tabLight
@@ -2646,7 +2647,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
             } else if (curUrl.startsWith("http", ignoreCase = true) && !isAuthOrChallengeUrl(curUrl) && !isBenchmarkUrl(curUrl)) {
                 syncDocumentStartScripts(wv, curUrl)
-                injectDarkModeScript(wv, effectiveDarkForPage, allowYtReload = true)
+                if (reloadWebPages) {
+                    injectDarkModeScript(wv, effectiveDarkForPage, allowYtReload = false)
+                    if (wv === currentActiveWv) {
+                        wv.post { wv.reload() }
+                    } else {
+                        tab.shouldLoadOnSelect = true
+                    }
+                } else {
+                    injectDarkModeScript(wv, effectiveDarkForPage, allowYtReload = true)
+                }
             }
         }
     }
@@ -8774,8 +8784,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 (function(){
                     try {
                         var wantDark = ${if (preferDarkWeb) "true" else "false"};
+                        window.__fokkPreferDarkWeb = wantDark;
                         var root = document.documentElement;
-                        if (root) root.style.colorScheme = '$schemeStr';
+                        if (root) {
+                            root.style.colorScheme = '$schemeStr';
+                            if (!wantDark) {
+                                root.removeAttribute('dark');
+                                root.removeAttribute('darker-dark-theme');
+                            }
+                        }
                         var origMM = window.matchMedia;
                         if (typeof origMM === 'function') {
                             window.matchMedia = function(q) {
@@ -9468,6 +9485,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val mediaThemeJs = """javascript:(function(){
                 try {
                     var targetDark = ${if (enable) "true" else "false"};
+                    window.__fokkPreferDarkWeb = targetDark;
                     var targetScheme = targetDark ? 'dark' : 'light';
                     var meta = document.querySelector('meta[name="color-scheme"]');
                     if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
@@ -13552,14 +13570,14 @@ open class MediaHubActivity : AppCompatActivity() {
             val nextLight = !isAppInLightMode()
             prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, false).apply()
             prefs.edit().putBoolean(PREF_LIGHT_THEME, nextLight).apply()
-            applyAppTheme(nextLight, animated = true)
+            applyAppTheme(nextLight, animated = true, reloadWebPages = true)
             dialog.dismiss()
             Toast.makeText(this, if (nextLight) "Daylight Mode Activated" else "Dark Theme Activated", Toast.LENGTH_SHORT).show()
         }
         sheetBinding.btnMenuQuickNight.setOnLongClickListener {
             val newSync = !prefs.getBoolean(PREF_THEME_SYSTEM_SYNC, true)
             prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, newSync).apply()
-            applyAppTheme(isAppInLightMode(), animated = true)
+            applyAppTheme(isAppInLightMode(), animated = true, reloadWebPages = true)
             dialog.dismiss()
             Toast.makeText(this, if (newSync) "System Theme Sync Enabled (Auto Light/Dark)" else "System Theme Sync Disabled", Toast.LENGTH_SHORT).show()
             true
@@ -13728,7 +13746,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 .putBoolean(PREF_THEME_SYSTEM_SYNC, false)
                 .putBoolean(PREF_LIGHT_THEME, nextLight)
                 .apply()
-            applyAppTheme(nextLight, animated = true)
+            applyAppTheme(nextLight, animated = true, reloadWebPages = true)
             dialog.dismiss()
         }
 
@@ -13940,7 +13958,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 .putBoolean(PREF_THEME_SYSTEM_SYNC, false)
                 .putBoolean(PREF_LIGHT_THEME, nextLight)
                 .apply()
-            applyAppTheme(nextLight, animated = true)
+            applyAppTheme(nextLight, animated = true, reloadWebPages = true)
             dialog.dismiss()
         }
 
@@ -14088,7 +14106,7 @@ open class MediaHubActivity : AppCompatActivity() {
             prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, checked).apply()
             b.switchLightMode.isEnabled = !checked
             b.switchLightMode.alpha = if (checked) 0.45f else 1.0f
-            applyAppTheme(isAppInLightMode(), animated = true)
+            applyAppTheme(isAppInLightMode(), animated = true, reloadWebPages = true)
             b.switchLightMode.isChecked = isAppInLightMode()
             b.textLightModeDesc.text = if (isAppInLightMode()) "Light pearl appearance active" else "Dark Cyberpunk active"
             Toast.makeText(this, if (checked) "System Theme Sync Enabled (Auto Light/Dark)" else "System Theme Sync Disabled", Toast.LENGTH_SHORT).show()
@@ -14098,7 +14116,7 @@ open class MediaHubActivity : AppCompatActivity() {
             if (b.switchSystemThemeSync.isChecked) return@setOnCheckedChangeListener
             prefs.edit().putBoolean(PREF_LIGHT_THEME, checked).apply()
             b.textLightModeDesc.text = if (checked) "Light pearl appearance active" else "Dark Cyberpunk active"
-            applyAppTheme(checked, animated = true)
+            applyAppTheme(checked, animated = true, reloadWebPages = true)
             Toast.makeText(this, if (checked) "Daylight Mode Enabled" else "Dark Mode Enabled", Toast.LENGTH_SHORT).show()
         }
 
@@ -19062,7 +19080,14 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val sheetBinding = SheetAiSummaryBinding.inflate(layoutInflater)
             sheetDialog.setContentView(sheetBinding.root)
-            sheetDialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            sheetDialog.window?.let { w ->
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+                val isLightBar = isAppInLightMode()
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = isLightBar
+                    isAppearanceLightNavigationBars = isLightBar
+                }
+            }
 
             val isLight = isAppInLightMode()
             val density = resources.displayMetrics.density
@@ -22875,7 +22900,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     } ?: searchSources.map { it.timestamp.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
                     val verifyLine = buildString {
                         append(if (distinctDoms == 1) "1 source" else "$distinctDoms sources")
-                        if (hasLiveFactDb) append(" · Live structured data")
+                        if (hasLiveFactDb) append(" · Live")
                         else if (freshestTs.isNotBlank()) append(" · $freshestTs")
                     }
                     actionRow.addView(TextView(this@MediaHubActivity).apply {
@@ -22883,7 +22908,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         textSize = 10.6f
                         typeface = orynTypeface(mono = true)
                         setTextColor(Color.parseColor(if (isLight) "#64748B" else "#64748B"))
-                        setPadding(0, 0, (10 * density).toInt(), 0)
+                        setPadding(0, 0, (8 * density).toInt(), 0)
+                        maxLines = 1
+                        ellipsize = android.text.TextUtils.TruncateAt.END
                     })
                 }
                 actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
@@ -30888,6 +30915,55 @@ open class MediaHubActivity : AppCompatActivity() {
                     continue
                 }
                 val isNumbered = numPrefix.isNotBlank()
+                // Generic split-bullet pairing: if a short standalone bold title bullet (no colon, no sentence body)
+                // is immediately followed by a metadata/detail bullet (e.g. "Peak: ... · Album: ..."), merge them
+                // into ONE clean visual entry (title + subtle metadata subtitle) with zero double bullet dots!
+                val isStandaloneTitleBullet = !isNumbered &&
+                    contentRaw.length in 3..92 &&
+                    Regex("""^\*\*[^*]{2,88}\*\*$""").matches(contentRaw) &&
+                    !contentRaw.removeSurrounding("**").trim().endsWith(":")
+                if (isStandaloneTitleBullet && idx + 1 < lines.size) {
+                    val nextBulletMatch = Regex("""^\s*([•*\-▸‣])\s+(.+)$""").find(lines[idx + 1])
+                    val nextRaw = nextBulletMatch?.groupValues?.get(2)?.trim().orEmpty()
+                    val nextLooksLikeDetails = nextRaw.isNotBlank() && (
+                        Regex("""^\*{0,2}[A-Za-z][A-Za-z0-9 &/'()-]{1,26}\*{0,2}\s*:""").containsMatchIn(nextRaw) ||
+                            nextRaw.contains(" · ")
+                        )
+                    if (nextLooksLikeDetails) {
+                        val titleClean = contentRaw.removeSurrounding("**").trim()
+                        val entryWrap = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (6 * density).toInt()
+                                bottomMargin = (11 * density).toInt()
+                            }
+                        }
+                        entryWrap.addView(makeStyledTv(renderSpanned("**$titleClean**"), 15.2f, isSemiBold = true).apply {
+                            setLineSpacing(2.4f * density, 1.18f)
+                        })
+                        entryWrap.addView(makeStyledTv(renderSpanned(nextRaw), 13.9f).apply {
+                            setTextColor(Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
+                            setLineSpacing(3.2f * density, 1.28f)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = (2 * density).toInt() }
+                        })
+                        entryWrap.addView(View(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                                topMargin = (9 * density).toInt()
+                            }
+                            setBackgroundColor(borderCol)
+                        })
+                        addToTarget(entryWrap)
+                        hasTextSinceLastVisual = true
+                        idx += 2
+                        continue
+                    }
+                }
                 val isKeyPointBullet = !isNumbered && Regex("""^\s*\*\*[^*]+\*\*""").containsMatchIn(contentRaw)
                 val row = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL

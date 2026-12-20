@@ -23306,9 +23306,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         return Triple("", emptyList(), "media")
                     }
                     val discoveryRelevanceAnchor = listOf(
-                        cleanIntentQuestion,
                         titleWorkSegGlobal,
                         titleArtistSegGlobal,
+                        cleanIntentQuestion.replace(Regex("""([A-Za-z])\1{2,}"""), "$1"),
                         cleanAnswerText.replace(Regex("""\[[^\]]*]"""), " ").take(160)
                     ).filter { it.isNotBlank() }.joinToString(" ").trim()
                     val calcOrCodeRx = Regex("""\b(calculate|solve|equation|code|python|kotlin|java|sql|json|regex|grammar|translate|weather|forecast|temperature|exchange\s+rate)\b""")
@@ -23610,8 +23610,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                             val cellTitle = cells.getOrNull(pickIdx).orEmpty()
                                             if (cellTitle.length in 2..78 && !Regex("""^\d{1,4}$""").matches(cellTitle)) {
+                                                val placeholderRx = Regex("""^(?:N/?A|TBD|None|Unknown|—|–|-+|\.{2,}|Unavailable|Not\s+available)$""", RegexOption.IGNORE_CASE)
                                                 val restCells = cells.filterIndexed { ci, c ->
-                                                    ci != pickIdx && c.isNotBlank() && !Regex("""^\d{1,3}[.)]?$""").matches(c)
+                                                    ci != pickIdx && c.isNotBlank() &&
+                                                        !placeholderRx.matches(c.trim()) &&
+                                                        !Regex("""^\d{1,3}[.)]?$""").matches(c)
                                                 }.joinToString(" · ").take(120)
                                                 collected.add(ExtractedMediaCandidate(cellTitle, "", restCells, ""))
                                             }
@@ -23624,7 +23627,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         // B. Extract entries from bullet / numbered lines cleanly (splitting meta from premise)
                         val thematicTailRx = Regex("""(?i)^(?:the\s+lyrics|the\s+line|rather\s+than|highlights?\s+how|explores?\s+how|frames?\s+how|serves?\s+as|symbolizes?|represents?)\b""")
-                        val itemLineRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,80}?)\*\*|([^:\n—–-]{2,70}?))(?:\s*\((\d{4}(?:[–-](?:\d{4}|present))?)\))?\s*(?:[—–:-]\s*([^\n]*))?\s*$""")
+                        val itemLineRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,80}?)\*\*|([^:\n—–·-]{2,70}?))(?:\s*\((\d{4}(?:[–-](?:\d{4}|present))?)\))?\s*(?:[—–:·-]\s*([^\n]*))?\s*$""")
                         val bulletExtracted = itemLineRegex.findAll(cleanAnswerText)
                             .mapNotNull { m ->
                                 val fullLine = m.value.trim()
@@ -23661,7 +23664,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     .replace(Regex("""[*_`"]"""), "")
                                     .trim()
                                     .trimEnd(',', ';')
-                                val dashSplit = rawTail.split(Regex("""\s+[—–]\s+"""), limit = 2)
+                                val dashSplit = rawTail.split(Regex("""\s+[—–·]\s+"""), limit = 2)
                                 val lineMetaPart = if (dashSplit.size == 2 && dashSplit[0].length <= 120) dashSplit[0].trim() else ""
                                 val cleanPremisePart = (if (dashSplit.size == 2) dashSplit[1] else rawTail).trim().take(200)
                                 val tailCleanForArtist = rawTail.replace(Regex("""\([^)]*\)"""), "").trim()
@@ -23748,13 +23751,18 @@ open class MediaHubActivity : AppCompatActivity() {
                             val singleTitle = if (detectedLeadYear.isNotBlank() && isMovieContextFromText && !singleTitleRaw.contains(detectedLeadYear)) {
                                 "$singleTitleRaw ($detectedLeadYear)"
                             } else singleTitleRaw
-                            val firstSentence = cleanAnswerText
+                            val firstSentenceRaw = cleanAnswerText
                                 .replace(Regex("""[#*_`]+"""), "")
                                 .replace(Regex("""\[\d+]"""), "")
                                 .split(Regex("""(?<=[.!?])\s+"""))
-                                .firstOrNull { it.length >= 24 }
+                                .firstOrNull { seg ->
+                                    val s = seg.trim()
+                                    s.length >= 24 && !Regex("""^(?:if\s+you\s+want|start\s+with|here\s+(?:are|is)|below\s+are)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s)
+                                }
                                 .orEmpty()
-                                .take(150)
+                            val firstSentence = if (firstSentenceRaw.length > 150) {
+                                firstSentenceRaw.take(150).substringBeforeLast(' ').trimEnd(',', ';', ':') + "…"
+                            } else firstSentenceRaw
                             if (singleTitle.length in 2..72) {
                                 listOf(ExtractedMediaCandidate(singleTitle, "", "", firstSentence))
                             } else emptyList()
@@ -24168,8 +24176,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             val itTitle = obj.optString("trackName", obj.optString("collectionName", "")).trim()
                                                             val itYear = obj.optString("releaseDate", "").take(4)
                                                             if (itTitle.isNotBlank() && entType != "tvSeason") {
-                                                                displayTitle = if (singleYearDigits.isNotBlank() && !itTitle.contains(singleYearDigits)) {
-                                                                    "$itTitle ($singleYearDigits)"
+                                                                val preferredYear = itYear.ifBlank { singleYearDigits }
+                                                                displayTitle = if (preferredYear.isNotBlank() && !itTitle.contains(preferredYear)) {
+                                                                    "$itTitle ($preferredYear)"
                                                                 } else itTitle
                                                             }
                                                             val artist = obj.optString("artistName", "").trim()
@@ -25669,6 +25678,20 @@ open class MediaHubActivity : AppCompatActivity() {
                         .replace(Regex("""\s*\([^)]*\)\s*$"""), "")
                         .replace(Regex("""\s+(?:featuring|starring|composed\s+by|directed\s+by|sung\s+by|written\s+by|produced\s+by|released\s+(?:in|on)|which\s+(?:is|features|stars))\b.*$""", RegexOption.IGNORE_CASE), "")
                         .trim(' ', '.', ',', ':', ';', '-', '–', '—')
+
+                    // Generic short follow-up anchor: e.g. "What about f1" after "Top brad pitt movies to watch"
+                    // carries the previous user question's primary topic/entity so "f1" resolves to "f1 Brad Pitt movie".
+                    val shortAboutMatch = Regex("""(?i)^(?:what|how)\s+about\s+([a-z0-9][a-z0-9'’.\- ]{0,28})\??$""").find(qTrim)
+                    if (shortAboutMatch != null && history.isNotEmpty()) {
+                        val targetEntity = shortAboutMatch.groupValues[1].trim()
+                        val prevUserQ = history.lastOrNull()?.first.orEmpty()
+                            .replace(Regex("""(?i)\b(what|which|who|where|when|why|how|is|are|was|were|best|top|good|great|recommend(?:ed)?|list|give|show|me|to|watch|read|buy|use|listen|the|a|an|of|for|in|and)\b"""), " ")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        if (targetEntity.length in 1..28 && prevUserQ.length >= 3 && !prevUserQ.contains(targetEntity, ignoreCase = true)) {
+                            return "$targetEntity $prevUserQ".take(160)
+                        }
+                    }
 
                     val asksMovieOrAlbum = Regex("""\b(?:this|that|the|same)\s+(?:movie|film|cinema|flick|album|soundtrack|ost)\b""").containsMatchIn(qLow) ||
                         Regex("""\b(?:other|more|all|best|top)\s+(?:songs?|tracks?|hits?)\s+(?:from|in|of)\s+(?:this|that|the)\b""").containsMatchIn(qLow)
@@ -27468,7 +27491,8 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?m)^&gt;\s+(.*?)\r?\n?"""), "<i><font color=\"$mutedColor\">$1</font></i><br>")
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
             .replace("**", "")
-            .replace(Regex("""==([^=\n]{3,160}?)=="""), "[[FOKK_HL]]$1[[/FOKK_HL]]")
+            .replace(Regex("""==([^=\n]{3,600}?)=="""), "[[FOKK_HL]]$1[[/FOKK_HL]]")
+            .replace("==", "")
             .replace(Regex("""`([^`]+)`"""), "<tt><font color=\"$codeColor\">$1</font></tt>")
             .replace(Regex("""(?<!\*)\*([^\s*](?:[^*\n]{0,180}[^\s*])?)\*(?!\*)"""), "<i>$1</i>")
             // Underscore italics (\_word\_) render the same as \*word\*, but never inside snake_case words

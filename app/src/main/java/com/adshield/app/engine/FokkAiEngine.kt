@@ -284,9 +284,9 @@ object FokkAiEngine {
             append("- SOURCE CREDIBILITY HIERARCHY: ").append(tierTags.joinToString(" | ")).append('\n')
             append("- ENTITY-SUBJECT ATTRIBUTION LOCK (CRITICAL): Truncated snippets often mention multiple clubs, teams, companies, or people side-by-side. NEVER attach a person, signing, price, award, or quote to the wrong organization unless the source explicitly verifies that exact relationship. Cross-check every named entity before citing them.\n")
             if (needsEpistemicAuditLabels) {
-                append("- EPISTEMIC BOUNDARY (CRITICAL): Distinguish cleanly between Confirmed Facts (official announcements/Tier-1 records — NEVER prefix 'Confirmed:' to a sentence that says 'reported' or 'linked'), Reported Claims, and Speculation / Rumours.\n")
+                append("- ACCURACY NOTE: Distinguish clearly between officially announced facts and reported/speculative claims in natural prose (avoid clunky boxed 'Confirmed:' / 'Missing Context:' audit headers unless the user asked for a claim-by-claim verdict).\n")
             } else {
-                append("- ACCURACY BOUNDARY: Ground every factual statement cleanly in the sources above without inventing unverified specifics or forcing 'Confirmed:' / 'Missing Context:' audit boxes when the user did not ask for a fact-check.\n")
+                append("- ACCURACY & NATURAL VOICE: Ground factual specifics cleanly in the sources above without inventing fake stats or quotes, and NEVER output robotic 'Confirmed:', 'Missing Context:', or 'not explicitly named in the retrieved results' callout boxes.\n")
             }
             if (rumourIndices.isNotEmpty()) {
                 append("- RUMOUR DETECTION ALERT: Source(s) ${rumourIndices.joinToString(", ") { "[$it]" }} contain rumour, tabloid, or social-speculation signals. Treat claims from those sources as unconfirmed unless directly corroborated by Tier-1 journalism.\n")
@@ -378,7 +378,7 @@ object FokkAiEngine {
                 append("\nNEW-TOPIC LOCK (CRITICAL): The Current question below starts a NEW topic. Earlier turns are unrelated. Ignore all earlier entities, names, facts, and layout. Do not carry over anything from earlier turns (earlier topics: ").append(priorTopics).append(").\n")
             }
             append("\nTASK RULE: Answer ONLY the Current question below directly and completely. If the Current question is a clarification (e.g. 'I mean X') for the immediately preceding turn, apply it to that immediately preceding question only—do NOT re-answer earlier completed turns.\n")
-            append("GROUNDING LOCK: NEVER invent names, numbers, dates, quotes, plot points, or reasons that are not supported by evidence. When THIS turn's LIVE WEB SOURCES contain only headlines or short snippets, still deliver a complete, useful answer: use every supported fact from the page, longer sources, and stable general knowledge (for evergreen facts), and present current-event specifics only as far as the headline supports them. Never stall with boilerplate like 'sources not provided' or 'not enough information'; if one specific detail is truly unverified, name only that detail in one short sentence, then finish the answer.\n")
+            append("GROUNDING & HELPFULNESS LOCK: NEVER invent fake live scores, breaking events, exact quotes, or unverified stats. However, for RECOMMENDATIONS, SIMILARITY, DISCOVERY, COMPARISONS, CREATIVE, OR EVERGREEN KNOWLEDGE questions (e.g. 'movies like X', 'songs like Y', 'books similar to Z', 'games like W', 'explain X'), NEVER refuse with boilerplate like 'No additional titles can be confirmed from the sources' or 'Without further source-backed information, I can't verify a list'. Always deliver rich, insightful, genuinely helpful answers combining every retrieved fact with reliable general knowledge—only attach live ratings/dates/streamers when verified in sources, and clearly separate any unconfirmed live claim in one brief natural sentence.\n")
             append("FRESH FORMAT LOCK: Build the answer from this turn's Tailored Blueprint. Do not reuse the previous answer's opening, headings, or section order.\n")
             append("\nCurrent question:\n").append(userQuery)
         }
@@ -1532,7 +1532,7 @@ object FokkAiEngine {
         val hasAuthoritativeConfirmation = sources.any { source ->
             val domain = source.domain.lowercase(Locale.ROOT).removePrefix("www.")
             source.sourceType in setOf("FACT_DB", "ENCYCLOPEDIA") || domain.endsWith(".gov") ||
-                Regex("""(?:premierleague|uefa|fifa|thefa|nfl|nba|mlb|club|fc|official)""").containsMatchIn(domain) ||
+            Regex("""(?:official|press|newsroom)""").containsMatchIn(domain) || domain.endsWith(".org") || domain.endsWith(".edu") ||
                 domain in setOf("bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "skysports.com", "espn.com", "theathletic.com", "theguardian.com", "nytimes.com")
         }
         val assertsMove = Regex("""\b(?:is moving|will join|has joined|is signing|has signed|deal is done|confirmed move)\b""", RegexOption.IGNORE_CASE)
@@ -2210,11 +2210,11 @@ object FokkAiEngine {
             AnswerFormatMode.RUMOUR_STATUS ->
                 "  • Chosen Format (Confirmation Status): Start with `Reported, not confirmed` unless an official announcement is in the sources. Use `- **What is reported:**` and `- **What is confirmed:**` callouts. Do not state a transfer, move, signing, or deal as fact from rumours, social posts, or a single outlet.\n"
             AnswerFormatMode.CURATED_SHOWCASE -> when (v) {
-                0 -> "  • Chosen Format (Ranked / Curated Entries — Editor's Picks): Open with an insightful overview lead. Add a 1-sentence intro before `### Editor's Picks` followed directly by curated entries as `- **Exact Title (Year)** — [trusted metadata · ]creator/role & sharp explanation` (rendered as open ranked spotlight items). METADATA RULE: when an entry is a film, TV show, anime, book, game, app or product, include verified ratings and availability at the start of the line in exact token form: `IMDb 8.3 · RT 100% · MC 95 · Stream: Service` (or `Rating 4.6/5 · Price: ... · Where: ...`; include only confirmed/verified fields; omit any missing field; never invent). Close with `### Quick Verdict` naming the standout. Omit `Bottom Line:`.\n"
-                1 -> "  • Chosen Format (Ranked / Curated Entries — At a Glance): Open with a sharp overview. Add a 1-sentence intro before `### At a Glance` with key category/era/standout highlights (`- **Label** — verified insight`, rendered as open metric tiles), then `### Deeper Look` analyzing the entries (using `- **Exact Title (Year)** — [IMDb ... · RT ... · MC ... · Stream: ... — ]creator & insight` when listing works), and finish with `### The Verdict`. Omit `Bottom Line:`.\n"
-                2 -> "  • Chosen Format (Ranked / Curated Entries — Quick Picks): Open with a clean overview. Add a 1-sentence intro before `### Quick Picks` followed directly by curated entries as `- **Exact Title (Year)** — [trusted metadata · ]creator/role & sharp insight` (for films/TV/books/games/apps/products, start each line with verified tokens like `IMDb 8.3 · RT 100% · MC 95 · Stream: Service` or `Rating 4.6/5 · Price: ... · Where: ...`). Close with `### Why These Stand Out` explaining the overarching craft or trend. Omit `Bottom Line:`.\n"
-                3 -> "  • Chosen Format (Ranked / Curated Entries — Scannable Matrix): Open with a crisp overview. Add a 1-sentence intro before `### Key Entries` followed directly by `- **Exact Title (Year)** — [trusted metadata · ]creator/role & clear takeaway` per entry, then a 1-sentence transition before a compact comparison table (`| Title | Rating / Key Metric | Where / Standout |`) or `### Patterns & Highlights`. End cleanly without `Bottom Line:`.\n"
-                else -> "  • Chosen Format (Ranked / Curated Entries — Visual Stack): Open with a strong overview. Add a 1-sentence intro before `### At a Glance` (`- **Standout / Era / Mood / Access** — sourced detail`), then a short transition before `### Standout Picks` (`- **Exact Title (Year)** — [IMDb ... · RT ... · MC ... · Stream: ... — ]creator & sharp explanation`), and finish with `### The Verdict`. Omit `Bottom Line:`.\n"
+                0 -> "  • Chosen Format (Ranked / Curated Entries — Editor's Picks): Open with an insightful overview lead. Add a 1-sentence intro before `### Editor's Picks` followed directly by curated entries as `- **Exact Title (Year)** — [verified metadata · ]creator/role & sharp explanation` (rendered as open ranked spotlight items). METADATA RULE: include only confirmed/verified ratings, metrics, price, or availability at the start of the line in clean `<Source> <Score>` or `<Label>: <Value>` form separated by ` · `; omit any missing field and never invent. Close with `### Quick Verdict` naming the standout. Omit `Bottom Line:`.\n"
+                1 -> "  • Chosen Format (Ranked / Curated Entries — At a Glance): Open with a sharp overview. Add a 1-sentence intro before `### At a Glance` with key category/era/standout highlights (`- **Label** — verified insight`, rendered as open metric tiles), then `### Deeper Look` analyzing the entries (using `- **Exact Title (Year)** — [verified metadata — ]creator & insight` when listing works), and finish with `### The Verdict`. Omit `Bottom Line:`.\n"
+                2 -> "  • Chosen Format (Ranked / Curated Entries — Quick Picks): Open with a clean overview. Add a 1-sentence intro before `### Quick Picks` followed directly by curated entries as `- **Exact Title (Year)** — [verified metadata · ]creator/role & sharp insight` (start lines with verified `<Source> <Score>` or `<Label>: <Value>` tokens when sourced). Close with `### Why These Stand Out` explaining the overarching craft or trend. Omit `Bottom Line:`.\n"
+                3 -> "  • Chosen Format (Ranked / Curated Entries — Scannable Matrix): Open with a crisp overview. Add a 1-sentence intro before `### Key Entries` followed directly by `- **Exact Title (Year)** — [verified metadata · ]creator/role & clear takeaway` per entry, then a 1-sentence transition before a compact comparison table (`| Title | Key Metric | Standout |`) or `### Patterns & Highlights`. End cleanly without `Bottom Line:`.\n"
+                else -> "  • Chosen Format (Ranked / Curated Entries — Visual Stack): Open with a strong overview. Add a 1-sentence intro before `### At a Glance` (`- **Standout / Era / Mood / Access** — sourced detail`), then a short transition before `### Standout Picks` (`- **Exact Title (Year)** — [verified metadata — ]creator & sharp explanation`), and finish with `### The Verdict`. Omit `Bottom Line:`.\n"
             }
             AnswerFormatMode.COMPARISON_VERDICT -> when (v % 3) {
                 0 -> "  • Chosen Format (Decision & Verdict — Head-to-Head Table): Open with a clear executive framing (highlight the single decisive fact with `==...==` — never write the literal words `key insight`). For ANY domain, include confirmed key metrics/ratings/specs/availability (`Label: Value` separated by ` · `), add a prose transition BEFORE a compact Markdown Table (`| Aspect | Detail |` or `| Aspect | X | Y |`), and finish with `### Who Should Choose It`.\n"
@@ -2242,9 +2242,9 @@ object FokkAiEngine {
                 "  • Chosen Format (Balanced Perspectives — Evidence Map): Open with neutral framing. Add a 1-sentence intro before `### Key Facts` (`- **Case For / Case Against** — strongest sourced point`), then conclude with `### Where Evidence Lands` prose.\n"
             }
             AnswerFormatMode.SOCIAL_POST_DECODER -> if (v % 2 == 0) {
-                "  • Chosen Format (Visual & Context Brief): Open by clearly explaining what the post, image, or clip depicts, add `### The Backstory` unpacking the real-world source/event, and include `- **Confirmed:**` / `- **Missing Context:**` ONLY if verifying a disputed claim—close naturally without `Bottom Line:`.\n"
+                "  • Chosen Format (Visual & Context Brief): Open by clearly explaining what the post, image, or clip depicts, add `### The Backstory` unpacking the real-world source/event in clean natural prose (NO `Confirmed:` or `Missing Context:` audit boxes!), and close smoothly with why it matters.\n"
             } else {
-                "  • Chosen Format (Visual & Context Brief — Snapshot): Open by clearly explaining what the post, image, or clip depicts. Add a 1-sentence intro before `### At a Glance` (`- **What it shows / Who posted / Where / Status** — confirmed detail only`), then `### The Backstory`. Include `- **Confirmed:**` / `- **Missing Context:**` ONLY if verifying a disputed claim—close naturally without `Bottom Line:`.\n"
+                "  • Chosen Format (Visual & Context Brief — Snapshot): Open by clearly explaining what the post, image, or clip depicts. Add a 1-sentence intro before `### At a Glance` (`- **What it shows / Who posted / Posted / Context** — crisp detail`), then `### The Backstory` in clean prose (NO `Confirmed:` or `Missing Context:` audit boxes!).\n"
             }
             AnswerFormatMode.MECHANISM_EXPLAINER -> if (v % 2 == 0) {
                 "  • Chosen Format (Mental Model & Breakdown): Open with a clear direct explanation (no `Confirmed:`/`Missing Context:` audit boxes!), break down `### How It Came Together` or `### How It Works` in scannable numbered stages, and close with `### Why It Matters`.\n"
@@ -3973,10 +3973,14 @@ object FokkAiEngine {
         fun cleanSourceFields(src: CorroboratedSource): Triple<String, String, String> {
             val rawTitle = FokkSearchAggregator.cleanHtmlText(src.title)
             val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
-            val cleanTitle = rawTitle
-                .replace(Regex("""\s*[-–—|]\s*(Wikipedia|Wikidata|IMDb|GQ India|Lifestyle Asia.*)$""", RegexOption.IGNORE_CASE), "")
-                .trim()
-                .ifBlank { rawTitle }
+            val domainHost = src.domain.lowercase(Locale.ROOT).removePrefix("www.").substringBefore('.')
+            val suffixTerms = listOf(pub, domainHost)
+                .filter { it.length >= 3 }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+                .joinToString("|") { Regex.escape(it) }
+            val cleanTitle = if (suffixTerms.isNotBlank()) {
+                rawTitle.replace(Regex("""\s*[-–—|]\s*(?:$suffixTerms)\s*$""", RegexOption.IGNORE_CASE), "").trim().ifBlank { rawTitle }
+            } else rawTitle
 
             var snippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
                 .replace(Regex("""\((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\)"""), "")

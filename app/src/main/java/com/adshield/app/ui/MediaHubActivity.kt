@@ -25902,8 +25902,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             val genericCategoryWords = setOf(
                                 "the", "and", "for", "with", "from", "official", "video", "audio", "music",
                                 "lyrics", "lyric", "full", "fight", "match", "game", "movie", "film", "song",
-                                "show", "series", "news", "live", "best", "top", "new", "vs", "ufc", "nba",
-                                "nfl", "ipl", "fifa", "f1", "wwe", "atp", "wta", "cricket", "football", "soccer"
+                                "show", "series", "news", "live", "best", "top", "new", "vs"
                             )
                             val topicWords = topicLower.split(Regex("""[\s\-|–—/:,()]+"""))
                                 .filter { it.length >= 4 && !it.all { c -> c.isDigit() } && !genericCategoryWords.contains(it) }
@@ -25954,8 +25953,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     val capitalizedEntities = words.filter { w ->
                         val wl = w.lowercase(Locale.ROOT)
-                        ((w.length >= 3 && w.first().isUpperCase()) ||
-                            wl in setOf("usa", "uk", "uae", "eu", "ai", "news", "ipl", "wpl", "bbl", "psl", "cpl", "nba", "nfl", "nhl", "ufc", "f1", "srh", "csk", "rcb", "kkr", "mi", "dc", "pbks", "rr", "lsg", "gt")) &&
+                        val isAcronym = w.length in 2..5 && w.all { c -> c.isUpperCase() || c.isDigit() } && w.any { c -> c.isLetter() }
+                        ((w.length >= 3 && w.first().isUpperCase()) || isAcronym || wl in setOf("usa", "uk", "uae", "eu", "ai", "news")) &&
                             !stopWords.contains(wl) && !mediaTitleNoiseWords.contains(wl)
                     }.distinct().take(4)
                     val lowercaseSubjectWords = words.filter { w ->
@@ -26090,6 +26089,30 @@ open class MediaHubActivity : AppCompatActivity() {
                             .trim()
                         val itemAnchor = lastReplyItems.take(3).joinToString(" ")
                         return if (aspectOnly.isNotBlank()) "$itemAnchor $aspectOnly".take(120) else itemAnchor.take(120)
+                    }
+
+                    // Category-aware similarity follow-up (e.g. "best movies like these" on a song video about a film,
+                    // or "games like this", "books similar to that") — extracts the matching-category entity from the prior reply!
+                    val catLikeMatch = Regex("""\b(movies?|films?|series|shows?|anime|books?|novels?|games?|songs?|tracks?|albums?)\b.{0,18}\b(like|similar\s+to)\s+(?:this|these|that|those|it)\b""").find(qLower)
+                    if (!isExplicitCorrection && catLikeMatch != null && lastAssistantReply.isNotBlank()) {
+                        val reqCat = catLikeMatch.groupValues[1].lowercase(Locale.ROOT)
+                        val synGroup = when {
+                            reqCat.startsWith("movie") || reqCat.startsWith("film") -> "(?:movie|film)"
+                            reqCat.startsWith("series") || reqCat.startsWith("show") -> "(?:series|show|tv\\s+show)"
+                            reqCat.startsWith("book") || reqCat.startsWith("novel") -> "(?:book|novel)"
+                            reqCat.startsWith("game") -> "(?:game|video\\s+game)"
+                            reqCat.startsWith("song") || reqCat.startsWith("track") -> "(?:song|track|single)"
+                            reqCat.startsWith("album") -> "album"
+                            else -> Regex.escape(reqCat.trimEnd('s'))
+                        }
+                        val matchedEnt = Regex("""\b(?i:$synGroup)\s+\*{0,2}[“"]?([A-Z][\p{L}0-9'’:&\- ]{1,38}?)(?:\s*\(\d{4}\))?[”"]?\*{0,2}(?=[,.\s)]|$)""")
+                            .find(lastAssistantReply.take(700))
+                            ?.groupValues?.get(1)
+                            ?.trim()
+                            ?.takeIf { it.length >= 2 && it.lowercase(Locale.ROOT) !in setOf("this", "that", "itself", "also", "score", "music", "the", "a", "an") }
+                        if (!matchedEnt.isNullOrBlank()) {
+                            return "best $reqCat like $matchedEnt".take(120)
+                        }
                     }
 
                     val effectiveAnchor = if (isExplicitCorrection) {
@@ -28685,11 +28708,11 @@ open class MediaHubActivity : AppCompatActivity() {
             proseBuffer.clear()
             if (blockText.isBlank()) return
 
-            // Unified Semantic Callout Card: groups consecutive callouts (Confirmed / Missing Context / Pros / Cons)
-            // cleanly inside one card so styling never alternates between boxed and plain.
-            // Bottom Line and Verdict read as plain prose so answers never get a repeated verdict card.
+            // Unified Semantic Callout Card: strictly limited to crisp pros/cons/tips/verdict highlights.
+            // Excludes robotic audit boxes (Confirmed / Missing Context / Claim / Fact Check / Unverified / Confidence)
+            // so answers read cleanly like modern Perplexity / Google AI Overviews.
             val calloutMatch = Regex(
-                """^(?:[•*\-]\s+)?\*{0,2}(Rumou?r|Claim|Fact [Cc]heck|Confidence|Confirmed|Verified|Refuted|Debunked|Missing Context|Unverified|Strengths|Trade-offs|Case For|Case Against|Pro Tip|Scene Note|Behind the Track|Watch Out|Caveat|Pros|Cons|The Catch|Catch)\*{0,2}\s*:\s*(.+)$""",
+                """^(?:[•*\-]\s+)?\*{0,2}(Strengths|Trade-offs|Case For|Case Against|Pro Tip|Scene Note|Behind the Track|Watch Out|Caveat|Pros|Cons|The Catch|Catch)\*{0,2}\s*:\s*(.+)$""",
                 setOf(RegexOption.DOT_MATCHES_ALL)
             ).find(blockText)
             if (calloutMatch != null && (activeCalloutGroupCard != null || hasTextSinceLastVisual) && !blockText.contains("\n•") && !blockText.contains("\n- ")) {
@@ -30211,8 +30234,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     idx++
                     continue
                 }
-                // Detect special single-line callout bullets like "- **Rumour:** ..." or "- **Fact check:** ..."
-                val specialBulletMatch = Regex("""^\*{0,2}(Pros|Cons|The Catch|Catch|Bottom [Ll]ine|Verdict|Rumou?r|Claim|Fact [Cc]heck|Confidence|Confirmed|Verified|Refuted|Debunked|Missing Context|Unverified|Strengths|Trade-offs|Case For|Case Against|Pro Tip|Scene Note|Behind the Track|Watch Out|Caveat)\*{0,2}\s*:\s*(.+)$""").find(contentRaw)
+                // Detect clean single-line editorial callout bullets (no robotic Confirmed/Missing Context boxes)
+                val specialBulletMatch = Regex("""^\*{0,2}(Pros|Cons|The Catch|Catch|Strengths|Trade-offs|Case For|Case Against|Pro Tip|Scene Note|Behind the Track|Watch Out|Caveat)\*{0,2}\s*:\s*(.+)$""").find(contentRaw)
                 if (specialBulletMatch != null) {
                     proseBuffer.add(contentRaw)
                     flushProseBuffer()

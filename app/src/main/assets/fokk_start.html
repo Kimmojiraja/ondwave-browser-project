@@ -9262,7 +9262,6 @@
                 { id: "sb1", title: "Sapphire Ocean Solitude", sub: "Sunlight Reflections â€¢ 4K", ratio: "1.4", img: "wallpapers/fokk_sailboat_1.jpg" },
                 { id: "sb2", title: "Turquoise Horizon Sail", sub: "Minimalist Teal Calm â€¢ 4K", ratio: "1.4", img: "wallpapers/fokk_sailboat_2.jpg" },
                 { id: "sb3", title: "Glistening Sunlight Yacht", sub: "Pure Oceanic Freedom â€¢ 4K", ratio: "1.4", img: "wallpapers/fokk_sailboat_3.jpg" },
-                { id: "sb4", title: "White Sail in Azure Waters", sub: "Mediterranean Breeze â€¢ 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1500917293891-ef795e70e1f6?auto=format&fit=crop&w=800&q=82" },
                 { id: "sb5", title: "Sunset Horizon Golden Voyage", sub: "Golden Hour Calm â€¢ UHD", ratio: "1.4", img: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=800&q=82" },
                 { id: "sb6", title: "Classic Wooden Hull Sloop", sub: "Pacific Blue Waters â€¢ 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=800&q=82" },
                 { id: "sb7", title: "Emerald Bay Tropical Anchor", sub: "Crystal Lagoon Reef â€¢ 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1516815231560-8f41ec531527?auto=format&fit=crop&w=800&q=82" },
@@ -9448,7 +9447,7 @@
                 const safeCat = (item.category || 'wallpapers').replace(/'/g, "\\'");
                 const safeSub = (item.sub || 'Ultra 4K').replace(/'/g, "\\'");
                 card.innerHTML = `
-                    <img src="${item.img}" alt="${item.title}" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='wallpapers/fokk_sailboat_1.jpg';" onclick="openVisualLightbox('${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
+                    <img src="${item.img}" alt="${item.title}" loading="lazy" decoding="async" onerror="const c=this.closest('.visual-card');if(c)c.remove();" onclick="openVisualLightbox('${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
                     <div class="visual-card-footer">
                         <div class="visual-card-text" onclick="openVisualLightbox('${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
                             <span class="visual-card-title">${item.title}</span>

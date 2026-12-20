@@ -14,4 +14,13 @@
     <style name="ShapeAppearance.Circle" parent="">
         <item name="cornerSize">50%</item>
     </style>
+
+    <!-- Scoped WebView theme wrappers so Android 13+ exposes accurate prefers-color-scheme -->
+    <style name="Theme.AdShield.WebLight" parent="Theme.Material3.Light.NoActionBar">
+        <item name="android:isLightTheme">true</item>
+    </style>
+
+    <style name="Theme.AdShield.WebDark" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:isLightTheme">false</item>
+    </style>
 </resources>

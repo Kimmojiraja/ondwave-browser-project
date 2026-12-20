@@ -3218,6 +3218,47 @@ object FokkSearchAggregator {
                 }
             }
 
+            val cleanedBody = rawHtml
+                .replace(Regex("(?is)<(script|style|noscript|nav|header|footer|aside|svg|form)[^>]*>.*?</\\1>"), " ")
+
+            // Always extract the most relevant structured HTML tables (stats, standings, specs, pricing, ratings)
+            // even when Readability4J succeeds, so the AI reads aligned tabular numbers directly instead of guessing.
+            val extractedTableBlock = run {
+                val tableRegex = Regex("""(?is)<table[^>]*>(.*?)</table>""")
+                val trRegex = Regex("""(?is)<tr[^>]*>(.*?)</tr>""")
+                val cellRegex = Regex("""(?is)<t[hd][^>]*>(.*?)</t[hd]>""")
+                data class ScoredTable(val score: Int, val header: String, val rows: List<String>)
+                val scoredTables = mutableListOf<ScoredTable>()
+                for (tm in tableRegex.findAll(cleanedBody)) {
+                    val rawTable = tm.groupValues[1]
+                    val parsedRows = mutableListOf<List<String>>()
+                    for (tr in trRegex.findAll(rawTable)) {
+                        val cells = cellRegex.findAll(tr.groupValues[1])
+                            .map { cleanHtmlText(it.groupValues[1]) }
+                            .filter { it.isNotBlank() && it.length <= 48 }
+                            .toList()
+                        if (cells.size in 2..8) {
+                            parsedRows.add(cells)
+                            if (parsedRows.size >= 24) break
+                        }
+                    }
+                    if (parsedRows.size < 2) continue
+                    val headerRow = parsedRows.first().joinToString(" | ")
+                    val dataRows = parsedRows.drop(1).map { it.joinToString(" | ") }.filter { it.length in 6..180 }
+                    if (dataRows.isEmpty()) continue
+                    val blobLow = (headerRow + " " + dataRows.joinToString(" ")).lowercase(Locale.ROOT)
+                    val kwScore = if (focusKeywords.isEmpty()) 1 else focusKeywords.count { kw -> blobLow.contains(kw) }
+                    val numericRowCount = dataRows.count { row -> row.any(Char::isDigit) }
+                    if (kwScore == 0 && numericRowCount < 2) continue
+                    val totalScore = kwScore * 10 + numericRowCount.coerceAtMost(8) + dataRows.size.coerceAtMost(6)
+                    scoredTables.add(ScoredTable(totalScore, headerRow, dataRows.take(12)))
+                }
+                val best = scoredTables.sortedByDescending { it.score }.take(2)
+                if (best.isEmpty()) "" else best.joinToString(" | ") { tbl ->
+                    "[TABLE] ${tbl.header} ; ${tbl.rows.joinToString(" ; ")}"
+                }.take(1600)
+            }
+
             // On-device Readability4J DOM extraction first (strips sidebars, nav, related-post boxes)
             // Keep short list/table lines (>= 12 chars) so titles, songs, and season-champion rows are preserved.
             val readabilityText = runCatching {
@@ -3234,8 +3275,8 @@ object FokkSearchAggregator {
                             !it.contains("privacy policy", ignoreCase = true)
                     }
                 if (blocks.isNotEmpty()) {
-                    val excerpt = if (blocks.size <= 12 || focusKeywords.isEmpty()) {
-                        blocks.take(24).joinToString(" | ").take(4500)
+                    val proseExcerpt = if (blocks.size <= 12 || focusKeywords.isEmpty()) {
+                        blocks.take(24).joinToString(" | ").take(if (extractedTableBlock.isNotBlank()) 2900 else 4500)
                     } else {
                         val bestIdx = blocks.indices.maxByOrNull { idx ->
                             val bLower = blocks[idx].lowercase(Locale.ROOT)
@@ -3243,9 +3284,10 @@ object FokkSearchAggregator {
                         } ?: 0
                         val startIdx = (bestIdx - 2).coerceAtLeast(0)
                         val endIdx = (startIdx + 11).coerceAtMost(blocks.lastIndex)
-                        blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(4500)
+                        blocks.subList(startIdx, endIdx + 1).joinToString(" | ").take(if (extractedTableBlock.isNotBlank()) 2900 else 4500)
                     }
-                    if (excerpt.length >= 80) return excerpt
+                    val combinedReadability = listOf(extractedTableBlock, proseExcerpt).filter { it.isNotBlank() }.joinToString(" | ").take(4500)
+                    if (combinedReadability.length >= 80) return combinedReadability
                 }
             }
 
@@ -3262,9 +3304,6 @@ object FokkSearchAggregator {
                     .find(rawHtml)?.groupValues?.get(1))
                 ?.let { cleanHtmlText(it) }
                 .orEmpty()
-
-            val cleanedBody = rawHtml
-                .replace(Regex("(?is)<(script|style|noscript|nav|header|footer|aside|svg|form)[^>]*>.*?</\\1>"), " ")
 
             val boilerplateHeading = Regex(
                 """(?i)^(?:by\s+[a-z\s.-]+|related|read more|also read|trending|popular|newsletter|subscribe|comments?|leave a reply|share|menu|navigation|table of contents|advertisement|more from|you may also like|sign up|log in|privacy|cookie|entertainment|lifestyle|movies|series|shows|reviews|features|tags|categories|latest|editorial|home)$"""
@@ -3321,24 +3360,6 @@ object FokkSearchAggregator {
                 }
             }
 
-            // Extract compact structured table rows (stats, specs, pricing) if present
-            val tableRows = mutableListOf<String>()
-            val trRegex = Regex("""(?is)<tr[^>]*>(.*?)</tr>""")
-            val cellRegex = Regex("""(?is)<t[hd][^>]*>(.*?)</t[hd]>""")
-            for (tr in trRegex.findAll(cleanedBody)) {
-                val cells = cellRegex.findAll(tr.groupValues[1])
-                    .map { cleanHtmlText(it.groupValues[1]) }
-                    .filter { it.isNotBlank() && it.length <= 42 }
-                    .toList()
-                if (cells.size in 2..7) {
-                    val rowStr = cells.joinToString(" | ")
-                    if (rowStr.length in 8..160) {
-                        tableRows.add(rowStr)
-                        if (tableRows.size >= 8) break
-                    }
-                }
-            }
-
             if (parts.size < 2) {
                 if (jsonLdBody.length >= 80) parts.add(jsonLdBody.take(1100))
                 else if (metaDesc.length >= 45 && parts.none { it.contains(metaDesc.take(40), ignoreCase = true) }) {
@@ -3346,7 +3367,7 @@ object FokkSearchAggregator {
                 }
             }
 
-            val combined = (parts + tableRows).distinct().joinToString(" | ").take(3500)
+            val combined = (listOfNotNull(extractedTableBlock.takeIf { it.isNotBlank() }) + parts).distinct().joinToString(" | ").take(3500)
             val junkPageRegex = Regex("""(?i)\b(?:your browser is out of date|browser is not supported|please update your browser|enable javascript|access denied|just a moment\.{0,3}|checking your browser|verify you are human|cloudflare ray id)\b""")
             if (combined.length < 55 || junkPageRegex.containsMatchIn(combined)) "" else combined
         } catch (_: Exception) {

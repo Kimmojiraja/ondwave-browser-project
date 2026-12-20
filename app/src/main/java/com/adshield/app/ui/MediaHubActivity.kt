@@ -21462,7 +21462,40 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 val isSplitSilhouettePlaceholder =
                                                     (leftBlack >= 9 && rightBlack <= 2 && rightBright >= 9) ||
                                                     (rightBlack >= 9 && leftBlack <= 2 && leftBright >= 9)
-                                                if (hasVariance && !isSplitSilhouettePlaceholder) {
+                                                // Reject solid-background publisher logo cards (e.g., giant white wordmark on flat brand color)
+                                                val isSolidBrandLogoCard = run {
+                                                    val edgeSamples = mutableListOf<Int>()
+                                                    for (k in 0..5) {
+                                                        val fx = (0.06f + k * 0.17f).coerceAtMost(0.94f)
+                                                        edgeSamples.add(bmp.getPixel((bmp.width * fx).toInt().coerceIn(0, bmp.width - 1), (bmp.height * 0.08f).toInt().coerceIn(0, bmp.height - 1)))
+                                                        edgeSamples.add(bmp.getPixel((bmp.width * fx).toInt().coerceIn(0, bmp.width - 1), (bmp.height * 0.92f).toInt().coerceIn(0, bmp.height - 1)))
+                                                    }
+                                                    val refPx = edgeSamples.first()
+                                                    val refR = Color.red(refPx); val refG = Color.green(refPx); val refB = Color.blue(refPx)
+                                                    val uniformEdges = edgeSamples.count { ep ->
+                                                        kotlin.math.abs(Color.red(ep) - refR) +
+                                                            kotlin.math.abs(Color.green(ep) - refG) +
+                                                            kotlin.math.abs(Color.blue(ep) - refB) <= 24
+                                                    } >= (edgeSamples.size - 2)
+                                                    if (!uniformEdges) false else {
+                                                        var matchesRef = 0
+                                                        var totalGrid = 0
+                                                        for (gx in 0..7) {
+                                                            val pxX = (bmp.width * (0.08f + gx * 0.12f)).toInt().coerceIn(0, bmp.width - 1)
+                                                            for (gy in 0..7) {
+                                                                val pxY = (bmp.height * (0.08f + gy * 0.12f)).toInt().coerceIn(0, bmp.height - 1)
+                                                                val gp = bmp.getPixel(pxX, pxY)
+                                                                totalGrid++
+                                                                if (kotlin.math.abs(Color.red(gp) - refR) +
+                                                                    kotlin.math.abs(Color.green(gp) - refG) +
+                                                                    kotlin.math.abs(Color.blue(gp) - refB) <= 28
+                                                                ) matchesRef++
+                                                            }
+                                                        }
+                                                        totalGrid > 0 && (matchesRef.toFloat() / totalGrid) >= 0.58f
+                                                    }
+                                                }
+                                                if (hasVariance && !isSplitSilhouettePlaceholder && !isSolidBrandLogoCard) {
                                                     aiInlineBitmapCache.put(src.url, bmp)
                                                     val cleanWikiEntity = if (cleanDom.contains("wikipedia.org", true)) {
                                                         src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "")
@@ -26618,9 +26651,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val hasMemoryRecallCue = activeUrl.startsWith("epoch://memory") ||
                         Regex("""\b(?:my\s+(?:memory|history|saved|snapshots?|epoch|notes?|reading)|read\s+(?:earlier|yesterday|last\s+week|before)|earlier\s+(?:page|article)|previously\s+(?:read|viewed|saved)|compare\s+(?:with|to)\s+(?:what|earlier)|from\s+epoch)\b""")
                             .containsMatchIn(qLower)
-                    val epochMemoryContext = if (isProActive && !isEpochDiagnosticUrl &&
-                        (hasMemoryRecallCue || (isInternalOrHomePage && !isPureReasoningOrCreative && remainingMeaningfulWords.isNotEmpty()))
-                    ) {
+                    val epochMemoryContext = if (isProActive && !isEpochDiagnosticUrl && hasMemoryRecallCue) {
                         runCatching {
                             com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
                                 .searchSnapshotsForMemory(cleanQuery, limit = 3)
@@ -26628,7 +26659,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 .take(3)
                                 .joinToString("\n\n") { snapItem ->
                                     val savedDate = android.text.format.DateFormat.format("MMM d, yyyy", snapItem.updatedAt)
-                                    "MEMORY SNAPSHOT: ${snapItem.title} (${snapItem.domain}, saved $savedDate)\nURL: ${snapItem.url}\nEXCERPT:\n${snapItem.cleanText.take(1400)}"
+                                    "SAVED_PAGE: ${snapItem.title} (${snapItem.domain}, saved $savedDate)\nURL: ${snapItem.url}\nEXCERPT:\n${snapItem.cleanText.take(1400)}"
                                 }
                         }.getOrDefault("")
                     } else ""
@@ -28160,8 +28191,7 @@ open class MediaHubActivity : AppCompatActivity() {
             ssb.replace(spIdx, spIdx + spToken.length, "\n")
             ssb.setSpan(android.text.style.RelativeSizeSpan(0.32f), spIdx, spIdx + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
-        val hlBg = Color.parseColor(if (isLight) "#1E0284C7" else "#2038BDF8")
-        val hlFg = Color.parseColor(if (isLight) "#0C4A6E" else "#E0F2FE")
+        val hlFg = Color.parseColor(if (isLight) "#0369A1" else "#7DD3FC")
         val hlOpen = "[[FOKK_HL]]"
         val hlClose = "[[/FOKK_HL]]"
         while (true) {
@@ -28176,7 +28206,8 @@ open class MediaHubActivity : AppCompatActivity() {
             ssb.delete(hStart, hStart + hlOpen.length)
             val spanEnd = (hEnd - hlOpen.length).coerceAtLeast(hStart)
             if (spanEnd > hStart) {
-                ssb.setSpan(android.text.style.BackgroundColorSpan(hlBg), hStart, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                // Clean typographic emphasis (zero jagged rectangular BackgroundColorSpan across wrapped lines)
+                ssb.setSpan(makeGeistWeightSpan(orynTypeface(semibold = true)), hStart, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 ssb.setSpan(android.text.style.ForegroundColorSpan(hlFg), hStart, spanEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
         }
@@ -28996,24 +29027,24 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isLyricStanza = Regex("""(?im)^(?:\[?(?:verse|chorus|pre-chorus|bridge|outro|intro|hook)[^\]]*\]?|♪)""").containsMatchIn(qText) ||
                         (qLines.size >= 3 && qLines.all { it.length <= 68 })
                     if (hasTextSinceLastVisual) {
-                        val barColor = if (isLyricStanza) {
-                            Color.parseColor(if (isLight) "#059669" else "#34D399")
-                        } else {
-                            accentCol
-                        }
                         val quoteBg = if (isLyricStanza) {
                             Color.parseColor(if (isLight) "#ECFDF5" else "#0C1D18")
                         } else {
-                            Color.parseColor(if (isLight) "#EEF2FF" else "#121A2E")
+                            Color.parseColor(if (isLight) "#F1F5F9" else "#111827")
+                        }
+                        val quoteStroke = if (isLyricStanza) {
+                            Color.parseColor(if (isLight) "#A7F3D0" else "#1E3A2F")
+                        } else {
+                            borderCol
                         }
                         val quoteCard = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = LinearLayout.HORIZONTAL
+                            orientation = LinearLayout.VERTICAL
                             background = android.graphics.drawable.GradientDrawable().apply {
                                 cornerRadius = 12 * density
                                 setColor(quoteBg)
-                                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                                setStroke((1 * density).toInt().coerceAtLeast(1), quoteStroke)
                             }
-                            setPadding((10 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+                            setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -29022,19 +29053,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 bottomMargin = (10 * density).toInt()
                             }
                         }
-                        quoteCard.addView(View(this@MediaHubActivity).apply {
-                            layoutParams = LinearLayout.LayoutParams(
-                                (3 * density).toInt().coerceAtLeast(2),
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            ).apply { marginEnd = (10 * density).toInt() }
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 2 * density
-                                setColor(barColor)
-                            }
-                        })
-                        val qTv = makeStyledTv(renderSpanned(qText), if (isLyricStanza) 13.7f else 14.0f).apply {
+                        val qTv = makeStyledTv(renderSpanned(qText), if (isLyricStanza) 13.7f else 13.8f).apply {
                             setLineSpacing(3.2f * density, 1.18f)
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                         }
                         quoteCard.addView(qTv)
                         addToTarget(quoteCard)
@@ -29122,8 +29143,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         hasTextSinceLastVisual = true
                     } else {
                         // Render every table inside a touch-friendly HorizontalScrollView; bound 2-col widths so portrait screens don't clip Col 2.
-                        val hPadPx = (10 * density).toInt()
-                        val isTwoCol = headers.size <= 2
+                        val hPadPx = (8 * density).toInt()
+                        val isCompactCols = headers.size <= 3
                         val tableHolder = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(
@@ -29135,10 +29156,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
                         val tbl = android.widget.TableLayout(this@MediaHubActivity).apply {
-                            isStretchAllColumns = true
-                            isShrinkAllColumns = isTwoCol
+                            isStretchAllColumns = isCompactCols
+                            isShrinkAllColumns = isCompactCols
                             layoutParams = android.widget.FrameLayout.LayoutParams(
-                                if (isTwoCol) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
+                                if (isCompactCols) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             )
                         }
@@ -29167,19 +29188,22 @@ open class MediaHubActivity : AppCompatActivity() {
                             setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
                         }
                         tbl.addView(headerUnderline)
-                        // Detect numeric columns so comparison tables automatically render subtle proportional data bars
+                        // Detect single scalar numeric columns so comparison tables render proportional bars
+                        // (NEVER draw bars under match scorelines like "2-0", dates, seasons, times, or ratios)
+                        val nonBarHeaderRx = Regex("""(?i)\b(?:score|result|date|time|year|season|vs\.?|fixture|match|record|range|age|status)\b""")
                         fun parseLeadingMetric(raw: String): Double? {
                             val stripped = raw.replace(Regex("""\[[^\]]*]|\*\*|==|__|,|[$£€₹]"""), "").trim()
                             if (stripped.length > 22) return null
-                            // Skip bare 4-digit calendar years and ISO/hyphenated dates so Year columns never get bars
                             if (Regex("""^(?:19|20|21)\d{2}$""").matches(stripped)) return null
-                            if (Regex("""^\d{4}[-/]\d{1,2}""").containsMatchIn(stripped)) return null
+                            if (Regex("""^\d+\s*[-–—:/]\s*\d+""").containsMatchIn(stripped)) return null
                             val m = Regex("""^~?(\d+(?:\.\d+)?)""").find(stripped) ?: return null
                             return m.groupValues[1].toDoubleOrNull()?.takeIf { it > 0.0 }
                         }
                         val colMaxMetrics = DoubleArray(headers.size) { 0.0 }
                         if (rows.size >= 2) {
                             for (cIdx in 1 until headers.size) {
+                                val hClean = headers[cIdx].replace("**", "").trim()
+                                if (nonBarHeaderRx.containsMatchIn(hClean)) continue
                                 val vals = rows.mapNotNull { r -> parseLeadingMetric(r.getOrElse(cIdx) { "" }) }
                                 if (vals.size >= 2 && vals.max() > vals.min()) {
                                     colMaxMetrics[cIdx] = vals.max()
@@ -29192,21 +29216,20 @@ open class MediaHubActivity : AppCompatActivity() {
                             for (cIdx in headers.indices) {
                                 val cellRaw = rCells.getOrElse(cIdx) { "—" }.ifBlank { "—" }
                                 val plainCellLen = cellRaw.replace(Regex("""\[[^\]]*]|\*\*|==|__"""), "").trim().length
-                                val keepSingleLine = if (isTwoCol) plainCellLen <= 18 else plainCellLen <= 34
+                                val isScoreOrScalar = Regex("""^\d+\s*[-–—:/]\s*\d+$|^[~£€$₹]?\d+(?:\.\d+)?%?$""").matches(cellRaw.replace("**", "").trim())
+                                val keepSingleLine = if (isCompactCols) isScoreOrScalar || plainCellLen <= 11 else plainCellLen <= 20
                                 val startPad = if (cIdx == 0) 2 else hPadPx
                                 val metricMax = colMaxMetrics.getOrElse(cIdx) { 0.0 }
                                 val cellMetric = if (metricMax > 0.0) parseLeadingMetric(cellRaw) else null
-                                val tvCell = makeStyledTv(renderSpanned(cellRaw), 13.2f, isSemiBold = (cIdx == 0), isMono = (cellMetric != null)).apply {
+                                val tvCell = makeStyledTv(renderSpanned(cellRaw), if (isCompactCols && headers.size == 3) 12.6f else 13.2f, isSemiBold = (cIdx == 0), isMono = (cellMetric != null || isScoreOrScalar)).apply {
                                     if (keepSingleLine) {
                                         setSingleLine(true)
                                         maxLines = 1
                                     } else {
-                                        setLineSpacing(2.5f * density, 1.08f)
+                                        setLineSpacing(2.2f * density, 1.08f)
                                         maxLines = 4
-                                        maxWidth = if (isTwoCol) {
-                                            ((if (cIdx == 0) 148 else 188) * density).toInt()
-                                        } else {
-                                            (240 * density).toInt()
+                                        if (!isCompactCols) {
+                                            maxWidth = (180 * density).toInt()
                                         }
                                     }
                                     setPadding(startPad, (9 * density).toInt(), hPadPx, if (cellMetric != null) (4 * density).toInt() else (9 * density).toInt())

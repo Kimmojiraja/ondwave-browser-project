@@ -395,7 +395,12 @@ class FokkAiQualityTest {
         val queries = FokkSearchAggregator.extractSearchQueries("iphone ki latest price india mein kya hai")
         assertTrue(queries.first().contains("iPhone latest price india", ignoreCase = true))
         val seasonQueries = FokkSearchAggregator.extractSearchQueries("Who won the Premier League last season, and how many titles do they have?")
-        assertTrue(seasonQueries.any { it.contains("champion official total titles", ignoreCase = true) })
+        val completedSeasonPattern = Regex("""\d{4}-\d{2}""")
+        assertTrue(
+            seasonQueries.any {
+                it.contains("Premier League", ignoreCase = true) && completedSeasonPattern.containsMatchIn(it)
+            }
+        )
 
         val verifiedTuesdaySource = CorroboratedSource(
             title = "Prime Minister's Tuesday speech backs reservation bill",

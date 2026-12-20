@@ -1004,9 +1004,9 @@ object FokkSearchAggregator {
                 if (seasonQuery.isNotBlank() && !variants.contains(seasonQuery)) {
                     variants.add(0, seasonQuery)
                 }
-                // Also query the completed season's official champion/title record when a competition is named.
+                // Also query the completed season for the named competition so current standings do not mix in.
                 if (seasonSubject.isNotBlank()) {
-                    val officialSeasonQuery = "$seasonSubject $completedSeason champion official total titles"
+                    val officialSeasonQuery = "$seasonSubject $completedSeason season"
                     if (!variants.contains(officialSeasonQuery)) {
                         variants.add(0, officialSeasonQuery)
                     }

@@ -691,6 +691,8 @@
             let shortsTouchX = 0, shortsTouchY = 0, shortsTouchTime = 0;
             let shortsTapHandled = false;
             let shortsLastToggleTime = 0;
+            let userExplicitPaused = false;
+            let shortsTapResetTimer = null;
 
             window.addEventListener('touchstart', function(e) {
                 if (!window.location.pathname.includes('/shorts')) return;
@@ -709,17 +711,22 @@
                 const dx = Math.abs(e.changedTouches[0].clientX - shortsTouchX);
                 const dy = Math.abs(e.changedTouches[0].clientY - shortsTouchY);
 
-                // Precise tap detection: short touch duration (40-420ms) and minimal finger movement (< 18px)
-                if (dt >= 40 && dt < 420 && dx < 18 && dy < 18) {
+                // Precise tap detection: short touch duration (30-450ms) and minimal finger movement (< 20px)
+                if (dt >= 30 && dt < 450 && dx < 20 && dy < 20) {
                     const now = Date.now();
-                    if (now - shortsLastToggleTime < 280) return;
+                    if (now - shortsLastToggleTime < 260) return;
 
                     const target = e.target;
-                    // Never intercept interactive UI controls (like, comments, share, channel link, subscribe, audio pivot)
+                    const hitRoleBtn = target && target.closest ? target.closest('[role="button"]') : null;
+                    const isSmallRoleBtn = hitRoleBtn && (function() {
+                        const br = hitRoleBtn.getBoundingClientRect();
+                        return br.width < window.innerWidth * 0.65 && br.height < window.innerHeight * 0.55;
+                    })();
+                    // Never intercept small interactive UI controls (like, comments, share, channel link, subscribe, audio pivot)
                     if (target && target.closest && (
+                        isSmallRoleBtn ||
                         target.closest('button') ||
                         target.closest('a') ||
-                        target.closest('[role="button"]') ||
                         target.closest('.pivot-bar-item-tab') ||
                         target.closest('ytm-pivot-bar-renderer') ||
                         target.closest('.reel-player-overlay-actions') ||
@@ -743,6 +750,8 @@
                     e.stopPropagation();
                     shortsTapHandled = true;
                     shortsLastToggleTime = now;
+                    if (shortsTapResetTimer) clearTimeout(shortsTapResetTimer);
+                    shortsTapResetTimer = setTimeout(function() { shortsTapHandled = false; }, 320);
 
                     // Locate the active visible Short video nearest to viewport vertical center
                     const vids = document.querySelectorAll('video');

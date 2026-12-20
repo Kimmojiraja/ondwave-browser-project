@@ -23217,7 +23217,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 setOnClickListener {
                                     detailModal.dismiss()
                                     pendingCardPreview = AiCardPreview(
-                                        title = cleanTitle,
+                                        title = item.title.replace(Regex("""\*\*|\*|`"""), "").trim(),
                                         domain = dom.ifBlank { "web" },
                                         url = item.openUrl,
                                         thumbBmp = item.bmp,
@@ -25692,7 +25692,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         isClickable = cardPreview.url.startsWith("http")
                         if (isClickable) {
-                            setOnClickListener { openMediaLink(cardPreview.url) }
+                            setOnClickListener {
+                                sheetDialog.dismiss()
+                                addNewTab(cardPreview.url, isPrivate = activeTab?.isPrivate == true)
+                            }
                         }
                     }
                     if (cardPreview.thumbBmp != null && !cardPreview.thumbBmp.isRecycled) {
@@ -31931,8 +31934,98 @@ open class MediaHubActivity : AppCompatActivity() {
         }, "Send broken-site report"))
     }
 
+    private var incognitoBlurOverlay: View? = null
+
+    private fun showIncognitoBlurShield() {
+        val isPrivateNow = activeTab?.isPrivate == true || isIsolatedPrivateProfile
+        if (!isPrivateNow) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
+        val decor = window.decorView as? android.widget.FrameLayout ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                binding.root.setRenderEffect(
+                    android.graphics.RenderEffect.createBlurEffect(
+                        36f, 36f, android.graphics.Shader.TileMode.CLAMP
+                    )
+                )
+            }
+        }
+        val existing = incognitoBlurOverlay
+        if (existing != null) {
+            existing.visibility = View.VISIBLE
+            existing.bringToFront()
+            return
+        }
+        val d = resources.displayMetrics.density
+        val overlay = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(Color.parseColor(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "#7A090B12" else "#E6090B12"))
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            isClickable = true
+            isFocusable = true
+        }
+        val centerCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding((28 * d).toInt(), (24 * d).toInt(), (28 * d).toInt(), (24 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 24f * d
+                setColor(Color.parseColor("#5C131726"))
+                setStroke((1f * d).toInt().coerceAtLeast(1), Color.parseColor("#55A855F7"))
+            }
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER
+            )
+        }
+        val iconCircle = android.widget.FrameLayout(this).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor("#33A855F7"))
+                setStroke((1f * d).toInt().coerceAtLeast(1), Color.parseColor("#66C084FC"))
+            }
+            layoutParams = LinearLayout.LayoutParams((56 * d).toInt(), (56 * d).toInt()).apply {
+                bottomMargin = (12 * d).toInt()
+            }
+        }
+        iconCircle.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_ghost)
+            imageTintList = ColorStateList.valueOf(Color.parseColor("#C084FC"))
+            layoutParams = android.widget.FrameLayout.LayoutParams((28 * d).toInt(), (28 * d).toInt(), Gravity.CENTER)
+        })
+        centerCard.addView(iconCircle)
+        centerCard.addView(TextView(this).apply {
+            text = "Nox Stealth"
+            textSize = 16.5f
+            typeface = orynTypeface(bold = true)
+            letterSpacing = -0.01f
+            setTextColor(Color.WHITE)
+        })
+        centerCard.addView(TextView(this).apply {
+            text = "Private session blurred"
+            textSize = 12f
+            typeface = orynTypeface()
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(0, (3 * d).toInt(), 0, 0)
+        })
+        overlay.addView(centerCard)
+        decor.addView(overlay)
+        incognitoBlurOverlay = overlay
+    }
+
+    private fun hideIncognitoBlurShield() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching { binding.root.setRenderEffect(null) }
+        }
+        incognitoBlurOverlay?.visibility = View.GONE
+    }
+
     override fun onResume() {
         super.onResume()
+        hideIncognitoBlurShield()
         isActivityResumed = true
         windowFocusLostWhileMedia = false
         lifecycleScope.launch(Dispatchers.IO) {
@@ -32200,6 +32293,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     override fun onPause() {
         isActivityResumed = false
+        showIncognitoBlurShield()
         stopHaloLoops()
         armWebMediaForBackground()
         super.onPause()

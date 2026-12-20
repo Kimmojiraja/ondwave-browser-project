@@ -26418,7 +26418,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
                     (isShortFollowUpPattern ||
                         (prevTurnWasPageAnchored && qTokens.size <= 14 && qContentTokens.size <= 4) ||
-                        (isSocialOrMediaPage && qTokens.size <= 14 && Regex("""\b(?:who|what|where|when|why|how|lyrics?|story|narrate|retell|scene|ending|plot|explain|old\s+man|guy|man|woman|girl|boy|character|happened|mean|means|meaning|going|went|context)\b""").containsMatchIn(qLower)))
+                        (isSocialOrMediaPage && qTokens.size <= 14 && Regex("""\b(?:who|what|where|when|why|how|lyrics?|story|narrate|retell|scene|ending|plot|explain|character|happened|mean|means|meaning|going|went|context)\b""").containsMatchIn(qLower)))
                 val isPageLocalCue = !isInternalOrHomePage &&
                     !hasUnrelatedExternalEntities &&
                     !hasOwnStandaloneTopic &&
@@ -27146,10 +27146,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     isReferentialQuery || (hasExplicitPageDeixis && !isInternalOrHomePage && searchTopic.isNotBlank() && !isGenericSocialTitle) -> {
                         val isLyricsRequestNow = Regex("""\b(lyrics?|lyric|chorus|verses?|full\s+song\s+text|write\s+the\s+lyrics|from\s+the\s+lyrics)\b""").containsMatchIn(qLower)
-                        val isVisualSceneRequestNow = Regex("""\b(old\s+man|man|woman|girl|boy|guy|character|actor|scene|story|narrate|retell|plot|ending|happened|going|went|dog|scooter|clip|animation)\b""").containsMatchIn(qLower)
-                        val isMusicVideoPageNow = sourceHost.contains("youtube.com") || sourceHost.contains("youtu.be") ||
-                            Regex("""\b(music\s+video|official\s+video|lyric\s+video|avicii|vevo|song|track)\b""", RegexOption.IGNORE_CASE)
-                                .containsMatchIn("$title ${cleanPageCtxForSearch.take(600)}")
+                        val isNarrativeRequestNow = Regex("""\b(narrate|retell|storyline|plot|ending\s+explained|what\s+happens\s+in|describe\s+the\s+scene)\b""").containsMatchIn(qLower)
                         val combinedTopic = when {
                             !isPureSummaryRequest && hasUserSuppliedEntities ->
                                 if (referentialAspectTerms.isNotBlank()) referentialAspectTerms.take(320) else resolvedQuery.take(320)
@@ -27157,10 +27154,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (referentialAspectTerms.isNotBlank()) "${extractedPageClaimQuery.take(200)} $referentialAspectTerms".take(320) else extractedPageClaimQuery
                             searchTopic.isNotBlank() && !isGenericSocialTitle && isLyricsRequestNow ->
                                 "${searchTopic.take(150)} song lyrics".take(320)
-                            searchTopic.isNotBlank() && !isGenericSocialTitle && isVisualSceneRequestNow && isMusicVideoPageNow ->
-                                "${searchTopic.take(150)} music video ${referentialAspectTerms.take(70)} plot story".replace(Regex("""\s+"""), " ").trim().take(320)
-                            searchTopic.isNotBlank() && !isGenericSocialTitle && Regex("""\b(worth\s+(?:of\s+)?watch(?:ing)?|good\s+(?:movie|film)|should\s+i\s+watch)\b""").containsMatchIn(qLower) ->
-                                "${searchTopic.take(160)} movie review rating".take(320)
+                            searchTopic.isNotBlank() && !isGenericSocialTitle && isNarrativeRequestNow ->
+                                "${searchTopic.take(150)} ${referentialAspectTerms.take(70)} plot story explained".replace(Regex("""\s+"""), " ").trim().take(320)
                             searchTopic.isNotBlank() && !isGenericSocialTitle && referentialAspectTerms.isNotBlank() ->
                                 "${searchTopic.take(160)} $referentialAspectTerms".take(320)
                             searchTopic.isNotBlank() && !isGenericSocialTitle -> searchTopic.take(180)
@@ -27172,7 +27167,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> Triple(resolvedQuery.take(320), "", "")
                 }
 
-                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|old\s+man|music\s+video|context)\b""").containsMatchIn(qLower) ||
+                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|context)\b""").containsMatchIn(qLower) ||
                     typedFollowUpQuery.isNotBlank() ||
                     (Regex("""\blast\b""").containsMatchIn(qLower) && Regex("""\b(?:scored?|goal|goals?|match|game|played|won)\b""").containsMatchIn(qLower))
                 val isPureReasoningOrCreative = !isReferentialQuery && !needsLiveWeb && (
@@ -27181,7 +27176,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
                 val isPureOcrImageQuery = visionBmp != null && !isReferentialQuery && !needsLiveWeb &&
                     Regex("""\b(?:translate|transcribe|read\s+(?:the\s+)?text|extract\s+text|copy\s+text|retype|solve|calculate|equation|ocr|summarize\s+this\s+(?:image|screenshot))\b""").containsMatchIn(qLower) &&
-                    !Regex("""\b(?:who|where|why|what\s+happened|story|plot|scene|meaning|lyrics?|explain|context|old\s+man|fact[\s-]?check|verify|real|fake)\b""").containsMatchIn(qLower)
+                    !Regex("""\b(?:who|where|why|what\s+happened|story|plot|scene|meaning|lyrics?|explain|context|fact[\s-]?check|verify|real|fake)\b""").containsMatchIn(qLower)
 
                 val savedAttachmentPath = if (attachedBmp != null) {
                     runCatching {
@@ -27204,8 +27199,40 @@ open class MediaHubActivity : AppCompatActivity() {
                         .split(Regex("""[^\p{L}\p{N}]+"""))
                         .filter { it.length >= 3 && !genericSearchNoise.contains(it) && !FokkSearchAggregator.isFunctionalStopWord(it) }
 
-                    // Fetch YouTube spoken/lyric captions on demand when asking about a YouTube video/song
-                    val ytTranscript = if (!isInternalOrHomePage && isReferentialQuery &&
+                    // Unified domain-agnostic semantic query planner: routes ANY question across ANY
+                    // webpage or open-domain topic before retrieval. Falls back to the generic
+                    // structural planner when offline, rate-limited, or on internal diagnostic views.
+                    val fallbackPlan = FokkAiEngine.buildFallbackQueryPlan(
+                        userQuery = cleanQuery,
+                        isInternalPage = isInternalOrHomePage,
+                        pageTitle = title,
+                        pageHost = sourceHost,
+                        hasExplicitPageRef = isReferentialQuery || hasExplicitPageDeixis,
+                        isPageLocalOnly = isStrictPageLocalRequest,
+                        fallbackSearchQuery = searchQuery,
+                        fallbackAnchorTitle = anchorTitle,
+                        needsFrame = !base64Img.isNullOrBlank()
+                    )
+                    val queryPlan = if (clarificationAnswer.isNotBlank() || isEpochDiagnosticUrl || isPureOcrImageQuery) {
+                        fallbackPlan
+                    } else {
+                        FokkAiEngine.planTurn(
+                            context = this@MediaHubActivity,
+                            userQuery = cleanQuery,
+                            isInternalPage = isInternalOrHomePage,
+                            pageTitle = title,
+                            pageHost = sourceHost,
+                            pageUrl = activeUrl,
+                            pageSnippet = cleanPageCtxForSearch.take(450),
+                            hasPageImage = !base64Img.isNullOrBlank(),
+                            conversationHistory = historySnapshot,
+                            requestControl = requestControl
+                        ) ?: fallbackPlan
+                    }
+                    val attachPage = !isInternalOrHomePage && (queryPlan.scope == "PAGE_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
+
+                    // Fetch YouTube spoken/lyric captions on demand when the plan targets the active video
+                    val ytTranscript = if (attachPage && queryPlan.needsPageMedia &&
                         (sourceHost.contains("youtube.com") || sourceHost.contains("youtu.be")) &&
                         lastAiYouTubeCaptionUrl.isNotBlank() &&
                         !pageCtx.contains("Transcript:", ignoreCase = true)
@@ -27216,46 +27243,60 @@ open class MediaHubActivity : AppCompatActivity() {
                         "${pageCtx.trim()}\n\nAuto-Captions / Transcript (YouTube):\n$ytTranscript".trim()
                     } else pageCtx
 
-                    val shouldExtractSearchFromImage = !base64Img.isNullOrBlank() &&
-                        !isStrictPageLocalRequest &&
-                        !isPureReasoningOrCreative &&
+                    val shouldRunWebSearch = clarificationAnswer.isBlank() &&
+                        !activeUrl.startsWith("epoch://") &&
                         !isPureOcrImageQuery &&
-                        (attachedBmp != null ||
-                            remainingMeaningfulWords.size <= 2 ||
-                            ((isGenericSocialTitle || FokkSearchAggregator.isSocialDomain(sourceHost)) && extractedPageClaimQuery.length < 36))
+                        (queryPlan.scope == "WEB_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
 
-                    val effectiveSearchQuery = when {
-                        isStrictPageLocalRequest -> ""
-                        shouldExtractSearchFromImage -> {
-                            val imageClaimQuery = FokkAiEngine.extractSearchQueryFromImage(
-                                context = this@MediaHubActivity,
-                                imageBase64 = base64Img!!,
-                                userQuery = cleanQuery,
-                                pageTitle = if (isReferentialQuery) title else "",
-                                pageHost = if (isReferentialQuery) sourceHost else "",
-                                pageTextHint = if (isReferentialQuery) cleanPageCtxForSearch.take(300) else ""
-                            )
-                            when {
-                                imageClaimQuery.isNotBlank() -> imageClaimQuery
-                                searchQuery.isNotBlank() -> searchQuery
-                                isReferentialQuery && extractedPageClaimQuery.isNotBlank() -> extractedPageClaimQuery
-                                else -> ""
-                            }
-                        }
-                        remainingMeaningfulWords.isEmpty() -> {
-                            if (isReferentialQuery && extractedPageClaimQuery.isNotBlank()) extractedPageClaimQuery else ""
-                        }
-                        else -> searchQuery
+                    val shouldExtractSearchFromImage = shouldRunWebSearch && !base64Img.isNullOrBlank() &&
+                        (if (queryPlan.isPlannedByLlm) {
+                            queryPlan.needsPageFrame && (attachedBmp != null || queryPlan.searchQueries.isEmpty())
+                        } else {
+                            !isStrictPageLocalRequest && !isPureReasoningOrCreative &&
+                                (attachedBmp != null ||
+                                    remainingMeaningfulWords.size <= 2 ||
+                                    ((isGenericSocialTitle || FokkSearchAggregator.isSocialDomain(sourceHost)) && extractedPageClaimQuery.length < 36))
+                        })
+
+                    val imageClaimQuery = if (shouldExtractSearchFromImage) {
+                        FokkAiEngine.extractSearchQueryFromImage(
+                            context = this@MediaHubActivity,
+                            imageBase64 = base64Img!!,
+                            userQuery = cleanQuery,
+                            pageTitle = if (attachPage) queryPlan.anchorTitle.ifBlank { title } else "",
+                            pageHost = if (attachPage) sourceHost else "",
+                            pageTextHint = if (attachPage) cleanPageCtxForSearch.take(300) else ""
+                        )
+                    } else ""
+
+                    val effectivePlannedQueries = when {
+                        !shouldRunWebSearch -> emptyList()
+                        imageClaimQuery.isNotBlank() -> listOf(imageClaimQuery)
+                        queryPlan.isPlannedByLlm && queryPlan.searchQueries.isNotEmpty() -> queryPlan.searchQueries
+                        queryPlan.searchQueries.isNotEmpty() && remainingMeaningfulWords.isNotEmpty() -> queryPlan.searchQueries
+                        attachPage && extractedPageClaimQuery.isNotBlank() && !isStrictPageLocalRequest -> listOf(extractedPageClaimQuery)
+                        searchQuery.isNotBlank() && remainingMeaningfulWords.isNotEmpty() -> listOf(searchQuery)
+                        else -> emptyList()
                     }
-                    val sources = if (clarificationAnswer.isNotBlank() || isPureReasoningOrCreative || isPureOcrImageQuery || activeUrl.startsWith("epoch://")) {
-                        emptyList()
-                    } else if (effectiveSearchQuery.isNotBlank()) {
+                    val effectiveSearchQuery = effectivePlannedQueries.firstOrNull().orEmpty()
+                    val effectiveAnchorTitle = if (queryPlan.isPlannedByLlm) {
+                        if (attachPage) queryPlan.anchorTitle.ifBlank { searchTopic } else ""
+                    } else {
+                        anchorTitle
+                    }
+                    val effectiveAnchorHost = if (queryPlan.isPlannedByLlm) {
+                        if (attachPage) sourceHost else ""
+                    } else {
+                        anchorHost
+                    }
+                    val sources = if (shouldRunWebSearch && effectiveSearchQuery.isNotBlank()) {
                         FokkSearchAggregator.aggregate(
                             query = effectiveSearchQuery,
-                            pageTitle = anchorTitle,
-                            pageHost = anchorHost,
-                            pagePublished = if (isReferentialQuery && !isInternalOrHomePage) pagePublished else "",
-                            maxResults = maxSearchResults
+                            pageTitle = effectiveAnchorTitle,
+                            pageHost = effectiveAnchorHost,
+                            pagePublished = if (attachPage && !isInternalOrHomePage) pagePublished else "",
+                            maxResults = maxSearchResults,
+                            plannedQueries = effectivePlannedQueries
                         )
                     } else {
                         emptyList()
@@ -27265,14 +27306,14 @@ open class MediaHubActivity : AppCompatActivity() {
                         BrowserSearchResult(it.title, it.url, it.domain, it.snippet, it.sourceType, it.timestamp)
                     }
 
-                    val attachPage = !isInternalOrHomePage && isReferentialQuery
                     lastTurnAttachedPage = attachPage
                     val effectivePageContext = when {
                         !attachPage -> ""
+                        queryPlan.isPlannedByLlm -> enrichedPageCtx
                         isCatalogOrExternalFollowUp && typedFollowUpQuery.isNotBlank() ->
-                            "Resolved target from active page/session: $typedFollowUpQuery (Page title: $cleanPageTopic)\nINSTRUCTION: Answer this catalog/reference follow-up thoroughly using LIVE WEB SOURCES (Wikipedia, Apple Music, and retrieved articles) plus Conversation Memory—do NOT restrict the answer to only the single video on the current page."
+                            "Resolved target from active page/session: $typedFollowUpQuery (Page title: $cleanPageTopic)\nINSTRUCTION: Answer this catalog/reference follow-up thoroughly using retrieved live sources plus Conversation Memory—do NOT restrict the answer to only the single item on the current page."
                         isEntityCatalogExpansion && expandedCreatorName.isNotBlank() ->
-                            "Creator / Artist identified from active page: $expandedCreatorName (Page title: $cleanPageTopic)\nINSTRUCTION: Answer the user's request for MORE works/songs by $expandedCreatorName using LIVE WEB SOURCES and verified Apple Music / Wikipedia catalog data—do NOT restrict the answer to only the single video on the current page."
+                            "Creator identified from active page: $expandedCreatorName (Page title: $cleanPageTopic)\nINSTRUCTION: Answer the user's request for more works by $expandedCreatorName using retrieved live sources—do NOT restrict the answer to only the single item on the current page."
                         else -> enrichedPageCtx
                     }
                     // Pro Feature: "Ask My Memory" — automatically enrich Oryn AI with relevant Epoch snapshots
@@ -27423,6 +27464,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             conversationHistory = historySnapshot,
                             attachedImageBase64 = base64Img,
                             epochMemoryContext = epochMemoryContext,
+                            queryPlan = queryPlan,
                             requestControl = requestControl,
                             onPartialText = { partial ->
                                 latestStreamText = partial
@@ -27600,11 +27642,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isSparseSocialPost = isSocialOrVideoSite && bodyTextWithoutMetaHeaders.length < 240
                 val wantsVisibleVisual = attachedBmp == null && !isInternalNow && (
                     Regex(
-                        """\b(?:this|the|that|above)\s+(?:image|photo|picture|pic|screenshot|screen|chart|graph|diagram|meme|frame|scene|clip|post|video|(?:old\s+)?man|woman|guy|girl|boy|person|character)\b""",
+                        """\b(?:this|the|that|above)\s+(?:image|photo|picture|pic|screenshot|screen|chart|graph|diagram|meme|frame|scene|clip|post|video|person|character|object|table|slide)\b""",
                         RegexOption.IGNORE_CASE
                     ).containsMatchIn(cleanQuery) ||
                     Regex(
-                        """\b(?:what(?:'s|\s+is)\s+(?:shown|in\s+(?:this|the)|happening)|narrate|describe\s+the\s+scene|old\s+man|looks?\s+like|wearing|holding|in\s+the\s+background|on\s+screen)\b""",
+                        """\b(?:what(?:'s|\s+is)\s+(?:shown|in\s+(?:this|the)|happening)|narrate|describe\s+the\s+scene|looks?\s+like|wearing|holding|in\s+the\s+background|on\s+screen)\b""",
                         RegexOption.IGNORE_CASE
                     ).containsMatchIn(cleanQuery) ||
                     (isSparseSocialPost && !Regex("""\b(?:lyrics?|discography|filmography|release\s+date|birthday|age|net\s+worth)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery))

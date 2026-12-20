@@ -789,6 +789,15 @@
                     e.stopImmediatePropagation();
                 }
             }, { capture: true, passive: false });
+
+            // Prevent WebView dark selection/context scrim on Shorts video long-press
+            window.addEventListener('contextmenu', function(e) {
+                if (!window.location.pathname.includes('/shorts')) return;
+                const t = e.target;
+                if (t && (t.tagName === 'VIDEO' || (t.closest && (t.closest('ytm-reel-video-renderer') || t.closest('#shorts-player') || t.closest('ytm-reel-player-overlay-renderer'))))) {
+                    if (e.cancelable) e.preventDefault();
+                }
+            }, { capture: true, passive: false });
         }
 
     // Preserve active media smoothly across screen-off / home / app-switch transitions
@@ -4214,10 +4223,29 @@
                     '  -webkit-backdrop-filter: blur(24px) saturate(180%) !important;' +
                     '  border-top: 0.5px solid rgba(15, 23, 42, 0.09) !important;' +
                     '}' +
+                    'html.fokk-yt-shorts * {' +
+                    '  -webkit-tap-highlight-color: transparent !important;' +
+                    '  -webkit-touch-callout: none !important;' +
+                    '}' +
+                    'html.fokk-yt-shorts ytm-reel-player-overlay-renderer,' +
+                    'html.fokk-yt-shorts .reel-player-overlay-renderer,' +
+                    'html.fokk-yt-shorts ytm-shorts-player-controls,' +
+                    'html.fokk-yt-shorts .player-controls-background,' +
+                    'html.fokk-yt-shorts .ytp-bezel-text-wrapper {' +
+                    '  backdrop-filter: none !important;' +
+                    '  -webkit-backdrop-filter: none !important;' +
+                    '  background-color: transparent !important;' +
+                    '}' +
+                    'html.fokk-yt-shorts ytm-reel-player-overlay-renderer::before,' +
+                    'html.fokk-yt-shorts .player-controls-background-container,' +
+                    'html.fokk-yt-shorts .reel-player-overlay-scrim {' +
+                    '  background: transparent !important;' +
+                    '  background-image: none !important;' +
+                    '}' +
                     'html.fokk-yt-shorts ytm-reel-player-header-renderer,' +
                     'html.fokk-yt-shorts reel-player-header-renderer,' +
                     'html.fokk-yt-shorts #reel-player-header {' +
-                    '  padding-top: calc(6px + var(--fokk-safe-top, 0px)) !important;' +
+                    '  padding-top: 6px !important;' +
                     '  box-sizing: border-box !important;' +
                     '}' +
                     'html.fokk-yt-shorts ytm-reel-player-overlay-renderer .reel-player-overlay-main-content,' +

@@ -14,14 +14,14 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <!-- Floating Top-Right Cinema Controls Bar (Halo | Scene AI | Zoom) -->
+    <!-- Floating Top-Left Cinema Controls Bar (Halo | Zoom) — avoids covering YouTube top-right icons -->
     <LinearLayout
         android:id="@+id/fullscreenTopControlsRow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_gravity="top|end"
-        android:layout_marginTop="20dp"
-        android:layout_marginEnd="24dp"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="20dp"
+        android:layout_marginTop="16dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -55,38 +55,6 @@
                 android:layout_marginStart="5dp"
                 android:fontFamily="sans-serif-medium"
                 android:text="Halo"
-                android:textColor="#FFFFFF"
-                android:textSize="12sp"
-                android:textStyle="bold" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/btnVideoSceneAi"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="8dp"
-            android:background="@drawable/bg_video_zoom_button"
-            android:clickable="true"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="12dp"
-            android:paddingTop="8dp"
-            android:paddingEnd="12dp"
-            android:paddingBottom="8dp">
-
-            <ImageView
-                android:layout_width="16dp"
-                android:layout_height="16dp"
-                android:contentDescription="Scene AI"
-                android:src="@drawable/ic_fokk_ai_logo" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="5dp"
-                android:fontFamily="sans-serif-medium"
-                android:text="Scene AI"
                 android:textColor="#FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />

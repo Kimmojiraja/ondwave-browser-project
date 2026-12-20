@@ -960,6 +960,48 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- ondwave Halo Quick Access — placed directly above More -->
+        <LinearLayout
+            android:id="@+id/btnToolHalo"
+            android:layout_width="match_parent"
+            android:layout_height="44dp"
+            android:layout_marginBottom="8dp"
+            android:background="@drawable/bg_menu_grid_item"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp">
+
+            <ImageView
+                android:layout_width="18dp"
+                android:layout_height="18dp"
+                android:src="@drawable/ic_sparkles"
+                app:tint="#2DD4BF"
+                android:contentDescription="ondwave Halo" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="10dp"
+                android:layout_weight="1"
+                android:text="ondwave Halo"
+                android:textColor="@color/text_primary"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:maxLines="1"
+                android:ellipsize="end" />
+
+            <TextView
+                android:id="@+id/textMenuHaloStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="PRO"
+                android:textColor="#2DD4BF"
+                android:textSize="10sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
         <!-- SMALL "MORE" BUTTON WITH ARROW — opens Pro Suite when clicked -->
         <LinearLayout
             android:id="@+id/btnMenuMoreRow"
@@ -1400,46 +1442,6 @@
                     </LinearLayout>
                 </LinearLayout>
 
-                <View android:layout_width="match_parent" android:layout_height="1dp" android:background="#1E2430" />
-
-                <!-- Row 6: ondwave Halo (Cinema & Music Ambient Glow · Pro) -->
-                <LinearLayout
-                    android:id="@+id/btnToolHalo"
-                    android:layout_width="match_parent"
-                    android:layout_height="48dp"
-                    android:background="?attr/selectableItemBackground"
-                    android:clickable="true"
-                    android:focusable="true"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal"
-                    android:paddingHorizontal="14dp">
-
-                    <ImageView
-                        android:layout_width="18dp"
-                        android:layout_height="18dp"
-                        android:src="@drawable/ic_sparkles"
-                        app:tint="#2DD4BF" />
-
-                    <TextView
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:layout_weight="1"
-                        android:text="ondwave Halo · Cinema &amp; Music Glow"
-                        android:textColor="@color/text_primary"
-                        android:textSize="12.5sp"
-                        android:maxLines="1"
-                        android:ellipsize="end" />
-
-                    <TextView
-                        android:id="@+id/textMenuHaloStatus"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="PRO"
-                        android:textColor="#2DD4BF"
-                        android:textSize="10sp"
-                        android:textStyle="bold" />
-                </LinearLayout>
             </LinearLayout>
         </LinearLayout>
 

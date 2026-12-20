@@ -21344,43 +21344,44 @@ open class MediaHubActivity : AppCompatActivity() {
                                         isFocusable = true
                                         setOnClickListener { onCardClick() }
                                     }
-                                    frame.addView(ImageView(this@MediaHubActivity).apply {
+                                    val ivCard = ImageView(this@MediaHubActivity).apply {
                                         layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                        scaleType = ImageView.ScaleType.CENTER_CROP
-                                        if (cardBmp != null) setImageBitmap(cardBmp)
-                                    })
+                                        if (cardBmp != null) {
+                                            applyOrynSmartImageCrop(this, cardBmp, topBias = 0.2f)
+                                            animateOrynImageFadeIn(this)
+                                        }
+                                    }
+                                    frame.addView(ivCard)
                                     frame.addView(View(this@MediaHubActivity).apply {
                                         background = android.graphics.drawable.GradientDrawable(
                                             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                                            intArrayOf(Color.TRANSPARENT, Color.parseColor("#BF060910"))
+                                            intArrayOf(Color.TRANSPARENT, Color.parseColor("#4D060910"), Color.parseColor("#CC060910"))
                                         )
                                         layoutParams = android.widget.FrameLayout.LayoutParams(
                                             ViewGroup.LayoutParams.MATCH_PARENT,
-                                            (48 * density).toInt(),
+                                            (58 * density).toInt(),
                                             Gravity.BOTTOM
                                         )
                                     })
+                                    addOrynImageRimOverlay(frame, cornerDp, isLight)
                                     if (overlayPillText.isNotBlank()) {
                                         frame.addView(TextView(this@MediaHubActivity).apply {
                                             text = overlayPillText
-                                            textSize = 10f
-                                            setTypeface(null, Typeface.BOLD)
-                                            setTextColor(Color.WHITE)
+                                            textSize = 10.6f
+                                            typeface = orynTypeface(medium = true)
+                                            letterSpacing = -0.005f
+                                            setTextColor(Color.parseColor("#F8FAFC"))
                                             maxLines = 1
                                             ellipsize = TextUtils.TruncateAt.END
-                                            setPadding((7 * density).toInt(), (2.5f * density).toInt(), (7 * density).toInt(), (2.5f * density).toInt())
-                                            background = android.graphics.drawable.GradientDrawable().apply {
-                                                cornerRadius = 999f
-                                                setColor(Color.parseColor("#8C0F172A"))
-                                            }
+                                            setShadowLayer(4f * density, 0f, 1f * density, Color.parseColor("#B3000000"))
                                             layoutParams = android.widget.FrameLayout.LayoutParams(
                                                 ViewGroup.LayoutParams.WRAP_CONTENT,
                                                 ViewGroup.LayoutParams.WRAP_CONTENT,
                                                 Gravity.BOTTOM or Gravity.START
                                             ).apply {
-                                                marginStart = (7 * density).toInt()
-                                                marginEnd = (7 * density).toInt()
-                                                bottomMargin = (7 * density).toInt()
+                                                marginStart = (10 * density).toInt()
+                                                marginEnd = (10 * density).toInt()
+                                                bottomMargin = (8 * density).toInt()
                                             }
                                         })
                                     }
@@ -21433,9 +21434,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     thumbFrame.addView(ImageView(this@MediaHubActivity).apply {
                                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                        scaleType = ImageView.ScaleType.CENTER_CROP
-                                        if (thumbBmp != null) setImageBitmap(thumbBmp)
+                                        if (thumbBmp != null) {
+                                            applyOrynSmartImageCrop(this, thumbBmp, topBias = 0.25f)
+                                            animateOrynImageFadeIn(this)
+                                        }
                                     })
+                                    addOrynImageRimOverlay(thumbFrame, 11f, isLight)
                                     thumbFrame.addView(ImageView(this@MediaHubActivity).apply {
                                         setImageResource(android.R.drawable.ic_media_play)
                                         imageTintList = ColorStateList.valueOf(Color.WHITE)
@@ -21455,15 +21459,16 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     metaCol.addView(TextView(this@MediaHubActivity).apply {
                                         text = "WATCH HIGHLIGHT"
-                                        textSize = 10f
+                                        textSize = 9.8f
                                         letterSpacing = 0.06f
-                                        setTypeface(null, Typeface.BOLD)
+                                        typeface = orynTypeface(semibold = true)
                                         setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
                                     })
                                     metaCol.addView(TextView(this@MediaHubActivity).apply {
                                         text = cleanVideoTitle
-                                        textSize = 13.5f
-                                        setTypeface(null, Typeface.BOLD)
+                                        textSize = 13.8f
+                                        typeface = orynTypeface(semibold = true)
+                                        letterSpacing = -0.01f
                                         setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
                                         maxLines = 2
                                         ellipsize = TextUtils.TruncateAt.END
@@ -21471,7 +21476,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                     })
                                     metaCol.addView(TextView(this@MediaHubActivity).apply {
                                         text = "YouTube ↗"
-                                        textSize = 11.5f
+                                        textSize = 11.4f
+                                        typeface = orynTypeface(medium = true)
                                         setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
                                     })
                                     innerRow.addView(thumbFrame)
@@ -21515,45 +21521,43 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 }
                                                 paneFrame.addView(ImageView(this@MediaHubActivity).apply {
                                                     layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                                    scaleType = ImageView.ScaleType.CENTER_CROP
-                                                    setImageBitmap(item.bmp)
+                                                    applyOrynSmartImageCrop(this, item.bmp, topBias = 0.18f)
+                                                    animateOrynImageFadeIn(this)
                                                 })
                                                 paneFrame.addView(View(this@MediaHubActivity).apply {
                                                     background = android.graphics.drawable.GradientDrawable(
                                                         android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                                                        intArrayOf(Color.TRANSPARENT, Color.parseColor("#A6060910"))
+                                                        intArrayOf(Color.TRANSPARENT, Color.parseColor("#42060910"), Color.parseColor("#BF060910"))
                                                     )
                                                     layoutParams = android.widget.FrameLayout.LayoutParams(
                                                         ViewGroup.LayoutParams.MATCH_PARENT,
-                                                        (42 * density).toInt(),
+                                                        (54 * density).toInt(),
                                                         Gravity.BOTTOM
                                                     )
                                                 })
                                                 paneFrame.addView(TextView(this@MediaHubActivity).apply {
                                                     text = item.pillLabel
-                                                    textSize = 9.5f
-                                                    setTypeface(null, Typeface.BOLD)
-                                                    setTextColor(Color.WHITE)
+                                                    textSize = 10.2f
+                                                    typeface = orynTypeface(medium = true)
+                                                    letterSpacing = -0.005f
+                                                    setTextColor(Color.parseColor("#F8FAFC"))
                                                     maxLines = 1
                                                     ellipsize = TextUtils.TruncateAt.END
-                                                    setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
-                                                    background = android.graphics.drawable.GradientDrawable().apply {
-                                                        cornerRadius = 999f
-                                                        setColor(Color.parseColor("#8C0F172A"))
-                                                    }
+                                                    setShadowLayer(4f * density, 0f, 1f * density, Color.parseColor("#B3000000"))
                                                     layoutParams = android.widget.FrameLayout.LayoutParams(
                                                         ViewGroup.LayoutParams.WRAP_CONTENT,
                                                         ViewGroup.LayoutParams.WRAP_CONTENT,
                                                         Gravity.BOTTOM or Gravity.START
                                                     ).apply {
-                                                        marginStart = (6 * density).toInt()
-                                                        marginEnd = (6 * density).toInt()
-                                                        bottomMargin = (6 * density).toInt()
+                                                        marginStart = (8 * density).toInt()
+                                                        marginEnd = (8 * density).toInt()
+                                                        bottomMargin = (7 * density).toInt()
                                                     }
                                                 })
                                                 bentoRow.addView(paneFrame)
                                             }
                                             collageOuter.addView(bentoRow)
+                                            addOrynImageRimOverlay(collageOuter, 16f, isLight)
                                             imgStripScroll.addView(collageOuter)
                                         }
                                         uniqueVisualCards.size == 1 -> {
@@ -21561,7 +21565,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             imgStripScroll.addView(
                                                 buildSleekScrimPillCard(
                                                     widthPx = ViewGroup.LayoutParams.MATCH_PARENT,
-                                                    heightPx = (164 * density).toInt(),
+                                                    heightPx = (176 * density).toInt(),
                                                     cardBmp = item.bmp,
                                                     overlayPillText = item.pillLabel,
                                                     cornerDp = 16f,
@@ -21570,6 +21574,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                             )
                                         }
                                         else -> {
+                                            val carouselWrap = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.VERTICAL
+                                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                                            }
                                             val photoScroll = HorizontalScrollView(this@MediaHubActivity).apply {
                                                 isHorizontalScrollBarEnabled = false
                                                 overScrollMode = View.OVER_SCROLL_NEVER
@@ -21582,8 +21590,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                             for (item in uniqueVisualCards) {
                                                 photoRow.addView(
                                                     buildSleekScrimPillCard(
-                                                        widthPx = (182 * density).toInt(),
-                                                        heightPx = (140 * density).toInt(),
+                                                        widthPx = (186 * density).toInt(),
+                                                        heightPx = (144 * density).toInt(),
                                                         cardBmp = item.bmp,
                                                         overlayPillText = item.pillLabel,
                                                         cornerDp = 16f,
@@ -21593,7 +21601,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 )
                                             }
                                             photoScroll.addView(photoRow)
-                                            imgStripScroll.addView(photoScroll)
+                                            carouselWrap.addView(photoScroll)
+                                            carouselWrap.addView(TextView(this@MediaHubActivity).apply {
+                                                text = "${uniqueVisualCards.size} photos · Swipe to explore"
+                                                textSize = 10.8f
+                                                typeface = orynTypeface(medium = true)
+                                                setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                                                setPadding(2, (5 * density).toInt(), 0, 0)
+                                            })
+                                            imgStripScroll.addView(carouselWrap)
                                         }
                                     }
                                     imgStripScroll.visibility = View.VISIBLE
@@ -22318,81 +22334,86 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
 
                     if (isComparisonCards && displayRows.size >= 2) {
-                        val compRow = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
+                        val compFrame = android.widget.FrameLayout(this@MediaHubActivity).apply {
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             )
                         }
+                        val compRow = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.TOP
+                            layoutParams = android.widget.FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            )
+                        }
                         displayRows.take(2).forEachIndexed { idx, item ->
-                            if (idx == 1) {
-                                        val vsBadge = TextView(this@MediaHubActivity).apply {
-                                            text = "VS"
-                                            textSize = 10.5f
-                                            typeface = orynTypeface(semibold = true)
-                                            setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                                    gravity = Gravity.CENTER
-                                    setPadding((8 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (4 * density).toInt())
-                                    background = android.graphics.drawable.GradientDrawable().apply {
-                                        cornerRadius = 999f
-                                        setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#161C28"))
-                                        setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#CBD5E1" else "#232B3A"))
-                                    }
-                                    layoutParams = LinearLayout.LayoutParams(
-                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                        ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply {
-                                        marginStart = (5 * density).toInt()
-                                        marginEnd = (5 * density).toInt()
-                                    }
-                                }
-                                compRow.addView(vsBadge)
-                            }
-                            val inner = LinearLayout(this@MediaHubActivity).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                                clipToOutline = true
-                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 14 * density
-                                    setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0E1525"))
-                                    setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
-                                }
-                                setPadding((9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt())
-                            }
-                            val thumbCard = android.widget.FrameLayout(this@MediaHubActivity).apply {
-                                clipToOutline = true
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 10 * density
-                                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
-                                }
-                                layoutParams = LinearLayout.LayoutParams((46 * density).toInt(), (46 * density).toInt())
-                                isClickable = true
-                                isFocusable = true
-                                setOnClickListener { openImageOrLink(item) }
-                            }
-                            val thumbIv = ImageView(this@MediaHubActivity).apply {
-                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                scaleType = ImageView.ScaleType.CENTER_CROP
-                                if (item.bmp != null) setImageBitmap(item.bmp) else setImageResource(R.drawable.ic_search)
-                            }
-                            thumbCard.addView(thumbIv)
-                            inner.addView(thumbCard)
-                            val tCol = LinearLayout(this@MediaHubActivity).apply {
+                            val card = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.VERTICAL
+                                clipToOutline = true
                                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                    marginStart = (9 * density).toInt()
+                                    if (idx == 0) marginEnd = (5 * density).toInt() else marginStart = (5 * density).toInt()
+                                }
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 16 * density
+                                    setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0E1525"))
+                                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
                                 }
                                 isClickable = true
                                 isFocusable = true
                                 setOnClickListener { openMediaLink(item.openUrl) }
                             }
+                            val heroBox = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                clipToOutline = true
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
+                                }
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    (108 * density).toInt()
+                                )
+                                isClickable = true
+                                isFocusable = true
+                                setOnClickListener { openImageOrLink(item) }
+                            }
+                            if (item.bmp != null) {
+                                heroBox.addView(ImageView(this@MediaHubActivity).apply {
+                                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                    applyOrynSmartImageCrop(this, item.bmp, topBias = 0.18f)
+                                    animateOrynImageFadeIn(this)
+                                })
+                                heroBox.addView(View(this@MediaHubActivity).apply {
+                                    background = android.graphics.drawable.GradientDrawable(
+                                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                                        intArrayOf(Color.TRANSPARENT, Color.parseColor("#66060910"))
+                                    )
+                                    layoutParams = android.widget.FrameLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        (38 * density).toInt(),
+                                        Gravity.BOTTOM
+                                    )
+                                })
+                            } else {
+                                heroBox.addView(TextView(this@MediaHubActivity).apply {
+                                    text = item.title.take(2).uppercase(Locale.ROOT)
+                                    textSize = 20f
+                                    typeface = orynTypeface(semibold = true)
+                                    setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                                    gravity = Gravity.CENTER
+                                    layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                })
+                            }
+                            card.addView(heroBox)
+                            val tCol = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding((10 * density).toInt(), (9 * density).toInt(), (10 * density).toInt(), (11 * density).toInt())
+                            }
                             tCol.addView(TextView(this@MediaHubActivity).apply {
                                 text = "${item.title} ↗"
-                                textSize = 13.5f
+                                textSize = 13.8f
                                 typeface = orynTypeface(semibold = true)
+                                letterSpacing = -0.01f
                                 setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#FFFFFF"))
                                 maxLines = 1
                                 ellipsize = TextUtils.TruncateAt.END
@@ -22404,22 +22425,45 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (compMetaClean.isNotBlank()) {
                                 tCol.addView(TextView(this@MediaHubActivity).apply {
                                     text = compMetaClean
-                                    textSize = 11.2f
+                                    textSize = 11.4f
                                     typeface = orynTypeface(medium = true)
                                     setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
                                     maxLines = 1
                                     ellipsize = TextUtils.TruncateAt.END
+                                    setPadding(0, (2 * density).toInt(), 0, 0)
                                 })
                             }
                             val compChips = extractOrynInfoChips(listOf(item.metaLine, item.premise, item.subtitle).joinToString(" "))
                             buildOrynChipRow(compChips, isLight)?.let { chipRow ->
-                                chipRow.setPadding(0, (4 * density).toInt(), 0, 0)
+                                chipRow.setPadding(0, (5 * density).toInt(), 0, 0)
                                 tCol.addView(chipRow)
                             }
-                            inner.addView(tCol)
-                            compRow.addView(inner)
+                            card.addView(tCol)
+                            compRow.addView(card)
                         }
-                        mediaRowsContainer.addView(compRow)
+                        compFrame.addView(compRow)
+                        compFrame.addView(TextView(this@MediaHubActivity).apply {
+                            text = "VS"
+                            textSize = 10f
+                            typeface = orynTypeface(bold = true)
+                            letterSpacing = 0.04f
+                            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                            gravity = Gravity.CENTER
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0F172A"))
+                                setStroke((1.5f * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
+                            }
+                            layoutParams = android.widget.FrameLayout.LayoutParams(
+                                (30 * density).toInt(),
+                                (30 * density).toInt(),
+                                Gravity.CENTER_HORIZONTAL or Gravity.TOP
+                            ).apply {
+                                topMargin = (39 * density).toInt()
+                            }
+                            elevation = 4 * density
+                        })
+                        mediaRowsContainer.addView(compFrame)
                         rebalanceVisualSlots()
                         return
                     }
@@ -22648,9 +22692,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val cleanPremise = cleanPremiseRaw.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
                                 val openDetail = buildOpenDetailOpener(item)
 
-                                val isLandscapeHero = idx == 0 && item.bmp != null && item.bmp.width >= (item.bmp.height * 1.15f)
-                                if (isLandscapeHero) {
-                                    // Featured #1 Widescreen Cinema Banner (true landscape artwork)
+                                val heroBmp = item.bmp
+                                val isLandscapeHero = idx == 0 && heroBmp != null && heroBmp.width >= (heroBmp.height * 1.15f)
+                                if (isLandscapeHero && heroBmp != null) {
+                                    // Featured #1 Widescreen Cinema Banner (aspect-ratio-clamped landscape artwork)
+                                    val usableW = (screenW - (32 * density).toInt()).coerceAtLeast((260 * density).toInt())
+                                    val natRatio = heroBmp.width.toFloat() / heroBmp.height.coerceAtLeast(1)
+                                    val clampedRatio = natRatio.coerceIn(1.62f, 2.08f)
+                                    val adaptiveBannerH = (usableW / clampedRatio).toInt().coerceIn((168 * density).toInt(), (228 * density).toInt())
                                     val bannerFrame = android.widget.FrameLayout(this@MediaHubActivity).apply {
                                         clipToOutline = true
                                         background = android.graphics.drawable.GradientDrawable().apply {
@@ -22659,7 +22708,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
                                         layoutParams = LinearLayout.LayoutParams(
                                             ViewGroup.LayoutParams.MATCH_PARENT,
-                                            (184 * density).toInt()
+                                            adaptiveBannerH
                                         ).apply { bottomMargin = (10 * density).toInt() }
                                         isClickable = true
                                         isFocusable = true
@@ -22667,20 +22716,21 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     bannerFrame.addView(ImageView(this@MediaHubActivity).apply {
                                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                        scaleType = ImageView.ScaleType.CENTER_CROP
-                                        setImageBitmap(item.bmp)
+                                        applyOrynSmartImageCrop(this, heroBmp, topBias = 0.22f)
+                                        animateOrynImageFadeIn(this)
                                     })
                                     bannerFrame.addView(View(this@MediaHubActivity).apply {
                                         background = android.graphics.drawable.GradientDrawable(
                                             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                                            intArrayOf(Color.parseColor("#1406080D"), Color.parseColor("#E606080D"))
+                                            intArrayOf(Color.TRANSPARENT, Color.parseColor("#5906080D"), Color.parseColor("#EA06080D"))
                                         )
                                         layoutParams = android.widget.FrameLayout.LayoutParams(
                                             ViewGroup.LayoutParams.MATCH_PARENT,
-                                            (115 * density).toInt(),
+                                            (adaptiveBannerH * 0.66f).toInt().coerceAtLeast((106 * density).toInt()),
                                             Gravity.BOTTOM
                                         )
                                     })
+                                    addOrynImageRimOverlay(bannerFrame, 18f, isLight)
                                     val bannerOverlay = LinearLayout(this@MediaHubActivity).apply {
                                         orientation = LinearLayout.VERTICAL
                                         setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (12 * density).toInt())
@@ -22765,13 +22815,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                             ViewGroup.LayoutParams.WRAP_CONTENT
                                         )
                                     }
+                                    val pW = if (isTopPortrait) 84 else 74
+                                    val pH = if (isTopPortrait) 118 else 104
+                                    val pCorner = if (isTopPortrait) 14f else 12f
                                     if (item.bmp != null) {
-                                        val pW = if (isTopPortrait) 84 else 74
-                                        val pH = if (isTopPortrait) 118 else 104
                                         val posterThumb = android.widget.FrameLayout(this@MediaHubActivity).apply {
                                             clipToOutline = true
                                             background = android.graphics.drawable.GradientDrawable().apply {
-                                                cornerRadius = (if (isTopPortrait) 14 else 12) * density
+                                                cornerRadius = pCorner * density
                                                 setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
                                             }
                                             layoutParams = LinearLayout.LayoutParams((pW * density).toInt(), (pH * density).toInt()).apply {
@@ -22780,10 +22831,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
                                         posterThumb.addView(ImageView(this@MediaHubActivity).apply {
                                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                            scaleType = ImageView.ScaleType.CENTER_CROP
-                                            setImageBitmap(item.bmp)
+                                            applyOrynSmartImageCrop(this, item.bmp, topBias = 0.14f)
+                                            animateOrynImageFadeIn(this)
                                         })
+                                        addOrynImageRimOverlay(posterThumb, pCorner, isLight)
                                         topBand.addView(posterThumb)
+                                    } else {
+                                        topBand.addView(createOrynMonogramThumb(cleanTitle, pW, pH, pCorner, isLight, marginEndDp = 14))
                                     }
                                     val infoCol = LinearLayout(this@MediaHubActivity).apply {
                                         orientation = LinearLayout.VERTICAL
@@ -22900,10 +22954,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     artFrame.addView(ImageView(this@MediaHubActivity).apply {
                                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                        scaleType = ImageView.ScaleType.CENTER_CROP
-                                        setImageBitmap(item.bmp)
+                                        applyOrynSmartImageCrop(this, item.bmp, topBias = 0.2f)
+                                        animateOrynImageFadeIn(this)
                                     })
+                                    addOrynImageRimOverlay(artFrame, 10f, isLight)
                                     row.addView(artFrame)
+                                } else {
+                                    row.addView(createOrynMonogramThumb(cleanTitle, 54, 54, 10f, isLight, marginEndDp = 12))
                                 }
                                 val tCol = LinearLayout(this@MediaHubActivity).apply {
                                     orientation = LinearLayout.VERTICAL
@@ -23075,15 +23132,16 @@ open class MediaHubActivity : AppCompatActivity() {
                                             cornerRadius = 10 * density
                                             setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
                                         }
-                                        layoutParams = LinearLayout.LayoutParams((78 * density).toInt(), (56 * density).toInt()).apply {
+                                        layoutParams = LinearLayout.LayoutParams((82 * density).toInt(), (58 * density).toInt()).apply {
                                             marginStart = (12 * density).toInt()
                                         }
                                     }
                                     thumbBox.addView(ImageView(this@MediaHubActivity).apply {
                                         layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                        scaleType = ImageView.ScaleType.CENTER_CROP
-                                        setImageBitmap(item.bmp)
+                                        applyOrynSmartImageCrop(this, item.bmp, topBias = 0.2f)
+                                        animateOrynImageFadeIn(this)
                                     })
+                                    addOrynImageRimOverlay(thumbBox, 10f, isLight)
                                     row.addView(thumbBox)
                                 }
                                 mediaRowsContainer.addView(row)
@@ -23145,10 +23203,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
                                         imgThumb.addView(ImageView(this@MediaHubActivity).apply {
                                             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                            scaleType = ImageView.ScaleType.CENTER_CROP
-                                            setImageBitmap(item.bmp)
+                                            applyOrynSmartImageCrop(this, item.bmp, topBias = 0.18f)
+                                            animateOrynImageFadeIn(this)
                                         })
+                                        addOrynImageRimOverlay(imgThumb, 12f, isLight)
                                         topBand.addView(imgThumb)
+                                    } else {
+                                        topBand.addView(createOrynMonogramThumb(cleanTitle, 74, 74, 12f, isLight, marginEndDp = 14))
                                     }
                                     val infoCol = LinearLayout(this@MediaHubActivity).apply {
                                         orientation = LinearLayout.VERTICAL
@@ -23255,14 +23316,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     }
                                                     layoutParams = LinearLayout.LayoutParams(
                                                         ViewGroup.LayoutParams.MATCH_PARENT,
-                                                        ((if (isSquareArt) 136 else 148) * density).toInt()
+                                                        ((if (isSquareArt) 142 else 156) * density).toInt()
                                                     ).apply { bottomMargin = (7 * density).toInt() }
                                                 }
                                                 imgFrame.addView(ImageView(this@MediaHubActivity).apply {
                                                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                                    scaleType = ImageView.ScaleType.CENTER_CROP
-                                                    setImageBitmap(item.bmp)
+                                                    applyOrynSmartImageCrop(this, item.bmp, topBias = 0.18f)
+                                                    animateOrynImageFadeIn(this)
                                                 })
+                                                addOrynImageRimOverlay(imgFrame, 14f, isLight)
                                                 cell.addView(imgFrame)
                                             }
                                             val cleanTitle = stripCardMarkup(item.title)
@@ -23357,16 +23419,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     async {
                                         sem.acquire()
                                         try {
-                                            val bmp = aiInlineBitmapCache.get(tr.artworkUrl)?.takeIf { !it.isRecycled } ?: runCatching {
-                                                val c = (java.net.URL(tr.artworkUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
-                                                    connectTimeout = 2500; readTimeout = 2600
-                                                }
-                                                val d = android.graphics.BitmapFactory.decodeStream(c.inputStream)
-                                                c.disconnect()
-                                                if (d != null) aiInlineBitmapCache.put(tr.artworkUrl, d)
-                                                d
-                                            }.getOrNull()
+                                            val bmp = decodeSampledOrynBitmap(tr.artworkUrl, maxW = 360, maxH = 360, connectMs = 2500, readMs = 2600, ua = "ondwaveBrowser/3.3")
                                             if (bmp == null) return@async null
                                             val subParts = listOf(tr.artist, tr.album, tr.durationStr, tr.year).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
                                             val premise = listOf(tr.album.takeIf { it.isNotBlank() }, tr.durationStr.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
@@ -23397,15 +23450,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val vidId = Regex("""(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})""").find(src.url)?.groupValues?.getOrNull(1).orEmpty()
                                         val thumbUrl = if (vidId.isNotBlank()) "https://i.ytimg.com/vi/$vidId/hqdefault.jpg" else ""
                                         val bmp = if (thumbUrl.isNotBlank()) {
-                                            aiInlineBitmapCache.get(thumbUrl)?.takeIf { !it.isRecycled } ?: runCatching {
-                                                val c = (java.net.URL(thumbUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                                    connectTimeout = 2400; readTimeout = 2400
-                                                }
-                                                val d = android.graphics.BitmapFactory.decodeStream(c.inputStream)
-                                                c.disconnect()
-                                                if (d != null) aiInlineBitmapCache.put(thumbUrl, d)
-                                                d
-                                            }.getOrNull()
+                                            decodeSampledOrynBitmap(thumbUrl, maxW = 480, maxH = 270, connectMs = 2400, readMs = 2400)
                                         } else null
                                         val cleanT = src.title.replace(Regex("""\s*[-–|]\s*YouTube.*$""", RegexOption.IGNORE_CASE), "").trim()
                                         if (cleanT.length < 4 || bmp == null) null
@@ -23477,15 +23522,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                             if (FokkSearchAggregator.isReliableVisualImageUrl(imgUrl)) {
                                                 aiResolvedImageUrlCache[src.url] = imgUrl
-                                                val fetched = runCatching {
-                                                    val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                                        setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
-                                                        connectTimeout = 2200; readTimeout = 2200
-                                                    }
-                                                    val d = android.graphics.BitmapFactory.decodeStream(ic.inputStream)
-                                                    ic.disconnect()
-                                                    d
-                                                }.getOrNull()
+                                                val fetched = decodeSampledOrynBitmap(imgUrl, maxW = 480, maxH = 320, connectMs = 2200, readMs = 2200, ua = "ondwaveBrowser/3.3")
                                                 val aspectOk = fetched != null && (maxOf(fetched.width, fetched.height).toFloat() / minOf(fetched.width, fetched.height).coerceAtLeast(1)) <= 3.2f
                                                 if (fetched != null && fetched.width >= 220 && fetched.height >= 120 && aspectOk) {
                                                     aiInlineBitmapCache.put(src.url, fetched)
@@ -23883,16 +23920,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             async {
                                                 sem.acquire()
                                                 try {
-                                                    val bmp = aiInlineBitmapCache.get(tr.artworkUrl)?.takeIf { !it.isRecycled } ?: runCatching {
-                                                        val c = (java.net.URL(tr.artworkUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                                            setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
-                                                            connectTimeout = 2500; readTimeout = 2600
-                                                        }
-                                                        val d = android.graphics.BitmapFactory.decodeStream(c.inputStream)
-                                                        c.disconnect()
-                                                        if (d != null) aiInlineBitmapCache.put(tr.artworkUrl, d)
-                                                        d
-                                                    }.getOrNull()
+                                                    val bmp = decodeSampledOrynBitmap(tr.artworkUrl, maxW = 360, maxH = 360, connectMs = 2500, readMs = 2600, ua = "ondwaveBrowser/3.3")
                                                     if (bmp == null) return@async null
                                                     val sub = listOf(tr.artist, tr.album, tr.durationStr, tr.year).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
                                                     val prem = listOf(tr.album.takeIf { it.isNotBlank() }, tr.durationStr.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
@@ -24285,18 +24313,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 }
                                             } else null
 
-                                            val bmp = if (artUrl.startsWith("http")) {
-                                                aiInlineBitmapCache.get(artUrl)?.takeIf { !it.isRecycled } ?: runCatching {
-                                                    val ic = (java.net.URL(artUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                                        setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
-                                                        connectTimeout = 2000; readTimeout = 2200
-                                                    }
-                                                    val decoded = android.graphics.BitmapFactory.decodeStream(ic.inputStream)
-                                                    ic.disconnect()
-                                                    if (decoded != null) aiInlineBitmapCache.put(artUrl, decoded)
-                                                    decoded
-                                                }.getOrNull()
-                                            } else null
+                                            val bmp = decodeSampledOrynBitmap(artUrl, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
 
                                             val liveMeta = liveMetaDeferred?.await().orEmpty()
                                             val effectiveMeta = listOf(baseMeta, preGroundedMeta, liveMeta)
@@ -27809,6 +27826,168 @@ open class MediaHubActivity : AppCompatActivity() {
                 bare.isNotBlank() && !segRx.containsMatchIn(bare) && !inlineRx.containsMatchIn(bare)
             }
             .joinToString(" · ").trim()
+    }
+
+    // Fast downsampled network bitmap decoder (single HTTP fetch, power-of-two inSampleSize, cached)
+    private fun decodeSampledOrynBitmap(
+        url: String,
+        maxW: Int,
+        maxH: Int,
+        connectMs: Int = 2200,
+        readMs: Int = 2400,
+        ua: String = "ondwaveBrowser/3.3 (https://ondwave.app)"
+    ): Bitmap? {
+        if (!url.startsWith("http")) return null
+        aiInlineBitmapCache.get(url)?.takeIf { !it.isRecycled }?.let { return it }
+        val decoded = runCatching {
+            val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                setRequestProperty("User-Agent", ua)
+                connectTimeout = connectMs
+                readTimeout = readMs
+            }
+            val bytes = try {
+                if (c.responseCode != 200) return@runCatching null
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                c.inputStream.use { input ->
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > 4 * 1024 * 1024) return@runCatching null
+                        out.write(buf, 0, n)
+                    }
+                }
+                out.toByteArray()
+            } finally {
+                c.disconnect()
+            }
+            if (bytes.isEmpty()) return@runCatching null
+            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            val srcW = bounds.outWidth
+            val srcH = bounds.outHeight
+            if (srcW <= 0 || srcH <= 0) return@runCatching null
+            var sample = 1
+            while ((srcW / (sample * 2)) >= maxW && (srcH / (sample * 2)) >= maxH) {
+                sample *= 2
+            }
+            val opts = android.graphics.BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }.getOrNull()
+        if (decoded != null) aiInlineBitmapCache.put(url, decoded)
+        return decoded
+    }
+
+    // Subject-safe image crop: uses standard CENTER_CROP for wide landscapes, and a top-biased
+    // MATRIX crop (~18-22% from top) for portraits, people, album covers, and movie posters.
+    private fun applyOrynSmartImageCrop(iv: ImageView, bmp: Bitmap, topBias: Float = 0.2f) {
+        if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
+            iv.scaleType = ImageView.ScaleType.CENTER_CROP
+            iv.setImageBitmap(bmp)
+            return
+        }
+        if (bmp.width >= (bmp.height * 1.18f)) {
+            iv.scaleType = ImageView.ScaleType.CENTER_CROP
+            iv.setImageBitmap(bmp)
+            return
+        }
+        iv.scaleType = ImageView.ScaleType.MATRIX
+        iv.setImageBitmap(bmp)
+        fun updateMatrix(vw: Int, vh: Int) {
+            if (vw <= 0 || vh <= 0 || bmp.isRecycled) return
+            val bw = bmp.width.toFloat()
+            val bh = bmp.height.toFloat()
+            val scale = maxOf(vw / bw, vh / bh)
+            val dx = (vw - bw * scale) * 0.5f
+            val excessH = (bh * scale) - vh
+            val dy = if (excessH > 0f) -excessH * topBias.coerceIn(0f, 0.5f) else (vh - bh * scale) * 0.5f
+            val m = android.graphics.Matrix()
+            m.setScale(scale, scale)
+            m.postTranslate(dx, dy)
+            iv.imageMatrix = m
+        }
+        if (iv.width > 0 && iv.height > 0) {
+            updateMatrix(iv.width, iv.height)
+        }
+        iv.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
+            updateMatrix(v.width, v.height)
+        }
+    }
+
+    // Subtle 1dp inner rim highlight so dark posters/photos never bleed into dark sheet backgrounds.
+    private fun addOrynImageRimOverlay(frame: android.widget.FrameLayout, cornerDp: Float, isLight: Boolean) {
+        val d = resources.displayMetrics.density
+        frame.addView(View(this@MediaHubActivity).apply {
+            isClickable = false
+            isFocusable = false
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = cornerDp * d
+                setColor(Color.TRANSPARENT)
+                setStroke(
+                    (1f * d).toInt().coerceAtLeast(1),
+                    Color.parseColor(if (isLight) "#140F172A" else "#1FFFFFFF")
+                )
+            }
+            layoutParams = android.widget.FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+        })
+    }
+
+    private fun animateOrynImageFadeIn(iv: ImageView) {
+        iv.alpha = 0f
+        iv.animate()
+            .alpha(1f)
+            .setDuration(190L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
+    }
+
+    // Clean aligned monogram placeholder when a single row in a list lacks artwork.
+    private fun createOrynMonogramThumb(
+        title: String,
+        widthDp: Int,
+        heightDp: Int,
+        cornerDp: Float,
+        isLight: Boolean,
+        marginEndDp: Int = 14
+    ): android.widget.FrameLayout {
+        val d = resources.displayMetrics.density
+        val words = title.trim().split(Regex("""\s+""")).filter { it.any { c -> c.isLetterOrDigit() } }
+        val initials = when {
+            words.size >= 2 -> "${words[0].first { it.isLetterOrDigit() }}${words[1].first { it.isLetterOrDigit() }}"
+            words.size == 1 -> words[0].filter { it.isLetterOrDigit() }.take(2)
+            else -> "·"
+        }.uppercase(Locale.ROOT)
+        return android.widget.FrameLayout(this@MediaHubActivity).apply {
+            clipToOutline = true
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = cornerDp * d
+                setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#111827"))
+                setStroke((1f * d).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#232F46"))
+            }
+            layoutParams = LinearLayout.LayoutParams((widthDp * d).toInt(), (heightDp * d).toInt()).apply {
+                marginEnd = (marginEndDp * d).toInt()
+            }
+            addView(TextView(this@MediaHubActivity).apply {
+                text = initials
+                textSize = if (widthDp >= 70) 18f else 14f
+                typeface = orynTypeface(semibold = true)
+                letterSpacing = 0.04f
+                setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                gravity = Gravity.CENTER
+                layoutParams = android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            })
+        }
     }
 
     private fun buildOrynChipRow(

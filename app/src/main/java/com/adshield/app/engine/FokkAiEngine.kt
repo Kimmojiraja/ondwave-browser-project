@@ -1532,7 +1532,7 @@ object FokkAiEngine {
         val hasAuthoritativeConfirmation = sources.any { source ->
             val domain = source.domain.lowercase(Locale.ROOT).removePrefix("www.")
             source.sourceType in setOf("FACT_DB", "ENCYCLOPEDIA") || domain.endsWith(".gov") ||
-                Regex("""(?:premierleague|uefa|fifa|thefa|nfl|nba|mlb|club|fc|official)""").containsMatchIn(domain) ||
+            Regex("""(?:official|press|newsroom)""").containsMatchIn(domain) || domain.endsWith(".org") || domain.endsWith(".edu") ||
                 domain in setOf("bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "skysports.com", "espn.com", "theathletic.com", "theguardian.com", "nytimes.com")
         }
         val assertsMove = Regex("""\b(?:is moving|will join|has joined|is signing|has signed|deal is done|confirmed move)\b""", RegexOption.IGNORE_CASE)
@@ -2210,11 +2210,11 @@ object FokkAiEngine {
             AnswerFormatMode.RUMOUR_STATUS ->
                 "  • Chosen Format (Confirmation Status): Start with `Reported, not confirmed` unless an official announcement is in the sources. Use `- **What is reported:**` and `- **What is confirmed:**` callouts. Do not state a transfer, move, signing, or deal as fact from rumours, social posts, or a single outlet.\n"
             AnswerFormatMode.CURATED_SHOWCASE -> when (v) {
-                0 -> "  • Chosen Format (Ranked / Curated Entries — Editor's Picks): Open with an insightful overview lead. Add a 1-sentence intro before `### Editor's Picks` followed directly by curated entries as `- **Exact Title (Year)** — [trusted metadata · ]creator/role & sharp explanation` (rendered as open ranked spotlight items). METADATA RULE: when an entry is a film, TV show, anime, book, game, app or product, include verified ratings and availability at the start of the line in exact token form: `IMDb 8.3 · RT 100% · MC 95 · Stream: Service` (or `Rating 4.6/5 · Price: ... · Where: ...`; include only confirmed/verified fields; omit any missing field; never invent). Close with `### Quick Verdict` naming the standout. Omit `Bottom Line:`.\n"
-                1 -> "  • Chosen Format (Ranked / Curated Entries — At a Glance): Open with a sharp overview. Add a 1-sentence intro before `### At a Glance` with key category/era/standout highlights (`- **Label** — verified insight`, rendered as open metric tiles), then `### Deeper Look` analyzing the entries (using `- **Exact Title (Year)** — [IMDb ... · RT ... · MC ... · Stream: ... — ]creator & insight` when listing works), and finish with `### The Verdict`. Omit `Bottom Line:`.\n"
-                2 -> "  • Chosen Format (Ranked / Curated Entries — Quick Picks): Open with a clean overview. Add a 1-sentence intro before `### Quick Picks` followed directly by curated entries as `- **Exact Title (Year)** — [trusted metadata · ]creator/role & sharp insight` (for films/TV/books/games/apps/products, start each line with verified tokens like `IMDb 8.3 · RT 100% · MC 95 · Stream: Service` or `Rating 4.6/5 · Price: ... · Where: ...`). Close with `### Why These Stand Out` explaining the overarching craft or trend. Omit `Bottom Line:`.\n"
-                3 -> "  • Chosen Format (Ranked / Curated Entries — Scannable Matrix): Open with a crisp overview. Add a 1-sentence intro before `### Key Entries` followed directly by `- **Exact Title (Year)** — [trusted metadata · ]creator/role & clear takeaway` per entry, then a 1-sentence transition before a compact comparison table (`| Title | Rating / Key Metric | Where / Standout |`) or `### Patterns & Highlights`. End cleanly without `Bottom Line:`.\n"
-                else -> "  • Chosen Format (Ranked / Curated Entries — Visual Stack): Open with a strong overview. Add a 1-sentence intro before `### At a Glance` (`- **Standout / Era / Mood / Access** — sourced detail`), then a short transition before `### Standout Picks` (`- **Exact Title (Year)** — [IMDb ... · RT ... · MC ... · Stream: ... — ]creator & sharp explanation`), and finish with `### The Verdict`. Omit `Bottom Line:`.\n"
+                0 -> "  • Chosen Format (Ranked / Curated Entries — Editor's Picks): Open with an insightful overview lead. Add a 1-sentence intro before `### Editor's Picks` followed directly by curated entries as `- **Exact Title (Year)** — [verified metadata · ]creator/role & sharp explanation` (rendered as open ranked spotlight items). METADATA RULE: include only confirmed/verified ratings, metrics, price, or availability at the start of the line in clean `<Source> <Score>` or `<Label>: <Value>` form separated by ` · `; omit any missing field and never invent. Close with `### Quick Verdict` naming the standout. Omit `Bottom Line:`.\n"
+                1 -> "  • Chosen Format (Ranked / Curated Entries — At a Glance): Open with a sharp overview. Add a 1-sentence intro before `### At a Glance` with key category/era/standout highlights (`- **Label** — verified insight`, rendered as open metric tiles), then `### Deeper Look` analyzing the entries (using `- **Exact Title (Year)** — [verified metadata — ]creator & insight` when listing works), and finish with `### The Verdict`. Omit `Bottom Line:`.\n"
+                2 -> "  • Chosen Format (Ranked / Curated Entries — Quick Picks): Open with a clean overview. Add a 1-sentence intro before `### Quick Picks` followed directly by curated entries as `- **Exact Title (Year)** — [verified metadata · ]creator/role & sharp insight` (start lines with verified `<Source> <Score>` or `<Label>: <Value>` tokens when sourced). Close with `### Why These Stand Out` explaining the overarching craft or trend. Omit `Bottom Line:`.\n"
+                3 -> "  • Chosen Format (Ranked / Curated Entries — Scannable Matrix): Open with a crisp overview. Add a 1-sentence intro before `### Key Entries` followed directly by `- **Exact Title (Year)** — [verified metadata · ]creator/role & clear takeaway` per entry, then a 1-sentence transition before a compact comparison table (`| Title | Key Metric | Standout |`) or `### Patterns & Highlights`. End cleanly without `Bottom Line:`.\n"
+                else -> "  • Chosen Format (Ranked / Curated Entries — Visual Stack): Open with a strong overview. Add a 1-sentence intro before `### At a Glance` (`- **Standout / Era / Mood / Access** — sourced detail`), then a short transition before `### Standout Picks` (`- **Exact Title (Year)** — [verified metadata — ]creator & sharp explanation`), and finish with `### The Verdict`. Omit `Bottom Line:`.\n"
             }
             AnswerFormatMode.COMPARISON_VERDICT -> when (v % 3) {
                 0 -> "  • Chosen Format (Decision & Verdict — Head-to-Head Table): Open with a clear executive framing (highlight the single decisive fact with `==...==` — never write the literal words `key insight`). For ANY domain, include confirmed key metrics/ratings/specs/availability (`Label: Value` separated by ` · `), add a prose transition BEFORE a compact Markdown Table (`| Aspect | Detail |` or `| Aspect | X | Y |`), and finish with `### Who Should Choose It`.\n"
@@ -3973,10 +3973,14 @@ object FokkAiEngine {
         fun cleanSourceFields(src: CorroboratedSource): Triple<String, String, String> {
             val rawTitle = FokkSearchAggregator.cleanHtmlText(src.title)
             val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
-            val cleanTitle = rawTitle
-                .replace(Regex("""\s*[-–—|]\s*(Wikipedia|Wikidata|IMDb|GQ India|Lifestyle Asia.*)$""", RegexOption.IGNORE_CASE), "")
-                .trim()
-                .ifBlank { rawTitle }
+            val domainHost = src.domain.lowercase(Locale.ROOT).removePrefix("www.").substringBefore('.')
+            val suffixTerms = listOf(pub, domainHost)
+                .filter { it.length >= 3 }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+                .joinToString("|") { Regex.escape(it) }
+            val cleanTitle = if (suffixTerms.isNotBlank()) {
+                rawTitle.replace(Regex("""\s*[-–—|]\s*(?:$suffixTerms)\s*$""", RegexOption.IGNORE_CASE), "").trim().ifBlank { rawTitle }
+            } else rawTitle
 
             var snippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
                 .replace(Regex("""\((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\)"""), "")

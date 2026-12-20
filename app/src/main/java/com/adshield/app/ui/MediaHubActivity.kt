@@ -25902,8 +25902,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             val genericCategoryWords = setOf(
                                 "the", "and", "for", "with", "from", "official", "video", "audio", "music",
                                 "lyrics", "lyric", "full", "fight", "match", "game", "movie", "film", "song",
-                                "show", "series", "news", "live", "best", "top", "new", "vs", "ufc", "nba",
-                                "nfl", "ipl", "fifa", "f1", "wwe", "atp", "wta", "cricket", "football", "soccer"
+                                "show", "series", "news", "live", "best", "top", "new", "vs"
                             )
                             val topicWords = topicLower.split(Regex("""[\s\-|–—/:,()]+"""))
                                 .filter { it.length >= 4 && !it.all { c -> c.isDigit() } && !genericCategoryWords.contains(it) }
@@ -25954,8 +25953,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     val capitalizedEntities = words.filter { w ->
                         val wl = w.lowercase(Locale.ROOT)
-                        ((w.length >= 3 && w.first().isUpperCase()) ||
-                            wl in setOf("usa", "uk", "uae", "eu", "ai", "news", "ipl", "wpl", "bbl", "psl", "cpl", "nba", "nfl", "nhl", "ufc", "f1", "srh", "csk", "rcb", "kkr", "mi", "dc", "pbks", "rr", "lsg", "gt")) &&
+                        val isAcronym = w.length in 2..5 && w.all { c -> c.isUpperCase() || c.isDigit() } && w.any { c -> c.isLetter() }
+                        ((w.length >= 3 && w.first().isUpperCase()) || isAcronym || wl in setOf("usa", "uk", "uae", "eu", "ai", "news")) &&
                             !stopWords.contains(wl) && !mediaTitleNoiseWords.contains(wl)
                     }.distinct().take(4)
                     val lowercaseSubjectWords = words.filter { w ->

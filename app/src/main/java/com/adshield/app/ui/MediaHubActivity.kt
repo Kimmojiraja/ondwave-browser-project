@@ -10997,7 +10997,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isIsolatedPrivateProfile) return
         try {
             val arr = JSONArray()
-            aiChatSessions.values.toList().takeLast(15).forEach { sess ->
+            aiChatSessions.values.toList().takeLast(25).forEach { sess ->
                 if (sess.turns.isEmpty()) return@forEach
                 val sObj = JSONObject().apply {
                     put("sessionKey", sess.sessionKey)
@@ -11006,7 +11006,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     put("summaryJson", sess.summaryJson)
                     put("pageContext", sess.pageContext.take(4000))
                     val tArr = JSONArray()
-                    sess.turns.takeLast(20).forEach { t ->
+                    val persistedTurns = sess.turns.takeLast(40)
+                    persistedTurns.forEachIndexed { idx, t ->
+                        val isRecentTurn = idx >= persistedTurns.size - 3
                         tArr.put(JSONObject().apply {
                             put("question", t.question)
                             put("answer", t.answer)
@@ -11020,7 +11022,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     put("title", src.title)
                                     put("url", src.url)
                                     put("domain", src.domain)
-                                    put("snippet", src.snippet)
+                                    put("snippet", if (isRecentTurn) src.snippet else src.snippet.take(180))
                                     put("sourceType", src.sourceType)
                                     put("timestamp", src.timestamp)
                                 })
@@ -19056,7 +19058,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }.getOrDefault(summaryJson)
             restoreAiChatSessionsIfNeeded()
             val chatSession = aiChatSessions.getOrPut(effectiveSessionKey) {
-                if (aiChatSessions.size >= 15) {
+                if (aiChatSessions.size >= 25) {
                     val oldest = aiChatSessions.keys.firstOrNull()
                     if (oldest != null) aiChatSessions.remove(oldest)
                 }
@@ -27486,6 +27488,21 @@ open class MediaHubActivity : AppCompatActivity() {
                         Pair(clarificationAnswer, emptyList())
                     } else {
                         latestSearchSources = searchSources
+                        val priorTurnSources = chatSession.turns.takeLast(2)
+                            .flatMap { it.sources }
+                            .filter { it.url.isNotBlank() }
+                            .distinctBy { it.url.lowercase(Locale.ROOT) }
+                            .take(5)
+                            .map {
+                                CorroboratedSource(
+                                    title = it.title,
+                                    url = it.url,
+                                    domain = it.domain,
+                                    snippet = it.snippet,
+                                    sourceType = it.sourceType,
+                                    timestamp = it.timestamp
+                                )
+                            }
                         FokkAiEngine.queryInteractiveResearch(
                             context = this@MediaHubActivity,
                             userQuery = cleanQuery,
@@ -27500,6 +27517,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             attachedImageBase64 = base64Img,
                             epochMemoryContext = epochMemoryContext,
                             queryPlan = queryPlan,
+                            previousSources = priorTurnSources,
                             requestControl = requestControl,
                             onPartialText = { partial ->
                                 latestStreamText = partial
@@ -27583,7 +27601,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         JSONObject(persistedSummaryJson).apply {
                             put("historySessionKey", currentChatHistoryKey)
                             val tArr = JSONArray()
-                            chatSession.turns.takeLast(20).forEach { t ->
+                            val snapshotTurns = chatSession.turns.takeLast(40)
+                            snapshotTurns.forEachIndexed { idx, t ->
+                                val isRecentTurn = idx >= snapshotTurns.size - 3
                                 tArr.put(JSONObject().apply {
                                     put("question", t.question)
                                     put("answer", t.answer)
@@ -27597,7 +27617,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             put("title", src.title)
                                             put("url", src.url)
                                             put("domain", src.domain)
-                                            put("snippet", src.snippet)
+                                            put("snippet", if (isRecentTurn) src.snippet else src.snippet.take(180))
                                             put("sourceType", src.sourceType)
                                             put("timestamp", src.timestamp)
                                         })

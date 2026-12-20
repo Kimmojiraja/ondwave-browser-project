@@ -915,12 +915,13 @@ class FokkAiQualityTest {
         assertTrue(pageOnly.isPlannedByLlm)
 
         val internalNorm = FokkAiEngine.parseQueryPlanJson(
-            """{"scope":"PAGE_AND_WEB","search_queries":["Rust async runtime","rust async runtime","extra dropped"],"answer_kind":"COMPARE"}""",
+            """{"scope":"PAGE_AND_WEB","search_queries":["Rust async runtime","rust async runtime","Tokio vs async-std","extra dropped"],"answer_kind":"COMPARE","is_continuation":false}""",
             isInternalPage = true
         )
         assertEquals("WEB_ONLY", internalNorm!!.scope)
-        assertEquals(1, internalNorm.searchQueries.size)
+        assertEquals(listOf("Rust async runtime", "Tokio vs async-std"), internalNorm.searchQueries)
         assertEquals("COMPARE", internalNorm.answerKind)
+        assertFalse(internalNorm.isContinuation)
 
         assertEquals(null, FokkAiEngine.parseQueryPlanJson("""{"scope":"INVALID"}""", isInternalPage = false))
         assertEquals(null, FokkAiEngine.parseQueryPlanJson("not json at all", isInternalPage = false))
@@ -991,5 +992,39 @@ class FokkAiQualityTest {
         val tech = FokkSearchAggregator.selectRelevantWikipediaSections("PostgreSQL", softwareArticle, "architecture concurrency")
         assertTrue(tech.contains("MVCC for concurrency control"))
         assertFalse(tech.contains("UC Berkeley"))
+    }
+
+    @Test
+    fun `isNewTopicTurn avoids false resets on follow-ups and respects planner override`() {
+        val history = listOf(
+            "Recommend 5 great sci-fi films" to "1. **Arrival** — linguistic drama.\n2. **Ex Machina** — AI thriller.\n3. **Interstellar** — space epic."
+        )
+        assertFalse(FokkAiEngine.isNewTopicTurn("Which one won an Oscar?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Compare #2 and #3", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Tell me about Interstellar", history))
+        assertTrue(FokkAiEngine.isNewTopicTurn("How do I bake sourdough bread from scratch?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Completely different phrasing", history, isContinuationOverride = true))
+        assertTrue(FokkAiEngine.isNewTopicTurn("Which one won?", history, isContinuationOverride = false))
+    }
+
+    @Test
+    fun `long chat digest and sticky constraints preserve turn-1 rules past turn 8`() {
+        val longHistory = mutableListOf<Pair<String, String>>()
+        longHistory.add("Compare laptops under 60000 and answer in simple terms, no emojis" to "1. **ThinkPad E14** — reliable.\n2. **IdeaPad Slim 5** — light.")
+        for (i in 2..11) {
+            longHistory.add("Follow-up question $i about battery life" to "Battery lasts around ${i + 4} hours.")
+        }
+        val prompt = FokkAiEngine.buildEvidenceSafeUserPrompt(
+            userQuery = "What about #1 again?",
+            conversationHistory = longHistory,
+            isContinuationOverride = true
+        )
+        assertTrue(prompt.contains("STICKY USER PREFERENCES"))
+        assertTrue(prompt.contains("simple terms"))
+        assertTrue(prompt.contains("no emojis"))
+        assertTrue(prompt.contains("under 60000"))
+        assertTrue(prompt.contains("EARLIER SESSION DIGEST"))
+        assertTrue(prompt.contains("ThinkPad E14"))
+        assertFalse(prompt.contains("NEW-TOPIC LOCK"))
     }
 }

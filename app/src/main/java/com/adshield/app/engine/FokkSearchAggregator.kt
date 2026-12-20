@@ -2509,7 +2509,7 @@ object FokkSearchAggregator {
     fun fetchSongLyricsSource(query: String): List<CorroboratedSource> {
         val cleanTerm = query.lowercase(Locale.ROOT)
             .replace(Regex("""['’]s\b"""), "")
-            .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|full|exact|complete|real|actual|lyrics?|lyric|chorus|verse|verses|hook|lines?|sing|song|songs|track|tracks|meaning|explain|of|for|by|from|this|that|in|and|or|to|with|please|official|video|audio|hd|4k|youtube)\b"""), " ")
+            .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|full|exact|complete|real|actual|lyrics?|lyric|chorus|verse|verses|hook|lines?|sing|song|songs|track|tracks|meaning|explain|of|for|by|from|this|that|in|and|or|to|with|please|official|video|audio|hd|4k|youtube|feat\.?|ft\.?|featuring)\b"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
         if (cleanTerm.length < 3) return emptyList()
@@ -2544,7 +2544,10 @@ object FokkSearchAggregator {
                 if (!wantsCover && coverRx.containsMatchIn(hay)) continue
                 val hits = if (termTokens.isNotEmpty()) termTokens.count { hay.contains(it) } else 1
                 if (termTokens.isNotEmpty() && hits == 0) continue
-                val score = hits * 30 + (if (track.isNotBlank() && artist.isNotBlank()) 10 else 0)
+                // Avoid returning an unrelated same-title song by a different artist when query specifies >= 3 terms
+                if (termTokens.size >= 3 && hits < maxOf(2, (termTokens.size + 1) / 2)) continue
+                val score = hits * 35 + (if (hits == termTokens.size && termTokens.isNotEmpty()) 40 else 0) +
+                    (if (track.isNotBlank() && artist.isNotBlank()) 10 else 0)
                 if (score > bestScore) {
                     bestScore = score
                     bestTrack = track

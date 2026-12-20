@@ -9554,15 +9554,26 @@ open class MediaHubActivity : AppCompatActivity() {
                             color: #e4e7eb !important;
                             color-scheme: dark !important;
                         }
-                        /* All layout containers, links, figures, list items, and video cards inherit dark background */
+                        /* All layout containers, links, figures, list items, and video cards inherit dark background (preserve dropdowns/popups/menus!) */
                         article, section, main, header, footer, nav, aside,
                         a, figure, figcaption, dl, dd, dt,
-                        div:not([role="img"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]),
-                        ul, ol, li, table, tr, td, th,
-                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"], [class*="wrapper"], [class*="container"],
-                        [class*="video"], [class*="grid"], [class*="list"], [class*="info"] {
+                        div:not([role="img"]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([role="tooltip"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="popup" i]):not([class*="popover" i]):not([class*="modal" i]):not([class*="search-results" i]):not([class*="search_suggest" i]):not([class*="ac-list" i]):not([class*="typeahead" i]),
+                        ul:not([role="listbox"]):not([role="menu"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="typeahead" i]),
+                        ol:not([role="listbox"]):not([role="menu"]),
+                        li, table, tr, td, th,
+                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"]:not([class*="suggest" i]):not([class*="dropdown" i]):not([role="listbox"]), [class*="wrapper"], [class*="container"],
+                        [class*="video"], [class*="grid"], [class*="list"]:not([role="listbox"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="typeahead" i]), [class*="info"] {
                             background-color: transparent !important;
                             border-color: #27272a !important;
+                        }
+                        [role="listbox"], [role="menu"], [role="dialog"], [role="tooltip"],
+                        [class*="autocomplete" i], [class*="suggest" i]:not(input):not(button),
+                        [class*="search_suggest" i], [class*="ac-list" i],
+                        [class*="dropdown" i]:not(button):not(a), [class*="typeahead" i],
+                        [class*="popover" i], [class*="popup" i]:not(button) {
+                            background-color: #181c24 !important;
+                            border-color: #2f3746 !important;
+                            color: #e4e7eb !important;
                         }
                         main, #main, #app, #root, [role="main"] {
                             background-color: #12141a !important;
@@ -19290,6 +19301,13 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             sheetDialog.setOnShowListener {
+                sheetDialog.window?.let { w ->
+                    w.statusBarColor = Color.parseColor(if (isLight) "#FAF9F6" else "#06080D")
+                    WindowCompat.getInsetsController(w, w.decorView).apply {
+                        isAppearanceLightStatusBars = isLight
+                        isAppearanceLightNavigationBars = isLight
+                    }
+                }
                 val bsView = sheetDialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
                 if (bsView != null) {
                     bsView.setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#06080D"))
@@ -26365,7 +26383,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val pageHayLower = "$title\n${lastAiPageContext.take(3500)}".lowercase(Locale.ROOT)
                 val sharesSpecificPageEntity = qContentTokens.isNotEmpty() && qContentTokens.any { pageHayLower.contains(it) }
                 val hasAnyPageDeixis = Regex(
-                    """\b(?:this|that|these|those|it|its|above|below|here|there|the\s+post|the\s+page|the\s+article|the\s+thread|the\s+tweet|the\s+video|the\s+image|the\s+photo|the\s+picture|the\s+screenshot|the\s+claim|post|page|article|screenshot|missing\s+context|real\s+or\s+fake|fact[\s-]?check|who\s+(?:posted|wrote|published|made|created)|narrate|retell|storyline|music\s+video|(?:the|that)\s+(?:old\s+)?(?:man|woman|guy|girl|boy|character|scene|ending|lyrics?|caption|thread|clip)|full\s+lyrics?|sing\s+it)\b"""
+                    """\b(?:this|that|these|those|it|its|above|below|here|there|the\s+post|the\s+page|the\s+article|the\s+thread|the\s+tweet|the\s+video|the\s+image|the\s+photo|the\s+picture|the\s+screenshot|the\s+claim|post|page|article|screenshot|missing\s+context|real\s+or\s+fake|fact[\s-]?check|who\s+(?:posted|wrote|published|made|created)|narrate|retell|storyline|music\s+video|(?:this|the|that)\s+(?:old\s+)?(?:man|woman|guy|girl|boy|character|scene|ending|lyrics?|caption|thread|clip|song|track|music|chapter|transcript|description|album|film|movie|show)|full\s+lyrics?|sing\s+it)\b"""
                 ).containsMatchIn(qLower)
                 val nonEntityStartWords = setOf(
                     "what", "which", "who", "when", "where", "why", "how", "is", "are", "was", "were",
@@ -26401,9 +26419,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     (isShortFollowUpPattern ||
                         (prevTurnWasPageAnchored && qTokens.size <= 14 && qContentTokens.size <= 4) ||
                         (isSocialOrMediaPage && qTokens.size <= 14 && Regex("""\b(?:who|what|where|when|why|how|lyrics?|story|narrate|retell|scene|ending|plot|explain|old\s+man|guy|man|woman|girl|boy|character|happened|mean|means|meaning|going|went|context)\b""").containsMatchIn(qLower)))
+                val isPageLocalCue = !isInternalOrHomePage &&
+                    !hasUnrelatedExternalEntities &&
+                    !hasOwnStandaloneTopic &&
+                    !hasOwnCatalogRequest &&
+                    Regex("""\b(timestamps?|key\s+moments?|chapters?|highlights?|outline|transcript|key\s+takeaways?|main\s+points?|tl;?\s*dr)\b""").containsMatchIn(qLower)
                 val isDefinitePageQuery = isEpochDiagnosticUrl || (!isInternalOrHomePage && (
                     isPureSummaryRequest ||
                     hasAnyPageDeixis ||
+                    isPageLocalCue ||
                     sharesSpecificPageEntity ||
                     isShortEntitylessPageFollowUp
                 ))
@@ -27094,13 +27118,20 @@ open class MediaHubActivity : AppCompatActivity() {
                                 .ifBlank { baseCand }
                         } else baseCand
                     } else ""
-                    val hasExplicitPageDeixis = Regex("""\b(this\s+(?:page|site|website|article|post|video|clip|tweet|thread)|the\s+(?:post|article|video|page)|above|on\s+here)\b""").containsMatchIn(qLower)
+                    val hasExplicitPageDeixis = Regex("""\b((?:this|the|that)\s+(?:page|site|website|article|post|video|clip|tweet|thread|song|track|music|lyrics?|chapter|transcript|description|album|film|movie|show)|above|on\s+here)\b""").containsMatchIn(qLower)
+                    val isStrictPageLocalRequest = !isInternalOrHomePage && !isPureSummaryRequest &&
+                        !hasUserSuppliedEntities &&
+                        !hasUnrelatedExternalEntities &&
+                        !hasOwnStandaloneTopic &&
+                        Regex("""\b(timestamps?|key\s+moments?|chapters?|highlights?|outline|transcript|key\s+takeaways?|main\s+points?|tl;?\s*dr)\b""").containsMatchIn(qLower)
                     val resolvedEntityFollowUp = historySnapshot.isNotEmpty() &&
                         !isPureSummaryRequest &&
                         !hasExplicitPageDeixis &&
+                        !isStrictPageLocalRequest &&
                         !resolvedQuery.equals(cleanQuery, ignoreCase = true)
                     val (searchQuery, anchorTitle, anchorHost) = when {
                     isInternalOrHomePage -> Triple(resolvedQuery.take(320), "", "")
+                    isStrictPageLocalRequest -> Triple("", searchTopic, sourceHost)
                     typedFollowUpQuery.isNotBlank() && !isPureSummaryRequest ->
                         Triple(typedFollowUpQuery.take(240), "", "")
                     resolvedEntityFollowUp && (isGenericSocialTitle || FokkSearchAggregator.isSocialDomain(sourceHost) || isCatalogOrExternalFollowUp) ->
@@ -27113,9 +27144,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         Triple("$expandedCreatorName $catalogNoun".take(240), "", "")
                     }
-                    isReferentialQuery -> {
-                        val isLyricsRequestNow = Regex("""\b(lyrics?|lyric|chorus|verses?|full\s+song\s+text|write\s+the\s+lyrics)\b""").containsMatchIn(qLower) &&
-                            !Regex("""\b(meaning|mean|symbolism|story)\b""").containsMatchIn(qLower)
+                    isReferentialQuery || (hasExplicitPageDeixis && !isInternalOrHomePage && searchTopic.isNotBlank() && !isGenericSocialTitle) -> {
+                        val isLyricsRequestNow = Regex("""\b(lyrics?|lyric|chorus|verses?|full\s+song\s+text|write\s+the\s+lyrics|from\s+the\s+lyrics)\b""").containsMatchIn(qLower)
                         val isVisualSceneRequestNow = Regex("""\b(old\s+man|man|woman|girl|boy|guy|character|actor|scene|story|narrate|retell|plot|ending|happened|going|went|dog|scooter|clip|animation)\b""").containsMatchIn(qLower)
                         val isMusicVideoPageNow = sourceHost.contains("youtube.com") || sourceHost.contains("youtu.be") ||
                             Regex("""\b(music\s+video|official\s+video|lyric\s+video|avicii|vevo|song|track)\b""", RegexOption.IGNORE_CASE)
@@ -27187,6 +27217,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     } else pageCtx
 
                     val shouldExtractSearchFromImage = !base64Img.isNullOrBlank() &&
+                        !isStrictPageLocalRequest &&
                         !isPureReasoningOrCreative &&
                         !isPureOcrImageQuery &&
                         (attachedBmp != null ||
@@ -27194,6 +27225,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             ((isGenericSocialTitle || FokkSearchAggregator.isSocialDomain(sourceHost)) && extractedPageClaimQuery.length < 36))
 
                     val effectiveSearchQuery = when {
+                        isStrictPageLocalRequest -> ""
                         shouldExtractSearchFromImage -> {
                             val imageClaimQuery = FokkAiEngine.extractSearchQueryFromImage(
                                 context = this@MediaHubActivity,

@@ -682,6 +682,8 @@ object FokkAiEngine {
         s = s.replace(Regex("""[—–-]\s*all\s+sourced\s*\)\s*$""", RegexOption.MULTILINE), ")")
         s = s.replace(Regex("""\s*,\s*\)"""), ")")
         s = s.replace(Regex("""\(\s*[,;:—–-]*\s*\)"""), "")
+        // Strip leaked literal "Label: " placeholder prefix emitted from prompt wording
+        s = s.replace(Regex("""(?im)^(\s*(?:[-*•▸‣]|\d+\.)\s*)Label\s*:\s*"""), "$1")
         // Strip robotic self-certification/credibility brag boilerplate (start of line or mid-paragraph)
         s = s.replace(Regex("""(?i)\s*(?:Credibility:\s*)?All\s+(?:listed|mentioned)\s+\w+\s+are\s+(?:verified|confirmed)\s+via[^.\n]*\.?(?:\s*No\s+(?:unverified|speculative)\s+[^.\n]*\.?)?"""), "")
         s = s.replace(Regex("""(?i)\s*All\s+(?:listed|mentioned)\s+\w+\s+are\s+confirmed\s+via\s+verified\s+sources?[—–\-,\s]*no\s+speculative\s+rankings?\s+included\.?"""), "")
@@ -2477,7 +2479,7 @@ object FokkAiEngine {
             append(dynamicFormatBlueprint)
             append("  • Variety Lock: Never reuse the same opening sentence pattern, heading set, or section order as the immediately preceding turn; the blueprint variant above is chosen to keep consecutive answers visually distinct. NEVER fall back to the generic 'short paragraph → card list → bullets → short paragraph' template. Use the exact headings named in the blueprint so the app renders them as open editorial sections (ranked spotlights, quick-pick grids, stat tiles, timelines, spec sheets, bar charts, verdicts, tables).\n")
             append("  • Catalog & Work Expansion: When asked for other works, items, or entries linked to the open page, use ACTIVE WEBPAGE CONTEXT only to identify the primary subject, then list verified entries strictly from retrieved sources—never fabricate unverified titles.\n")
-            append("  • METADATA PLACEMENT (universal across ANY topic): Put the core description/answer first, then add concise, source-confirmed `Label: Value` metadata tokens separated by ` · ` (never bury the answer under metadata!).\n")
+            append("  • METADATA PLACEMENT (universal across ANY topic): Put the core description/answer first, then add concise, source-confirmed metadata tokens separated by ` · ` (use real field names like Genre, Year, Price, or Rating—never write the literal word `Label:`).\n")
             append("     - Choose whichever compact facts genuinely matter for that specific question (e.g. ratings, runtime, cert, or where to watch/buy/read; specs and price; location, hours, or best season; competition, record, stats, or broadcast; author, year, publisher, or journal; ingredients/time; org, role, or founded year). Omit any unconfirmed field — NEVER guess, estimate, or invent.\n")
             append("     - For any rating, platform, publisher, or organization cited from the sources, write its real short name or score cleanly (e.g. `Source 8.4/10`, `Site 94%`, `Stream: Service`, `Where: Location`, `Price: ...`, `Org: Name`) so the app dynamically renders the matching real circular organization logo alongside the value.\n")
             append("  • LIVE NEWS FRESHNESS RULE: When asked for today's breaking news, lead cleanly with the freshest verified headlines in the sources (noting each story's actual date). Never spend the whole answer repeating that no article matches today's exact calendar date.\n")

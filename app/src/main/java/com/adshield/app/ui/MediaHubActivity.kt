@@ -192,6 +192,14 @@ data class BrowserSearchResult(
     val timestamp: String = ""
 )
 
+data class AiCardPreview(
+    val title: String,
+    val domain: String,
+    val url: String,
+    val thumbBmp: Bitmap? = null,
+    val caption: String = ""
+)
+
 data class AiChatTurn(
     val question: String,
     val answer: String,
@@ -199,7 +207,8 @@ data class AiChatTurn(
     val followUps: List<String>,
     val pageSourceHost: String = "",
     val pageSourceUrl: String = "",
-    val attachedImagePath: String = ""
+    val attachedImagePath: String = "",
+    val cardPreview: AiCardPreview? = null
 )
 
 data class AiChatSession(
@@ -5010,8 +5019,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val track = currentMediaTitle.trim()
         val url = activeTab?.url.orEmpty()
         val key = "$track|${currentMediaArtist.trim()}|$url"
-        // In Beat Sync mode (or empty/home page), never load or render lyrics — 100% copyright-free beat lighting.
-        if (settings.syncMode != com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC ||
+        // Only load/render lyrics when Lyrics Sync is independently enabled (Beat Sync never fetches lyrics).
+        if (!settings.lyricsSyncEnabled ||
             track.isBlank() || isHomePageUrl(url)
         ) {
             haloSyncedLyrics = emptyList()
@@ -5071,7 +5080,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
         val showLyricsStage = isActivityResumed &&
             settings.enabled &&
-            settings.syncMode == com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC &&
+            settings.lyricsSyncEnabled &&
             settings.lyricMode != com.adshield.app.engine.HaloLyricMode.OFF &&
             isMediaPlaying &&
             !inPip &&
@@ -5234,7 +5243,7 @@ open class MediaHubActivity : AppCompatActivity() {
         stopHaloDirectAudio()
         val audioPermGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        val wantMicBeat = isActivityResumed && settings.enabled && settings.micBeatEnabled &&
+        val wantMicBeat = isActivityResumed && settings.enabled && settings.beatSyncEnabled && settings.micBeatEnabled &&
             audioPermGranted && activeOverlay != null && isMediaPlaying
         if (wantMicBeat) {
             haloMicOverlay = activeOverlay
@@ -5345,23 +5354,27 @@ open class MediaHubActivity : AppCompatActivity() {
             com.adshield.app.engine.HaloLyricMode.entries.size
         val nextLyricMode = com.adshield.app.engine.HaloLyricMode.entries[nextLyricIdx]
 
-        val nextSyncMode = if (current.syncMode == com.adshield.app.engine.HaloSyncMode.BEAT_SYNC) {
-            com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC
-        } else {
-            com.adshield.app.engine.HaloSyncMode.BEAT_SYNC
+        val nextBeatLabel = if (current.beatSyncEnabled) "Beat Sync: ON  →  OFF" else "Beat Sync: OFF  →  ON"
+        val nextLyricsLabel = if (current.lyricsSyncEnabled) "Lyrics Sync: ON  →  OFF" else "Lyrics Sync: OFF  →  ON"
+        val activeSyncTitle = when {
+            current.beatSyncEnabled && current.lyricsSyncEnabled -> "Beat + Lyrics"
+            current.beatSyncEnabled -> "Beat Sync"
+            current.lyricsSyncEnabled -> "Lyrics Sync"
+            else -> "Ambient Only"
         }
         val labels = presets.map { p ->
             val mark = if (current.enabled && current.presetMode == p) "  ✓" else ""
             "${p.label}$mark"
         } + listOf(
             "Style: ${current.visualStyle.label}  →  ${nextStyle.label}",
-            "Sync: ${current.syncMode.label}  →  ${nextSyncMode.label}",
+            nextBeatLabel,
+            nextLyricsLabel,
             if (current.enabled) "Turn Halo Off" else "Turn Halo On",
             "Tap to beat...",
             "Halo Studio Settings..."
         )
         MaterialAlertDialogBuilder(this)
-            .setTitle("ondwave Halo · ${current.syncMode.label} · ${activeHaloOverlay()?.getLiveSyncLabel() ?: "Studio"}")
+            .setTitle("ondwave Halo · $activeSyncTitle · ${activeHaloOverlay()?.getLiveSyncLabel() ?: "Studio"}")
             .setItems(labels.toTypedArray()) { _, which ->
                 when {
                     which < presets.size -> {
@@ -5385,15 +5398,25 @@ open class MediaHubActivity : AppCompatActivity() {
                         showVideoZoomHud("Style · ${nextStyle.label}")
                     }
                     which == presets.size + 1 -> {
+                        val nextBeat = !current.beatSyncEnabled
                         com.adshield.app.engine.FokkHaloEngine.saveSettings(
                             this,
-                            current.copy(syncMode = nextSyncMode)
+                            current.copy(beatSyncEnabled = nextBeat)
+                        )
+                        syncHaloAmbientUi()
+                        showVideoZoomHud(if (nextBeat) "Beat Sync · ON" else "Beat Sync · OFF")
+                    }
+                    which == presets.size + 2 -> {
+                        val nextLyrics = !current.lyricsSyncEnabled
+                        com.adshield.app.engine.FokkHaloEngine.saveSettings(
+                            this,
+                            current.copy(lyricsSyncEnabled = nextLyrics)
                         )
                         haloLyricsFetchKey = ""
                         syncHaloAmbientUi()
-                        showVideoZoomHud("Sync · ${nextSyncMode.label}")
+                        showVideoZoomHud(if (nextLyrics) "Lyrics Sync · ON" else "Lyrics Sync · OFF")
                     }
-                    which == presets.size + 2 -> {
+                    which == presets.size + 3 -> {
                         val nextEnabled = !com.adshield.app.engine.FokkHaloEngine.isUserToggleEnabledRaw(this)
                         com.adshield.app.engine.FokkHaloEngine.saveSettings(
                             this,
@@ -5403,7 +5426,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         syncHaloAmbientUi()
                         showVideoZoomHud(if (nextEnabled) "Halo Active" else "Halo Off")
                     }
-                    which == presets.size + 3 -> {
+                    which == presets.size + 4 -> {
                         showHaloTapTempoDialog()
                     }
                     else -> {
@@ -5845,52 +5868,79 @@ open class MediaHubActivity : AppCompatActivity() {
                 bottomMargin = dp(6)
             }
         }
-        val syncModeDesc = TextView(this).apply {
-            text = settings.syncMode.subtitle
+        val syncStatusDesc = TextView(this).apply {
             setTextColor(subCol)
             textSize = 11.2f
             typeface = orynTypeface()
-            setPadding(dp(2), 0, dp(2), dp(10))
+            setPadding(dp(2), dp(2), dp(2), dp(10))
         }
-        val syncModeViews = mutableMapOf<com.adshield.app.engine.HaloSyncMode, TextView>()
         val lyricsSectionWrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            visibility = if (settings.syncMode == com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC) View.VISIBLE else View.GONE
+            visibility = if (settings.lyricsSyncEnabled) View.VISIBLE else View.GONE
         }
         fun updateSyncModeUi() {
-            syncModeViews.forEach { (sm, tv) ->
-                val sel = settings.syncMode == sm
-                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
-                tv.background = android.graphics.drawable.GradientDrawable().apply {
-                    if (sel) setColor(accentCol) else setColor(Color.TRANSPARENT)
-                    cornerRadius = 10f * d
+            syncStatusDesc.text = when {
+                settings.beatSyncEnabled && settings.lyricsSyncEnabled -> "Both Beat Sync & Lyrics Sync are active simultaneously."
+                settings.beatSyncEnabled -> "Beat Sync active — glow pulses with live rhythm (no lyrics loaded)."
+                settings.lyricsSyncEnabled -> "Lyrics Sync active — displays user .LRC or page captions."
+                else -> "Both sync modes are off — showing smooth ambient edge lighting."
+            }
+            lyricsSectionWrap.visibility = if (settings.lyricsSyncEnabled) View.VISIBLE else View.GONE
+        }
+        fun addSyncToggleChip(label: String, subtitle: String, isOnInitial: Boolean, onChanged: (Boolean) -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(8), dp(12), dp(8))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(pillBgCol)
+                    setStroke(dp(1), strokeCol)
+                    cornerRadius = 12f * d
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
                 }
             }
-            syncModeDesc.text = settings.syncMode.subtitle
-            lyricsSectionWrap.visibility = if (settings.syncMode == com.adshield.app.engine.HaloSyncMode.LYRICS_SYNC) View.VISIBLE else View.GONE
-        }
-        com.adshield.app.engine.HaloSyncMode.entries.forEach { sm ->
-            val tv = TextView(this).apply {
-                text = sm.label
-                textSize = 12.5f
+            val txtCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
+            }
+            txtCol.addView(TextView(this).apply {
+                text = label
+                textSize = 13f
                 typeface = orynTypeface(semibold = true)
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(8), dp(10), dp(8))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                setOnClickListener {
-                    settings = settings.copy(syncMode = sm)
-                    com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
-                    haloLyricsFetchKey = ""
-                    updateSyncModeUi()
-                    refreshPreviewOverlay()
-                    if (isPro) syncHaloAmbientUi()
-                }
+                setTextColor(titleCol)
+            })
+            txtCol.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 11f
+                typeface = orynTypeface()
+                setTextColor(subCol)
+            })
+            row.addView(txtCol)
+            val sw = androidx.appcompat.widget.SwitchCompat(this).apply {
+                isChecked = isOnInitial
+                setOnCheckedChangeListener { _, checked -> onChanged(checked) }
             }
-            syncModeViews[sm] = tv
-            syncModeBar.addView(tv)
+            row.addView(sw)
+            root.addView(row)
         }
-        root.addView(syncModeBar)
-        root.addView(syncModeDesc)
+        addSyncToggleChip("Beat Sync", "Pulse edge lighting with music rhythm & energy", settings.beatSyncEnabled) { checked ->
+            settings = settings.copy(beatSyncEnabled = checked)
+            com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+            updateSyncModeUi()
+            refreshPreviewOverlay()
+            if (isPro) syncHaloAmbientUi()
+        }
+        addSyncToggleChip("Lyrics Sync", "Play-safe: user-imported .LRC or page captions only", settings.lyricsSyncEnabled) { checked ->
+            settings = settings.copy(lyricsSyncEnabled = checked)
+            com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
+            haloLyricsFetchKey = ""
+            updateSyncModeUi()
+            refreshPreviewOverlay()
+            if (isPro) syncHaloAmbientUi()
+        }
+        root.addView(syncStatusDesc)
 
         // Preset Mode Chips
         addSectionLabel("COLOR SOURCE")
@@ -9280,8 +9330,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun injectDarkModeScript(webView: WebView?, enable: Boolean) {
         if (webView == null) return
-        if (isBenchmarkUrl(webView.url)) return
-        if (isThirdPartyMediaService(webView.url)) return
+        val curUrl = webView.url.orEmpty()
+        if (isBenchmarkUrl(curUrl)) return
+        val isMediaSite = isThirdPartyMediaService(curUrl)
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, enable)
@@ -9289,10 +9340,10 @@ open class MediaHubActivity : AppCompatActivity() {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
                 WebSettingsCompat.setForceDark(
                     webView.settings,
-                    if (enable) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+                    if (enable && !isMediaSite) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
                 )
             }
-            if (enable && WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
+            if (enable && !isMediaSite && WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
                 WebSettingsCompat.setForceDarkStrategy(
                     webView.settings,
                     WebSettingsCompat.DARK_STRATEGY_USER_AGENT_DARKENING_ONLY
@@ -9300,6 +9351,36 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         } catch (e: Exception) {
             Log.e(TAG, "AMOLED Force Dark setup error", e)
+        }
+
+        // For YouTube & native-theme media sites: sync their native color-scheme/dark attribute without breaking video players.
+        if (isMediaSite) {
+            val hostLow = runCatching { Uri.parse(curUrl).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+            val isYt = hostLow.contains("youtube.com") || hostLow.contains("youtu.be")
+            val mediaThemeJs = """javascript:(function(){
+                try {
+                    var targetScheme = ${if (enable) "'dark'" else "'light'"};
+                    var meta = document.querySelector('meta[name="color-scheme"]');
+                    if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
+                    meta.content = targetScheme;
+                    document.documentElement.style.colorScheme = targetScheme;
+                    var ls = document.getElementById('__fokk_theme_scheme');
+                    if (!ls) { ls = document.createElement('style'); ls.id = '__fokk_theme_scheme'; (document.head || document.documentElement).appendChild(ls); }
+                    ls.innerHTML = 'html, :root { color-scheme: ' + targetScheme + ' !important; }';
+                    if (${if (isYt) "true" else "false"}) {
+                        if (${if (enable) "true" else "false"}) {
+                            document.documentElement.setAttribute('dark', '');
+                        } else {
+                            document.documentElement.removeAttribute('dark');
+                        }
+                        try {
+                            document.cookie = 'PREF=f6=' + (${if (enable) "'400'" else "'80000'"}) + ';domain=.youtube.com;path=/;max-age=31536000;SameSite=Lax';
+                        } catch(e2) {}
+                    }
+                } catch(e) {}
+            })();""".trimIndent()
+            webView.evaluateJavascript(mediaThemeJs, null)
+            return
         }
 
         val js = if (enable) {
@@ -9386,6 +9467,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (d) d.remove();
                 let legacy = document.getElementById('__fokk_dark');
                 if (legacy) legacy.remove();
+                try {
+                    var meta = document.querySelector('meta[name="color-scheme"]');
+                    if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
+                    meta.content = 'light';
+                    document.documentElement.style.colorScheme = 'light';
+                    document.documentElement.removeAttribute('dark');
+                    var ls = document.getElementById('__fokk_light_scheme');
+                    if (!ls) { ls = document.createElement('style'); ls.id = '__fokk_light_scheme'; (document.head || document.documentElement).appendChild(ls); }
+                    ls.innerHTML = 'html, :root { color-scheme: light !important; }';
+                } catch(e) {}
             })();""".trimIndent()
         }
         webView.evaluateJavascript(js, null)
@@ -16415,9 +16506,33 @@ open class MediaHubActivity : AppCompatActivity() {
                 val obj = runCatching { org.json.JSONObject(jsonStr) }.getOrNull()
                 val text = obj?.optString("text", "").orEmpty()
                 val images = obj?.optString("images", "").orEmpty()
-                if (text.length >= 120) {
+                // Clean canonical URL (strip tracking params) and skip noisy search/login/cart/utility pages
+                val parsedUri = runCatching { Uri.parse(pageUrl) }.getOrNull()
+                val lowUrl = pageUrl.lowercase(Locale.ROOT)
+                val lowPath = parsedUri?.path.orEmpty().lowercase(Locale.ROOT)
+                val isSearchOrUtility =
+                    lowUrl.contains("/search?") || lowUrl.contains("/search/") ||
+                    lowPath.contains("/login") || lowPath.contains("/signin") || lowPath.contains("/sign-in") ||
+                    lowPath.contains("/signup") || lowPath.contains("/auth") || lowPath.contains("/account") ||
+                    lowPath.contains("/settings") || lowPath.contains("/cart") || lowPath.contains("/checkout") ||
+                    lowPath == "/" || lowPath.isBlank()
+                val isWatched = matchingMonitors.isNotEmpty()
+                val wordCount = text.split(Regex("""\s+""")).count { it.isNotBlank() }
+                // Only save meaningful reading pages (articles, docs, long pages >= 120 words & >= 550 chars, or actively watched pages)
+                val isMeaningfulSnapshot = isWatched || (!isSearchOrUtility && text.length >= 550 && wordCount >= 95)
+                if (isMeaningfulSnapshot) {
+                    val canonicalUrl = if (parsedUri != null && parsedUri.scheme?.startsWith("http") == true) {
+                        val dropKeys = setOf("utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "fbclid", "gclid", "ref", "si")
+                        val builder = parsedUri.buildUpon().clearQuery()
+                        for (k in parsedUri.queryParameterNames) {
+                            if (k.lowercase(Locale.ROOT) !in dropKeys) {
+                                parsedUri.getQueryParameter(k)?.let { v -> builder.appendQueryParameter(k, v) }
+                            }
+                        }
+                        builder.fragment(null).build().toString()
+                    } else pageUrl
                     lifecycleScope.launch(Dispatchers.IO) {
-                        store.saveSnapshot(pageUrl, title, text, isPrivateTab = false, isPro = isPro, imageUrls = images)
+                        store.saveSnapshot(canonicalUrl, title, text, isPrivateTab = false, isPro = isPro, imageUrls = images)
                     }
                 }
             }
@@ -16447,9 +16562,14 @@ open class MediaHubActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            minimumHeight = (resources.displayMetrics.heightPixels * 0.90).toInt()
+            setPadding(dp(18), dp(14), dp(18), dp(14))
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
+        val dialogRootFrame = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(bgCol)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        dialogRootFrame.addView(root)
 
         // Header row: Brand icon + Title + "+ Watch" pill
         val header = LinearLayout(this).apply {
@@ -16572,10 +16692,55 @@ open class MediaHubActivity : AppCompatActivity() {
             })
             statsStrip.addView(tile)
         }
+        val epochPrefs = getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        var notifEnabled = epochPrefs.getBoolean(com.adshield.app.engine.FokkEpochMonitorWorker.PREF_EPOCH_NOTIFICATIONS_ENABLED, true)
+        val distinctTopicsCount = runCatching {
+            store.listSnapshots(100).map { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.distinct().size
+        }.getOrDefault(0)
         addEpochStatTile("Monitors", "${initialMonitors.size}")
         addEpochStatTile("Updates", "$unreadCountInit", highlight = unreadCountInit > 0)
-        addEpochStatTile("Memory", "$snapCountInit")
-        addEpochStatTile("Sync", if (isPro) "1h" else "24h", marginEndDp = 0)
+        addEpochStatTile("Topics", "$distinctTopicsCount")
+        val notifTile = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(11), dp(9), dp(11), dp(9))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            isClickable = true
+            isFocusable = true
+        }
+        val notifValTv = TextView(this).apply {
+            textSize = 15.5f
+            typeface = orynTypeface(semibold = true, mono = true)
+        }
+        val notifLblTv = TextView(this).apply {
+            text = "Alerts"
+            textSize = 10.6f
+            typeface = orynTypeface(medium = true)
+            setTextColor(subCol)
+            maxLines = 1
+        }
+        fun refreshNotifTile() {
+            notifValTv.text = if (notifEnabled) "ON" else "OFF"
+            notifValTv.setTextColor(if (notifEnabled) accentCol else subCol)
+            notifTile.background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(if (notifEnabled) accentSoftCol else pillBgCol)
+                setStroke(dp(1), if (notifEnabled) accentCol else strokeCol)
+                cornerRadius = 12f * d
+            }
+        }
+        refreshNotifTile()
+        notifTile.addView(notifValTv)
+        notifTile.addView(notifLblTv)
+        notifTile.setOnClickListener {
+            notifEnabled = !notifEnabled
+            epochPrefs.edit().putBoolean(com.adshield.app.engine.FokkEpochMonitorWorker.PREF_EPOCH_NOTIFICATIONS_ENABLED, notifEnabled).apply()
+            refreshNotifTile()
+            Toast.makeText(
+                this@MediaHubActivity,
+                if (notifEnabled) "Epoch change alerts enabled" else "Epoch change alerts muted",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        statsStrip.addView(notifTile)
         root.addView(statsStrip)
 
         // Minimal Search Input
@@ -16855,73 +17020,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             } else if (activeSection == 1) {
-                val askMemoryBanner = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(10), dp(12), dp(10))
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(pillBgCol)
-                        setStroke(dp(1), strokeCol)
-                        cornerRadius = 12f * d
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(8) }
-                    setOnClickListener {
-                        if (!isPro) {
-                            dialog.dismiss()
-                            showVpnProDialog()
-                            return@setOnClickListener
-                        }
-                        dialog.dismiss()
-                        val recentDigest = snapshots.take(6).joinToString("\n\n") { s ->
-                            val dateStr = android.text.format.DateFormat.format("MMM d, HH:mm", s.updatedAt)
-                            "Snapshot [${s.title}] (${s.domain} · $dateStr):\n${s.cleanText.replace("\n", " ").take(450)}"
-                        }
-                        launchFokkAiWithCustomContext(
-                            title = "Epoch Memory (${store.getSnapshotCount()} pages)",
-                            url = "epoch://memory",
-                            domain = "ondwave Epoch",
-                            contextText = recentDigest,
-                            autoAskPrompt = "Summarize key themes from my recent Epoch saved pages and highlight what stands out across my reading memory.",
-                            followUps = listOf(
-                                "Compare two topics or products I read about recently",
-                                "Which articles did I save most recently?",
-                                "Find insights across my saved pages about privacy or AI"
-                            )
-                        )
-                    }
-                }
-                val memTextCol = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-                }
-                memTextCol.addView(TextView(this).apply {
-                    text = if (isPro) "Ask My Memory with Oryn AI" else "Ask My Memory · Pro"
-                    setTextColor(titleCol)
-                    textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
-                })
-                memTextCol.addView(TextView(this).apply {
-                    text = "Recall & compare across ${store.getSnapshotCount()} saved snapshots"
-                    setTextColor(subCol)
-                    textSize = 11.5f
-                })
-                askMemoryBanner.addView(memTextCol)
-                askMemoryBanner.addView(TextView(this).apply {
-                    text = if (isPro) "Ask →" else "Unlock"
-                    setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
-                    textSize = 11.5f
-                    setTypeface(null, Typeface.BOLD)
-                    setPadding(dp(11), dp(6), dp(11), dp(6))
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(accentCol)
-                        cornerRadius = 16f * d
-                    }
-                })
-                listContainer.addView(askMemoryBanner)
-
                 if (snapshots.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = if (q.isBlank()) {
@@ -17378,19 +17476,70 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         })
 
+        // Floating circular Oryn AI FAB (bottom-right, X/Twitter compose button style)
+        val fabAi = android.widget.FrameLayout(this).apply {
+            layoutParams = android.widget.FrameLayout.LayoutParams(dp(54), dp(54), Gravity.BOTTOM or Gravity.END).apply {
+                marginEnd = dp(18)
+                bottomMargin = dp(20)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor(if (isLight) "#0F172A" else "#1E293B"))
+                setStroke(dp(1), Color.parseColor(if (isLight) "#334155" else "#38BDF8"))
+            }
+            elevation = 8f * d
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Ask Oryn AI about your saved memory"
+            setOnClickListener {
+                if (!isPro) {
+                    dialog.dismiss()
+                    showVpnProDialog()
+                    return@setOnClickListener
+                }
+                val latestSnaps = store.listSnapshots(8)
+                dialog.dismiss()
+                val recentDigest = latestSnaps.joinToString("\n\n") { s ->
+                    val dateStr = android.text.format.DateFormat.format("MMM d, HH:mm", s.updatedAt)
+                    "SAVED_PAGE [${s.title}] (${s.domain} · $dateStr):\n${s.cleanText.replace("\n", " ").take(450)}"
+                }
+                launchFokkAiWithCustomContext(
+                    title = "Epoch Memory (${store.getSnapshotCount()} saved)",
+                    url = "epoch://memory",
+                    domain = "ondwave Epoch",
+                    contextText = recentDigest,
+                    autoAskPrompt = "Summarize key themes from my recent saved reading pages and highlight what stands out.",
+                    followUps = listOf(
+                        "Compare two topics or products I read about recently",
+                        "Which articles did I save most recently?",
+                        "Find insights across my saved pages about privacy or AI"
+                    )
+                )
+            }
+        }
+        fabAi.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_fokk_ai_logo)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            layoutParams = android.widget.FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER)
+        })
+        dialogRootFrame.addView(fabAi)
+
         renderList()
-        dialog.setContentView(root)
+        dialog.setContentView(dialogRootFrame)
         dialog.setOnShowListener {
-            root.layoutParams = root.layoutParams?.apply {
-                height = ViewGroup.LayoutParams.MATCH_PARENT
-            } ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            val fullH = resources.displayMetrics.heightPixels
+            dialogRootFrame.layoutParams = dialogRootFrame.layoutParams?.apply {
+                height = fullH
+            } ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, fullH)
             dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.layoutParams = sheet.layoutParams.apply {
-                    height = ViewGroup.LayoutParams.MATCH_PARENT
+                    height = fullH
                 }
+                sheet.setPadding(0, 0, 0, 0)
                 sheet.requestLayout()
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
-                    maxHeight = resources.displayMetrics.heightPixels
+                    peekHeight = fullH
+                    maxHeight = fullH
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
                 }
@@ -19056,6 +19205,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             var stagedAttachmentBitmap: Bitmap? = null
+            var pendingCardPreview: AiCardPreview? = null
             var stagedDocumentText: String? = null
             var stagedAttachmentType: String? = null
 
@@ -22518,8 +22668,127 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
+                // Quiet single-line source verification & freshness note (zero clunky boxes)
+                if (searchSources.isNotEmpty()) {
+                    val distinctDoms = searchSources.map { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.filter { it.isNotBlank() }.distinct().size
+                    val hasLiveFactDb = searchSources.any { it.sourceType == "FACT_DB" }
+                    val freshestTs = searchSources.map { it.timestamp.trim() }.firstOrNull {
+                        it.equals("Today", true) || it.contains("ago", true) || it.contains("just now", true)
+                    } ?: searchSources.map { it.timestamp.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
+                    val verifyLine = buildString {
+                        append(if (distinctDoms == 1) "1 source" else "$distinctDoms sources")
+                        if (hasLiveFactDb) append(" · Live structured data")
+                        else if (freshestTs.isNotBlank()) append(" · $freshestTs")
+                    }
+                    actionRow.addView(TextView(this@MediaHubActivity).apply {
+                        text = verifyLine
+                        textSize = 10.6f
+                        typeface = orynTypeface(mono = true)
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#64748B"))
+                        setPadding(0, 0, (10 * density).toInt(), 0)
+                    })
+                }
                 actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
-                actionRow.addView(makeQuickActionPill("Go Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
+                actionRow.addView(makeQuickActionPill("Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
+                if (tabs.size >= 2) {
+                    val comparePill = TextView(this@MediaHubActivity).apply {
+                        text = "Compare Tabs"
+                        setTextColor(Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF"))
+                        textSize = 11.5f
+                        typeface = orynTypeface(semibold = true)
+                        setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 999f
+                            setColor(Color.parseColor(if (isLight) "#F0FDFA" else "#102424"))
+                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#99F6E4" else "#1F4B47"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            val candidates = tabs.filter { !it.url.isNullOrBlank() && !isHomePageUrl(it.url) }.take(10)
+                            if (candidates.size < 2) {
+                                Toast.makeText(this@MediaHubActivity, "Open at least 2 webpages to compare", Toast.LENGTH_SHORT).show()
+                                return@setOnClickListener
+                            }
+                            val labels = candidates.map { t ->
+                                val dom = runCatching { Uri.parse(t.url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+                                val tTitle = t.title.ifBlank { dom.ifBlank { t.url } }
+                                if (dom.isNotBlank()) "$tTitle ($dom)" else tTitle
+                            }.toTypedArray()
+                            val checked = BooleanArray(candidates.size) { it < 2 }
+                            MaterialAlertDialogBuilder(this@MediaHubActivity)
+                                .setTitle("Compare Open Tabs (2–4)")
+                                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                                    checked[which] = isChecked
+                                }
+                                .setPositiveButton("Compare") { _, _ ->
+                                    val picked = candidates.filterIndexed { i, _ -> checked[i] }.take(4)
+                                    if (picked.size < 2) {
+                                        Toast.makeText(this@MediaHubActivity, "Select at least 2 tabs", Toast.LENGTH_SHORT).show()
+                                        return@setPositiveButton
+                                    }
+                                    val collected = mutableListOf<String>()
+                                    val pendingCount = java.util.concurrent.atomic.AtomicInteger(picked.size)
+                                    picked.forEach { tabItem ->
+                                        val wv = tabItem.webView
+                                        if (wv == null) {
+                                            collected.add("TAB: ${tabItem.title} (${tabItem.url})\n(Content unavailable)")
+                                            if (pendingCount.decrementAndGet() == 0) {
+                                                val combined = collected.joinToString("\n\n---\n\n")
+                                                lastAiPageContext = combined.take(14_000)
+                                                askAiQuestionFunc?.invoke("Compare these ${picked.size} open tabs side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs. Recommend the best choice clearly.\n\n$combined".take(14_500))
+                                            }
+                                        } else {
+                                            wv.evaluateJavascript("(function(){try{return (document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,2200);}catch(e){return '';}})()") { raw ->
+                                                val txt = runCatching {
+                                                    if (raw == null || raw == "null") "" else org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
+                                                }.getOrDefault("")
+                                                synchronized(collected) {
+                                                    collected.add("TAB: ${tabItem.title} (${tabItem.url})\n$txt")
+                                                }
+                                                if (pendingCount.decrementAndGet() == 0) {
+                                                    val combined = collected.joinToString("\n\n---\n\n")
+                                                    lastAiPageContext = combined.take(14_000)
+                                                    val names = picked.joinToString(" vs ") { it.title.take(36).ifBlank { "Tab" } }
+                                                    askAiQuestionFunc?.invoke("Compare these ${picked.size} open tabs ($names) side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs, then state who should choose each.")
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                .setNegativeButton("Cancel", null)
+                                .show()
+                        }
+                    }
+                    actionRow.addView(comparePill)
+                }
+                if (activeUrl.startsWith("http") && !isHomePageUrl(activeUrl)) {
+                    val trackPill = TextView(this@MediaHubActivity).apply {
+                        text = "Track"
+                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                        textSize = 11.5f
+                        typeface = orynTypeface(semibold = true)
+                        setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 999f
+                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#141923"))
+                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#CBD5E1" else "#232B3A"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            sheetDialog.dismiss()
+                            startEpochElementPicker()
+                        }
+                    }
+                    actionRow.addView(trackPill)
+                }
 
                 // 2.8 Adaptive Editorial Media Showcase (No fixed restrictions or tables; rich artwork + crisp details for 1 or many items)
                 val qMetaLower = cleanIntentLower
@@ -22947,6 +23216,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 isFocusable = true
                                 setOnClickListener {
                                     detailModal.dismiss()
+                                    pendingCardPreview = AiCardPreview(
+                                        title = cleanTitle,
+                                        domain = dom.ifBlank { "web" },
+                                        url = item.openUrl,
+                                        thumbBmp = item.bmp,
+                                        caption = contextualAskPrompt
+                                    )
                                     askAiQuestionFunc?.invoke(contextualAskPrompt)
                                 }
                             })
@@ -24850,7 +25126,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Video previews are composed directly into the unified 2.5 Visuals & Video rail (no stacked double card).
 
                 container.addView(bottomVisualSlot)
-                container.addView(actionRow)
+                val actionScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                    isHorizontalScrollBarEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }.also { attachHorizontalTouchGuard(it) }
+                actionScroll.addView(actionRow)
+                container.addView(actionScroll)
 
                 // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
                 if (FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
@@ -25367,7 +25652,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 queryText: String,
                 attachedBmp: Bitmap? = null,
                 docName: String? = null,
-                attachmentLabel: String = "Attached Image"
+                attachmentLabel: String = "Attached Image",
+                cardPreview: AiCardPreview? = null
             ): LinearLayout {
                 val turnContainer = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
@@ -25384,6 +25670,78 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = (10 * density).toInt() }
+                }
+
+                if (cardPreview != null) {
+                    val prevCard = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((10 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 14 * density
+                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121826"))
+                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#CBD5E1" else "#263248"))
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            gravity = Gravity.END
+                            bottomMargin = (6 * density).toInt()
+                            marginStart = (36 * density).toInt()
+                        }
+                        isClickable = cardPreview.url.startsWith("http")
+                        if (isClickable) {
+                            setOnClickListener { openMediaLink(cardPreview.url) }
+                        }
+                    }
+                    if (cardPreview.thumbBmp != null && !cardPreview.thumbBmp.isRecycled) {
+                        val thumbFrame = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                            clipToOutline = true
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 8 * density
+                                setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0B111E"))
+                            }
+                            layoutParams = LinearLayout.LayoutParams((52 * density).toInt(), (38 * density).toInt()).apply {
+                                marginEnd = (10 * density).toInt()
+                            }
+                        }
+                        thumbFrame.addView(ImageView(this@MediaHubActivity).apply {
+                            setImageBitmap(cardPreview.thumbBmp)
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        })
+                        prevCard.addView(thumbFrame)
+                    }
+                    val pMeta = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    }
+                    pMeta.addView(TextView(this@MediaHubActivity).apply {
+                        text = cardPreview.title
+                        textSize = 12.6f
+                        typeface = orynTypeface(semibold = true)
+                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                        maxLines = 1
+                        maxWidth = (resources.displayMetrics.widthPixels * 0.56f).toInt()
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    val domRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, (2 * density).toInt(), 0, 0)
+                    }
+                    createOrgLogoView(cardPreview.domain, sizeDp = 12, marginEndDp = 4)?.let { domRow.addView(it) }
+                    domRow.addView(TextView(this@MediaHubActivity).apply {
+                        text = FokkSearchAggregator.cleanPublisherName(cardPreview.domain).ifBlank { cardPreview.domain }
+                        textSize = 11f
+                        typeface = orynTypeface(medium = true)
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        maxLines = 1
+                    })
+                    pMeta.addView(domRow)
+                    prevCard.addView(pMeta)
+                    qRow.addView(prevCard)
                 }
 
                 if (attachedBmp != null) {
@@ -25555,7 +25913,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 attachedBmp: Bitmap?,
                 attachedDoc: String?,
                 attachedLabel: String?,
-                autoVisionBmp: Bitmap? = null
+                autoVisionBmp: Bitmap? = null,
+                cardPreview: AiCardPreview? = null
             ) {
                 // Hide soft keyboard cleanly so answer is visible
                 try {
@@ -25581,7 +25940,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     queryText = cleanQuery,
                     attachedBmp = attachedBmp,
                     docName = attachedLabel,
-                    attachmentLabel = attachedLabel ?: "Attached Image"
+                    attachmentLabel = attachedLabel ?: "Attached Image",
+                    cardPreview = cardPreview
                 ).apply { tag = cleanQuery.trim() }
 
                 val retryCurrentTurn: () -> Unit = {
@@ -26948,6 +27308,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val attachedBmp = stagedAttachmentBitmap
                 val attachedDoc = stagedDocumentText
                 val attachedLabel = stagedAttachmentType
+                val activeCardPreview = pendingCardPreview
+                pendingCardPreview = null
                 clearStagedAttachment()
 
                 val isInternalNow = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
@@ -26986,7 +27348,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             attachedBmp = null,
                             attachedDoc = attachedDoc,
                             attachedLabel = attachedLabel,
-                            autoVisionBmp = preCaptured
+                            autoVisionBmp = preCaptured,
+                            cardPreview = activeCardPreview
                         )
                     } else {
                         captureWebViewSnapshotAsync { snap ->
@@ -27000,12 +27363,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 attachedBmp = null,
                                 attachedDoc = attachedDoc,
                                 attachedLabel = attachedLabel,
-                                autoVisionBmp = fallbackSnap
+                                autoVisionBmp = fallbackSnap,
+                                cardPreview = activeCardPreview
                             )
                         }
                     }
                 } else {
-                    executeAiQuestion(cleanQuery, attachedBmp, attachedDoc, attachedLabel, autoVisionBmp = null)
+                    executeAiQuestion(cleanQuery, attachedBmp, attachedDoc, attachedLabel, autoVisionBmp = null, cardPreview = activeCardPreview)
                 }
             }
             askAiQuestionFunc = { q -> askAiQuestion(q) }
@@ -30274,6 +30638,43 @@ open class MediaHubActivity : AppCompatActivity() {
                     .replace(Regex("""[^a-z0-9]+"""), " ")
                     .trim()
                 if (bulletDedupeKey.length >= 10 && !seenBulletKeys.add(bulletDedupeKey)) {
+                    idx++
+                    continue
+                }
+                // Never render a standalone heading-like label (e.g. "• **Production Team:**") or full prose paragraph as a bullet dot
+                val strippedBulletCheck = contentRaw.replace(Regex("""^\*{1,2}|\*{1,2}$"""), "").trim()
+                val isStandaloneSubheading = !isNumberedLine &&
+                    strippedBulletCheck.endsWith(":") &&
+                    strippedBulletCheck.length in 3..58 &&
+                    !strippedBulletCheck.dropLast(1).contains(":") &&
+                    Regex("""^\*{0,2}[A-Za-z0-9]""").containsMatchIn(contentRaw)
+                if (isStandaloneSubheading) {
+                    val subHeadText = strippedBulletCheck.removeSuffix(":").trim()
+                    val subHeadTv = TextView(this@MediaHubActivity).apply {
+                        text = subHeadText
+                        textSize = 15.0f
+                        typeface = orynTypeface(semibold = true)
+                        letterSpacing = -0.008f
+                        setTextColor(titleCol)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            topMargin = (14 * density).toInt()
+                            bottomMargin = (7 * density).toInt()
+                        }
+                    }
+                    addToTarget(subHeadTv)
+                    hasTextSinceLastVisual = true
+                    idx++
+                    continue
+                }
+                val isProseMasqueradingAsBullet = !isNumberedLine &&
+                    contentRaw.length >= 135 &&
+                    !Regex("""^\s*\*\*[^*]{1,42}\*\*\s*(?:[:—–-]|$)""").containsMatchIn(contentRaw)
+                if (isProseMasqueradingAsBullet) {
+                    proseBuffer.add(contentRaw)
+                    flushProseBuffer()
                     idx++
                     continue
                 }

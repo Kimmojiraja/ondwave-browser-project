@@ -988,20 +988,18 @@ object FokkSearchAggregator {
                 }
             }
 
-            // "Last season" is a season reference, not a request for whatever is currently
-            // trending.  Materialize the completed season so the official competition archive is
-            // searched directly (e.g. Dec 2026 -> 2025-26), preventing a model from promoting
-            // an in-progress season or a speculative headline to champion status.
-            val isPremierLeagueLastSeason = Regex("""\b(?:premier\s+league|epl)\b.*\blast\s+season\b|\blast\s+season\b.*\b(?:premier\s+league|epl)\b""", RegexOption.IGNORE_CASE)
-                .containsMatchIn(q)
-            if (isPremierLeagueLastSeason) {
+            // Materialize "last season" generically for ANY competition/sport/league query
+            // (e.g. Dec 2026 -> 2025-26) without hardcoding a single league name.
+            if (Regex("""\blast\s+season\b""", RegexOption.IGNORE_CASE).containsMatchIn(q)) {
                 val cal = java.util.Calendar.getInstance()
                 val year = cal.get(java.util.Calendar.YEAR)
                 val month = cal.get(java.util.Calendar.MONTH)
                 val lastSeasonStart = if (month >= java.util.Calendar.JULY) year - 1 else year - 2
                 val completedSeason = "$lastSeasonStart-${(lastSeasonStart + 1) % 100}"
-                val officialSeasonQuery = "Premier League $completedSeason champion official total titles"
-                if (!variants.contains(officialSeasonQuery)) variants.add(0, officialSeasonQuery)
+                val seasonQuery = q.replace(Regex("""\blast\s+season\b""", RegexOption.IGNORE_CASE), "$completedSeason season").trim()
+                if (seasonQuery.isNotBlank() && !variants.contains(seasonQuery)) {
+                    variants.add(0, seasonQuery)
+                }
             }
 
             // 6. Song lyrics / quote lookup expansion (pulls actual verbatim lyrics instead of news commentary)

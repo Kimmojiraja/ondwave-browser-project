@@ -1167,7 +1167,7 @@ object FokkAiEngine {
             out.add("ov:$overNum")
         }
         // Capture cricket innings/wicket scores (245/6, 363/10) while skipping calendar dates like 12/10/2026 or decimals
-        Regex("""(?<![\p{L}\p{N}.])(\d{2,3})\s*/\s*(10|[0-9])(?![\p{L}\p{N}/])""").findAll(rawNoCitations).forEach { m ->
+        Regex("""(?<![\p{L}\p{N}]|\d\.)(\d{2,3})\s*/\s*(10|[0-9])(?![\p{L}\p{N}/]|\.\d)""").findAll(rawNoCitations).forEach { m ->
             val runs = m.groupValues[1].toIntOrNull() ?: return@forEach
             val wkts = m.groupValues[2].toIntOrNull() ?: return@forEach
             if (runs in 10..999 && wkts in 0..10 && !(runs in 1900..2100)) {
@@ -1200,7 +1200,8 @@ object FokkAiEngine {
     private fun extractMatchScoreTokens(text: String): Set<String> {
         val out = mutableSetOf<String>()
         val noCitations = text.replace(Regex("""\[\d+]"""), " ")
-        Regex("""(?<![\p{L}\p{N}.])(\d{1,3})\s*[-–—]\s*(\d{1,3})(?![\p{L}\p{N}.])(?!\s*(?:mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|secs?|seconds?|%|m\b|cm\b|km\b|kg\b|g\b|ml\b|l\b|ov(?:ers?)?\b|pts?\b|points?\b|goals?\b))""", RegexOption.IGNORE_CASE).findAll(noCitations).forEach { m ->
+        // Allow sentence-ending periods ("2-0.") while rejecting decimals ("2-0.5") and unit/time ranges ("15-20 minutes")
+        Regex("""(?<![\p{L}\p{N}]|\d\.)(\d{1,3})\s*[-–—]\s*(\d{1,3})(?![\p{L}\p{N}]|\.\d)(?!\s*(?:mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|secs?|seconds?|%|m\b|cm\b|km\b|kg\b|g\b|ml\b|l\b|ov(?:ers?)?\b|pts?\b|points?\b|goals?\b))""", RegexOption.IGNORE_CASE).findAll(noCitations).forEach { m ->
             val a = m.groupValues[1].toIntOrNull() ?: return@forEach
             val b = m.groupValues[2].toIntOrNull() ?: return@forEach
             if (a in 0..199 && b in 0..199 && !(a in 1900..2100)) {

@@ -25548,35 +25548,53 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                 }
                                                             }
                                                             val outParts = mutableListOf<String>()
-                                                            val seenScoreVals = mutableSetOf<String>()
-                                                            // 1. Domain-attributed scores directly from each verified hit (works for ANY review/rating site worldwide)
-                                                            for (vh in verifiedHits) {
-                                                                val dom = vh.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
-                                                                val pubName = FokkSearchAggregator.cleanPublisherName(dom)
-                                                                val txt = "${vh.title}. ${vh.snippet}"
-                                                                if (pubName.isNotBlank() && outParts.size < 4) {
-                                                                    Regex("""\b(\d(?:\.\d)?\s*/\s*(?:5|10)|\d{2,3}\s*/\s*100|\d{2,3}\s*%)\b""").findAll(txt).firstOrNull { m ->
-                                                                        val v = m.groupValues[1].replace(" ", "")
-                                                                        val start = (m.range.first - 14).coerceAtLeast(0)
-                                                                        val end = (m.range.last + 14).coerceAtMost(txt.length)
-                                                                        val ctx = txt.substring(start, end).lowercase(Locale.ROOT)
-                                                                        val isDiscountOrNoise = Regex("""\b(off|save|discount|sale|battery|cpu|gpu|up to|down)\b""").containsMatchIn(ctx)
-                                                                        val pctOk = !v.endsWith("%") || (v.removeSuffix("%").toIntOrNull()?.let { it in 1..100 } == true)
-                                                                        !isDiscountOrNoise && pctOk && seenScoreVals.add("${pubName.lowercase(Locale.ROOT)}|$v")
-                                                                    }?.let { m ->
-                                                                        val normVal = m.groupValues[1].replace(" ", "")
-                                                                        outParts.add("$pubName $normVal")
-                                                                    }
-                                                                }
-                                                            }
-                                                            // 2. General labeled chips (Stream/Watch/Price/Record/Where/etc.) and bare named scores from all verified snippets
+                                                            val seenScoreAuthorities = mutableSetOf<String>()
+                                                            val seenRawScoreVals = mutableSetOf<String>()
+                                                            // 1. Explicitly named authorities & labeled chips first (e.g. "IMDb 7.7/10", "RT 90%", "Stream: Disney+")
                                                             val verifiedText = verifiedHits.joinToString(" · ") { "${it.title}. ${it.snippet}" }
                                                             extractOrynInfoChips(verifiedText).forEach { chip ->
                                                                 if (outParts.size < 6) {
-                                                                    val formatted = if (chip.value.contains("/") || chip.value.contains("%") ||
-                                                                        chip.label in setOf("IMDb", "RT", "MC", "Letterboxd", "MAL")
-                                                                    ) "${chip.label} ${chip.value}" else "${chip.label}: ${chip.value}"
-                                                                    outParts.add(formatted)
+                                                                    val isScore = chip.value.contains("/") || chip.value.contains("%")
+                                                                    if (isScore) {
+                                                                        val normVal = chip.value.lowercase(Locale.ROOT).replace(" ", "")
+                                                                        val normAuth = chip.label.lowercase(Locale.ROOT)
+                                                                        if (seenScoreAuthorities.add(normAuth) && seenRawScoreVals.add(normVal)) {
+                                                                            outParts.add("${chip.label} ${chip.value}")
+                                                                        }
+                                                                    } else {
+                                                                        val formatted = if (chip.label in setOf("IMDb", "RT", "MC", "Letterboxd", "MAL")) {
+                                                                            "${chip.label} ${chip.value}"
+                                                                        } else "${chip.label}: ${chip.value}"
+                                                                        outParts.add(formatted)
+                                                                    }
+                                                                }
+                                                            }
+                                                            // 2. Domain-attributed scores ONLY for genuinely new numeric values not attributed to another authority
+                                                            val explicitAuthNearbyRx = Regex("""\b(?:imdb|rotten\s+tomatoes|tomatometer|metacritic|metascore|letterboxd|myanimelist|mal|tmdb|ign|gamespot|goodreads|common\s+sense)\b""", RegexOption.IGNORE_CASE)
+                                                            val userReviewNoiseRx = Regex("""\b(?:user\s+review|i\s+give|i'd\s+give|my\s+rating|reviewer|gave\s+it)\b""", RegexOption.IGNORE_CASE)
+                                                            for (vh in verifiedHits) {
+                                                                if (seenRawScoreVals.size >= 3 || outParts.size >= 6) break
+                                                                val dom = vh.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
+                                                                val pubName = FokkSearchAggregator.cleanPublisherName(dom)
+                                                                val pubLow = pubName.lowercase(Locale.ROOT)
+                                                                val txt = "${vh.title}. ${vh.snippet}"
+                                                                if (pubName.isBlank() || pubLow in seenScoreAuthorities) continue
+                                                                Regex("""\b(\d(?:\.\d)?\s*/\s*(?:5|10)|\d{2,3}\s*/\s*100|\d{2,3}\s*%)\b""").findAll(txt).firstOrNull { m ->
+                                                                    val v = m.groupValues[1].replace(" ", "")
+                                                                    val vLow = v.lowercase(Locale.ROOT)
+                                                                    val start = (m.range.first - 20).coerceAtLeast(0)
+                                                                    val end = (m.range.last + 18).coerceAtMost(txt.length)
+                                                                    val ctx = txt.substring(start, end).lowercase(Locale.ROOT)
+                                                                    val isDiscountOrNoise = Regex("""\b(off|save|discount|sale|battery|cpu|gpu|up to|down)\b""").containsMatchIn(ctx)
+                                                                    val pctOk = !v.endsWith("%") || (v.removeSuffix("%").toIntOrNull()?.let { it in 1..100 } == true)
+                                                                    val isOtherAuthority = explicitAuthNearbyRx.containsMatchIn(ctx)
+                                                                    val isBareUserReview = !v.contains(".") && v.endsWith("/10") && userReviewNoiseRx.containsMatchIn(ctx)
+                                                                    !isDiscountOrNoise && pctOk && !isOtherAuthority && !isBareUserReview && vLow !in seenRawScoreVals
+                                                                }?.let { m ->
+                                                                    val normVal = m.groupValues[1].replace(" ", "")
+                                                                    if (seenScoreAuthorities.add(pubLow) && seenRawScoreVals.add(normVal.lowercase(Locale.ROOT))) {
+                                                                        outParts.add("$pubName $normVal")
+                                                                    }
                                                                 }
                                                             }
                                                             outParts.distinctBy { it.lowercase(Locale.ROOT) }.take(5).joinToString(" · ")
@@ -29224,54 +29242,130 @@ open class MediaHubActivity : AppCompatActivity() {
         if (rawText.isBlank()) return emptyList()
         val out = mutableListOf<OrynInfoChip>()
         val seenKeys = mutableSetOf<String>()
+        val seenScoreAuthIdx = mutableMapOf<String, Int>()
+        val seenScoreValues = mutableSetOf<String>()
         val clean = rawText.replace(Regex("""\*\*|\*|==|`"""), " ")
 
-        fun pushUnique(label: String, value: String, bgHex: String, fgHex: String = "#FFFFFF") {
-            val k = "${label.lowercase(Locale.ROOT)}|${value.lowercase(Locale.ROOT)}"
+        fun canonicalAuthority(raw: String): String {
+            var cleaned = raw.trim().replace(Regex("""^(?:ratings?|rated|scores?|average|avg|user|users|critic|critics|review|reviews|the|a|an|of)\s+""", RegexOption.IGNORE_CASE), "").trim()
+            val low = cleaned.lowercase(Locale.ROOT)
+            return when {
+                low == "imdb" || low == "imdb.com" || low.startsWith("imdb ") -> "IMDb"
+                low == "rotten tomatoes" || low == "tomatometer" || low == "rt" -> "RT"
+                low == "metacritic" || low == "metascore" || low == "mc" -> "MC"
+                low == "letterboxd" || low == "lb" -> "Letterboxd"
+                low == "myanimelist" || low == "mal" -> "MAL"
+                else -> cleaned
+            }
+        }
+
+        fun pushUnique(rawLabel: String, value: String, bgHex: String, fgHex: String = "#FFFFFF") {
+            val isScore = value.contains("/") || value.contains("%")
+            val label = if (isScore) canonicalAuthority(rawLabel) else rawLabel.trim()
+            if (label.isBlank()) return
+            val labelLow = label.lowercase(Locale.ROOT)
+            val valLow = value.lowercase(Locale.ROOT).replace(" ", "")
+            if (isScore) {
+                val existingIdx = seenScoreAuthIdx[labelLow]
+                if (existingIdx != null) {
+                    val existing = out[existingIdx]
+                    // Upgrade integer score (e.g. "7/10") to decimal precision (e.g. "7.8/10") if same authority repeats
+                    val existingIsInt = !existing.value.contains(".") && existing.value.endsWith("/10")
+                    val newIsDec = value.contains(".") && value.endsWith("/10")
+                    if (existingIsInt && newIsDec) {
+                        seenScoreValues.remove(existing.value.lowercase(Locale.ROOT).replace(" ", ""))
+                        out[existingIdx] = OrynInfoChip(label, value, bgHex, fgHex)
+                        seenScoreValues.add(valLow)
+                    }
+                    return
+                }
+                // Prevent identical scores from appearing repeatedly under multiple quoting domains (e.g. "7.7/10 · F 7.7/10 · BI 7.7/10")
+                if (!seenScoreValues.add(valLow)) return
+                if (out.size >= 8) return
+                seenScoreAuthIdx[labelLow] = out.size
+                out.add(OrynInfoChip(label, value, bgHex, fgHex))
+                return
+            }
+            val k = "$labelLow|$valLow"
             if (seenKeys.add(k) && out.size < 8) {
                 out.add(OrynInfoChip(label, value, bgHex, fgHex))
             }
         }
 
-        // 1. Universal "<Authority> <Score>" patterns (works for ANY rating authority across movies, books, games, tech, places, sports)
-        Regex("""\b([A-Za-z][A-Za-z0-9+. ]{1,18}?)\s*[:\-·]?\s*(\d(?:\.\d)?)\s*/\s*(5|10)\b""").findAll(clean).forEach { m ->
-            val lbl = m.groupValues[1].trim()
+        // 1a. Explicitly named rating authorities first so they always claim their canonical badge & score
+        Regex("""\b(IMDb)(?:\.com)?\s*(?:rating|score)?\s*[:\-·]?\s*(\d(?:\.\d)?)(?:\s*/\s*10)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            pushUnique("IMDb", "${m.groupValues[2]}/10", "#F5C518", "#111827")
+        }
+        Regex("""\b(Rotten\s+Tomatoes|Tomatometer|RT)\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val pct = m.groupValues[2].toIntOrNull() ?: return@forEach
+            if (pct in 0..100) pushUnique("RT", "$pct%", "#FA320A")
+        }
+        Regex("""\b(?:Metacritic|Metascore|MC)\s*[:\-·]?\s*(\d{1,3})(?:\s*/\s*100)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val score = m.groupValues[1].toIntOrNull() ?: return@forEach
+            if (score in 0..100) pushUnique("MC", "$score/100", "#00CE7A")
+        }
+        Regex("""\b(Letterboxd|LB)\s*[:\-·]?\s*(\d(?:\.\d)?)(?:\s*/\s*5)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            pushUnique("Letterboxd", "${m.groupValues[2]}/5", "#00E054", "#111827")
+        }
+        Regex("""\b(MyAnimeList|MAL)\s*[:\-·]?\s*(\d(?:\.\d{1,2})?)(?:\s*/\s*10)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            pushUnique("MAL", "${m.groupValues[2]}/10", "#2E51A2")
+        }
+
+        // 1b. Universal "<Authority> <Score>" patterns (any review site across movies, books, games, tech, places, sports)
+        val nonAuthorityLabels = setOf(
+            "rating", "ratings", "rated", "score", "scores", "of", "at", "in", "on", "to", "by", "is", "has", "was",
+            "with", "over", "under", "about", "around", "nearly", "gives", "gave", "got", "gets", "this", "that",
+            "movie", "film", "series", "show", "season", "episode", "review", "it", "from", "out", "and", "the", "for",
+            "where", "watch", "online", "available", "save", "discount", "off", "battery", "cpu", "gpu", "up", "down"
+        )
+        Regex("""\b([A-Za-z][A-Za-z0-9+.]{1,16}(?:\s+[A-Z][A-Za-z0-9+.]{1,14})?)\s*[:\-·]?\s*(\d(?:\.\d)?)\s*/\s*(5|10)\b""").findAll(clean).forEach { m ->
+            val lbl = canonicalAuthority(m.groupValues[1])
             val lblLow = lbl.lowercase(Locale.ROOT)
-            if (lblLow !in setOf("rating", "score", "of", "at", "in", "on", "to", "by", "is", "has", "was", "with", "over")) {
+            if (lblLow !in nonAuthorityLabels && lblLow.split(" ").none { it in setOf("gives", "gave", "got", "gets", "where", "watch", "online") }) {
                 pushUnique(lbl, "${m.groupValues[2]}/${m.groupValues[3]}", "#334155")
             }
         }
-        Regex("""\b(IMDb)\s*[:\-·]?\s*(\d(?:\.\d)?)\b(?!\s*/)""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            pushUnique("IMDb", "${it.groupValues[2]}/10", "#F5C518", "#111827")
-        }
-        Regex("""\b(Letterboxd|LB)\s*[:\-·]?\s*(\d(?:\.\d)?)\b(?!\s*/)""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            pushUnique("Letterboxd", "${it.groupValues[2]}/5", "#00E054", "#111827")
-        }
-        Regex("""\b(MyAnimeList|MAL)\s*[:\-·]?\s*(\d(?:\.\d{1,2})?)\b(?!\s*/)""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            pushUnique("MAL", "${it.groupValues[2]}/10", "#2E51A2")
-        }
-        Regex("""\b(Rotten\s+Tomatoes|Tomatometer|RT|[A-Za-z][A-Za-z0-9+.]{2,16})\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
-            val rawLbl = m.groupValues[1].trim()
-            val lbl = if (rawLbl.equals("Rotten Tomatoes", true) || rawLbl.equals("Tomatometer", true)) "RT" else rawLbl
+        Regex("""\b([A-Za-z][A-Za-z0-9+.]{2,16})\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val lbl = canonicalAuthority(m.groupValues[1])
             val lblLow = lbl.lowercase(Locale.ROOT)
-            if (lblLow !in setOf("about", "around", "nearly", "over", "under", "up", "down", "at", "by", "of", "in", "to", "with", "from", "save", "discount", "off", "battery", "cpu", "gpu")) {
-                pushUnique(lbl, "${m.groupValues[2]}%", "#334155")
+            val pct = m.groupValues[2].toIntOrNull() ?: return@forEach
+            if (pct in 1..100 && lblLow !in nonAuthorityLabels) {
+                pushUnique(lbl, "$pct%", "#334155")
             }
         }
-        Regex("""\b(?:Metacritic|Metascore|MC)\s*[:\-·]?\s*(\d{1,3})(?:\s*/\s*100)?""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            pushUnique("MC", "${it.groupValues[1]}/100", "#00CE7A")
-        }
 
-        // 2. Generic availability / where / stream / watch links
-        Regex("""\b(?:Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+(?:on|at)|On\s+OTT|Watch)\s*[:\-·]\s*([^·—–|;\n]{2,36})""", RegexOption.IGNORE_CASE).find(clean)?.let {
-            val svc = it.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
-            if (svc.length in 2..34) pushUnique("Stream", svc, "#2563EB")
+        // 2. Generic availability / where / stream / watch links (reject SEO questions like "where to watch online?")
+        val badStreamPhraseRx = Regex("""(?i)\b(?:where\s+to\s+watch|watch\s+online|how\s+to\s+watch|stream\s+online|free\s+online|find\s+out|click\s+here|read\s+more|full\s+movie|not\s+available|coming\s+soon|official\s+site)\b|^(?:where|how|when|what|why|who|can|is|are|check|see|learn)\b""")
+        Regex("""\b(?:Stream(?:ing)?(?:\s+on)?|Where\s+to\s+watch|Watch\s+on|Available\s+(?:on|at)|On\s+OTT|Watch)\s*[:\-·]\s*([^·—–|;\n]{2,36})""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val svc = m.groupValues[1].replace(Regex("""\s{2,}"""), " ").trim().trimEnd('.', ',', ';')
+            if (svc.length in 2..34 && !svc.contains('?') && !badStreamPhraseRx.containsMatchIn(svc)) {
+                pushUnique("Stream", svc, "#2563EB")
+            }
         }
 
         // 3. Universal "Label: Value" metadata chips across ANY topic (runtime, cert, spec, price, location, league, record, stats, author, etc.)
         if (out.none { it.label in setOf("Runtime", "Duration") }) {
-            Regex("""\b(\d+\s*h\s*\d{1,2}\s*m|\d{2,3}\s*min(?:s|utes)?)\b""", RegexOption.IGNORE_CASE).find(clean)?.let {
-                pushUnique("Runtime", it.groupValues[1].replace(Regex("""\s+"""), " ").trim(), "#475569")
+            val fullHm = Regex("""\b(\d{1,2})\s*(?:hours?|hrs?|h)\s*(?:and\s+|,\s*)?(\d{1,2})\s*(?:minutes?|mins?|m)\b""", RegexOption.IGNORE_CASE).find(clean)
+            if (fullHm != null) {
+                val h = fullHm.groupValues[1].toIntOrNull() ?: 0
+                val mins = fullHm.groupValues[2].toIntOrNull() ?: 0
+                if (h in 1..15 && mins in 0..59) {
+                    pushUnique("Runtime", if (mins == 0) "${h}h" else "${h}h ${mins}m", "#475569")
+                }
+            } else {
+                val precedingHourRx = Regex("""\d+\s*(?:hours?|hrs?|h)\s*(?:and\s+|,\s*)?$""", RegexOption.IGNORE_CASE)
+                Regex("""\b(\d{2,3})\s*(?:minutes?|mins?)\b""", RegexOption.IGNORE_CASE).findAll(clean).firstOrNull { mm ->
+                    val prefixStart = (mm.range.first - 18).coerceAtLeast(0)
+                    val prefix = clean.substring(prefixStart, mm.range.first)
+                    val totalMin = mm.groupValues[1].toIntOrNull() ?: 0
+                    !precedingHourRx.containsMatchIn(prefix) && totalMin in 20..900
+                }?.let { mm ->
+                    val totalMin = mm.groupValues[1].toIntOrNull() ?: 0
+                    val h = totalMin / 60
+                    val mins = totalMin % 60
+                    val fmt = if (h >= 1) (if (mins == 0) "${h}h" else "${h}h ${mins}m") else "$totalMin min"
+                    pushUnique("Runtime", fmt, "#475569")
+                }
             }
         }
         val tagLabels = setOf("cert", "certification", "cbfc", "mpaa", "esrb", "rated", "spec", "specs", "season", "runtime", "duration", "price", "cost", "where", "location", "address", "rating", "score", "league", "competition", "club", "team", "record", "standing", "stat", "stats", "org", "organization", "publisher", "author", "founder", "founded", "role", "calories", "servings", "yield", "prep", "cook")
@@ -29292,7 +29386,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     "duration" -> "Runtime"
                     else -> rawKey.replaceFirstChar { it.uppercase() }
                 }
-                if (valStr.isNotBlank() && !(canonical == "Rating" && out.any { it.value.contains("/") || it.value.contains("%") })) {
+                if (valStr.isNotBlank() &&
+                    !(canonical == "Rating" && out.any { it.value.contains("/") || it.value.contains("%") }) &&
+                    !(canonical == "Runtime" && out.any { it.label == "Runtime" }) &&
+                    !(canonical == "Where" && valStr.contains('?'))
+                ) {
                     pushUnique(canonical, valStr, "#334155")
                 }
             }
@@ -29310,7 +29408,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 val bare = it.replace(Regex("""^\*\*|\*\*$"""), "").trim()
                 bare.isNotBlank() && !segRx.containsMatchIn(bare) && !inlineRx.containsMatchIn(bare)
             }
-            .joinToString(" · ").trim()
+            .joinToString(" · ")
+            .replace(Regex("""(?i)\b(?:no\s+rating\s+(?:information|data|details)|rating\s+(?:information|data|details)\s+(?:are|is)\s+not\s+(?:available|provided|included|supplied))[^.]*\.?"""), "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
     }
 
     // Fast downsampled network bitmap decoder (single HTTP fetch, power-of-two inSampleSize, cached)

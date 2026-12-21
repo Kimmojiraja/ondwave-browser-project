@@ -2175,7 +2175,8 @@ object FokkAiEngine {
             maxTokensOverride = 220,
             readTimeoutMs = 4500,
             temperatureOverride = 0.0,
-            maxAttemptsOverride = 2
+            maxAttemptsOverride = 2,
+            preferTier2First = true
         )
         if (raw.isBlank() || requestControl?.isCancelled == true) return@withContext null
         parseQueryPlanJson(raw, isInternalPage)
@@ -2309,7 +2310,7 @@ object FokkAiEngine {
             .containsMatchIn(query)
     }
 
-    private const val FREE_DAILY_AI_LIMIT = 20
+    private const val FREE_DAILY_AI_LIMIT = 10
     private const val PRO_DAILY_AI_LIMIT = 150
 
     /**
@@ -3167,7 +3168,8 @@ object FokkAiEngine {
         readTimeoutMs: Int = DEFAULT_READ_TIMEOUT,
         temperatureOverride: Double = 0.18,
         maxAttemptsOverride: Int = Int.MAX_VALUE,
-        isContinuationOverride: Boolean? = null
+        isContinuationOverride: Boolean? = null,
+        preferTier2First: Boolean = false
     ): String {
         lastInferenceFailureReason = InferenceFailureReason.NONE
         if (requestControl?.cancelled?.get() == true) return ""
@@ -3253,18 +3255,23 @@ object FokkAiEngine {
             val tier1 = poolSlots.filter { it.tier == 1 }
             val tier2 = poolSlots.filter { it.tier != 1 }
 
-            // Rotate both Tier 1 and Tier 2 starting slots round-robin so traffic spreads across all keys and providers
+            // Rotate both Tier 1 and Tier 2 starting slots round-robin so traffic spreads across all keys and providers.
+            // Lightweight routing calls (preferTier2First = true) try fast Tier 2 models first to reserve Tier 1 for final answers.
             val orderedSlots = buildList {
-                if (tier1.isNotEmpty()) {
-                    val start1 = Math.floorMod(tier1Cursor.getAndIncrement(), tier1.size)
-                    for (i in tier1.indices) {
-                        add(tier1[(start1 + i) % tier1.size])
+                val firstGroup = if (preferTier2First) tier2 else tier1
+                val secondGroup = if (preferTier2First) tier1 else tier2
+                val firstCursor = if (preferTier2First) tier2Cursor else tier1Cursor
+                val secondCursor = if (preferTier2First) tier1Cursor else tier2Cursor
+                if (firstGroup.isNotEmpty()) {
+                    val start1 = Math.floorMod(firstCursor.getAndIncrement(), firstGroup.size)
+                    for (i in firstGroup.indices) {
+                        add(firstGroup[(start1 + i) % firstGroup.size])
                     }
                 }
-                if (tier2.isNotEmpty()) {
-                    val start2 = Math.floorMod(tier2Cursor.getAndIncrement(), tier2.size)
-                    for (i in tier2.indices) {
-                        add(tier2[(start2 + i) % tier2.size])
+                if (secondGroup.isNotEmpty()) {
+                    val start2 = Math.floorMod(secondCursor.getAndIncrement(), secondGroup.size)
+                    for (i in secondGroup.indices) {
+                        add(secondGroup[(start2 + i) % secondGroup.size])
                     }
                 }
             }

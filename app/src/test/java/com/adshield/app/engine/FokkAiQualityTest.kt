@@ -152,7 +152,7 @@ class FokkAiQualityTest {
         val vsBp = FokkAiEngine.buildQueryFormatBlueprint("iPhone 16 vs Galaxy S25 review")
         assertTrue(songBp.contains("Thematic & Credits Breakdown"))
         assertTrue(sportsBp.contains("Records & Tactical Breakdown"))
-        assertTrue(vsBp.contains("Decision & Verdict"))
+        assertTrue(vsBp.contains("Structured Comparison"))
     }
 
     @Test
@@ -915,11 +915,11 @@ class FokkAiQualityTest {
         assertTrue(pageOnly.isPlannedByLlm)
 
         val internalNorm = FokkAiEngine.parseQueryPlanJson(
-            """{"scope":"PAGE_AND_WEB","search_queries":["Rust async runtime","rust async runtime","Tokio vs async-std","extra dropped"],"answer_kind":"COMPARE","is_continuation":false}""",
+            """{"scope":"PAGE_AND_WEB","search_queries":["Rust async runtime","rust async runtime","Tokio vs async-std","Go goroutines","extra dropped"],"answer_kind":"COMPARE","is_continuation":false}""",
             isInternalPage = true
         )
         assertEquals("WEB_ONLY", internalNorm!!.scope)
-        assertEquals(listOf("Rust async runtime", "Tokio vs async-std"), internalNorm.searchQueries)
+        assertEquals(listOf("Rust async runtime", "Tokio vs async-std", "Go goroutines"), internalNorm.searchQueries)
         assertEquals("COMPARE", internalNorm.answerKind)
         assertFalse(internalNorm.isContinuation)
 
@@ -1026,5 +1026,83 @@ class FokkAiQualityTest {
         assertTrue(prompt.contains("EARLIER SESSION DIGEST"))
         assertTrue(prompt.contains("ThinkPad E14"))
         assertFalse(prompt.contains("NEW-TOPIC LOCK"))
+    }
+
+    @Test
+    fun `splitFollowUpsFromAnswer strips leaked inline, bulleted, and formatted follow-up headers`() {
+        val leakedInline = "Season 2 contains 8 in SUGGESTED_FOLLOWUPS: Q1? | Q2? | Q3?"
+        val (inlineBody, inlineTail) = FokkAiEngine.splitFollowUpsFromAnswer(leakedInline)
+        assertFalse(inlineBody.contains("SUGGESTED", ignoreCase = true))
+        assertTrue(inlineBody.contains("Season 2 contains 8 in"))
+        assertTrue(inlineTail.contains("Q1?"))
+
+        val leakedBulleted = "Direct summary paragraph.\n\n- **Suggested Follow-ups:** First? | Second?"
+        val (bulletBody, bulletTail) = FokkAiEngine.splitFollowUpsFromAnswer(leakedBulleted)
+        assertEquals("Direct summary paragraph.", bulletBody)
+        assertTrue(bulletTail.contains("First?"))
+
+        val leakedDashed = "Facts here.\n--- **SUGGESTED_FOLLOWUPS:** Next? | More?"
+        val (dashBody, dashTail) = FokkAiEngine.splitFollowUpsFromAnswer(leakedDashed)
+        assertEquals("Facts here.", dashBody)
+        assertTrue(dashTail.contains("Next?"))
+    }
+
+    @Test
+    fun `numeric consistency and event claim gates catch self-contradictions and unverified spoilers`() {
+        val badMath = FokkAiEngine.applyNumericConsistencyGate("Overview of the returning series.\nThe show has 4 episodes each of 2 seasons, with 16 total episodes.")
+        assertFalse(badMath.contains("16 total"))
+        assertTrue(badMath.contains("differing figures"))
+
+        val goodMath = FokkAiEngine.applyNumericConsistencyGate("The show has 8 episodes each of 2 seasons, with 16 total episodes.")
+        assertTrue(goodMath.contains("16 total"))
+
+        val officialListingOnly = listOf(
+            CorroboratedSource(
+                title = "Official Film Page",
+                url = "https://example.org/film",
+                domain = "example.org",
+                snippet = "The film releases in theaters in 2026 and lists its confirmed cast members.",
+                sourceType = "FACT_DB"
+            )
+        )
+        val gated = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "Who dies in the film?",
+            answer = "Character A is killed in the opening act.\nRumors claim Character B dies later.\nThe film releases in 2026.",
+            sources = officialListingOnly
+        )
+        assertTrue(gated.contains("Character A is killed") && gated.contains("not verified in retrieved sources"))
+        assertFalse(gated.lineSequence().first { it.contains("Rumors claim") }.contains("not verified in retrieved sources"))
+        assertFalse(gated.lineSequence().first { it.contains("releases in 2026") }.contains("not verified in retrieved sources"))
+    }
+
+    @Test
+    fun `isWikipediaVisualTitleRelevant blocks single-word homonyms universally`() {
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Lead",
+                candidateTitle = "Lead",
+                candidateDesc = "Chemical element with symbol Pb",
+                contextHint = "film",
+                contextText = "Mystery television series lead actor and cast season"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Mercury",
+                candidateTitle = "Mercury (element)",
+                candidateDesc = "Chemical element with symbol Hg",
+                contextHint = "",
+                contextText = "Closest planet orbiting the Sun solar system astronomy"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Mercury",
+                candidateTitle = "Mercury (planet)",
+                candidateDesc = "Smallest and innermost planet in the Solar System",
+                contextHint = "",
+                contextText = "Closest planet orbiting the Sun solar system astronomy"
+            )
+        )
     }
 }

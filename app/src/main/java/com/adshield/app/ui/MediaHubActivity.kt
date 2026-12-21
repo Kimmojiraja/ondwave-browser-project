@@ -2547,7 +2547,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun applyCommandBarThemeAndSurface(isLight: Boolean, isPrivateActive: Boolean) {
         val decor = window.decorView
         val insetsController = WindowCompat.getInsetsController(window, decor)
-        val lightBars = isLight && !isPrivateActive
+        val lightBars = isLight
         if (isFullBleedAssetUrl(activeWebView?.url)) {
             currentLightNavBar = lightBars
             insetsController.isAppearanceLightNavigationBars = lightBars
@@ -2559,7 +2559,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val toolbarPos = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom"
         val isTop = toolbarPos.equals("top", ignoreCase = true)
-        if (isPrivateActive) {
+        if (isPrivateActive && isLight) {
+            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_private_light else R.drawable.bg_docked_command_bar_bottom_private_light)
+            binding.bottomNav.setBackgroundColor(Color.parseColor("#F3EEFF"))
+            binding.urlInput.setTextColor(Color.parseColor("#1E1B4B"))
+            binding.urlInput.setHintTextColor(Color.parseColor("#6D678E"))
+        } else if (isPrivateActive) {
             binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_private else R.drawable.bg_docked_command_bar_bottom_private)
             binding.bottomNav.setBackgroundColor(Color.parseColor("#120A1C"))
             binding.urlInput.setTextColor(Color.parseColor("#FFFFFF"))
@@ -2615,7 +2620,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val isPrivateActive = activeTab?.isPrivate == true
         applyCommandBarThemeAndSurface(isLight, isPrivateActive)
 
-        val webBg = if (isLight && !isPrivateActive) Color.parseColor("#FAF9F6") else Color.parseColor("#090D14")
+        val webBg = if (isLight) Color.parseColor("#FAF9F6") else Color.parseColor("#090D14")
         binding.root.setBackgroundColor(webBg)
         binding.mainContentLayout.setBackgroundColor(webBg)
         binding.dualDeckContainer.setBackgroundColor(webBg)
@@ -2633,15 +2638,14 @@ open class MediaHubActivity : AppCompatActivity() {
         val customData = if (savedTheme == "custom") getCustomWallpaperDataUri() else ""
         val currentActiveWv = activeWebView
         tabs.forEach { tab ->
-            val tabLight = if (tab.isPrivate) false else isLight
-            val tabDark = !tabLight
+            val tabLight = isLight
             val tabTheme = if (tab.isPrivate) "default" else savedTheme
             val tabData = if (tab.isPrivate) "" else customData
             val safeTabTheme = org.json.JSONObject.quote(tabTheme)
             val safeTabData = if (tabData.length < 2000) org.json.JSONObject.quote(tabData) else "\"\""
             val wv = tab.webView ?: return@forEach
             val curUrl = wv.url.orEmpty()
-            val effectiveDarkForPage = if (isThirdPartyMediaService(curUrl)) !isLight else tabDark
+            val effectiveDarkForPage = !isLight
             if (isHomePageUrl(curUrl) || curUrl.contains("fokk_start.html")) {
                 wv.evaluateJavascript(
                     "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTabTheme, $safeTabData, $tabLight);",
@@ -3133,7 +3137,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val customData = if (theme == "custom") activity.getCustomWallpaperDataUri() else ""
                 val isLight = activity.isAppInLightMode()
                 activity.tabs.forEach { tab ->
-                    val tabLight = if (tab.isPrivate) false else isLight
+                    val tabLight = isLight
                     val tabTheme = if (tab.isPrivate) "default" else theme
                     val tabData = if (tab.isPrivate) "" else customData
                     val safeTabTheme = org.json.JSONObject.quote(tabTheme)
@@ -3148,10 +3152,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isLightMode(): Boolean {
-            val tab = activity.tabs.firstOrNull { it.webView === sourceWebView }
-            if (tab?.isPrivate == true || activity.isIsolatedPrivateProfile) {
-                return false
-            }
             return activity.isAppInLightMode()
         }
 
@@ -7605,7 +7605,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val fokkoHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
                     val isAuthPage = isAuthOrChallengeUrl(pageUrl)
                     val isMediaPage = isThirdPartyMediaService(pageUrl)
-                    val wantDark = if (isMediaPage) !isAppInLightMode() else if (loadedTab?.isPrivate == true) true else !isAppInLightMode()
+                    val wantDark = !isAppInLightMode()
                     isDarkMode = !isAppInLightMode()
                     if (wantDark && !isAuthPage && !isHomePageUrl(pageUrl)) {
                         injectDarkModeScript(view, true, allowYtReload = false)
@@ -8582,6 +8582,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (current.isPrivate) {
             ensureIncognitoBlurOverlay()
         }
+        syncWindowPrivacyFlag()
         if (current.isHibernated) {
             current.isHibernated = false
             current.webView?.onResume()
@@ -8811,6 +8812,15 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (!wantDark) {
                                 root.removeAttribute('dark');
                                 root.removeAttribute('darker-dark-theme');
+                            }
+                        }
+                        if (wantDark) {
+                            var pre = document.getElementById('__fokk_prepaint_dark');
+                            if (!pre) {
+                                pre = document.createElement('style');
+                                pre.id = '__fokk_prepaint_dark';
+                                pre.textContent = 'html { background-color: #12141a; color-scheme: dark; }';
+                                (document.head || document.documentElement).appendChild(pre);
                             }
                         }
                         var origMM = window.matchMedia;
@@ -9562,9 +9572,38 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val js = if (enable) {
             """javascript:(function(){
+                function parseRgbLum(c) {
+                    if (!c) return null;
+                    var m = c.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/i);
+                    if (!m) return null;
+                    var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+                    if (a < 0.15) return null;
+                    return (0.2126 * parseInt(m[1], 10) + 0.7152 * parseInt(m[2], 10) + 0.0722 * parseInt(m[3], 10)) / 255;
+                }
+                var bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
+                var rootStyle = window.getComputedStyle(document.documentElement);
+                var bgLum = (bodyStyle ? parseRgbLum(bodyStyle.backgroundColor) : null);
+                if (bgLum === null) bgLum = parseRgbLum(rootStyle.backgroundColor);
+                var txtLum = bodyStyle ? parseRgbLum(bodyStyle.color) : null;
+                var pageAlreadyDark = (bgLum !== null && bgLum < 0.30) || (bgLum === null && txtLum !== null && txtLum > 0.65);
+                let pp = document.getElementById('__fokk_prepaint_dark');
+                if (pp) pp.remove();
                 let d = document.getElementById('__fokk_amoled');
                 let legacy = document.getElementById('__fokk_dark');
                 if (legacy) legacy.remove();
+                let ls = document.getElementById('__fokk_light_scheme');
+                if (ls) ls.remove();
+                try {
+                    var meta = document.querySelector('meta[name="color-scheme"]');
+                    if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
+                    meta.content = 'dark';
+                    document.documentElement.style.colorScheme = 'dark';
+                } catch(_) {}
+                // Preserve clean native dark themes (avoids double-boxed buttons, broken fades & dark logos)
+                if (pageAlreadyDark) {
+                    if (d) d.remove();
+                    return;
+                }
                 if (!d) {
                     let s = document.createElement('style');
                     s.id = '__fokk_amoled';
@@ -9574,7 +9613,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             color: #e4e7eb !important;
                             color-scheme: dark !important;
                         }
-                        /* All layout containers, links, figures, list items, and video cards inherit dark background (preserve dropdowns/popups/menus!) */
+                        /* All layout containers inherit dark background cleanly while keeping menus/dropdowns opaque */
                         article, section, main, header, footer, nav, aside,
                         a, figure, figcaption, dl, dd, dt,
                         div:not([role="img"]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([role="tooltip"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="popup" i]):not([class*="popover" i]):not([class*="modal" i]):not([class*="search-results" i]):not([class*="search_suggest" i]):not([class*="ac-list" i]):not([class*="typeahead" i]),
@@ -9598,7 +9637,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         main, #main, #app, #root, [role="main"] {
                             background-color: #12141a !important;
                         }
-                        /* Darken any element with explicit white or light background styles */
                         [style*="background:#fff" i], [style*="background: #fff" i],
                         [style*="background:#ffffff" i], [style*="background: #ffffff" i],
                         [style*="background-color:#fff" i], [style*="background-color: #fff" i],
@@ -9606,6 +9644,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         [style*="background:white" i], [style*="background: white" i],
                         [style*="background-color:white" i], [style*="background-color: white" i] {
                             background-color: #12141a !important;
+                        }
+                        /* Remove bright gradient fade strips inside search bars */
+                        [role="search"] [style*="gradient" i], form [style*="gradient" i] {
+                            background-image: none !important;
                         }
                         h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, label, time, address, cite, font {
                             color: #e4e7eb !important;
@@ -9619,7 +9661,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         a {
                             color: #38bdf8 !important;
                         }
-                        /* Video titles and card headings must always be crisp, bright white */
                         [class*="title"], [class*="name"], [class*="heading"], [class*="header"] {
                             color: #f1f5f9 !important;
                         }
@@ -9629,21 +9670,35 @@ open class MediaHubActivity : AppCompatActivity() {
                         a:visited, a:visited * {
                             color: #a78bfa !important;
                         }
-                        input, textarea, select {
-                            background-color: #1e222d !important;
-                            color: #f1f5f9 !important;
-                            border: 1px solid #334155 !important;
+                        /* Clean borderless icon/toolbar buttons — no heavy glass squares */
+                        button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"] {
+                            background-color: transparent !important;
+                            color: #e4e7eb !important;
+                            border-color: transparent !important;
+                            box-shadow: none !important;
                         }
-                        button, [role="button"] {
-                            background-color: #1e222d !important;
-                            color: #f1f5f9 !important;
-                            border-color: #334155 !important;
+                        form[role="search"], [role="search"] {
+                            background-color: #1b202b !important;
+                            border-color: #2f3746 !important;
                         }
-                        /* Media Protection: NEVER invert or wash out photos, videos, canvas, or svgs */
+                        input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="reset"]), textarea, select {
+                            background-color: #1b202b !important;
+                            color: #f1f5f9 !important;
+                            border: 1px solid #2f3746 !important;
+                        }
+                        [role="search"] input, input[type="search"] {
+                            background-color: transparent !important;
+                            border: none !important;
+                            box-shadow: none !important;
+                        }
+                        /* Media Protection: NEVER invert photos/videos/canvases; invert only monochrome wordmarks */
                         img, video, canvas, svg, picture, [role="img"], iframe, [style*="background-image"] {
                             background-color: transparent !important;
                             filter: none !important;
                             opacity: 1.0 !important;
+                        }
+                        img[class*="wordmark" i], img[src*="wordmark" i], svg[class*="wordmark" i] {
+                            filter: invert(1) hue-rotate(180deg) !important;
                         }
                     `;
                     (document.head || document.documentElement).appendChild(s);
@@ -9651,6 +9706,8 @@ open class MediaHubActivity : AppCompatActivity() {
             })();""".trimIndent()
         } else {
             """javascript:(function(){
+                let pp = document.getElementById('__fokk_prepaint_dark');
+                if (pp) pp.remove();
                 let d = document.getElementById('__fokk_amoled');
                 if (d) d.remove();
                 let legacy = document.getElementById('__fokk_dark');
@@ -10412,12 +10469,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val isLight = isAppInLightMode()
         val bgRes = when {
+            activeTab?.isPrivate == true && isLight -> if (isTop) R.drawable.bg_docked_command_bar_top_private_light else R.drawable.bg_docked_command_bar_bottom_private_light
             activeTab?.isPrivate == true -> if (isTop) R.drawable.bg_docked_command_bar_top_private else R.drawable.bg_docked_command_bar_bottom_private
             isLight -> if (isTop) R.drawable.bg_docked_command_bar_top_light else R.drawable.bg_docked_command_bar_bottom_light
             else -> if (isTop) R.drawable.bg_docked_command_bar_top else R.drawable.bg_docked_command_bar_bottom
         }
         binding.topBar.setBackgroundResource(bgRes)
-        applyCommandBarControlTheme(isLight && activeTab?.isPrivate != true)
+        applyCommandBarControlTheme(isLight)
 
         contentMarginAnimator?.cancel()
         binding.topBar.visibility = if (browserChromeHidden) View.GONE else View.VISIBLE
@@ -21241,8 +21299,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             } catch (_: Exception) {}
                         }.start()
 
+                        val badgePubLabel = FokkSearchAggregator.cleanPublisherName(vSrc.domain.ifBlank { vSrc.url }.removePrefix("www."))
                         val badgeTv = TextView(this@MediaHubActivity).apply {
-                            text = "Verified: $cleanEntityName"
+                            text = if (badgePubLabel.isNotBlank()) "$badgePubLabel · $cleanEntityName" else cleanEntityName
                             setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
                             textSize = 11.5f
                             setTypeface(null, Typeface.BOLD)
@@ -21669,8 +21728,11 @@ open class MediaHubActivity : AppCompatActivity() {
                             Regex("""\b(song|track|album|singer|lyrics|ft\.|feat\.)\b""").containsMatchIn("$qModeLower ${answerLower.take(500)}") -> "song"
                             else -> ""
                         }
+                        val isHistoricalOrAbstractComparison = answerFormatMode == FokkAiEngine.AnswerFormatMode.COMPARISON_VERDICT &&
+                            !isExplicitVisualStripQuery &&
+                            !Regex("""\b(movie|movies|film|films|series|show|shows|phone|phones|laptop|laptops|car|cars|product|products|watch|camera|headphone|gpu|cpu|player|players|actor|actress|cast|poster|banner|photo|photos|image|images)\b""").containsMatchIn(qModeLower)
                         val visualFallbackDeferred: kotlinx.coroutines.Deferred<List<com.adshield.app.engine.VisualEvidenceItem>>? =
-                            if ((isExplicitVisualStripQuery || isMovieOrSongVisual) && !isNonVisualOrUnverifiedQuery) {
+                            if ((isExplicitVisualStripQuery || isMovieOrSongVisual) && !isNonVisualOrUnverifiedQuery && !isHistoricalOrAbstractComparison) {
                                 async<List<com.adshield.app.engine.VisualEvidenceItem>> {
                                     runCatching {
                                         val visualStopTokens = setOf(
@@ -21775,11 +21837,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                         if (imgUrl.isNotBlank() && !chatSession.shownImageUrls.add(imgUrl)) return@async null
                                         if (imgUrl.isBlank() && src.domain.contains("wikipedia.org", ignoreCase = true)) {
                                             val cleanWiki = src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "").trim()
-                                            val wikiWords = cleanWiki.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }
                                             val extraAnswerHint = if (!isNonVisualOrUnverifiedQuery) " ${answer.take(350)}" else ""
-                                            val queryAndTitleTokens = (cleanIntentQuestion + " " + title + extraAnswerHint).lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }.toSet()
-                                            val wikiRelevant = wikiWords.isNotEmpty() && wikiWords.any { it in queryAndTitleTokens } &&
-                                                !Regex("""(?i)\b(disambiguation|list of|people from)\b""").containsMatchIn(src.title + " " + src.snippet)
+                                            val wikiRelevant = FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                                                entityQuery = cleanWiki,
+                                                candidateTitle = src.title,
+                                                candidateDesc = src.snippet.take(260),
+                                                contextHint = visualContextHint,
+                                                contextText = "$cleanIntentQuestion $title$extraAnswerHint"
+                                            ) && !Regex("""(?i)\b(disambiguation|list of|people from)\b""").containsMatchIn(src.title + " " + src.snippet)
                                             if (wikiRelevant) {
                                                 val api = "https://en.wikipedia.org/w/api.php?action=query&titles=${Uri.encode(cleanWiki.replace(' ', '_'))}&prop=pageimages&pilicense=any&pithumbsize=540&format=json"
                                                 val c = (java.net.URL(api).openConnection() as java.net.HttpURLConnection).apply {
@@ -22419,7 +22484,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(aTvBottom)
                 container.addView(blocksBottomContainer)
 
-                fun showCitationPreviewDialog(src: BrowserSearchResult) {
+                fun showCitationPreviewDialog(src: BrowserSearchResult, claimContext: String = "") {
                     val citeDialog = android.app.Dialog(this@MediaHubActivity)
                     citeDialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
                     val card = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
@@ -22525,6 +22590,44 @@ open class MediaHubActivity : AppCompatActivity() {
                             ellipsize = TextUtils.TruncateAt.END
                             setPadding(0, 0, 0, (10 * density).toInt())
                         })
+                    }
+
+                    // Claim-to-source traceability: show the exact sentence that cited this source
+                    val cleanClaimCtx = claimContext
+                        .replace(Regex("""\[\d+]|\u2197"""), "")
+                        .replace(Regex("""\*\*|==|__"""), "")
+                        .replace(Regex("""\s+"""), " ")
+                        .trim()
+                    if (cleanClaimCtx.length >= 12) {
+                        val claimBox = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 11 * density
+                                setColor(Color.parseColor(if (isLight) "#EEF2FF" else "#162038"))
+                            }
+                            setPadding((11 * density).toInt(), (8 * density).toInt(), (11 * density).toInt(), (8 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = (9 * density).toInt() }
+                        }
+                        claimBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = "CLAIM IN ANSWER"
+                            textSize = 9.5f
+                            setTypeface(null, Typeface.BOLD)
+                            letterSpacing = 0.06f
+                            setTextColor(Color.parseColor(if (isLight) "#4F46E5" else "#818CF8"))
+                            setPadding(0, 0, 0, (3 * density).toInt())
+                        })
+                        claimBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = cleanClaimCtx.take(240)
+                            textSize = 12f
+                            setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#DCE4F0"))
+                            setLineSpacing(2.0f * density, 1.15f)
+                            maxLines = 4
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        col.addView(claimBox)
                     }
 
                     // Structured Key Points card (replaces raw snippet dump)
@@ -22725,9 +22828,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                         canvas.restore()
                                     }
                                 }
+                                val claimPos = start.coerceIn(0, ssb.length)
+                                val plainNow = ssb.toString()
+                                val lineStart = plainNow.lastIndexOf('\n', (claimPos - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
+                                val lineEnd = plainNow.indexOf('\n', claimPos).let { if (it < 0) plainNow.length else it }
+                                val rawLineCtx = plainNow.substring(lineStart, lineEnd.coerceAtLeast(lineStart)).trim()
                                 val clickableSpan = object : ClickableSpan() {
                                     override fun onClick(widget: View) {
-                                        showCitationPreviewDialog(citedSource)
+                                        showCitationPreviewDialog(citedSource, rawLineCtx)
                                     }
                                     override fun updateDrawState(ds: TextPaint) {
                                         ds.isUnderlineText = false
@@ -22952,15 +23060,23 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (searchSources.isNotEmpty()) {
                     val distinctDoms = searchSources.map { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.filter { it.isNotBlank() }.distinct().size
                     val hasLiveFactDb = searchSources.any { it.sourceType == "FACT_DB" }
+                    val sourceYears = searchSources.mapNotNull { s ->
+                        Regex("""\b(19\d\d|20[0-2]\d)\b""").find(s.timestamp)?.groupValues?.get(1)?.toIntOrNull()
+                    }.distinct().sorted()
                     val freshestTs = searchSources.map { it.timestamp.trim() }.firstOrNull {
                         it.equals("Today", true) || it.contains("ago", true) || it.contains("just now", true)
                     } ?: searchSources.map { it.timestamp.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
+                    val dateLabel = when {
+                        hasLiveFactDb -> "Live"
+                        sourceYears.size >= 2 -> "${sourceYears.first()}–${sourceYears.last()}"
+                        freshestTs.isNotBlank() -> formatShortSourceDate(freshestTs).ifBlank { freshestTs.take(16) }
+                        else -> ""
+                    }
                     val confSig = FokkAiEngine.lastResponseConfidence
                     val showLowConf = FokkAiHonestyEngine.shouldShowUncertaintyBadge(confSig)
                     val verifyLine = buildString {
                         append(if (distinctDoms == 1) "1 source" else "$distinctDoms sources")
-                        if (hasLiveFactDb) append(" · Live")
-                        else if (freshestTs.isNotBlank()) append(" · $freshestTs")
+                        if (dateLabel.isNotBlank()) append(" · $dateLabel")
                         if (showLowConf) append(" · Verify")
                     }
                     actionRow.addView(TextView(this@MediaHubActivity).apply {
@@ -25572,15 +25688,22 @@ open class MediaHubActivity : AppCompatActivity() {
                         relevantAll
                     }
                 }
-                if (displaySources.isNotEmpty()) {
+                val distinctDisplaySources = displaySources.distinctBy {
+                    FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
+                }
+                val visibleSourceCards = distinctDisplaySources.take(6)
+                sourcesLabel.text = when {
+                    visibleSourceCards.size > 1 -> "Sources · ${visibleSourceCards.size} shown · Swipe →"
+                    visibleSourceCards.size == 1 -> "Source"
+                    else -> "Sources"
+                }
+                if (visibleSourceCards.isNotEmpty()) {
                     sourcesContainer.visibility = View.VISIBLE
                 } else {
                     sourcesContainer.visibility = View.GONE
                 }
 
-                for (s in displaySources.distinctBy {
-                    FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
-                }.take(5)) {
+                for (s in visibleSourceCards) {
                     val pillDomain = s.domain.ifBlank { s.url }.removePrefix("www.")
                     val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
                     val shortDate = formatShortSourceDate(s.timestamp)
@@ -25785,16 +25908,17 @@ open class MediaHubActivity : AppCompatActivity() {
                         banner.visibility = if (startsWithVisualBlock) View.GONE else View.VISIBLE
                     }
                     if (!topMd.isNullOrBlank() && !botMd.isNullOrBlank()) {
-                        renderStructuredAnswerBlocks(blocksTopContainer, topMd, isLight, isFirstSegment = true) { txt ->
+                        val sharedParas = mutableSetOf<String>()
+                        renderStructuredAnswerBlocks(blocksTopContainer, topMd, isLight, isFirstSegment = true, seenParagraphKeys = sharedParas) { txt ->
                             buildInteractiveSpanned(txt, sharedSeen)
                         }
                         blocksTopContainer.visibility = View.VISIBLE
-                        renderStructuredAnswerBlocks(blocksBottomContainer, botMd, isLight, isFirstSegment = false) { txt ->
+                        renderStructuredAnswerBlocks(blocksBottomContainer, botMd, isLight, isFirstSegment = false, seenParagraphKeys = sharedParas) { txt ->
                             buildInteractiveSpanned(txt, sharedSeen)
                         }
                         blocksBottomContainer.visibility = View.VISIBLE
                     } else {
-                        renderStructuredAnswerBlocks(blocksTopContainer, cleanAnswerText, isLight, isFirstSegment = true) { txt ->
+                        renderStructuredAnswerBlocks(blocksTopContainer, cleanAnswerText, isLight, isFirstSegment = true, seenParagraphKeys = mutableSetOf()) { txt ->
                             buildInteractiveSpanned(txt, sharedSeen)
                         }
                         blocksTopContainer.visibility = View.VISIBLE
@@ -29385,6 +29509,7 @@ open class MediaHubActivity : AppCompatActivity() {
         markdown: String,
         isLight: Boolean,
         isFirstSegment: Boolean,
+        seenParagraphKeys: MutableSet<String> = mutableSetOf(),
         renderSpanned: (String) -> CharSequence
     ) {
         target.removeAllViews()
@@ -29605,6 +29730,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     setLineSpacing(2.6f * density, 1.14f)
                 })
                 addToTarget(verdictCard)
+                return
+            }
+
+            val normParaKey = blockText.replace(Regex("""\[\d+]|\*\*|==|__"""), "")
+                .replace(Regex("""\s+"""), " ").trim().lowercase(Locale.ROOT)
+            if (normParaKey.length >= 28 && !seenParagraphKeys.add(normParaKey)) {
                 return
             }
 
@@ -29838,7 +29969,61 @@ open class MediaHubActivity : AppCompatActivity() {
                     idx++
                 }
                 if (rows.isNotEmpty()) {
-                    if (!hasTextSinceLastVisual && headers.size <= 2) {
+                    val allPlainLens = rows.flatMap { r -> headers.indices.map { c -> r.getOrElse(c) { "" }.replace(Regex("""\[[^\]]*]|\*\*|==|__"""), "").trim().length } }
+                    val avgCellLen = if (allPlainLens.isNotEmpty()) allPlainLens.average() else 0.0
+                    val maxCellLen = allPlainLens.maxOrNull() ?: 0
+                    val useStackedMobileCards = headers.size >= 3 && (avgCellLen >= 18.0 || maxCellLen >= 36)
+                    if (useStackedMobileCards) {
+                        // Wide text-heavy comparison tables render as clean stacked mobile cards (zero clipping!)
+                        val stackedWrap = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (6 * density).toInt()
+                                bottomMargin = (14 * density).toInt()
+                            }
+                        }
+                        rows.forEachIndexed { rIdx, rCells ->
+                            val rowCard = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 12 * density
+                                    setColor(if (rIdx % 2 == 0) cardBgCol else tableAltRowCol)
+                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+                                }
+                                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { bottomMargin = (8 * density).toInt() }
+                            }
+                            val cardTitleRaw = rCells.getOrElse(0) { "" }.ifBlank { "—" }
+                            rowCard.addView(makeStyledTv(renderSpanned(cardTitleRaw), 14.2f, isSemiBold = true).apply {
+                                setLineSpacing(2.2f * density, 1.12f)
+                                setPadding(0, 0, 0, (6 * density).toInt())
+                            })
+                            for (cIdx in 1 until headers.size) {
+                                val labelClean = headers[cIdx].replace("**", "").trim()
+                                val valRaw = rCells.getOrElse(cIdx) { "—" }.ifBlank { "—" }
+                                rowCard.addView(TextView(this@MediaHubActivity).apply {
+                                    text = labelClean.uppercase(Locale.ROOT)
+                                    textSize = 9.6f
+                                    typeface = orynTypeface(semibold = true)
+                                    letterSpacing = 0.05f
+                                    setTextColor(mutedCol)
+                                    setPadding(0, (if (cIdx == 1) 2 else 6) * density.toInt(), 0, (1 * density).toInt())
+                                })
+                                rowCard.addView(makeStyledTv(renderSpanned(valRaw), 13.4f).apply {
+                                    setLineSpacing(2.2f * density, 1.12f)
+                                })
+                            }
+                            stackedWrap.addView(rowCard)
+                        }
+                        addToTarget(stackedWrap)
+                        hasTextSinceLastVisual = false
+                    } else if (!hasTextSinceLastVisual && headers.size <= 2) {
                         // Guard against back-to-back Quote/Callout -> Table: render cleanly as scannable key-value text rows
                         rows.forEach { rCells ->
                             val c0 = rCells.getOrElse(0) { "" }.replace("**", "").trim()
@@ -30011,7 +30196,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         val hScroll = HorizontalScrollView(this@MediaHubActivity).apply {
                             isFillViewport = true
-                            isHorizontalScrollBarEnabled = false
+                            isHorizontalScrollBarEnabled = headers.size >= 3
                             overScrollMode = View.OVER_SCROLL_NEVER
                             isNestedScrollingEnabled = true
                             var dragStartX = 0f
@@ -30038,6 +30223,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         hScroll.addView(tbl)
                         tableHolder.addView(hScroll)
+                        if (headers.size >= 3) {
+                            tableHolder.addView(TextView(this@MediaHubActivity).apply {
+                                text = "Swipe table →"
+                                textSize = 10.2f
+                                typeface = orynTypeface(medium = true)
+                                setTextColor(mutedCol)
+                                setPadding(2, (5 * density).toInt(), 0, 0)
+                            })
+                        }
                         addToTarget(tableHolder)
                         hasTextSinceLastVisual = false
                     }
@@ -30056,6 +30250,31 @@ open class MediaHubActivity : AppCompatActivity() {
                 val rawHead = (if (trimmed.startsWith("#")) headingMatch.groupValues[2] else headingMatch.groupValues[1])
                     .replace(Regex("""\*\*"""), "")
                     .trim()
+                // Never render empty headings (e.g. missing Chorus/Bridge or any section with no content below it)
+                var lookIdx = idx + 1
+                var hasBodyUnderHeading = false
+                while (lookIdx < lines.size) {
+                    val peek = lines[lookIdx].trim()
+                    if (peek.isEmpty() || Regex("""^-{3,}\s*$""").matches(peek) || (Regex("""^[|\s]+$""").matches(peek) && peek.contains("|"))) {
+                        lookIdx++
+                        continue
+                    }
+                    val nextHead = Regex("""^(#{1,6})\s+(.+)$""").find(peek)
+                        ?: Regex("""^\*\*([^*\n]{2,72})\*\*$""").find(peek)
+                    if (nextHead != null) {
+                        val nextLvl = if (peek.startsWith("#")) nextHead.groupValues[1].length else 3
+                        if (nextLvl <= level) {
+                            hasBodyUnderHeading = false
+                            break
+                        }
+                    }
+                    hasBodyUnderHeading = true
+                    break
+                }
+                if (!hasBodyUnderHeading) {
+                    idx++
+                    continue
+                }
                 val rawHeadLow = rawHead.lowercase(Locale.ROOT)
                 pendingSpecialSection = when {
                     Regex("""^(?:editor'?s?\s+picks|top\s+picks|key\s+entries|featured(?:\s+picks)?|ranked\s+picks|highlights|rankings?|the\s+ranking|final\s+ranking|leaderboard|top\s+\d+|standouts|our\s+picks|recommended\s+picks?)$""").containsMatchIn(rawHeadLow) -> "RANKED_CARDS"
@@ -32393,30 +32612,32 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private var incognitoBlurOverlay: View? = null
 
+    private fun syncWindowPrivacyFlag() {
+        val isPrivateNow = activeTab?.isPrivate == true || showingPrivateTabs || isIsolatedPrivateProfile
+        if (isPrivateNow) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { setRecentsScreenshotEnabled(false) }
+            }
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { setRecentsScreenshotEnabled(true) }
+            }
+        }
+    }
+
     private fun ensureIncognitoBlurOverlay(): View? {
-        incognitoBlurOverlay?.let { return it }
+        val isLightNow = isAppInLightMode()
+        incognitoBlurOverlay?.let { existing ->
+            existing.setBackgroundColor(Color.parseColor(if (isLightNow) "#F1F5F9" else "#090D14"))
+            return existing
+        }
         val decor = window.decorView as? android.widget.FrameLayout ?: return null
-        val isApi31Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        // Pure frosted-glass blur overlay: zero logos, zero ghost icons, zero text.
-        // High frost opacity guarantees private content stays unreadable even if an OEM
-        // Recents snapshot fires before RenderEffect finishes compositing its frame.
+        // Solid clean privacy shield matching theme (zero logos, zero icons, zero text).
+        // Paired with FLAG_SECURE + setRecentsScreenshotEnabled(false) for OS-guaranteed Recents hiding.
         val overlay = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                if (isApi31Plus) {
-                    intArrayOf(
-                        Color.parseColor("#D10E131F"),
-                        Color.parseColor("#C41B2436"),
-                        Color.parseColor("#DB090D15")
-                    )
-                } else {
-                    intArrayOf(
-                        Color.parseColor("#F50D111A"),
-                        Color.parseColor("#FA141A28"),
-                        Color.parseColor("#F7090D14")
-                    )
-                }
-            )
+            setBackgroundColor(Color.parseColor(if (isLightNow) "#F1F5F9" else "#090D14"))
             layoutParams = android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -32434,15 +32655,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val isPrivateNow = activeTab?.isPrivate == true || showingPrivateTabs || isIsolatedPrivateProfile
         if (!isPrivateNow) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                binding.root.setRenderEffect(
-                    android.graphics.RenderEffect.createBlurEffect(
-                        80f, 80f, android.graphics.Shader.TileMode.CLAMP
-                    )
-                )
-            }
-        }
+        syncWindowPrivacyFlag()
         val overlay = ensureIncognitoBlurOverlay() ?: return
         overlay.visibility = View.VISIBLE
         overlay.bringToFront()
@@ -32455,6 +32668,7 @@ open class MediaHubActivity : AppCompatActivity() {
             runCatching { binding.root.setRenderEffect(null) }
         }
         incognitoBlurOverlay?.visibility = View.GONE
+        syncWindowPrivacyFlag()
     }
 
     override fun onResume() {

@@ -1,0 +1,24 @@
+{
+  "name": "ondwave — Private Android Browser",
+  "short_name": "ondwave",
+  "description": "Fast, private Android browser with AdShield, Smart-Cloak, ondwave Veil, Oryn AI, ondwave Epoch, and ondwave Halo. Zero ads. Zero telemetry.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0B0E14",
+  "theme_color": "#0B0E14",
+  "icons": [
+    {
+      "src": "assets/ondwave_orb_dark.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "assets/ondwave_orb_light.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

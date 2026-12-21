@@ -406,7 +406,7 @@
                     if (!t || !t.tagName || t === document.body || t === document.documentElement) return;
                     const tag = t.tagName.toLowerCase();
                     if (tag === 'video' || tag === 'audio' || tag === 'input' || tag === 'textarea' || tag === 'button' || tag === 'select' || tag === 'label') return;
-                    if (t.closest && t.closest('form, [role="dialog"], [role="menu"], nav, header, footer')) return;
+                    if (t.closest && t.closest('form, [role="dialog"], [role="menu"], [role="button"], nav, header, footer, [class*="player" i], [id*="player" i], [class*="video" i], [id*="video" i]')) return;
                     const cs = getComputedStyle(t);
                     const z = parseInt(cs.zIndex, 10) || 0;
                     if ((cs.position === 'fixed' || cs.position === 'absolute') && z >= 50) {
@@ -1204,21 +1204,36 @@
             return;
         }
 
-        // Immediate smooth recovery (0ms) + gentle retry at 140ms only if no external app took audio focus.
-        setTimeout(function() {
-            if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended) return;
+        const inBgGraceWindow = (Date.now() - (window.__fokk_bg_started_at || 0)) < 2500;
+        const isOtherAudioNow = function() {
             try {
-                if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function' && window.FokkMediaBridge.isExternalAudioPlaying()) return;
-            } catch (e) {}
-            fokkTryResumeMediaEl(media);
-        }, 0);
-        setTimeout(function() {
-            if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended) return;
+                return !!(window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function' && window.FokkMediaBridge.isExternalAudioPlaying());
+            } catch (e) { return false; }
+        };
+        if (isOtherAudioNow()) {
+            window.__fokk_paused_by_focus = true;
+            media._fokkFocusPaused = true;
             try {
-                if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function' && window.FokkMediaBridge.isExternalAudioPlaying()) return;
+                if (window.FokkMediaBridge && typeof window.FokkMediaBridge.notifyFocusLossPaused === 'function') {
+                    window.FokkMediaBridge.notifyFocusLossPaused();
+                }
             } catch (e) {}
-            if (media.paused) fokkTryResumeMediaEl(media);
-        }, 140);
+            return;
+        }
+        // Immediate smooth recovery (0ms) + gentle retry at 140ms only during the Home/app-switch grace window
+        // and only if no external app took audio focus.
+        if (inBgGraceWindow) {
+            setTimeout(function() {
+                if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended) return;
+                if (isOtherAudioNow()) return;
+                fokkTryResumeMediaEl(media);
+            }, 0);
+            setTimeout(function() {
+                if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended) return;
+                if (isOtherAudioNow()) return;
+                if (media.paused) fokkTryResumeMediaEl(media);
+            }, 140);
+        }
 
         // Wait 800ms (past Chromium AudioTrack drain) before attributing a sustained pause to an external app.
         if (!media._fokkExternalAudioTimer) {
@@ -1317,10 +1332,25 @@
             }
             hasLiveMedia = true;
             if (media.paused && !media._fokkFocusPaused) {
+                const inGrace = (Date.now() - (window.__fokk_bg_started_at || 0)) < 2500;
+                let otherAudio = false;
                 try {
-                    const p = media.play();
-                    if (p && typeof p.catch === 'function') p.catch(function() {});
+                    otherAudio = !!(window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function' && window.FokkMediaBridge.isExternalAudioPlaying());
                 } catch (e) {}
+                if (otherAudio) {
+                    window.__fokk_paused_by_focus = true;
+                    media._fokkFocusPaused = true;
+                    try {
+                        if (window.FokkMediaBridge && typeof window.FokkMediaBridge.notifyFocusLossPaused === 'function') {
+                            window.FokkMediaBridge.notifyFocusLossPaused();
+                        }
+                    } catch (e) {}
+                } else if (inGrace) {
+                    try {
+                        const p = media.play();
+                        if (p && typeof p.catch === 'function') p.catch(function() {});
+                    } catch (e) {}
+                }
             }
         });
         if (!hasLiveMedia) {
@@ -3064,18 +3094,18 @@
                     scrubYouTubeSponsored();
                 } else if (host.includes('instagram.com')) {
                     scrubInstagramAds();
-                } else {
+                } else if (!host.includes('google.') && !host.includes('bing.com')) {
+                    // Run each cosmetic pass once (no duplicate scans) and avoid layout thrash during active video playback.
+                    const hasPlayingVideo = Array.from(document.querySelectorAll('video')).some(function(v) { return !v.paused && !v.ended; });
                     scrubNewsAds();
                     scrubAppPromos();
                     scrubCookieBanners();
-                    scrubAdultAndStreamingAds();
-                    defuseClickjackingOverlays();
-                    defuseAntiAdblockModals();
-                    defuseDeceptiveButtons();
-                    unlockPageScrolling();
+                    if (!hasPlayingVideo) {
+                        scrubAdultAndStreamingAds();
+                    }
                 }
                 document.querySelectorAll('video, audio').forEach(hookMediaPlayback);
-            }, 750);
+            }, 1500);
         });
         observer.observe(document.documentElement, {
             childList: true,
@@ -3088,8 +3118,8 @@
             let cmpPollCount = 0;
             const cmpPollTimer = setInterval(function() {
                 unlockPageScrolling();
-                if (++cmpPollCount > 16) clearInterval(cmpPollTimer);
-            }, 500);
+                if (++cmpPollCount > 6) clearInterval(cmpPollTimer);
+            }, 1000);
         }
     } catch (e) {}
 
@@ -3234,6 +3264,18 @@
                     var html = document.documentElement;
                     var body = document.body;
                     if (!html || !body) return;
+
+                    // Instagram mobile already sizes cleanly inside the WebView bounds above the browser pill;
+                    // applying --fokk-safe-bottom / locked-viewport padding double-lifts its bottom bar leaving a white gap.
+                    if (window.location.hostname.includes('instagram.com')) {
+                        html.classList.remove('fokk-needs-nav-clear');
+                        html.classList.remove('fokk-locked-viewport-shell');
+                        document.querySelectorAll('[data-fokk-nav-clear="1"], [data-fokk-lifted="1"]').forEach(function(el) {
+                            el.removeAttribute('data-fokk-nav-clear');
+                            el.removeAttribute('data-fokk-lifted');
+                        });
+                        return;
+                    }
 
                     var safeBottomPx = readSafeBottomPx();
                     var envBottomPx = probeEnvSafeBottom();

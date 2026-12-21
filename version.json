@@ -1,6 +1,6 @@
 {
-    "changelog": "- ondwave Halo stronger beat reaction: the glow now punches clearly on every beat and hit. Microphone beats flash on each hit as soon as sound is heard, without waiting for the tempo estimate. The beat punch now works on all presets, not only Music Pulse and Cinema Sync. Auto-comfort dim and the battery limits stay the same.",
-    "versionCode": 352,
-    "versionName": "3.2.25",
-    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.25/app-direct-release.apk"
+    "changelog": "- Full-screen edge-to-edge ondwave Epoch (no top gap on Monitors, Snapshots, Pulse), Geist Sans Snapshot reader, and modern color-coded Revision Diff & Monitor Timeline sheets.\n- History polish: real website favicons on web history rows, clean text-first AI chat history rows (removed left AI icon), and smoother capped rendering.\n- Oryn AI upgrades: two-dot action tray (Sources, Time, Compare Tabs, Track) with TL;DR/Deeper, open editorial comparisons, runtime/rating/stream-chip accuracy fixes, universal stem-based visual homonym guard, sleek Add Context sheet, credit-role & same-title accuracy rules, and silent free tier routed efficiently through Cloudflare AI relay.\n- Browser & media smoothness: YouTube Shorts comment-scroll isolation and stuck-2x fix, seamless background audio with smart external-app yield/resume, Instagram Reels bottom bar alignment fix, webpage IME fix (Google Ask anything), adult popunder/overlay protection, and faster private-tab loading.",
+    "versionCode": 353,
+    "versionName": "3.2.26",
+    "downloadUrl": "https://github.com/fokk-labs/fokknox/releases/download/v3.2.26/app-direct-release.apk"
 }

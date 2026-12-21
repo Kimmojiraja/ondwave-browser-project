@@ -2333,16 +2333,11 @@
             if (document.getElementById('fokk-ig-reels-style')) return;
             var st = document.createElement('style');
             st.id = 'fokk-ig-reels-style';
+            // Only hide the single marked bottom tab bar (never broad `nav` which breaks headers/overlays)
+            // and collapse its layout space cleanly so no blank white band appears behind the reel.
             st.textContent = [
-                'html.fokk-ig-reels-immersive nav,',
                 'html.fokk-ig-reels-immersive [data-fokk-ig-bottom-bar="1"] {',
-                '  opacity: 0 !important;',
-                '  pointer-events: none !important;',
-                '  transform: translateY(100%) !important;',
-                '  transition: transform 0.2s ease, opacity 0.2s ease !important;',
-                '}',
-                '[data-fokk-ig-bottom-bar="1"] {',
-                '  transition: transform 0.2s ease, opacity 0.2s ease;',
+                '  display: none !important;',
                 '}'
             ].join('\n');
             (document.head || document.documentElement).appendChild(st);
@@ -2350,16 +2345,17 @@
 
         function markIgBottomNavBar() {
             try {
-                var navLinks = document.querySelectorAll('a[href="/"], a[href="/explore/"], a[href="/reels/"]');
+                var navLinks = document.querySelectorAll('a[href="/"], a[href="/explore/"], a[href="/reels/"], a[href="/direct/inbox/"]');
                 navLinks.forEach(function(a) {
                     var node = a.parentElement;
                     for (var depth = 0; node && depth < 6; depth++) {
                         var cs = window.getComputedStyle(node);
                         var rect = node.getBoundingClientRect();
                         if ((cs.position === 'fixed' || cs.position === 'sticky') &&
-                            rect.height >= 40 && rect.height <= 96 &&
+                            rect.height >= 40 && rect.height <= 88 &&
                             rect.bottom >= window.innerHeight - 24 &&
-                            rect.width >= window.innerWidth * 0.65) {
+                            rect.width >= window.innerWidth * 0.7 &&
+                            node.querySelectorAll('a, button').length >= 3) {
                             node.setAttribute('data-fokk-ig-bottom-bar', '1');
                             return;
                         }
@@ -2369,14 +2365,37 @@
             } catch (e) {}
         }
 
+        function settleIgReelsSnap() {
+            try {
+                if (!isIgReelsPath()) return;
+                var h = window.innerHeight;
+                if (h < 300) return;
+                var scrollers = document.querySelectorAll('main, section, div[role="main"], div');
+                for (var i = 0; i < scrollers.length && i < 120; i++) {
+                    var el = scrollers[i];
+                    var cs = window.getComputedStyle(el);
+                    if ((cs.overflowY === 'scroll' || cs.overflowY === 'auto') && el.scrollHeight > h * 1.4 && el.clientHeight >= h * 0.7) {
+                        var rem = el.scrollTop % el.clientHeight;
+                        if (rem > 12 && rem < el.clientHeight - 12) {
+                            var target = Math.round(el.scrollTop / el.clientHeight) * el.clientHeight;
+                            el.scrollTo({ top: target, behavior: 'auto' });
+                        }
+                        break;
+                    }
+                }
+            } catch (e) {}
+        }
+
         window.__fokkSetIgReelsImmersive = function(showChrome) {
             try {
                 ensureIgReelsStyle();
                 markIgBottomNavBar();
                 if (!showChrome && isIgReelsPath()) {
                     document.documentElement.classList.add('fokk-ig-reels-immersive');
+                    setTimeout(settleIgReelsSnap, 220);
                 } else {
                     document.documentElement.classList.remove('fokk-ig-reels-immersive');
+                    setTimeout(settleIgReelsSnap, 220);
                 }
             } catch (e) {}
         };

@@ -9531,8 +9531,28 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun injectContrastGuardScript(webView: WebView?) {
         if (webView == null) return
         if (isBenchmarkUrl(webView.url)) return
+        // Only run the white-on-white light-mode text rescue when the browser is in LIGHT mode!
+        // Running it in dark mode falsely assumes transparent containers are white and paints
+        // readable white text black (#111827) on Google Search, BBC, and other dark-rendered sites.
+        if (!isAppInLightMode()) {
+            webView.evaluateJavascript(
+                """(function(){
+                    try {
+                        window.__fokkContrastGuardDisabledForDark = true;
+                        var fixed = document.querySelectorAll('[data-fokk-cg="1"]');
+                        for (var i = 0; i < fixed.length; i++) {
+                            fixed[i].style.removeProperty('color');
+                            delete fixed[i].dataset.fokkCg;
+                        }
+                    } catch (_) {}
+                })();""".trimIndent(),
+                null
+            )
+            return
+        }
         val js = """
             (function() {
+                window.__fokkContrastGuardDisabledForDark = false;
                 if (window.__fokkContrastGuardInstalled) {
                     if (typeof window.__fokkRunContrastGuard === 'function') window.__fokkRunContrastGuard();
                     return;
@@ -9552,14 +9572,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     var cur = el;
                     while (cur && cur.nodeType === 1) {
                         var cs = getComputedStyle(cur);
-                        if (cs.backgroundImage && cs.backgroundImage !== 'none' && cs.backgroundImage.indexOf('url(') !== -1) {
+                        if (cs.backgroundImage && cs.backgroundImage !== 'none' && (cs.backgroundImage.indexOf('url(') !== -1 || cs.backgroundImage.indexOf('gradient(') !== -1)) {
                             return null; // over a real image/gradient, skip
                         }
                         var bg = parseRgb(cs.backgroundColor);
                         if (bg && bg.a > 0.25) return bg;
                         cur = cur.parentElement;
                     }
-                    return { r: 255, g: 255, b: 255, a: 1 };
+                    // Never blindly assume white when no opaque ancestor background is found
+                    return null;
                 }
                 function isOverlayOnMedia(el) {
                     var cur = el;
@@ -9574,6 +9595,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     return false;
                 }
                 function checkElement(el) {
+                    if (window.__fokkContrastGuardDisabledForDark || document.getElementById('__fokk_amoled')) return;
                     if (!el || el.nodeType !== 1 || (el.dataset && el.dataset.fokkCg)) return;
                     var hasDirectText = false;
                     for (var j = 0; j < el.childNodes.length; j++) {
@@ -9596,6 +9618,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 var selector = 'a, h1, h2, h3, h4, h5, h6, p, span, div, li, strong, b, button';
                 function runGuard(roots) {
                     try {
+                        if (window.__fokkContrastGuardDisabledForDark || document.getElementById('__fokk_amoled')) return;
                         var nodes;
                         if (roots && roots.length) {
                             var collected = [];
@@ -9737,6 +9760,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (a < 0.15) return null;
                     return (0.2126 * parseInt(m[1], 10) + 0.7152 * parseInt(m[2], 10) + 0.0722 * parseInt(m[3], 10)) / 255;
                 }
+                // Clear any stale white-on-white contrast-guard overrides before applying dark mode
+                try {
+                    window.__fokkContrastGuardDisabledForDark = true;
+                    var oldCg = document.querySelectorAll('[data-fokk-cg="1"]');
+                    for (var cgI = 0; cgI < oldCg.length; cgI++) {
+                        oldCg[cgI].style.removeProperty('color');
+                        delete oldCg[cgI].dataset.fokkCg;
+                    }
+                } catch(_) {}
                 // CRITICAL: Remove our own prepaint dark style and any prior dark sheet BEFORE measuring
                 // the page's true native background! Otherwise #__fokk_prepaint_dark poisons rootStyle
                 // (lum < 0.30), causing light news sites (BBC, Guardian, NDTV, etc.) to be falsely skipped
@@ -9884,6 +9916,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         [role="button"] svg path[stroke="#000" i], [role="button"] svg path[stroke="#000000" i], [role="button"] svg path[stroke="#141414" i], [role="button"] svg path[stroke="black" i] {
                             stroke: #e4e7eb !important;
                         }
+                        /* Keep labels/sitelinks inside search cards and dark panels readable */
+                        [role="button"], button, a div, a span {
+                            border-color: rgba(255, 255, 255, 0.14);
+                        }
                         /* Clean borderless icon/toolbar buttons — no heavy glass squares */
                         button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"] {
                             background-color: transparent !important;
@@ -9917,13 +9953,40 @@ open class MediaHubActivity : AppCompatActivity() {
                     `;
                     (document.head || document.documentElement).appendChild(s);
                 }
-                if (typeof window.__fokkRunContrastGuard === 'function') {
-                    window.__fokkRunContrastGuard();
-                    setTimeout(window.__fokkRunContrastGuard, 600);
+                // Neutralize bright white linear-gradient fade masks (e.g. Google "Show more" & search input edge fade)
+                function stripBrightGradientMasks() {
+                    try {
+                        var els = document.querySelectorAll('div, span, button, a');
+                        var limit = Math.min(els.length, 900);
+                        for (var gi = 0; gi < limit; gi++) {
+                            var node = els[gi];
+                            if (node.dataset && node.dataset.fokkGradFixed) continue;
+                            var cs = window.getComputedStyle(node);
+                            var bgImg = cs.backgroundImage;
+                            if (!bgImg || bgImg === 'none' || bgImg.indexOf('gradient(') === -1) continue;
+                            if (/rgba?\(\s*2[45]\d\s*,\s*2[45]\d\s*,\s*2[45]\d|#fff|#fef|#f8f|#f1f|white/i.test(bgImg)) {
+                                node.style.setProperty('background-image', 'none', 'important');
+                                node.style.setProperty('background-color', 'transparent', 'important');
+                                if (node.dataset) node.dataset.fokkGradFixed = '1';
+                            }
+                        }
+                    } catch(_) {}
                 }
+                stripBrightGradientMasks();
+                setTimeout(stripBrightGradientMasks, 550);
+                setTimeout(stripBrightGradientMasks, 1400);
             })();""".trimIndent()
         } else {
             """javascript:(function(){
+                try {
+                    window.__fokkContrastGuardDisabledForDark = false;
+                    var gf = document.querySelectorAll('[data-fokk-grad-fixed="1"]');
+                    for (var gfi = 0; gfi < gf.length; gfi++) {
+                        gf[gfi].style.removeProperty('background-image');
+                        gf[gfi].style.removeProperty('background-color');
+                        delete gf[gfi].dataset.fokkGradFixed;
+                    }
+                } catch(_) {}
                 let pp = document.getElementById('__fokk_prepaint_dark');
                 if (pp) pp.remove();
                 let d = document.getElementById('__fokk_amoled');

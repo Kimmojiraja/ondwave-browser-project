@@ -1104,5 +1104,32 @@ class FokkAiQualityTest {
                 contextText = "Closest planet orbiting the Sun solar system astronomy"
             )
         )
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Euler",
+                candidateTitle = "Euler",
+                candidateDesc = "Swiss mathematician and physicist",
+                contextHint = "",
+                contextText = "History of classical physics and mechanics"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Curie",
+                candidateTitle = "Curie",
+                candidateDesc = "Polish-French physicist and chemist",
+                contextHint = "",
+                contextText = "Nobel Prize in physics overview"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Lead",
+                candidateTitle = "Lead",
+                candidateDesc = "Chemical element with symbol Pb",
+                contextHint = "",
+                contextText = "Leading performer in a stage drama"
+            )
+        )
     }
 }

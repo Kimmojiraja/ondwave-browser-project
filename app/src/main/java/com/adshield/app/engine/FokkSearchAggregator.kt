@@ -3932,29 +3932,55 @@ object FokkSearchAggregator {
         // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Conditional win" -> logic sentence)
         val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel") ||
             Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|cricket)\b""").containsMatchIn(contextLow)
-        if (queryIsMediaOrSports && Regex("""\b(?:microsoft software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|unit of|legal term|village in|municipality in)\b""").containsMatchIn(descLow)) {
+        if (queryIsMediaOrSports && Regex("""\b(?:software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|unit of|legal term|village in|municipality in)\b""").containsMatchIn(descLow)) {
             return false
         }
         // Universal homonym guard: for ANY single-word entity query, require its encyclopedia
-        // description or title disambiguator to share at least one meaningful topic/domain word
+        // description or title disambiguator to share at least one meaningful topic/domain stem
         // with the surrounding context (blocks unrelated homonyms across every domain without
-        // hardcoded entity lists, while preserving valid category matches like "TV series").
+        // hardcoded entity lists, while matching word forms like "orbit"/"orbiting" or "TV"/"television").
         if (entityTokens.size == 1 && contextText.isNotBlank() && descLow.isNotBlank()) {
             val parenLow = Regex("""\(([^)]+)\)\s*$""").find(candidateTitle)?.groupValues?.get(1).orEmpty().lowercase(Locale.ROOT)
             val topicNoise = setOf("the", "and", "for", "with", "from", "official", "part", "chapter", "video", "audio")
+            fun normalizeTopicStem(raw: String): String {
+                val t = when (raw) {
+                    "tv", "television", "telecast" -> return "television"
+                    "movie", "movies", "film", "films" -> return "film"
+                    "show", "shows", "series" -> return "series"
+                    "book", "books", "novel", "novels" -> return "novel"
+                    "track", "tracks", "single", "singles", "song", "songs" -> return "song"
+                    else -> raw
+                }
+                var s = when {
+                    t.length >= 9 && (t.endsWith("ation") || t.endsWith("ition")) -> t.dropLast(5)
+                    t.length >= 8 && t.endsWith("ologist") -> t.dropLast(3)
+                    t.length >= 7 && t.endsWith("ology") -> t.dropLast(1)
+                    t.length >= 7 && t.endsWith("ists") -> t.dropLast(4)
+                    t.length >= 7 && t.endsWith("ist") -> t.dropLast(3)
+                    t.length >= 6 && t.endsWith("ies") -> t.dropLast(3) + "y"
+                    t.length >= 7 && t.endsWith("ing") -> t.dropLast(3)
+                    t.length >= 7 && (t.endsWith("ers") || t.endsWith("ors")) -> t.dropLast(3)
+                    t.length >= 7 && (t.endsWith("er") || t.endsWith("or")) -> t.dropLast(2)
+                    t.length >= 6 && t.endsWith("ed") -> t.dropLast(2)
+                    t.length >= 6 && Regex("""(?:ches|shes|sses|xes|zes)$""").containsMatchIn(t) -> t.dropLast(2)
+                    t.length >= 5 && t.endsWith("s") && !t.endsWith("ss") && !t.endsWith("us") && !t.endsWith("is") -> t.dropLast(1)
+                    else -> t
+                }
+                if (s.length >= 6 && s.endsWith("e")) {
+                    s = s.dropLast(1)
+                } else if (s.length >= 7 && s.endsWith("y") && !s.endsWith("ey") && !s.endsWith("ay") && !s.endsWith("oy")) {
+                    s = s.dropLast(1)
+                }
+                return s
+            }
+            val entityStem = normalizeTopicStem(entityTokens[0])
             fun extractTopicTokens(text: String): Set<String> = text.lowercase(Locale.ROOT)
                 .split(Regex("""[^a-z0-9]+"""))
-                .mapNotNull { tok ->
-                    when (tok) {
-                        "tv", "television", "telecast" -> "television"
-                        "movie", "movies", "film", "films" -> "film"
-                        "show", "shows", "series" -> "series"
-                        "book", "books", "novel", "novels" -> "novel"
-                        "track", "tracks", "single", "singles", "song", "songs" -> "song"
-                        else -> tok.takeIf { it.length >= 4 && !isFunctionalStopWord(it) && !topicNoise.contains(it) }
-                    }
+                .filter { tok ->
+                    tok == "tv" || (tok.length >= 4 && !isFunctionalStopWord(tok) && !topicNoise.contains(tok))
                 }
-                .filter { it != entityTokens[0] }
+                .map { normalizeTopicStem(it) }
+                .filter { it.isNotBlank() && it != entityStem }
                 .toSet()
             val descToks = extractTopicTokens("$descLow $parenLow")
             val topicCtxToks = extractTopicTokens("$contextText $contextHint")

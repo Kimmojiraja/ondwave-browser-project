@@ -20966,7 +20966,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     val quickVisuals = FokkSearchAggregator.fetchVisualEvidence(
                         entities = topEntitiesFromJs,
                         fallbackTitle = title,
-                        max = 4
+                        max = 4,
+                        contextText = "$title ${currentExecutiveSummary.ifBlank { lastAiPageContext }.take(420)}"
                     )
                     withContext(Dispatchers.Main) {
                         if (sheetDialog.isShowing && quickVisuals.isNotEmpty() && sheetBinding.layoutAuditVisualList.childCount == 0) {
@@ -25154,7 +25155,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     descLow.contains("soundtrack") || descLow.contains("music album") ||
                                                                     descLow.contains("video game") || descLow.contains("epic poem") ||
                                                                     descLow.contains("ancient greek") || descLow.contains("poem attributed") ||
-                                                                    descLow.contains("microsoft software") || descLow.contains("software company") ||
+                                                                    descLow.contains("software product") || descLow.contains("software suite") || descLow.contains("software company") ||
                                                                     descLow.contains("sentences of the form") || descLow.contains("propositional") ||
                                                                     descLow.contains("theorem") || descLow.contains("grammatical")
                                                                 )
@@ -28413,7 +28414,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             val visuals = FokkSearchAggregator.fetchVisualEvidence(
                                 entities = visualEntitiesQuery,
                                 fallbackTitle = title,
-                                max = 5
+                                max = 5,
+                                contextText = "$title ${currentExecutiveSummary.take(400)} ${sources.take(3).joinToString(" ") { "${it.title} ${it.snippet.take(120)}" }}"
                             )
                             withContext(Dispatchers.Main) {
                                 if (sheetDialog.isShowing && visuals.isNotEmpty()) {

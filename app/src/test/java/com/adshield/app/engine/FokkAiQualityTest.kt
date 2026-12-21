@@ -152,7 +152,7 @@ class FokkAiQualityTest {
         val vsBp = FokkAiEngine.buildQueryFormatBlueprint("iPhone 16 vs Galaxy S25 review")
         assertTrue(songBp.contains("Thematic & Credits Breakdown"))
         assertTrue(sportsBp.contains("Records & Tactical Breakdown"))
-        assertTrue(vsBp.contains("Decision & Verdict"))
+        assertTrue(vsBp.contains("Structured Comparison"))
     }
 
     @Test

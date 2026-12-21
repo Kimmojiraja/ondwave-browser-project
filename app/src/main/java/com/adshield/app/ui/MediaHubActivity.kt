@@ -2639,7 +2639,6 @@ open class MediaHubActivity : AppCompatActivity() {
         val currentActiveWv = activeWebView
         tabs.forEach { tab ->
             val tabLight = isLight
-            val tabDark = !tabLight
             val tabTheme = if (tab.isPrivate) "default" else savedTheme
             val tabData = if (tab.isPrivate) "" else customData
             val safeTabTheme = org.json.JSONObject.quote(tabTheme)

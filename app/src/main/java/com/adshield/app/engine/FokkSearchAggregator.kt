@@ -3935,15 +3935,29 @@ object FokkSearchAggregator {
         if (queryIsMediaOrSports && Regex("""\b(?:microsoft software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|unit of|legal term|village in|municipality in)\b""").containsMatchIn(descLow)) {
             return false
         }
-        // Universal homonym guard: for ANY single-word entity query, require its encyclopedia description
-        // to share at least one meaningful topic word with the surrounding context (blocks unrelated homonyms
-        // across every domain without hardcoded word lists).
+        // Universal homonym guard: for ANY single-word entity query, require its encyclopedia
+        // description or title disambiguator to share at least one meaningful topic/domain word
+        // with the surrounding context (blocks unrelated homonyms across every domain without
+        // hardcoded entity lists, while preserving valid category matches like "TV series").
         if (entityTokens.size == 1 && contextText.isNotBlank() && descLow.isNotBlank()) {
-            val descToks = descLow.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 && !isFunctionalStopWord(it) && !genericSkip.contains(it) }.toSet()
-            val topicCtxToks = "$contextText $contextHint".lowercase(Locale.ROOT)
+            val parenLow = Regex("""\(([^)]+)\)\s*$""").find(candidateTitle)?.groupValues?.get(1).orEmpty().lowercase(Locale.ROOT)
+            val topicNoise = setOf("the", "and", "for", "with", "from", "official", "part", "chapter", "video", "audio")
+            fun extractTopicTokens(text: String): Set<String> = text.lowercase(Locale.ROOT)
                 .split(Regex("""[^a-z0-9]+"""))
-                .filter { it.length >= 4 && !isFunctionalStopWord(it) && !genericSkip.contains(it) && it != entityTokens[0] }
+                .mapNotNull { tok ->
+                    when (tok) {
+                        "tv", "television", "telecast" -> "television"
+                        "movie", "movies", "film", "films" -> "film"
+                        "show", "shows", "series" -> "series"
+                        "book", "books", "novel", "novels" -> "novel"
+                        "track", "tracks", "single", "singles", "song", "songs" -> "song"
+                        else -> tok.takeIf { it.length >= 4 && !isFunctionalStopWord(it) && !topicNoise.contains(it) }
+                    }
+                }
+                .filter { it != entityTokens[0] }
                 .toSet()
+            val descToks = extractTopicTokens("$descLow $parenLow")
+            val topicCtxToks = extractTopicTokens("$contextText $contextHint")
             if (topicCtxToks.isNotEmpty() && descToks.intersect(topicCtxToks).isEmpty()) {
                 return false
             }

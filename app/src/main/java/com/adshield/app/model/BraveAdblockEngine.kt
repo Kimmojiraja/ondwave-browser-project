@@ -11,9 +11,9 @@ import org.mlm.adblock.RequestTypeMapper
 import java.io.BufferedReader
 import java.io.File
 import java.io.InputStreamReader
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * High-performance Content Blocking Engine powered by Brave's native `adblock-rust`.
@@ -23,14 +23,21 @@ import java.util.concurrent.TimeUnit
  * - uBlock Origin & EasyList ABP rule compatibility ($third-party, $redirect, $removeparam)
  * - Automatic scriptlet injection (+js) and cosmetic CSS element hiding per page
  * - Cold-start binary serialization caching (<20ms startup)
+ * - Hot reload from auto-updated filter lists (FilterListUpdater) without restarting the app
  * - Safe fallback to legacy domain blocklist if native libraries cannot be loaded
  */
 class BraveAdblockEngine(private val context: Context) {
 
+    private val engineLock = Any()
+    @Volatile
     private var engine: AdblockEngine? = null
     private val isReady = AtomicBoolean(false)
     private val isFailed = AtomicBoolean(false)
     private val initializationComplete = CountDownLatch(1)
+
+    @Volatile
+    var ruleCount: Int = 0
+        private set
 
     fun initialize() {
         if (isReady.get() || isFailed.get()) return
@@ -40,109 +47,10 @@ class BraveAdblockEngine(private val context: Context) {
 
             try {
                 val startTime = System.currentTimeMillis()
-                val instance = AdblockEngine.create()
-
-                // Clean up legacy cache if present
-                val oldCacheFile1 = File(context.cacheDir, "adblock_rust_v1.bin")
-                if (oldCacheFile1.exists()) oldCacheFile1.delete()
-                val oldCacheFile2 = File(context.cacheDir, "adblock_rust_v2_easylist.bin")
-                if (oldCacheFile2.exists()) oldCacheFile2.delete()
-
-                val cacheFile = File(context.cacheDir, CACHE_FILE_NAME)
-                val stampFile = File(context.cacheDir, CACHE_STAMP_FILE_NAME)
-                val currentStamp = AdShieldApp.computeApkBuildStamp(context)
-                val cacheMatchesBuild = stampFile.isFile &&
-                    runCatching { stampFile.readText().trim() == currentStamp }.getOrDefault(false)
-
-                if (!cacheMatchesBuild && cacheFile.exists()) {
-                    Log.i(TAG, "App build changed; purging stale Brave engine binary cache")
-                    cacheFile.delete()
+                val instance = buildEngine()
+                synchronized(engineLock) {
+                    engine = instance
                 }
-
-                var loadedFromCache = false
-                if (cacheMatchesBuild && cacheFile.exists() && cacheFile.length() > 0) {
-                    try {
-                        loadedFromCache = instance.deserializeFrom(cacheFile)
-                        if (loadedFromCache) {
-                            Log.d(TAG, "Successfully deserialized Brave engine cache (${cacheFile.length()} bytes)")
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Cache deserialization failed, recompiling from assets", e)
-                        cacheFile.delete()
-                        runCatching { stampFile.delete() }
-                        loadedFromCache = false
-                    }
-                }
-
-                if (!loadedFromCache) {
-                    val rulesBuilder = StringBuilder(3 * 1024 * 1024)
-
-                    // 1. Load curated ABP / uBlock rules
-                    try {
-                        context.assets.open("adblock_rules_curated.txt").use { input ->
-                            BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
-                                reader.forEachLine { line ->
-                                    val trimmed = line.trim()
-                                    if (trimmed.isNotEmpty() && !trimmed.startsWith("!")) {
-                                        rulesBuilder.append(trimmed).append('\n')
-                                    }
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Could not load adblock_rules_curated.txt", e)
-                    }
-
-                    // 2. Load core blocklist domains and format as ABP network filters.
-                    // Plain domains become ||domain^; ||-anchored rules (incl. ||host^path*)
-                    // and @@ exceptions pass through natively to adblock-rust.
-                    try {
-                        context.assets.open("blocklist_core.txt").use { input ->
-                            BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
-                                reader.forEachLine { line ->
-                                    val trimmed = line.trim()
-                                    if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && !trimmed.startsWith("!")) {
-                                        if (trimmed.startsWith("@@") || trimmed.startsWith("||")) {
-                                            rulesBuilder.append(trimmed).append('\n')
-                                        } else {
-                                            // Convert plain domain to standard ABP network rule
-                                            rulesBuilder.append("||").append(trimmed).append("^\n")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Could not load blocklist_core.txt for Brave engine", e)
-                    }
-
-                    val rulesText = rulesBuilder.toString()
-                    instance.loadFilterList(rulesText)
-                    Log.d(TAG, "Loaded rules into Brave adblock-rust engine (length: ${rulesText.length})")
-
-                    // Serialize compiled engine for subsequent fast starts
-                    try {
-                        instance.serializeTo(cacheFile)
-                        stampFile.writeText(currentStamp)
-                        Log.d(TAG, "Serialized Brave engine to cache (${cacheFile.length()} bytes)")
-                    } catch (e: Exception) {
-                        runCatching { stampFile.delete() }
-                        Log.w(TAG, "Failed to serialize Brave engine cache", e)
-                    }
-                }
-
-                // Load scriptlet & redirect resources (e.g. assets/adblock/resources.json)
-                try {
-                    context.assets.open("adblock/resources.json").use { input ->
-                        val resourcesJson = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                        instance.loadResources(resourcesJson)
-                        Log.d(TAG, "Loaded Brave scriptlet & redirect resources")
-                    }
-                } catch (e: Exception) {
-                    Log.w(TAG, "Bundled adblock/resources.json not loaded: ${e.message}")
-                }
-
-                engine = instance
                 isReady.set(true)
                 val duration = System.currentTimeMillis() - startTime
                 Log.i(TAG, "Brave adblock-rust engine successfully initialized in ${duration}ms")
@@ -157,6 +65,165 @@ class BraveAdblockEngine(private val context: Context) {
     }
 
     /**
+     * Rebuilds the engine from the latest rules file (after a filter list update) and swaps it
+     * in. Safe to call while requests are being checked; the old engine closes under the lock.
+     */
+    fun reloadFromDisk() {
+        synchronized(this) {
+            try {
+                val startTime = System.currentTimeMillis()
+                val fresh = buildEngine(forceRecompile = true)
+                val previous = synchronized(engineLock) {
+                    val old = engine
+                    engine = fresh
+                    old
+                }
+                isReady.set(true)
+                isFailed.set(false)
+                runCatching { previous?.close() }
+                Log.i(TAG, "Brave adblock-rust engine reloaded in ${System.currentTimeMillis() - startTime}ms (rules=$ruleCount)")
+            } catch (t: Throwable) {
+                Log.w(TAG, "Brave engine reload failed; keeping previous rules", t)
+            }
+        }
+    }
+
+    private fun cleanLegacyCaches() {
+        runCatching {
+            File(context.cacheDir, "adblock_rust_v1.bin").takeIf { it.exists() }?.delete()
+            File(context.cacheDir, "adblock_rust_v2_easylist.bin").takeIf { it.exists() }?.delete()
+        }
+    }
+
+    private fun buildEngine(forceRecompile: Boolean = false): AdblockEngine {
+        cleanLegacyCaches()
+        val instance = AdblockEngine.create()
+
+        val cacheFile = File(context.cacheDir, CACHE_FILE_NAME)
+        val stampFile = File(context.cacheDir, CACHE_STAMP_FILE_NAME)
+        val updatedFile = FilterListUpdater.rulesFile(context)
+        val updatedStamp = if (updatedFile.isFile && updatedFile.length() > 1_000_000L) {
+            "${updatedFile.lastModified()}:${updatedFile.length()}"
+        } else "bundled"
+        val currentStamp = AdShieldApp.computeApkBuildStamp(context) + "|" + updatedStamp
+        val cacheMatchesBuild = !forceRecompile && stampFile.isFile &&
+            runCatching { stampFile.readText().trim() == currentStamp }.getOrDefault(false)
+
+        if (!cacheMatchesBuild && cacheFile.exists()) {
+            Log.i(TAG, "Rules changed; purging stale Brave engine binary cache")
+            cacheFile.delete()
+        }
+
+        var loadedFromCache = false
+        if (cacheMatchesBuild && cacheFile.exists() && cacheFile.length() > 0) {
+            try {
+                loadedFromCache = instance.deserializeFrom(cacheFile)
+                if (loadedFromCache) {
+                    Log.d(TAG, "Successfully deserialized Brave engine cache (${cacheFile.length()} bytes)")
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Cache deserialization failed, recompiling from rules", e)
+                cacheFile.delete()
+                runCatching { stampFile.delete() }
+                loadedFromCache = false
+            }
+        }
+
+        if (!loadedFromCache) {
+            val rulesBuilder = StringBuilder(6 * 1024 * 1024)
+            var rules = 0
+
+            // 1. Prefer the auto-updated merged list when present; otherwise use the bundled snapshot.
+            val updatedText = if (updatedFile.isFile && updatedFile.length() > 1_000_000L) {
+                runCatching { updatedFile.bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
+            } else null
+            if (!updatedText.isNullOrBlank() && updatedText.length > 800_000) {
+                val before = rulesBuilder.length
+                updatedText.lineSequence().forEach { raw ->
+                    val t = raw.trim()
+                    if (t.isNotEmpty() && !t.startsWith("!") && !t.startsWith("[")) {
+                        rulesBuilder.append(t).append('\n')
+                        rules++
+                    }
+                }
+                Log.i(TAG, "Loaded ${rulesBuilder.length - before} chars of auto-updated filter lists")
+            }
+
+            if (rules == 0) {
+                try {
+                    context.assets.open("adblock_rules_curated.txt").use { input ->
+                        BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
+                            reader.forEachLine { line ->
+                                val trimmed = line.trim()
+                                if (trimmed.isNotEmpty() && !trimmed.startsWith("!") && !trimmed.startsWith("[")) {
+                                    rulesBuilder.append(trimmed).append('\n')
+                                    rules++
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Could not load adblock_rules_curated.txt", e)
+                }
+            }
+
+            // 2. Core mobile ad/tracker domain list formatted as ABP network rules.
+            try {
+                context.assets.open("blocklist_core.txt").use { input ->
+                    BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
+                        reader.forEachLine { line ->
+                            val trimmed = line.trim()
+                            if (trimmed.isNotEmpty() && !trimmed.startsWith("#") && !trimmed.startsWith("!")) {
+                                if (trimmed.startsWith("@@") || trimmed.startsWith("||")) {
+                                    rulesBuilder.append(trimmed).append('\n')
+                                } else {
+                                    rulesBuilder.append("||").append(trimmed).append("^\n")
+                                }
+                                rules++
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not load blocklist_core.txt for Brave engine", e)
+            }
+
+            val rulesText = rulesBuilder.toString()
+            instance.loadFilterList(rulesText)
+            ruleCount = rules
+            Log.d(TAG, "Loaded $rules rules into Brave adblock-rust engine (length: ${rulesText.length})")
+
+            // Serialize compiled engine for fast subsequent starts.
+            if (rules > 0) {
+                try {
+                    instance.serializeTo(cacheFile)
+                    stampFile.writeText(currentStamp)
+                    Log.d(TAG, "Serialized Brave engine to cache (${cacheFile.length()} bytes)")
+                } catch (e: Exception) {
+                    runCatching { stampFile.delete() }
+                    Log.w(TAG, "Failed to serialize Brave engine cache", e)
+                }
+            }
+        } else if (ruleCount == 0) {
+            // Cache path: give the UI a rough estimate until a recompile happens.
+            ruleCount = 140_000
+        }
+
+        // Scriptlet & redirect resources must be loaded after deserialize (not stored in the binary).
+        try {
+            context.assets.open("adblock/resources.json").use { input ->
+                val resourcesJson = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                instance.loadResources(resourcesJson)
+                Log.d(TAG, "Loaded Brave scriptlet & redirect resources")
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Bundled adblock/resources.json not loaded: ${e.message}")
+        }
+
+        return instance
+    }
+
+    /**
      * Checks if a network request should be blocked, rewritten, or served a replacement resource.
      */
     fun checkNetworkRequest(url: String, sourceUrl: String, mimeOrType: String?): BlockDecision {
@@ -167,18 +234,19 @@ class BraveAdblockEngine(private val context: Context) {
                 Thread.currentThread().interrupt()
             }
         }
-        val currentEngine = engine
-        if (currentEngine == null || !isReady.get()) {
-            return FALLBACK_ALLOW_DECISION
-        }
-
-        return try {
-            val parsedUri = Uri.parse(url)
-            val requestType = RequestTypeMapper.from(parsedUri, mimeOrType)
-            currentEngine.checkNetworkRequest(url, sourceUrl, requestType)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Error checking network request: ${t.message}")
-            FALLBACK_ALLOW_DECISION
+        synchronized(engineLock) {
+            val currentEngine = engine
+            if (currentEngine == null || !isReady.get()) {
+                return FALLBACK_ALLOW_DECISION
+            }
+            return try {
+                val parsedUri = Uri.parse(url)
+                val requestType = RequestTypeMapper.from(parsedUri, mimeOrType)
+                currentEngine.checkNetworkRequest(url, sourceUrl, requestType)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Error checking network request: ${t.message}")
+                FALLBACK_ALLOW_DECISION
+            }
         }
     }
 
@@ -186,31 +254,43 @@ class BraveAdblockEngine(private val context: Context) {
      * Extracts cosmetic filtering CSS selectors and scriptlets for the given page URL.
      */
     fun getCosmeticResources(pageUrl: String): CosmeticResources? {
-        val currentEngine = engine
-        if (currentEngine == null || !isReady.get()) return null
-
-        return try {
-            currentEngine.cosmeticResources(pageUrl)
-        } catch (t: Throwable) {
-            Log.w(TAG, "Error getting cosmetic resources: ${t.message}")
-            null
+        synchronized(engineLock) {
+            val currentEngine = engine
+            if (currentEngine == null || !isReady.get()) return null
+            return try {
+                currentEngine.cosmeticResources(pageUrl)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Error getting cosmetic resources: ${t.message}")
+                null
+            }
         }
     }
 
     fun isEngineReady(): Boolean = isReady.get() && engine != null
 
+    fun ruleCountLabel(): String {
+        val count = ruleCount
+        return when {
+            count >= 1000 -> "${count / 1000}K RULES"
+            count > 0 -> "$count RULES"
+            else -> "ACTIVE"
+        }
+    }
+
     fun close() {
-        try {
-            engine?.close()
-        } catch (_: Throwable) {}
-        engine = null
-        isReady.set(false)
+        synchronized(engineLock) {
+            try {
+                engine?.close()
+            } catch (_: Throwable) {}
+            engine = null
+            isReady.set(false)
+        }
     }
 
     companion object {
         private const val TAG = "BraveAdblockEngine"
-        private const val CACHE_FILE_NAME = "adblock_rust_v3_hybrid_resources.bin"
-        private const val CACHE_STAMP_FILE_NAME = "adblock_rust_v3_hybrid_resources.stamp"
+        private const val CACHE_FILE_NAME = "adblock_rust_v5_hybrid_resources.bin"
+        private const val CACHE_STAMP_FILE_NAME = "adblock_rust_v5_hybrid_resources.stamp"
         private const val INITIALIZATION_WAIT_MS = 750L
 
         private val FALLBACK_ALLOW_DECISION = BlockDecision(

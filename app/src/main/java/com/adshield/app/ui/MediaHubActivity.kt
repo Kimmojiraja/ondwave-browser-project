@@ -124,6 +124,7 @@ import com.adshield.app.MainActivity
 import com.adshield.app.R
 import com.adshield.app.BuildConfig
 import com.adshield.app.model.OfflinePageStore
+import com.adshield.app.model.FilterListUpdater
 import com.adshield.app.model.SavedSummariesStore
 import com.adshield.app.model.SavedSummary
 import com.adshield.app.util.AppUpdateManager
@@ -4759,7 +4760,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(
             webView,
-            true
+            shouldAllowThirdPartyCookies(webView, targetUrl)
         )
         // Automatically apply desktop mode for Spotify so it loads the real Web Player
         // rather than the restricted 30-second mobile teaser
@@ -7363,7 +7364,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val cookieManager = CookieManager.getInstance()
         cookieManager.setAcceptCookie(true)
-        cookieManager.setAcceptThirdPartyCookies(webView, true)
+        cookieManager.setAcceptThirdPartyCookies(webView, !prefs.getBoolean(PREF_BLOCK_THIRD_PARTY_COOKIES, true))
 
         webView.settings.apply {
             javaScriptEnabled = true
@@ -7377,7 +7378,11 @@ open class MediaHubActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             // Keep HTTP/asset cache enabled for smooth fast video loading across clicks (private cookies/storage/history stay isolated)
             cacheMode = WebSettings.LOAD_DEFAULT
-            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            mixedContentMode = if (prefs.getBoolean(PREF_HTTPS_ONLY, true)) {
+                WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            } else {
+                WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            }
             allowFileAccess = true
             allowContentAccess = true
             allowFileAccessFromFileURLs = true
@@ -7455,7 +7460,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 if (view != null) {
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(view, shouldAllowThirdPartyCookies(view, pageUrl))
                 }
                 setBridgeEnabled(view, pageUrl)
                 injectWebSpeechPolyfillIfGoogle(view, pageUrl)
@@ -7983,6 +7988,20 @@ open class MediaHubActivity : AppCompatActivity() {
                     cleanUrlPath.contains("/manifest") ||
                     cleanUrlPath.contains("/playlist") ||
                     cleanUrlPath.contains("/chunk")
+
+                // HTTPS-Only: block plaintext HTTP subresources on HTTPS pages (mixed content).
+                // Media/streams, localhost and private LAN addresses are kept working.
+                if (!isMediaRequest && prefs.getBoolean(PREF_HTTPS_ONLY, true) &&
+                    pageUrl?.startsWith("https://", ignoreCase = true) == true &&
+                    requestUrl?.startsWith("http://", ignoreCase = true) == true) {
+                    val isLocalOrPrivate = hostLower == "localhost" || hostLower == "127.0.0.1" ||
+                        hostLower.endsWith(".local") || hostLower.startsWith("192.168.") ||
+                        hostLower.startsWith("10.") || hostLower.startsWith("172.") ||
+                        isStreamingHost(hostLower)
+                    if (!isLocalOrPrivate) {
+                        return createBlockedResourceResponse(urlStr)
+                    }
+                }
 
                 if (isCrossSiteRequest && !isMediaRequest &&
                     com.adshield.app.engine.FokkEpochPulse.isAutoMuteBloatEnabled(this@MediaHubActivity) &&
@@ -14813,6 +14832,26 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.show()
     }
 
+    private fun shouldAllowThirdPartyCookies(webView: WebView?, url: String?): Boolean {
+        if (!prefs.getBoolean(PREF_BLOCK_THIRD_PARTY_COOKIES, true)) return true
+        val pageUrl = url ?: webView?.url
+        if (pageUrl != null) {
+            if (!isShieldEnabledFor(pageUrl)) return true
+            if (isAuthOrChallengeUrl(pageUrl)) return true
+        }
+        return false
+    }
+
+    private fun filterUpdateStatusText(): String {
+        val last = FilterListUpdater.lastUpdateMs(this)
+        if (last <= 0L) {
+            val auto = if (FilterListUpdater.isAutoUpdateEnabled(this)) "auto-update weekly" else "auto-update off"
+            return "Bundled lists active · $auto · tap to update now"
+        }
+        val fmt = java.text.SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault()).format(java.util.Date(last))
+        return "Updated $fmt · ${AdShieldApp.instance.braveEngine.ruleCountLabel().lowercase(Locale.ROOT)} · tap to update now"
+    }
+
     private fun showShieldSettingsDialog() {
         if (!shouldOpenBottomSheet("shield_settings")) return
         val dialog = BottomSheetDialog(this)
@@ -14826,7 +14865,40 @@ open class MediaHubActivity : AppCompatActivity() {
         b.btnCloseShieldSettings.setOnClickListener { dialog.dismiss() }
 
         val isReady = AdShieldApp.instance.braveEngine.isEngineReady()
-        b.badgeRustStatus.text = if (isReady) "JNI ACTIVE (102K RULES)" else "INITIALIZING..."
+        b.badgeRustStatus.text = if (isReady) "JNI ACTIVE (${AdShieldApp.instance.braveEngine.ruleCountLabel()})" else "INITIALIZING..."
+
+        b.switchThirdPartyCookies.isChecked = prefs.getBoolean(PREF_BLOCK_THIRD_PARTY_COOKIES, true)
+        b.switchThirdPartyCookies.setOnCheckedChangeListener { _, checked ->
+            prefs.edit().putBoolean(PREF_BLOCK_THIRD_PARTY_COOKIES, checked).apply()
+            activeWebView?.let { wv ->
+                CookieManager.getInstance().setAcceptThirdPartyCookies(wv, shouldAllowThirdPartyCookies(wv, wv.url))
+            }
+            Toast.makeText(this, if (checked) "Third-Party Cookies Blocked" else "Third-Party Cookies Allowed", Toast.LENGTH_SHORT).show()
+        }
+
+        b.switchFilterAutoUpdate.isChecked = FilterListUpdater.isAutoUpdateEnabled(this)
+        b.switchFilterAutoUpdate.setOnCheckedChangeListener { _, checked ->
+            FilterListUpdater.setAutoUpdateEnabled(this, checked)
+            Toast.makeText(this, if (checked) "Filter Lists Auto-Update Weekly" else "Automatic Filter Updates Off", Toast.LENGTH_SHORT).show()
+        }
+
+        b.textFilterUpdateStatus.text = filterUpdateStatusText()
+        b.rowFilterListUpdate.setOnClickListener {
+            b.rowFilterListUpdate.isEnabled = false
+            b.textFilterUpdateStatus.text = "Updating filter lists..."
+            lifecycleScope.launch(Dispatchers.IO) {
+                val ok = runCatching { FilterListUpdater.updateNow(this@MediaHubActivity) }.getOrDefault(false)
+                if (ok) runCatching { AdShieldApp.instance.braveEngine.reloadFromDisk() }
+                withContext(Dispatchers.Main) {
+                    b.rowFilterListUpdate.isEnabled = true
+                    b.textFilterUpdateStatus.text = filterUpdateStatusText()
+                    if (isReady || ok) {
+                        b.badgeRustStatus.text = "JNI ACTIVE (${AdShieldApp.instance.braveEngine.ruleCountLabel()})"
+                    }
+                    Toast.makeText(this@MediaHubActivity, if (ok) "Filter Lists Updated" else "Filter Update Failed. Bundled Lists Stay Active.", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
 
         b.switchGhostCloaker.isChecked = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
         b.switchGhostCloaker.setOnCheckedChangeListener { _, checked ->
@@ -39574,6 +39646,7 @@ open class MediaHubActivity : AppCompatActivity() {
         private const val PREF_BIOMETRIC_PRIVATE_TABS = "fokk_biometric_private_tabs"
         private const val PREF_AI_FILTER = "fokk_ai_filter_enabled"
         private const val PREF_HTTPS_ONLY = "fokk_https_only_enabled"
+        private const val PREF_BLOCK_THIRD_PARTY_COOKIES = "fokk_block_third_party_cookies"
         private const val PREF_FOKKO_AI = "fokk_fokko_ai_enabled"
         private const val PREF_THEME_SYSTEM_SYNC = "fokk_theme_system_sync"
         private const val PREF_PULL_TO_REFRESH = "fokk_pull_to_refresh"

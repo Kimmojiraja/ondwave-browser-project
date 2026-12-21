@@ -1721,6 +1721,25 @@
         div[class*="mediavine"],
         div[id*="ezoic"],
         div[class*="ezoic"],
+        amp-ad,
+        amp-embed[type="ad"],
+        [data-google-query-id]:not(:has(video)):not(:has(article)),
+        [data-testid*="ad-slot" i]:not(:has(video)):not(:has(article)),
+        [class*="gpt-ad" i]:not(:has(video)):not(:has(article)),
+        [id*="gpt-ad" i]:not(:has(video)):not(:has(article)),
+        [class*="adunit" i]:not(:has(video)):not(:has(article)),
+        [class*="ad-unit" i]:not(:has(video)):not(:has(article)),
+        [class*="ad_unit" i]:not(:has(video)):not(:has(article)),
+        [class*="in-article-ad" i]:not(:has(video)):not(:has(article)),
+        [class*="inarticle-ad" i]:not(:has(video)):not(:has(article)),
+        [class*="mid-article-ad" i]:not(:has(video)):not(:has(article)),
+        [class*="story-ad" i]:not(:has(video)):not(:has(article)),
+        [class*="sticky-footer-ad" i]:not(:has(video)),
+        [class*="anchor-ad" i]:not(:has(video)),
+        [class*="leaderboard-ad" i]:not(:has(video)),
+        [class*="open-in-app" i]:not(:has(video)):not(:has(article)),
+        [class*="read-in-app" i]:not(:has(video)):not(:has(article)),
+        [class*="app-promo" i]:not(:has(video)):not(:has(article)),
 
         /* Adult Ad Networks, Floating Cam Teasers & Video Overlays */
         div[id*="exoclick"],
@@ -3142,8 +3161,11 @@
         }
         try {
             const adblockKeywords = [
-                'ad blocker', 'adblock', 'disable your ad', 'turn off your ad',
-                'whitelist us', 'disable adblocker', 'bloqueur de publicité',
+                'ad blocker', 'adblock', 'ad-block', 'disable your ad', 'turn off your ad',
+                'whitelist us', 'please whitelist', 'disable adblocker', 'bloqueur de publicité',
+                'werbeblocker', 'desactiva tu bloqueador', 'blocca pubblicità', 'blocking ads',
+                'unlock this article', 'stop blocking ads', 'ad-free experience',
+                'support free journalism', 'we rely on ads', 'विज्ञापन अवरोधक',
                 'welcome to fox news', 'consider disabling your ad blocker',
                 'journalism is supported through advertising', 'error: make sure filterlist is'
             ];
@@ -3192,12 +3214,40 @@
         } catch(e) {}
     }
 
+    function collapseEmptyAdLabels() {
+        try {
+            var h = (window.location.hostname || '').toLowerCase();
+            if (!h || h.includes('youtube.com') || h.includes('youtu.be') || h.includes('instagram.com') || h.includes('google.')) return;
+            var exactLabels = { 'ad': 1, 'ads': 1, 'advertisement': 1, 'sponsored': 1, 'promoted': 1, 'विज्ञापन': 1, 'anuncio': 1, 'publicité': 1, 'anzeige': 1 };
+            var nodes = document.querySelectorAll('div, span, p, small, label, aside');
+            var lim = Math.min(nodes.length, 600);
+            for (var i = 0; i < lim; i++) {
+                var el = nodes[i];
+                if (!el || el.children.length > 0) continue;
+                var txt = (el.textContent || '').trim().toLowerCase();
+                if (!exactLabels[txt]) continue;
+                if (el.closest('article p, main h1, h2, h3, [class*="player"], [id*="player"]')) continue;
+                var parent = el.parentElement;
+                if (parent && parent !== document.body && parent !== document.documentElement) {
+                    var hasRealMedia = parent.querySelector && parent.querySelector('video, article, h1, h2, p');
+                    var pText = (parent.textContent || '').trim().toLowerCase();
+                    if (!hasRealMedia && pText.length <= 28) {
+                        parent.style.setProperty('display', 'none', 'important');
+                        continue;
+                    }
+                }
+                el.style.setProperty('display', 'none', 'important');
+            }
+        } catch(e) {}
+    }
+
     function scrubAdultAndStreamingAds() {
         try {
             unlockPageScrolling();
             defuseGoogleAppPromosAndSpinners();
             defuseClickjackingOverlays();
             defuseAntiAdblockModals();
+            collapseEmptyAdLabels();
             defuseDeceptiveButtons();
             // Disarm floating cam boxes, sticky video banners and deceptive overlays (never touch Twitter/X syndication)
             document.querySelectorAll('[class*="cam-box"], [class*="exoclick"], [class*="trafficjunky"], [class*="floating-cam"], [id*="floating-cam"], [class*="juicyads"], [id*="juicyads"], iframe[src*="exoclick"], iframe[src*="syndication.exoclick"], iframe[src*="syndication.trafficjunky"], iframe[src*="realsrv"], iframe[src*="trafficjunky"]').forEach(function(el) {

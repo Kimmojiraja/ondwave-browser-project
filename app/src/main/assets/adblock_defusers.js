@@ -419,6 +419,61 @@
         window._admiral = window._admiral || fakeAdmiral;
         window.DA_ready = true;
 
+        // Google IMA Video Ads SDK Stub (prevents news/sports players from stalling or freezing before playback)
+        try {
+            var gObj = window.google = window.google || {};
+            if (!gObj.ima) {
+                gObj.ima = {
+                    AdDisplayContainer: function() { this.initialize = noop; this.destroy = noop; },
+                    AdsLoader: function() {
+                        var listeners = {};
+                        this.addEventListener = function(type, cb) { listeners[type] = cb; };
+                        this.removeEventListener = noop;
+                        this.contentComplete = noop;
+                        this.destroy = noop;
+                        this.getSettings = function() {
+                            return { setVpaidMode: noop, setDisableCustomPlaybackForIOS10Plus: noop, setLocale: noop, setNumRedirects: noop, setPlayerType: noop, setPlayerVersion: noop };
+                        };
+                        this.requestAds = function() {
+                            if (typeof listeners.adError === 'function') {
+                                setTimeout(function() {
+                                    listeners.adError({ getError: function() { return { getErrorCode: function() { return 1009; }, getMessage: function() { return 'No ad'; } }; } });
+                                }, 10);
+                            }
+                        };
+                    },
+                    AdsRequest: function() {},
+                    AdsRenderingSettings: function() {},
+                    AdsManagerLoadedEvent: { Type: { ADS_MANAGER_LOADED: 'adsManagerLoaded' } },
+                    AdErrorEvent: { Type: { AD_ERROR: 'adError' } },
+                    AdEvent: { Type: { ALL_ADS_COMPLETED: 'allAdsCompleted', COMPLETE: 'complete', CONTENT_PAUSE_REQUESTED: 'contentPauseRequested', CONTENT_RESUME_REQUESTED: 'contentResumeRequested', LOADED: 'loaded', STARTED: 'started', SKIPPED: 'skipped' } },
+                    ViewMode: { NORMAL: 'normal', FULLSCREEN: 'fullscreen' },
+                    ImaSdkSettings: { VpaidMode: { ENABLED: 2, INSECURE: 1, DISABLED: 0 } },
+                    settings: { setVpaidMode: noop, setDisableCustomPlaybackForIOS10Plus: noop, setLocale: noop, setPlayerType: noop, setPlayerVersion: noop }
+                };
+            }
+        } catch(e) {}
+
+        // BlockAdBlock / FuckAdBlock / SniffAdBlock / Blockthrough neutralizers
+        try {
+            var NoBab = function() {
+                this.check = function() { return false; };
+                this.emitEvent = function() { return this; };
+                this.clearEvent = function() { return this; };
+                this.on = function(detected, fn) { if (!detected && typeof fn === 'function') setTimeout(fn, 5); return this; };
+                this.onDetected = function() { return this; };
+                this.onNotDetected = function(fn) { if (typeof fn === 'function') setTimeout(fn, 5); return this; };
+                this.setOption = function() { return this; };
+            };
+            window.blockAdBlock = window.blockAdBlock || new NoBab();
+            window.fuckAdBlock = window.fuckAdBlock || new NoBab();
+            window.sniffAdBlock = window.sniffAdBlock || new NoBab();
+            window.BlockAdBlock = window.BlockAdBlock || NoBab;
+            window.FuckAdBlock = window.FuckAdBlock || NoBab;
+            window.adBlockNotDetected = noop;
+            window.btloader = window.btloader || { load: noop, cmd: [] };
+        } catch(e) {}
+
         // Google Funding Choices (googlefc)
         window.googlefc = window.googlefc || {
             callbackQueue: [],
@@ -580,12 +635,28 @@
                 'pause your ad blocker',
                 'welcome to fox news',
                 'consider disabling your ad blocker',
-                'make sure filterlist is'
+                'make sure filterlist is',
+                'unlock this article',
+                'stop blocking ads',
+                'ad-free experience',
+                'support free journalism',
+                'we rely on ads',
+                'please whitelist',
+                'whitelist us',
+                'turn off adblock',
+                'disable ad-block',
+                'blocking ads',
+                'विज्ञापन अवरोधक',
+                'desactiva tu bloqueador',
+                'blocca pubblicità',
+                'adblocker deaktivieren',
+                'schakel adblocker uit'
             ];
 
             var dismissPhrases = [
                 'continue without supporting',
                 'continue without disabling',
+                'continue reading without',
                 'continue anyway',
                 'continue reading',
                 'continue with ad blocker',
@@ -677,8 +748,8 @@
             }
             }
 
-            // Remove mobile app prompt nags
-            var appNags = document.querySelectorAll('.smartbanner, .app-banner, .smart-app-banner, [class*="open-in-app" i], [class*="openInApp"], [class*="getTheApp" i], [class*="install-app" i], [class*="app-upsell" i], reddit-bottom-sheet, xpromo-app-selector, .XPromoPopup');
+            // Remove mobile app prompt nags (global + regional news sites like News18, TOI, NDTV, etc.)
+            var appNags = document.querySelectorAll('.smartbanner, .app-banner, .smart-app-banner, [class*="open-in-app" i], [class*="openInApp"], [class*="read-in-app" i], [class*="app-promo" i], [class*="download-app" i], [class*="app-download" i], [class*="getTheApp" i], [class*="install-app" i], [class*="app-upsell" i], reddit-bottom-sheet, xpromo-app-selector, .XPromoPopup');
             for (var k = 0; k < appNags.length; k++) {
                 appNags[k].style.setProperty('display', 'none', 'important');
             }

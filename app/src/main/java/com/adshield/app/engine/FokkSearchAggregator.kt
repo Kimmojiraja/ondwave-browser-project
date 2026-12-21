@@ -1190,7 +1190,7 @@ object FokkSearchAggregator {
             .map { normalizeHinglishSearchQuery(it).take(160) }
             .filter { it.length >= 3 }
             .distinctBy { it.lowercase(Locale.ROOT) }
-            .take(2)
+            .take(3)
         val cleanQuery = normalizeHinglishSearchQuery(query.ifBlank { cleanPlannedQueries.firstOrNull().orEmpty() })
         if (cleanQuery.isBlank() && cleanPlannedQueries.isEmpty()) return@withContext emptyList()
         val effectiveIntentText = if (cleanPlannedQueries.isNotEmpty()) {
@@ -1369,10 +1369,10 @@ object FokkSearchAggregator {
             val broadHeadlinesDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isBroadNewsRoundup) {
                 async { fetchGoogleNewsHeadlines(qLower, max = 12) }
             } else null
-            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(2)).distinct().map { q ->
+            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(3)).distinct().map { q ->
                 async { fetchGoogleNews(q, max = 10) }
             }
-            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(2)).distinct().map { q ->
+            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(3)).distinct().map { q ->
                 async { fetchBingNews(q, max = 10) }
             }
             val liveStructuredDeferred = async { runCatching { fetchLiveStructuredFeeds(routingSeedQuery) }.getOrDefault(emptyList()) }
@@ -3932,8 +3932,21 @@ object FokkSearchAggregator {
         // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Conditional win" -> logic sentence)
         val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel") ||
             Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|cricket)\b""").containsMatchIn(contextLow)
-        if (queryIsMediaOrSports && Regex("""\b(?:microsoft software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|enzyme|species of|genus of|village in|municipality in)\b""").containsMatchIn(descLow)) {
+        if (queryIsMediaOrSports && Regex("""\b(?:microsoft software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|unit of|legal term|village in|municipality in)\b""").containsMatchIn(descLow)) {
             return false
+        }
+        // Universal homonym guard: for ANY single-word entity query, require its encyclopedia description
+        // to share at least one meaningful topic word with the surrounding context (blocks unrelated homonyms
+        // across every domain without hardcoded word lists).
+        if (entityTokens.size == 1 && contextText.isNotBlank() && descLow.isNotBlank()) {
+            val descToks = descLow.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 && !isFunctionalStopWord(it) && !genericSkip.contains(it) }.toSet()
+            val topicCtxToks = "$contextText $contextHint".lowercase(Locale.ROOT)
+                .split(Regex("""[^a-z0-9]+"""))
+                .filter { it.length >= 4 && !isFunctionalStopWord(it) && !genericSkip.contains(it) && it != entityTokens[0] }
+                .toSet()
+            if (topicCtxToks.isNotEmpty() && descToks.intersect(topicCtxToks).isEmpty()) {
+                return false
+            }
         }
 
         // Reject conflicting anime/manga or wrong work years relative to context (checking both candidate title & description)

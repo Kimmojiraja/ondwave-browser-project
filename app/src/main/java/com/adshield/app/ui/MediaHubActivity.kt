@@ -2547,7 +2547,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun applyCommandBarThemeAndSurface(isLight: Boolean, isPrivateActive: Boolean) {
         val decor = window.decorView
         val insetsController = WindowCompat.getInsetsController(window, decor)
-        val lightBars = isLight && !isPrivateActive
+        val lightBars = isLight
         if (isFullBleedAssetUrl(activeWebView?.url)) {
             currentLightNavBar = lightBars
             insetsController.isAppearanceLightNavigationBars = lightBars
@@ -2559,7 +2559,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val toolbarPos = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom"
         val isTop = toolbarPos.equals("top", ignoreCase = true)
-        if (isPrivateActive) {
+        if (isPrivateActive && isLight) {
+            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_private_light else R.drawable.bg_docked_command_bar_bottom_private_light)
+            binding.bottomNav.setBackgroundColor(Color.parseColor("#F3EEFF"))
+            binding.urlInput.setTextColor(Color.parseColor("#1E1B4B"))
+            binding.urlInput.setHintTextColor(Color.parseColor("#6D678E"))
+        } else if (isPrivateActive) {
             binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_private else R.drawable.bg_docked_command_bar_bottom_private)
             binding.bottomNav.setBackgroundColor(Color.parseColor("#120A1C"))
             binding.urlInput.setTextColor(Color.parseColor("#FFFFFF"))
@@ -3133,7 +3138,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val customData = if (theme == "custom") activity.getCustomWallpaperDataUri() else ""
                 val isLight = activity.isAppInLightMode()
                 activity.tabs.forEach { tab ->
-                    val tabLight = if (tab.isPrivate) false else isLight
+                    val tabLight = isLight
                     val tabTheme = if (tab.isPrivate) "default" else theme
                     val tabData = if (tab.isPrivate) "" else customData
                     val safeTabTheme = org.json.JSONObject.quote(tabTheme)
@@ -3148,10 +3153,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun isLightMode(): Boolean {
-            val tab = activity.tabs.firstOrNull { it.webView === sourceWebView }
-            if (tab?.isPrivate == true || activity.isIsolatedPrivateProfile) {
-                return false
-            }
             return activity.isAppInLightMode()
         }
 
@@ -8814,6 +8815,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                 root.removeAttribute('darker-dark-theme');
                             }
                         }
+                        if (wantDark) {
+                            var pre = document.getElementById('__fokk_prepaint_dark');
+                            if (!pre) {
+                                pre = document.createElement('style');
+                                pre.id = '__fokk_prepaint_dark';
+                                pre.textContent = 'html { background-color: #12141a; color-scheme: dark; }';
+                                (document.head || document.documentElement).appendChild(pre);
+                            }
+                        }
                         var origMM = window.matchMedia;
                         if (typeof origMM === 'function') {
                             window.matchMedia = function(q) {
@@ -9577,6 +9587,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (bgLum === null) bgLum = parseRgbLum(rootStyle.backgroundColor);
                 var txtLum = bodyStyle ? parseRgbLum(bodyStyle.color) : null;
                 var pageAlreadyDark = (bgLum !== null && bgLum < 0.30) || (bgLum === null && txtLum !== null && txtLum > 0.65);
+                let pp = document.getElementById('__fokk_prepaint_dark');
+                if (pp) pp.remove();
                 let d = document.getElementById('__fokk_amoled');
                 let legacy = document.getElementById('__fokk_dark');
                 if (legacy) legacy.remove();
@@ -9695,6 +9707,8 @@ open class MediaHubActivity : AppCompatActivity() {
             })();""".trimIndent()
         } else {
             """javascript:(function(){
+                let pp = document.getElementById('__fokk_prepaint_dark');
+                if (pp) pp.remove();
                 let d = document.getElementById('__fokk_amoled');
                 if (d) d.remove();
                 let legacy = document.getElementById('__fokk_dark');
@@ -10456,12 +10470,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val isLight = isAppInLightMode()
         val bgRes = when {
+            activeTab?.isPrivate == true && isLight -> if (isTop) R.drawable.bg_docked_command_bar_top_private_light else R.drawable.bg_docked_command_bar_bottom_private_light
             activeTab?.isPrivate == true -> if (isTop) R.drawable.bg_docked_command_bar_top_private else R.drawable.bg_docked_command_bar_bottom_private
             isLight -> if (isTop) R.drawable.bg_docked_command_bar_top_light else R.drawable.bg_docked_command_bar_bottom_light
             else -> if (isTop) R.drawable.bg_docked_command_bar_top else R.drawable.bg_docked_command_bar_bottom
         }
         binding.topBar.setBackgroundResource(bgRes)
-        applyCommandBarControlTheme(isLight && activeTab?.isPrivate != true)
+        applyCommandBarControlTheme(isLight)
 
         contentMarginAnimator?.cancel()
         binding.topBar.visibility = if (browserChromeHidden) View.GONE else View.VISIBLE

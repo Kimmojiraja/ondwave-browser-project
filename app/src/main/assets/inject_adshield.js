@@ -3262,11 +3262,16 @@
     try {
         const host = window.location.hostname;
         let pendingSweep = false;
+        let lastSweepAt = 0;
         const observer = new MutationObserver(function() {
             if (pendingSweep) return;
             pendingSweep = true;
+            const sinceLast = Date.now() - lastSweepAt;
+            const delay = sinceLast < 2400 ? (2400 - sinceLast) : 900;
             setTimeout(function() {
                 pendingSweep = false;
+                if (document.hidden) return;
+                lastSweepAt = Date.now();
                 if (host.includes('google.') || host.includes('bing.com')) {
                     scrubAiContent();
                     if (host.includes('google.')) defuseGoogleAppPromosAndSpinners();
@@ -3287,7 +3292,7 @@
                     }
                 }
                 document.querySelectorAll('video, audio').forEach(hookMediaPlayback);
-            }, 1500);
+            }, delay);
         });
         observer.observe(document.documentElement, {
             childList: true,

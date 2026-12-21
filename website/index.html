@@ -2,15 +2,31 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>ondwave — Private Android Browser | Zero Ads, Zero Telemetry</title>
     <link rel="canonical" href="https://ondwave.com/">
-    <meta name="robots" content="index, follow">
+    <link rel="manifest" href="site.webmanifest">
+    <link rel="sitemap" type="application/xml" title="Sitemap" href="https://ondwave.com/sitemap.xml">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+    <meta name="googlebot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+    <meta name="bingbot" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+    <meta name="author" content="ondwave">
+    <meta name="application-name" content="ondwave">
+    <meta name="color-scheme" content="dark light">
+    <meta name="theme-color" content="#0B0E14" media="(prefers-color-scheme: dark)">
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
     <meta name="google-site-verification" content="1CHsMQTw-4NEz5PzEgoFa8-tCQTcaOF1KBXgIkdjD7c">
     <meta name="description" content="ondwave is a fast, private Android browser. It blocks ads on-device, routes traffic privately with ondwave Veil, answers with Oryn AI, an advanced browser AI, saves offline pages with ondwave Epoch, and adds a cinema glow with ondwave Halo. No account. No telemetry. Open source.">
     <meta name="keywords" content="ondwave, ondwave browser, private Android browser, ad blocker, Oryn AI, ondwave Epoch, ondwave Veil, ondwave Halo, open source browser, zero telemetry">
-    <link rel="icon" type="image/png" href="assets/ondwave_orb_dark.png">
-    <link rel="apple-touch-icon" href="assets/ondwave_orb_dark.png">
+    <link rel="icon" type="image/png" sizes="512x512" href="assets/ondwave_orb_dark.png">
+    <link rel="apple-touch-icon" sizes="512x512" href="assets/ondwave_orb_dark.png">
+    <script>
+      try {
+        if (localStorage.getItem('ondwave_web_theme') === 'light') {
+          document.documentElement.classList.add('theme-light');
+        }
+      } catch (e) {}
+    </script>
 
     <!-- Open Graph / Social Sharing -->
     <meta property="og:type" content="website">
@@ -46,8 +62,27 @@
           "@type": "WebSite",
           "@id": "https://ondwave.com/#website",
           "name": "ondwave",
+          "alternateName": "ondwave Browser",
           "url": "https://ondwave.com/",
+          "inLanguage": "en",
+          "publisher": { "@id": "https://ondwave.com/#organization" },
           "description": "ondwave is a private Android browser with ad blocking, private routing, Oryn AI, and offline page snapshots."
+        },
+        {
+          "@type": "Organization",
+          "@id": "https://ondwave.com/#organization",
+          "name": "ondwave",
+          "url": "https://ondwave.com/",
+          "logo": {
+            "@type": "ImageObject",
+            "url": "https://ondwave.com/assets/ondwave_orb_dark.png",
+            "width": 512,
+            "height": 512
+          },
+          "sameAs": [
+            "https://github.com/fokk-labs/ondwave",
+            "https://github.com/sponsors/Kimmojiraja"
+          ]
         },
         {
           "@type": "SoftwareApplication",
@@ -55,9 +90,11 @@
           "operatingSystem": "Android 8.0+",
           "applicationCategory": "BrowserApplication",
           "url": "https://ondwave.com/",
+          "image": "https://ondwave.com/assets/ondwave_og.png",
           "downloadUrl": "https://github.com/fokk-labs/ondwave/releases/latest/download/app-direct-release.apk",
           "softwareVersion": "3.2.26",
           "license": "https://opensource.org/licenses/Apache-2.0",
+          "publisher": { "@id": "https://ondwave.com/#organization" },
           "description": "A fast, private Android browser that blocks ads on-device, routes traffic privately with ondwave Veil, answers with Oryn AI, and saves offline pages with ondwave Epoch.",
           "offers": {
             "@type": "Offer",
@@ -66,6 +103,75 @@
           },
           "sameAs": [
             "https://github.com/fokk-labs/ondwave"
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "Is ondwave free?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Yes. Core browsing, AdShield, Smart-Cloak, stealth protections, Ghost DNS, Safety Scan, WebTorrent, dual split screen, and free usage of Oryn AI, Epoch, and other tools are free forever. ondwave Pro is optional at $4.99 per month or $39.99 per year. It raises the limits and supports the project."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Which platforms are supported now?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Android is the main release, currently v3.2.26. Windows, Linux, and macOS versions are in early Alpha. They are not ready for daily use, and there is no stable desktop download yet."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What is ondwave Veil, and how is it different from Smart-Cloak?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Smart-Cloak is free. It encrypts DNS and splits TLS packets locally, so blocked sites load at your native speed. ondwave Veil handles private routing. Veil Auto is free. Pro adds signed private routes, dual-hop paths, site rules, and Home-Base, which pairs your desktop as a personal relay."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What do Oryn AI and ondwave Epoch do?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Oryn AI is an advanced browser AI. It summarizes pages and videos, compares open tabs, extracts key data, understands images and scenes, remembers your saved pages, and checks claims with source badges. ondwave Epoch saves offline page snapshots, watches pages for changes, and lets you ask Oryn AI about saved pages. Pulse shows which third-party connections a page makes."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "What is ondwave Halo?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Halo is a Pro feature. It adds a live perimeter glow around video and music, follows beats and artwork, adds OLED theater warmth, supports tap-to-beat and microphone beat input, and gives you Scene AI in fullscreen."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "Does ondwave collect my data or need an account?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "No. ondwave has no telemetry servers, no analytics, and no ad IDs. You do not need an account to browse or to use Pro. Pro keys are verified on your device."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How do I activate ondwave Pro?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Open the browser menu, go to ondwave Pro, and enter your license key. One key works on up to 2 devices. You can also use the Pro purchase button inside the app."
+              }
+            },
+            {
+              "@type": "Question",
+              "name": "How does AdShield block video ads?",
+              "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "AdShield blocks ad and tracker requests and applies safe cosmetic cleanup before the player starts. It does not speed videos up to 16x or throttle your device. Videos play at normal 1.0x speed."
+              }
+            }
           ]
         }
       ]
@@ -85,7 +191,8 @@
     <header class="site-nav" id="siteNav">
         <div class="nav-container">
             <a href="#" class="nav-brand" aria-label="ondwave home">
-                <img src="assets/ondwave_orb_dark.png" alt="ondwave logo" class="nav-logo">
+                <img src="assets/ondwave_orb_dark.png" alt="ondwave logo" class="nav-logo theme-logo-dark" width="30" height="30">
+                <img src="assets/ondwave_orb_light.png" alt="ondwave logo" class="nav-logo theme-logo-light" width="30" height="30">
                 <span class="nav-brand-text">ondwave</span>
             </a>
 
@@ -180,7 +287,8 @@
                         <div class="orb-stage" aria-hidden="true">
                             <div class="orb-glow orb-glow-cyan"></div>
                             <div class="orb-glow orb-glow-violet"></div>
-                            <img src="assets/ondwave_orb_dark.png" alt="" class="hero-orb">
+                            <img src="assets/ondwave_orb_dark.png" alt="" class="hero-orb theme-logo-dark" width="84" height="84" fetchpriority="high">
+                            <img src="assets/ondwave_orb_light.png" alt="" class="hero-orb theme-logo-light" width="84" height="84" fetchpriority="high">
                         </div>
                         <div class="window-mock">
                             <div class="window-bar">
@@ -250,27 +358,55 @@
             <div class="container">
                 <div class="suite-grid">
                     <div class="suite-card reveal">
-                        <span class="suite-kicker">AdShield</span>
+                        <div class="suite-logo-row">
+                            <span class="suite-logo-box suite-logo-shield" aria-hidden="true">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M12,1L3,5v6c0,5.55 3.84,10.74 9,12c5.16,-1.26 9,-6.45 9,-12V5L12,1zM10,17l-4,-4l1.41,-1.41L10,14.17l6.59,-6.59L18,9L10,17z"/></svg>
+                            </span>
+                            <span class="suite-kicker">AdShield</span>
+                        </div>
                         <h3>Clean pages, clean video</h3>
                         <p>Blocks ads, trackers, pop-ups, and banners with the adblock-rust engine. Video players stay smooth at normal 1.0x speed.</p>
                     </div>
                     <div class="suite-card reveal">
-                        <span class="suite-kicker kicker-cyan">ondwave Veil</span>
+                        <div class="suite-logo-row">
+                            <span class="suite-logo-box suite-logo-brand" aria-hidden="true">
+                                <img src="assets/icons/veil_dark.svg" alt="" class="theme-logo-dark" width="24" height="24" loading="lazy" decoding="async">
+                                <img src="assets/icons/veil_light.svg" alt="" class="theme-logo-light" width="24" height="24" loading="lazy" decoding="async">
+                            </span>
+                            <span class="suite-kicker kicker-cyan">ondwave Veil</span>
+                        </div>
                         <h3>Private routing that fits your network</h3>
                         <p>Smart-Cloak is free and fast. ondwave Veil adds signed private routes, dual-hop paths, and Home-Base relay when you need more.</p>
                     </div>
                     <div class="suite-card reveal">
-                        <span class="suite-kicker kicker-violet">Oryn AI</span>
-                        <h3>One of the best browser AIs</h3>
+                        <div class="suite-logo-row">
+                            <span class="suite-logo-box suite-logo-brand" aria-hidden="true">
+                                <img src="assets/icons/oryn_ai_dark.png" alt="" class="theme-logo-dark rounded-logo" width="26" height="26" loading="lazy" decoding="async">
+                                <img src="assets/icons/oryn_ai_light.png" alt="" class="theme-logo-light rounded-logo" width="26" height="26" loading="lazy" decoding="async">
+                            </span>
+                            <span class="suite-kicker kicker-violet">Oryn AI</span>
+                        </div>
+                        <h3>Answers grounded in what you read</h3>
                         <p>Understands pages, videos, and images. Summarizes long reads, compares open tabs, extracts prices and dates, remembers what you saved, and backs research with source audits.</p>
                     </div>
                     <div class="suite-card reveal">
-                        <span class="suite-kicker kicker-gold">ondwave Epoch</span>
+                        <div class="suite-logo-row">
+                            <span class="suite-logo-box suite-logo-brand" aria-hidden="true">
+                                <img src="assets/icons/epoch_dark.svg" alt="" class="theme-logo-dark" width="26" height="26" loading="lazy" decoding="async">
+                                <img src="assets/icons/epoch_light.svg" alt="" class="theme-logo-light" width="26" height="26" loading="lazy" decoding="async">
+                            </span>
+                            <span class="suite-kicker kicker-gold">ondwave Epoch</span>
+                        </div>
                         <h3>Pages that stay with you</h3>
                         <p>Save offline snapshots with images, watch pages for changes, and ask Oryn AI about anything you saved.</p>
                     </div>
                     <div class="suite-card reveal">
-                        <span class="suite-kicker kicker-pink">ondwave Halo</span>
+                        <div class="suite-logo-row">
+                            <span class="suite-logo-box suite-logo-halo" aria-hidden="true">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11,2 L13.2,8.8 L20,11 L13.2,13.2 L11,20 L8.8,13.2 L2,11 L8.8,8.8 Z"/><path d="M18.5,3 L19.4,5.6 L22,6.5 L19.4,7.4 L18.5,10 L17.6,7.4 L15,6.5 L17.6,5.6 Z"/></svg>
+                            </span>
+                            <span class="suite-kicker kicker-pink">ondwave Halo</span>
+                        </div>
                         <h3>Light that moves with the media</h3>
                         <p>A live perimeter glow synced to movies and music, with OLED theater warmth and beat reaction on every hit.</p>
                     </div>
@@ -289,10 +425,12 @@
 
                 <div class="features-grid">
                     <article class="feature-card reveal">
-                        <div class="feature-icon">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+                        <div class="feature-head">
+                            <div class="feature-icon app-icon-shield" aria-hidden="true">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12,1L3,5v6c0,5.55 3.84,10.74 9,12c5.16,-1.26 9,-6.45 9,-12V5L12,1zM10,17l-4,-4l1.41,-1.41L10,14.17l6.59,-6.59L18,9L10,17z"/></svg>
+                            </div>
+                            <span class="feature-tag tag-free">Free</span>
                         </div>
-                        <span class="feature-tag tag-free">Free</span>
                         <h3>AdShield blocking</h3>
                         <p>Brave's adblock-rust engine plus safe cosmetic cleanup. It cuts most ads, trackers, pop-ups, and banners, and keeps video playback smooth at 1.0x.</p>
                         <ul class="check-list">
@@ -303,10 +441,12 @@
                     </article>
 
                     <article class="feature-card reveal">
-                        <div class="feature-icon icon-cyan">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                        <div class="feature-head">
+                            <div class="feature-icon app-icon-dns" aria-hidden="true">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M12,2C6.48,2 2,6.48 2,12s4.48,10 10,10 10,-4.48 10,-10S17.52,2 12,2zm-1,17.93c-3.95,-0.49 -7,-3.85 -7,-7.93 0,-0.62 0.08,-1.21 0.21,-1.79L9,15v1c0,1.1 0.9,2 2,2v1.93zm6.9,-2.54c-0.26,-0.81 -1,-1.39 -1.9,-1.39h-1v-3c0,-0.55 -0.45,-1 -1,-1H8v-2h2c0.55,0 1,-0.45 1,-1V7h2c1.1,0 2,-0.9 2,-2v-0.41c2.93,1.19 5,4.06 5,7.41 0,2.08 -0.8,3.97 -2.1,5.39z"/></svg>
+                            </div>
+                            <span class="feature-tag tag-free">Free</span>
                         </div>
-                        <span class="feature-tag tag-free">Free</span>
                         <h3>Smart-Cloak</h3>
                         <p>Bypass ISP DNS blocks and throttling at native bandwidth. Smart-Cloak uses encrypted DNS-over-HTTPS and local TLS SNI splitting, with no proxy slowdown.</p>
                         <ul class="check-list">
@@ -317,10 +457,13 @@
                     </article>
 
                     <article class="feature-card reveal">
-                        <div class="feature-icon icon-violet">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a4 4 0 0 1 4 4c0 .73-.2 1.41-.54 2H18a4 4 0 0 1 4 4c0 1.62-.96 3.01-2.35 3.65.22.42.35.89.35 1.35a4 4 0 0 1-4 4h-1.54c-.46 1.16-1.6 2-2.96 2-1.36 0-2.5-.84-2.96-2H7a4 4 0 0 1-4-4c0-.46.13-.93.35-1.35A3.994 3.994 0 0 1 1 12a4 4 0 0 1 4-4h2.54C7.2 7.41 7 6.73 7 6a4 4 0 0 1 4-4h1z"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/></svg>
+                        <div class="feature-head">
+                            <div class="feature-icon feature-icon-raw" aria-hidden="true">
+                                <img src="assets/icons/oryn_ai_dark.png" alt="" class="theme-logo-dark rounded-logo" width="42" height="42" loading="lazy" decoding="async">
+                                <img src="assets/icons/oryn_ai_light.png" alt="" class="theme-logo-light rounded-logo" width="42" height="42" loading="lazy" decoding="async">
+                            </div>
+                            <span class="feature-tag tag-free">Free starter</span>
                         </div>
-                        <span class="feature-tag tag-free">Free starter</span>
                         <h3>Oryn AI — your browser brain</h3>
                         <p>Ask anything from the command bar. Summarize long articles, docs, and videos. Compare 2 to 5 open tabs, extract prices and specs, and rewrite or explain selected text.</p>
                         <ul class="check-list">
@@ -331,10 +474,13 @@
                     </article>
 
                     <article class="feature-card reveal">
-                        <div class="feature-icon icon-gold">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/><path d="M4 4l2 2"/></svg>
+                        <div class="feature-head">
+                            <div class="feature-icon feature-icon-raw" aria-hidden="true">
+                                <img src="assets/icons/epoch_dark.svg" alt="" class="theme-logo-dark" width="42" height="42" loading="lazy" decoding="async">
+                                <img src="assets/icons/epoch_light.svg" alt="" class="theme-logo-light" width="42" height="42" loading="lazy" decoding="async">
+                            </div>
+                            <span class="feature-tag tag-free">Free starter</span>
                         </div>
-                        <span class="feature-tag tag-free">Free starter</span>
                         <h3>ondwave Epoch</h3>
                         <p>Save structured offline page snapshots with images. Search them later, open them without a network, and ask Oryn AI about a saved page.</p>
                         <ul class="check-list">
@@ -345,10 +491,12 @@
                     </article>
 
                     <article class="feature-card reveal">
-                        <div class="feature-icon icon-green">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+                        <div class="feature-head">
+                            <div class="feature-icon" aria-hidden="true">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M17,10.5V7c0,-0.55 -0.45,-1 -1,-1H4c-0.55,0 -1,0.45 -1,1v10c0,0.55 0.45,1 1,1h12c0.55,0 1,-0.45 1,-1v-3.5l4,4v-11l-4,4z"/></svg>
+                            </div>
+                            <span class="feature-tag tag-free">Free</span>
                         </div>
-                        <span class="feature-tag tag-free">Free</span>
                         <h3>Media Hub &amp; WebTorrent</h3>
                         <p>Play audio and video in the background with lock-screen controls. Open magnet links and .torrent files right in the browser over native WebRTC.</p>
                         <ul class="check-list">
@@ -359,10 +507,13 @@
                     </article>
 
                     <article class="feature-card reveal">
-                        <div class="feature-icon icon-rose">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        <div class="feature-head">
+                            <div class="feature-icon feature-icon-raw" aria-hidden="true">
+                                <img src="assets/icons/vault.svg" alt="" class="theme-logo-dark" width="42" height="42" loading="lazy" decoding="async">
+                                <img src="assets/icons/vault_light.svg" alt="" class="theme-logo-light" width="42" height="42" loading="lazy" decoding="async">
+                            </div>
+                            <span class="feature-tag tag-free">Free</span>
                         </div>
-                        <span class="feature-tag tag-free">Free</span>
                         <h3>Privacy Vault &amp; 2FA</h3>
                         <p>Keep logins and TOTP two-factor codes in one encrypted vault. Unlock it with your fingerprint, and turn on Stealth Decoy to hide behind a calculator screen.</p>
                         <ul class="check-list">
@@ -373,10 +524,12 @@
                     </article>
 
                     <article class="feature-card reveal">
-                        <div class="feature-icon">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                        <div class="feature-head">
+                            <div class="feature-icon" aria-hidden="true">
+                                <svg width="23" height="23" viewBox="0 0 24 24" fill="currentColor"><path d="M19,3H5c-1.1,0 -2,0.9 -2,2v14c0,1.1 0.9,2 2,2h14c1.1,0 2,-0.9 2,-2V5c0,-1.1 -0.9,-2 -2,-2zm-1,7H6V5h12v5zm0,9H6v-5h12v5z"/></svg>
+                            </div>
+                            <span class="feature-tag tag-free">Free</span>
                         </div>
-                        <span class="feature-tag tag-free">Free</span>
                         <h3>Dual split screen</h3>
                         <p>Use two tabs side by side with independent navigation. Great for comparing prices, reading docs, or watching a live feed while you work.</p>
                         <ul class="check-list">
@@ -387,10 +540,12 @@
                     </article>
 
                     <article class="feature-card reveal">
-                        <div class="feature-icon icon-cyan">
-                            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2 4 6v6c0 5 3.4 9.4 8 10 4.6-.6 8-5 8-10V6z"/><path d="M9 12h6"/></svg>
+                        <div class="feature-head">
+                            <div class="feature-icon" aria-hidden="true">
+                                <svg width="24" height="24" viewBox="0 0 24 24" fill="none"><path fill="currentColor" d="M6,11 L7.8,4.8 C8.2,3.8 9.5,3.8 12,3.8 C14.5,3.8 15.8,3.8 16.2,4.8 L18,11 Z"/><path stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M2.5,12 C6.5,10.5 17.5,10.5 21.5,12"/><circle cx="8" cy="16.5" r="2.8" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16.5" r="2.8" stroke="currentColor" stroke-width="2"/><path stroke="currentColor" stroke-width="2" d="M10.8,16.5 Q12,15.2 13.2,16.5"/></svg>
+                            </div>
+                            <span class="feature-tag tag-free">Free</span>
                         </div>
-                        <span class="feature-tag tag-free">Free</span>
                         <h3>Stealth &amp; sandbox</h3>
                         <p>Private tabs run in their own process and folder. Hides fingerprint and WebRTC IP details. Burn Session wipes history, cache, and cookies in one tap.</p>
                         <ul class="check-list">
@@ -435,8 +590,9 @@
                     <div class="pro-pillars reveal">
                         <article class="pillar-card">
                             <div class="pillar-head">
-                                <span class="pillar-icon icon-gold">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+                                <span class="pillar-icon pillar-icon-raw" aria-hidden="true">
+                                    <img src="assets/icons/epoch_dark.svg" alt="" class="theme-logo-dark" width="34" height="34" loading="lazy" decoding="async">
+                                    <img src="assets/icons/epoch_light.svg" alt="" class="theme-logo-light" width="34" height="34" loading="lazy" decoding="async">
                                 </span>
                                 <h3>ondwave Epoch &amp; Pulse</h3>
                             </div>
@@ -445,8 +601,9 @@
 
                         <article class="pillar-card">
                             <div class="pillar-head">
-                                <span class="pillar-icon icon-violet">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2a10 10 0 1 0 10 10H12V2z"/><path d="M12 12 2.1 10"/></svg>
+                                <span class="pillar-icon pillar-icon-raw" aria-hidden="true">
+                                    <img src="assets/icons/oryn_ai_dark.png" alt="" class="theme-logo-dark rounded-logo" width="34" height="34" loading="lazy" decoding="async">
+                                    <img src="assets/icons/oryn_ai_light.png" alt="" class="theme-logo-light rounded-logo" width="34" height="34" loading="lazy" decoding="async">
                                 </span>
                                 <h3>Oryn AI — Full power</h3>
                             </div>
@@ -455,8 +612,8 @@
 
                         <article class="pillar-card">
                             <div class="pillar-head">
-                                <span class="pillar-icon icon-pink">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18"/><path d="M3 12h18"/></svg>
+                                <span class="pillar-icon app-icon-halo" aria-hidden="true">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11,2 L13.2,8.8 L20,11 L13.2,13.2 L11,20 L8.8,13.2 L2,11 L8.8,8.8 Z"/><path d="M18.5,3 L19.4,5.6 L22,6.5 L19.4,7.4 L18.5,10 L17.6,7.4 L15,6.5 L17.6,5.6 Z"/></svg>
                                 </span>
                                 <h3>ondwave Halo</h3>
                             </div>
@@ -465,8 +622,9 @@
 
                         <article class="pillar-card">
                             <div class="pillar-head">
-                                <span class="pillar-icon icon-cyan">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+                                <span class="pillar-icon pillar-icon-raw" aria-hidden="true">
+                                    <img src="assets/icons/veil_dark.svg" alt="" class="theme-logo-dark" width="32" height="32" loading="lazy" decoding="async">
+                                    <img src="assets/icons/veil_light.svg" alt="" class="theme-logo-light" width="32" height="32" loading="lazy" decoding="async">
                                 </span>
                                 <h3>ondwave Veil</h3>
                             </div>
@@ -475,8 +633,8 @@
 
                         <article class="pillar-card">
                             <div class="pillar-head">
-                                <span class="pillar-icon icon-green">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                                <span class="pillar-icon app-icon-wave" aria-hidden="true">
+                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4,10 L4,14 M8,7 L8,17 M12,4 L12,20 M16,7 L16,17 M20,10 L20,14"/></svg>
                                 </span>
                                 <h3>Offline Stream &amp; Audio Vault</h3>
                             </div>
@@ -485,8 +643,9 @@
 
                         <article class="pillar-card">
                             <div class="pillar-head">
-                                <span class="pillar-icon icon-rose">
-                                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                                <span class="pillar-icon pillar-icon-raw" aria-hidden="true">
+                                    <img src="assets/icons/vault.svg" alt="" class="theme-logo-dark" width="34" height="34" loading="lazy" decoding="async">
+                                    <img src="assets/icons/vault_light.svg" alt="" class="theme-logo-light" width="34" height="34" loading="lazy" decoding="async">
                                 </span>
                                 <h3>Vault backup &amp; multi-device</h3>
                             </div>
@@ -758,7 +917,8 @@
             <div class="footer-grid">
                 <div class="footer-brand">
                     <div class="footer-logo-row">
-                        <img src="assets/ondwave_orb_dark.png" alt="ondwave logo" class="footer-logo">
+                        <img src="assets/ondwave_orb_dark.png" alt="ondwave logo" class="footer-logo theme-logo-dark" width="28" height="28" loading="lazy" decoding="async">
+                        <img src="assets/ondwave_orb_light.png" alt="ondwave logo" class="footer-logo theme-logo-light" width="28" height="28" loading="lazy" decoding="async">
                         <span class="footer-brand-title">ondwave</span>
                     </div>
                     <p class="footer-mission">A private Android browser built to stay out of your way. Owned by no ad network. Built by its users.</p>

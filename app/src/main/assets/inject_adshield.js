@@ -375,27 +375,56 @@
             }
         } catch (_) {}
 
-        // 0. Intelligent Popunder & Malicious window.open Defuser
-        try {
+        // 0. Intelligent Popunder & Malicious window.open Defuser (strictly skips YouTube)
+        if (!isYouTube) try {
             const origWindowOpen = window.open;
             window.open = function(url, target, features) {
                 if (url && typeof url === 'string') {
                     const u = url.toLowerCase();
-                    if (u.includes('exoclick') || u.includes('trafficjunky') || u.includes('juicyads') ||
-                        u.includes('popads') || u.includes('popcash') || u.includes('propellerads') ||
-                        u.includes('adsterra') || u.includes('clickadu') || u.includes('hilltopads') ||
-                        u.includes('monetag') || u.includes('syndicate') || u.includes('onclick') ||
-                        u.includes('directrev') || u.includes('cam4') || u.includes('camsoda') ||
-                        u.includes('chaturbate') || u.includes('stripchat') || u.includes('bongacams') ||
-                        u.includes('admaven') || u.includes('twinred') || u.includes('trafficstars') ||
-                        u.includes('trafficfactory') || u.includes('ero-advertising') || u.includes('livejasmin') ||
-                        u.includes('doublepimp') || u.includes('ad-score')) {
+                    if (u.includes('exoclick') || u.includes('exosrv') || u.includes('realsrv') || u.includes('magsrv') ||
+                        u.includes('pemsrv') || u.includes('trafficjunky') || u.includes('juicyads') || u.includes('tsyndicate') ||
+                        u.includes('popads') || u.includes('popcash') || u.includes('popunder') || u.includes('propellerads') ||
+                        u.includes('propeller') || u.includes('adsterra') || u.includes('clickadu') || u.includes('clickaine') ||
+                        u.includes('hilltopads') || u.includes('monetag') || u.includes('syndicate') || u.includes('onclick') ||
+                        u.includes('directrev') || u.includes('cam4') || u.includes('camsoda') || u.includes('chaturbate') ||
+                        u.includes('stripchat') || u.includes('bongacams') || u.includes('admaven') || u.includes('twinred') ||
+                        u.includes('trafficstars') || u.includes('trafficfactory') || u.includes('traffichaus') ||
+                        u.includes('plugrush') || u.includes('livejasmin') || u.includes('doublepimp') || u.includes('ad-score') ||
+                        u.includes('adcash') || u.includes('kadam') || u.includes('rollerads') || u.includes('crakrevenue') ||
+                        u.includes('bidgear') || u.includes('galaksion') || u.includes('richads') || u.includes('evadav') ||
+                        u.includes('mybid') || u.includes('acscdn') || u.includes('adxadserv')) {
                         console.warn('[Fokk Shield] Disarmed popunder window.open to ad:', url);
                         return null;
                     }
                 }
                 return origWindowOpen.apply(this, arguments);
             };
+            // Neutralize invisible full-screen click-hijack ad catcher overlays common on adult/streaming sites
+            document.addEventListener('pointerdown', function(ev) {
+                try {
+                    const t = ev.target;
+                    if (!t || !t.tagName || t === document.body || t === document.documentElement) return;
+                    const tag = t.tagName.toLowerCase();
+                    if (tag === 'video' || tag === 'audio' || tag === 'input' || tag === 'textarea' || tag === 'button' || tag === 'select' || tag === 'label') return;
+                    if (t.closest && t.closest('form, [role="dialog"], [role="menu"], nav, header, footer')) return;
+                    const cs = getComputedStyle(t);
+                    const z = parseInt(cs.zIndex, 10) || 0;
+                    if ((cs.position === 'fixed' || cs.position === 'absolute') && z >= 50) {
+                        const r = t.getBoundingClientRect();
+                        const vw = window.innerWidth || 0;
+                        const vh = window.innerHeight || 0;
+                        const bg = cs.backgroundColor || '';
+                        const isTransparent = parseFloat(cs.opacity || '1') < 0.05 || bg === 'transparent' || bg === 'rgba(0, 0, 0, 0)';
+                        const isEmptyCatcher = !t.textContent.trim() && !t.querySelector('video, audio, input, button, img, svg, h1, h2, h3, p');
+                        if (vw > 0 && vh > 0 && r.width >= vw * 0.7 && r.height >= vh * 0.7 && isTransparent && isEmptyCatcher) {
+                            t.style.setProperty('pointer-events', 'none', 'important');
+                            t.style.setProperty('display', 'none', 'important');
+                            ev.preventDefault();
+                            ev.stopPropagation();
+                        }
+                    }
+                } catch (_) {}
+            }, { capture: true, passive: false });
         } catch(e) {}
 
         // 1. Reddit & Instagram Pre-Emptive Feed Data Sanitizers (zero YouTube API/player tampering)
@@ -756,8 +785,34 @@
                 return true;
             }
 
+            function isInsideShortsInteractivePanel(target) {
+                if (!target || !target.closest) return false;
+                return !!target.closest(
+                    'ytm-engagement-panel-section-list-renderer, .engagement-panel-container, .engagement-panel-content, ' +
+                    'ytm-comment-section-renderer, ytm-comment-thread-renderer, ytm-comment-renderer, ' +
+                    'ytm-comments-entry-point-header-renderer, [target-id*="comment" i], ' +
+                    'ytm-bottom-sheet-renderer, .bottom-sheet-container, .bottom-sheet-layout, [role="dialog"]'
+                );
+            }
+
+            function resetStuckShortsPlaybackRate() {
+                try {
+                    const vids = document.querySelectorAll('video');
+                    for (let i = 0; i < vids.length; i++) {
+                        if (vids[i] && vids[i].playbackRate > 1.01) {
+                            vids[i].playbackRate = 1.0;
+                        }
+                    }
+                } catch (_) {}
+            }
+
             window.addEventListener('touchstart', function(e) {
                 if (!window.location.pathname.includes('/shorts')) return;
+                if (isInsideShortsInteractivePanel(e.target)) {
+                    shortsTouchTime = 0;
+                    shortsMoved = true;
+                    return;
+                }
                 shortsMoved = false;
                 if (e.touches && e.touches.length === 1) {
                     shortsTouchX = e.touches[0].clientX;
@@ -768,6 +823,11 @@
 
             window.addEventListener('touchmove', function(e) {
                 if (!window.location.pathname.includes('/shorts')) return;
+                if (isInsideShortsInteractivePanel(e.target)) {
+                    shortsMoved = true;
+                    shortsTapHandledUntil = 0;
+                    return;
+                }
                 if (e.touches && e.touches.length === 1) {
                     const dx = Math.abs(e.touches[0].clientX - shortsTouchX);
                     const dy = Math.abs(e.touches[0].clientY - shortsTouchY);
@@ -779,26 +839,64 @@
                 }
             }, { capture: true, passive: true });
 
+            window.addEventListener('touchcancel', function() {
+                shortsTapHandledUntil = 0;
+                shortsMoved = true;
+                if (window.location.pathname.includes('/shorts')) {
+                    setTimeout(resetStuckShortsPlaybackRate, 60);
+                }
+            }, { capture: true, passive: true });
+
+            window.addEventListener('pointercancel', function() {
+                shortsTapHandledUntil = 0;
+                if (window.location.pathname.includes('/shorts')) {
+                    setTimeout(resetStuckShortsPlaybackRate, 60);
+                }
+            }, { capture: true, passive: true });
+
+            window.addEventListener('popstate', function() {
+                shortsTapHandledUntil = 0;
+                setTimeout(resetStuckShortsPlaybackRate, 80);
+            }, true);
+            window.addEventListener('yt-navigate-finish', function() {
+                shortsTapHandledUntil = 0;
+                if (window.location.pathname.includes('/shorts')) {
+                    setTimeout(resetStuckShortsPlaybackRate, 120);
+                }
+            }, true);
+            document.addEventListener('click', function(e) {
+                if (!window.location.pathname.includes('/shorts')) return;
+                const t = e.target;
+                if (t && t.closest && (
+                    t.closest('[aria-label*="Close" i]') ||
+                    t.closest('[aria-label*="Back" i]') ||
+                    t.closest('ytm-reel-player-header-renderer button')
+                )) {
+                    shortsTapHandledUntil = 0;
+                    setTimeout(resetStuckShortsPlaybackRate, 80);
+                    setTimeout(resetStuckShortsPlaybackRate, 260);
+                }
+            }, true);
+
             window.addEventListener('touchend', function(e) {
                 if (!window.location.pathname.includes('/shorts')) return;
-                if (shortsMoved || !e.changedTouches || e.changedTouches.length !== 1) return;
+                if (isInsideShortsInteractivePanel(e.target)) return;
+                if (shortsMoved || shortsTouchTime === 0 || !e.changedTouches || e.changedTouches.length !== 1) return;
 
                 const dt = Date.now() - shortsTouchTime;
                 const dx = Math.abs(e.changedTouches[0].clientX - shortsTouchX);
                 const dy = Math.abs(e.changedTouches[0].clientY - shortsTouchY);
 
                 // Clean tap detection (allow fast taps too, reject drags/long-presses)
-                if (dt >= 0 && dt < 550 && dx < 22 && dy < 22) {
+                if (dt >= 0 && dt < 450 && dx < 22 && dy < 22) {
                     const now = Date.now();
                     const target = e.target;
 
                     // If a dark glass backdrop/collapsed sheet handle is trapping the Short, dismiss it immediately.
                     if (tryDismissShortsOverlayScrim(target)) {
-                        if (e.cancelable) e.preventDefault();
-                        e.stopPropagation();
-                        e.stopImmediatePropagation();
-                        shortsTapHandledUntil = now + 520;
+                        shortsTapHandledUntil = now + 420;
                         shortsLastToggleTime = now;
+                        resetStuckShortsPlaybackRate();
                         const activeVideo = findActiveShortsVideo();
                         if (activeVideo && activeVideo.paused) {
                             userExplicitPaused = false;
@@ -808,8 +906,6 @@
                     }
 
                     if (now - shortsLastToggleTime < 220) {
-                        if (e.cancelable) e.preventDefault();
-                        e.stopPropagation();
                         return;
                     }
 
@@ -844,17 +940,16 @@
                         return;
                     }
 
-                    // Block synthetic pointerup/mouseup/click from falling through to YouTube's sheet/scrim overlay
-                    if (e.cancelable) {
-                        e.preventDefault();
-                    }
-                    e.stopPropagation();
-                    e.stopImmediatePropagation();
-                    shortsTapHandledUntil = now + 520;
+                    // Do NOT swallow pointerup/mouseup or YouTube's 2x long-press listener stays stuck forever!
+                    // Only suppress the synthetic trailing click event after toggling play/pause.
+                    shortsTapHandledUntil = now + 420;
                     shortsLastToggleTime = now;
 
                     const activeVideo = findActiveShortsVideo();
                     if (activeVideo) {
+                        if (activeVideo.playbackRate > 1.01) {
+                            activeVideo.playbackRate = 1.0;
+                        }
                         if (activeVideo.paused) {
                             userExplicitPaused = false;
                             activeVideo.play().catch(function() {});
@@ -863,21 +958,22 @@
                             activeVideo.pause();
                         }
                     }
+                    setTimeout(resetStuckShortsPlaybackRate, 120);
+                }
+            }, { capture: true, passive: true });
+
+            // Only suppress synthetic click immediately following a handled Shorts tap; let pointerup/mouseup through
+            // so YouTube ALWAYS releases its 2x hold-speed gesture cleanly.
+            window.addEventListener('click', function(e) {
+                if (!window.location.pathname.includes('/shorts')) return;
+                if (isInsideShortsInteractivePanel(e.target)) return;
+                if (Date.now() < shortsTapHandledUntil) {
+                    if (e.cancelable) e.preventDefault();
+                    e.stopPropagation();
+                    e.stopImmediatePropagation();
+                    shortsTapHandledUntil = 0;
                 }
             }, { capture: true, passive: false });
-
-            // Suppress trailing pointerup/mousedown/mouseup/click following a handled Shorts tap
-            ['pointerup', 'mousedown', 'mouseup', 'click'].forEach(function(evtName) {
-                window.addEventListener(evtName, function(e) {
-                    if (!window.location.pathname.includes('/shorts')) return;
-                    if (Date.now() < shortsTapHandledUntil) {
-                        if (e.cancelable) e.preventDefault();
-                        e.stopPropagation();
-                        e.stopImmediatePropagation();
-                        if (evtName === 'click') shortsTapHandledUntil = 0;
-                    }
-                }, { capture: true, passive: false });
-            });
 
             // Prevent WebView dark selection/context scrim on Shorts video long-press
             window.addEventListener('contextmenu', function(e) {
@@ -1108,13 +1204,19 @@
             return;
         }
 
-        // Immediate smooth recovery (0ms) + gentle retry at 140ms if decoder/site resisted.
+        // Immediate smooth recovery (0ms) + gentle retry at 140ms only if no external app took audio focus.
         setTimeout(function() {
             if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended) return;
+            try {
+                if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function' && window.FokkMediaBridge.isExternalAudioPlaying()) return;
+            } catch (e) {}
             fokkTryResumeMediaEl(media);
         }, 0);
         setTimeout(function() {
             if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended) return;
+            try {
+                if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function' && window.FokkMediaBridge.isExternalAudioPlaying()) return;
+            } catch (e) {}
             if (media.paused) fokkTryResumeMediaEl(media);
         }, 140);
 
@@ -3299,6 +3401,9 @@
 
             document.addEventListener('touchmove', function(e) {
                 if (gestureSent || !e.touches || e.touches.length !== 1) return;
+                if (window.location.pathname.includes('/shorts') && e.target && e.target.closest && e.target.closest(
+                    'ytm-engagement-panel-section-list-renderer, .engagement-panel-container, .engagement-panel-content, ytm-comment-section-renderer, ytm-bottom-sheet-renderer, [role="dialog"]'
+                )) return;
                 if (!window.FokkShieldBridge || typeof window.FokkShieldBridge.onPageScrollGesture !== 'function') return;
                 var dy = touchStartY - e.touches[0].clientY;
                 var dx = touchStartX - e.touches[0].clientX;
@@ -4213,6 +4318,14 @@
                     'html.fokk-yt-watch #movie_player video {' +
                     '  opacity: 1 !important;' +
                     '  visibility: visible !important;' +
+                    '}' +
+                    'html.fokk-yt-shorts ytm-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"] .engagement-panel-content,' +
+                    'html.fokk-yt-shorts ytm-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"] lazy-list,' +
+                    'html.fokk-yt-shorts .engagement-panel-container .engagement-panel-content,' +
+                    'html.fokk-yt-shorts ytm-comment-section-renderer {' +
+                    '  overscroll-behavior-y: contain !important;' +
+                    '  touch-action: pan-y !important;' +
+                    '  -webkit-overflow-scrolling: touch !important;' +
                     '}' +
                     'html.fokk-yt-watch ytm-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"],' +
                     'html.fokk-yt-watch .engagement-panel-container:has(ytm-engagement-panel-section-list-renderer[visibility="ENGAGEMENT_PANEL_VISIBILITY_EXPANDED"]) {' +

@@ -4284,6 +4284,33 @@ open class MediaHubActivity : AppCompatActivity() {
                     targetHost.startsWith("sso.") || targetHost.startsWith("accounts.") ||
                     targetHost.startsWith("id.") ||
                     AUTH_URL_NAVIGATION_HINT_REGEX.containsMatchIn(rawUrl)
+                val isKnownAdPopunderHost = targetHost.contains("exoclick") || targetHost.contains("exosrv") ||
+                    targetHost.contains("realsrv") || targetHost.contains("magsrv") || targetHost.contains("pemsrv") ||
+                    targetHost.contains("trafficjunky") || targetHost.contains("tsyndicate") || targetHost.contains("juicyads") ||
+                    targetHost.contains("popads") || targetHost.contains("popcash") || targetHost.contains("popunder") ||
+                    targetHost.contains("propellerads") || targetHost.contains("adsterra") || targetHost.contains("clickadu") ||
+                    targetHost.contains("clickaine") || targetHost.contains("hilltopads") || targetHost.contains("monetag") ||
+                    targetHost.contains("admaven") || targetHost.contains("twinred") || targetHost.contains("trafficstars") ||
+                    targetHost.contains("trafficfactory") || targetHost.contains("traffichaus") || targetHost.contains("plugrush") ||
+                    targetHost.contains("ero-advertising") || targetHost.contains("eroadvertising") || targetHost.contains("adxadserv") ||
+                    targetHost.contains("adcash") || targetHost.contains("stripchat") || targetHost.contains("chaturbate") ||
+                    targetHost.contains("bongacams") || targetHost.contains("livejasmin") || targetHost.contains("camsoda") ||
+                    targetHost.contains("cam4") || targetHost.contains("mybid") || targetHost.contains("galaksion") ||
+                    targetHost.contains("richads") || targetHost.contains("evadav") || targetHost.contains("crakrevenue")
+                // Block known popunder/ad-network redirects even when triggered during a user tap on an adult/video page
+                val isBlankPopupToAd = isKnownAdPopunderHost && !isSocialNavigation && !isAuthOrVerifyNav &&
+                    (webView?.url.isNullOrBlank() || webView?.url == "about:blank" || !currentHost.contains(targetHost.substringBeforeLast('.')))
+                if (isBlankPopupToAd && targetHost.isNotEmpty() && isShieldEnabledFor(currentHost.ifBlank { targetHost })) {
+                    recordFilteredRequest(webView, targetHost)
+                    runOnUiThread {
+                        val tab = tabs.firstOrNull { it.webView === webView }
+                        if (tab != null && (tab.url == "about:blank" || webView?.copyBackForwardList()?.size ?: 0 <= 1)) {
+                            val tabIdx = tabs.indexOf(tab)
+                            if (tabs.size > 1 && tabIdx >= 0) closeTab(tabIdx)
+                        }
+                    }
+                    return true
+                }
                 if (!isExplicitUserNav && !isSocialNavigation && !isAuthOrVerifyNav && targetHost.isNotEmpty() && isShieldEnabledFor(targetHost)) {
                     val isBlockedByBrave = AdShieldApp.instance.braveEngine.checkNetworkRequest(rawUrl, webView?.url ?: "", "document").matched
                     if (isBlockedByBrave || AdShieldApp.instance.blocklistEngine.isDomainBlocked(targetHost)) {
@@ -6637,9 +6664,10 @@ open class MediaHubActivity : AppCompatActivity() {
             isFullBleed -> 0
             else -> systemTopInsetPx
         }
+        val isWebpageImeOpen = !isHome && !isTop && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom
         val webIme = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
-        val dockBottom = if (!isHome && !isTop && !isChromeHidden) {
-            maxOf(navBottom, if (imeBottomInsetPx > navBottom) imeBottomInsetPx else 0) + dockHeightSpace
+        val dockBottom = if (!isHome && !isTop && !isChromeHidden && !isWebpageImeOpen) {
+            navBottom + dockHeightSpace
         } else if (isYouTubeWatchUrl(activeUrl) || isYouTubeShortsUrl(activeUrl)) {
             navBottom
         } else {
@@ -6667,15 +6695,14 @@ open class MediaHubActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            val changed = sysBars.top != systemTopInsetPx ||
-                sysBars.bottom != systemBottomInsetPx ||
-                ime.bottom != imeBottomInsetPx
+            val sysChanged = sysBars.top != systemTopInsetPx || sysBars.bottom != systemBottomInsetPx
+            val changed = sysChanged || ime.bottom != imeBottomInsetPx
             systemTopInsetPx = sysBars.top
             systemBottomInsetPx = sysBars.bottom
             imeBottomInsetPx = ime.bottom
             if (changed) {
                 refreshEdgeToEdgeLayout()
-                syncWebViewportInsets(activeWebView)
+                if (sysChanged) syncWebViewportInsets(activeWebView)
             }
             insets
         }
@@ -6853,6 +6880,12 @@ open class MediaHubActivity : AppCompatActivity() {
         val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (52 * density).toInt()
         val navBottom = systemBottomInsetPx
         val bottomClearance = maxOf(navBottom, imeBottomInsetPx)
+        val isWebpageImeOpen = !isHome && !isTop && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom
+        if (isWebpageImeOpen) {
+            if (binding.topBar.visibility == View.VISIBLE) binding.topBar.visibility = View.GONE
+        } else if (!isHome && !browserChromeHidden && customView == null && !isFullscreenCustomView && binding.topBar.visibility != View.VISIBLE) {
+            binding.topBar.visibility = View.VISIBLE
+        }
 
         // Seamless status bar tint/gradient scrim above websites; hidden on full-bleed Start & asset pages.
         if (!isFullBleedAsset && customView == null && !isFullscreenCustomView && systemTopInsetPx > 0) {
@@ -7635,7 +7668,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (loadedUrl.contains("fokk_start.html")) {
                             loadedTab?.title = "New Tab"
                             val isPrivateTab = loadedTab?.isPrivate == true
-                            val isLight = if (isPrivateTab) false else isAppInLightMode()
+                            val isLight = isAppInLightMode()
                             val theme = if (isPrivateTab) "default" else (prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default")
                             val customData = if (!isPrivateTab && theme == "custom") getCustomWallpaperDataUri() else ""
                             val safeTheme = org.json.JSONObject.quote(theme)
@@ -24901,7 +24934,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val leadLower = rawLead.lowercase(Locale.ROOT)
                                 val hasExplicitYear = m.groupValues[3].isNotBlank() || Regex("""\(\d{4}(?:[–-](?:\d{4}|present))?\)""").containsMatchIn(rawLead)
                                 val isCastRoleLine = Regex("""\bas\s+[A-Z]""").containsMatchIn(fullLine) && !hasExplicitYear
-                                val isMetaHeadingBullet = Regex("""(?i)^(?:origin|scope(?:\s*\(\d{4}\))?|ownership(?:\s*&\s*distribution)?|supporting\s+stalwarts|key\s+characters?|cast|box\s+office|cultural\s+impact|theme|legacy|rumou?r|fact\s+check|note|bottom\s+line|verdict|pros|cons|the\s+catch|core\s+focus|publisher|overview|summary|reception|streaming|where\s+to\s+watch|vocalist|composer|lyrics|meaning|credits)$""")
+                                val isMetaHeadingBullet = Regex("""(?i)^(?:origin|scope(?:\s*\(\d{4}\))?|ownership(?:\s*&\s*distribution)?|supporting\s+stalwarts|key\s+characters?|cast|director|directors|producer|producers|writer|writers|screenplay|music|composer|soundtrack|title|year|release|release\s+date|genre|language|country|studio|budget|runtime|duration|rating|ratings|plot|plot\s+summary|box\s+office|cultural\s+impact|theme|themes|legacy|rumou?r|fact\s+check|note|bottom\s+line|verdict|pros|cons|the\s+catch|core\s+focus|publisher|overview|summary|reception|stream|streaming|available|availability|watch|watch\s+options?|platform|platforms|ott|where\s+to\s+watch|vocalist|lyrics|meaning|credits|recommended|recommendation|not\s+recommended|worth\s+watching|mixed(?:\s+to\s+negative)?\s+reviews?|reviews?|conditional\s+recommendation|high\s+expectations.*|what['’]?s\s+missing)$""")
                                     .matches(leadLower)
                                 // Reject comparison attributes / abstract analysis bullets ("Power dynamics", "Daredevil's vibe", "Conditional win", "Takeaway 1")
                                 val isAnalyticalAttributeLead = !hasExplicitYear && (
@@ -24952,7 +24985,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                         "skip if", "watchability note", "pros", "cons", "the catch", "summary",
                                         "conclusion", "key takeaways", "overview", "key context", "what sources report",
                                         "rumour", "rumor", "claim", "fact check", "bottom line", "core focus", "publisher",
-                                        "streaming", "credits", "cast"
+                                        "streaming", "stream", "available", "availability", "watch", "ott", "platform", "platforms",
+                                        "music", "director", "producer", "writer", "screenplay", "title", "year", "plot", "plot summary",
+                                        "runtime", "duration", "rating", "ratings", "language", "country", "studio", "budget",
+                                        "reception", "reviews", "recommendation", "recommended", "worth watching", "credits", "cast"
                                     )
                             }
                             .toList()
@@ -28205,6 +28241,43 @@ open class MediaHubActivity : AppCompatActivity() {
                 val optDialog = BottomSheetDialog(this@MediaHubActivity)
                 val optBinding = com.adshield.app.databinding.SheetAiInputOptionsBinding.inflate(layoutInflater)
                 optDialog.setContentView(optBinding.root)
+                val optBgColor = Color.parseColor(if (isLight) "#FFFFFF" else "#111722")
+                val optTitleColor = Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9")
+                val optSubColor = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+                val optDividerColor = Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B")
+                val optIconBgColor = Color.parseColor(if (isLight) "#F1F5F9" else "#1B2433")
+                val optIconTintColor = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
+                val optHandleColor = Color.parseColor(if (isLight) "#CBD5E1" else "#334155")
+                optBinding.root.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(optBgColor)
+                    cornerRadii = floatArrayOf(24 * density, 24 * density, 24 * density, 24 * density, 0f, 0f, 0f, 0f)
+                }
+                optDialog.setOnShowListener {
+                    optDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+                }
+                fun styleInputSheetTree(v: View) {
+                    if (v is TextView) {
+                        val tag = v.tag as? String
+                        if (tag == "opt_title" || tag == "opt_header") v.setTextColor(optTitleColor)
+                        else if (tag == "opt_sub") v.setTextColor(optSubColor)
+                    } else if (v is ImageView) {
+                        v.background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 11f * density
+                            setColor(optIconBgColor)
+                        }
+                        v.imageTintList = ColorStateList.valueOf(optIconTintColor)
+                    } else if (v.tag == "opt_divider") {
+                        v.setBackgroundColor(optDividerColor)
+                    } else if (v.tag == "opt_handle") {
+                        v.background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 999f
+                            setColor(optHandleColor)
+                        }
+                    } else if (v is ViewGroup) {
+                        for (i in 0 until v.childCount) styleInputSheetTree(v.getChildAt(i))
+                    }
+                }
+                styleInputSheetTree(optBinding.root)
 
                 // Option 1: Screen Snapshot (uses PixelCopy for GPU-accelerated Instagram/Reels/Video WebViews)
                 optBinding.btnOptScreenSnapshot.setOnClickListener {
@@ -33053,8 +33126,9 @@ open class MediaHubActivity : AppCompatActivity() {
         backgroundNoMediaTicks = 0
         pausedByAudioFocusLoss = false
         audioFocusSilentTicks = 0
-        // Let Chromium WebView hold its native C++ AudioFocus directly so Activity focus requests
-        // never evict Chromium's own WebContents and cause pause/play ping-pong loops.
+        // Request AudioFocus strictly while backgrounded so other apps pause our browser media cleanly
+        // and we auto-resume when they release focus — without interfering with foreground Chromium playback.
+        requestMediaAudioFocus()
         if (mediaWakeLock?.isHeld == false) {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }

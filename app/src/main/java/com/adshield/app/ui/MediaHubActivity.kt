@@ -23117,18 +23117,18 @@ open class MediaHubActivity : AppCompatActivity() {
                                     when {
                                         isAccentTeal && isLight -> "#F0FDFA"
                                         isAccentTeal -> "#102424"
-                                        isLight -> "#F8FAFC"
+                                        isLight -> "#FFFFFF"
                                         else -> "#0F1623"
                                     }
                                 )
                             )
                             setStroke(
-                                (1 * density).toInt(),
+                                (1 * density).toInt().coerceAtLeast(1),
                                 Color.parseColor(
                                     when {
-                                        isAccentTeal && isLight -> "#99F6E4"
+                                        isAccentTeal && isLight -> "#5EEAD4"
                                         isAccentTeal -> "#1F4B47"
-                                        isLight -> "#E2E8F0"
+                                        isLight -> "#CBD5E1"
                                         else -> "#1E293B"
                                     }
                                 )
@@ -23142,8 +23142,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             setTextColor(
                                 Color.parseColor(
                                     when {
-                                        isAccentTeal && isLight -> "#0D9488"
+                                        isAccentTeal && isLight -> "#0F766E"
                                         isAccentTeal -> "#5EEAD4"
+                                        isLight -> "#475569"
                                         else -> "#64748B"
                                     }
                                 )

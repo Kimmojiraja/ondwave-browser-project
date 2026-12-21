@@ -8988,7 +8988,6 @@ open class MediaHubActivity : AppCompatActivity() {
         if (css.isEmpty() && js.isEmpty()) return
 
         docStartPageHandlers.remove(webView)?.forEach { handler -> runCatching { handler.remove() } }
-        docStartPageState[webView] = stateKey
         try {
             val script = StringBuilder(js.length + css.length + 512)
             script.append("(function(){try{")
@@ -8996,14 +8995,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 script.append(js).append(";")
             }
             if (css.isNotEmpty()) {
-                val safeCss = css.replace("\\", "\\\\").replace("`", "\\`").replace("</script", "<\\/script")
+                val quotedCss = org.json.JSONObject.quote(css)
                 script.append("var s=document.getElementById('fokk-brave-cosmetic');")
                 script.append("if(!s){s=document.createElement('style');s.id='fokk-brave-cosmetic';(document.head||document.documentElement).appendChild(s);}")
-                script.append("s.textContent=`").append(safeCss).append("`;")
+                script.append("s.textContent=").append(quotedCss).append(";")
             }
             script.append("}catch(e){}})();")
             val handler = WebViewCompat.addDocumentStartJavaScript(webView, script.toString(), setOf(originRule))
             docStartPageHandlers[webView] = mutableListOf(handler)
+            docStartPageState[webView] = stateKey
         } catch (e: Exception) {
             Log.w(TAG, "Failed to register document-start page scriptlets: ${e.message}")
         }

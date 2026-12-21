@@ -2324,14 +2324,121 @@
     }
 
     if (window.location.hostname.includes('instagram.com')) {
-        // Run immediately on load; MutationObserver handles dynamic content
-        scrubInstagramAds();
-        // Also run on DOM changes for dynamically loaded feed items
+        function isIgReelsPath() {
+            var p = (window.location.pathname || '').toLowerCase();
+            return p === '/reel' || p.indexOf('/reel/') === 0 || p.indexOf('/reels') === 0;
+        }
+
+        function ensureIgReelsStyle() {
+            if (document.getElementById('fokk-ig-reels-style')) return;
+            var st = document.createElement('style');
+            st.id = 'fokk-ig-reels-style';
+            st.textContent = [
+                'html.fokk-ig-reels-immersive nav,',
+                'html.fokk-ig-reels-immersive [data-fokk-ig-bottom-bar="1"] {',
+                '  opacity: 0 !important;',
+                '  pointer-events: none !important;',
+                '  transform: translateY(100%) !important;',
+                '  transition: transform 0.2s ease, opacity 0.2s ease !important;',
+                '}',
+                '[data-fokk-ig-bottom-bar="1"] {',
+                '  transition: transform 0.2s ease, opacity 0.2s ease;',
+                '}'
+            ].join('\n');
+            (document.head || document.documentElement).appendChild(st);
+        }
+
+        function markIgBottomNavBar() {
+            try {
+                var navLinks = document.querySelectorAll('a[href="/"], a[href="/explore/"], a[href="/reels/"]');
+                navLinks.forEach(function(a) {
+                    var node = a.parentElement;
+                    for (var depth = 0; node && depth < 6; depth++) {
+                        var cs = window.getComputedStyle(node);
+                        var rect = node.getBoundingClientRect();
+                        if ((cs.position === 'fixed' || cs.position === 'sticky') &&
+                            rect.height >= 40 && rect.height <= 96 &&
+                            rect.bottom >= window.innerHeight - 24 &&
+                            rect.width >= window.innerWidth * 0.65) {
+                            node.setAttribute('data-fokk-ig-bottom-bar', '1');
+                            return;
+                        }
+                        node = node.parentElement;
+                    }
+                });
+            } catch (e) {}
+        }
+
+        window.__fokkSetIgReelsImmersive = function(showChrome) {
+            try {
+                ensureIgReelsStyle();
+                markIgBottomNavBar();
+                if (!showChrome && isIgReelsPath()) {
+                    document.documentElement.classList.add('fokk-ig-reels-immersive');
+                } else {
+                    document.documentElement.classList.remove('fokk-ig-reels-immersive');
+                }
+            } catch (e) {}
+        };
+
+        // Initial pass: hide IG bottom bar smoothly when directly landing on Reels
+        if (isIgReelsPath()) {
+            ensureIgReelsStyle();
+            markIgBottomNavBar();
+            document.documentElement.classList.add('fokk-ig-reels-immersive');
+            setTimeout(markIgBottomNavBar, 700);
+            setTimeout(markIgBottomNavBar, 1800);
+        } else {
+            // Only scrub feed ads on non-Reels screens so Reels scrolling stays 60fps smooth
+            scrubInstagramAds();
+        }
+
+        // Track SPA feed <-> reels transitions cleanly
+        var lastIgPath = window.location.pathname;
+        function onIgRouteChange() {
+            var nowPath = window.location.pathname;
+            if (nowPath === lastIgPath) return;
+            lastIgPath = nowPath;
+            if (isIgReelsPath()) {
+                window.__fokkSetIgReelsImmersive(false);
+                setTimeout(markIgBottomNavBar, 500);
+            } else {
+                window.__fokkSetIgReelsImmersive(true);
+            }
+        }
         try {
+            var origPush = history.pushState;
+            history.pushState = function() {
+                var r = origPush.apply(this, arguments);
+                setTimeout(onIgRouteChange, 50);
+                return r;
+            };
+            var origReplace = history.replaceState;
+            history.replaceState = function() {
+                var r = origReplace.apply(this, arguments);
+                setTimeout(onIgRouteChange, 50);
+                return r;
+            };
+            window.addEventListener('popstate', function() { setTimeout(onIgRouteChange, 50); });
+        } catch (e) {}
+
+        // Heavily debounced MutationObserver: skips heavy :has() ad scans on Reels for smooth playback
+        try {
+            var igScrubTimer = null;
             const igObserver = new MutationObserver(function(mutations) {
-                let hasNew = false;
-                mutations.forEach(function(m) { if (m.addedNodes.length) hasNew = true; });
-                if (hasNew) scrubInstagramAds();
+                var hasNew = false;
+                for (var i = 0; i < mutations.length; i++) {
+                    if (mutations[i].addedNodes && mutations[i].addedNodes.length) { hasNew = true; break; }
+                }
+                if (!hasNew || igScrubTimer) return;
+                igScrubTimer = setTimeout(function() {
+                    igScrubTimer = null;
+                    if (isIgReelsPath()) {
+                        markIgBottomNavBar();
+                    } else {
+                        scrubInstagramAds();
+                    }
+                }, 1200);
             });
             const feedRoot = document.querySelector('main') || document.body;
             if (feedRoot) igObserver.observe(feedRoot, { childList: true, subtree: true });

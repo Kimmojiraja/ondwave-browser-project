@@ -1947,7 +1947,82 @@ open class MediaHubActivity : AppCompatActivity() {
                         else -> listOf(
                             NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", "news"),
                             NewsFeedSource("The Guardian", "https://www.theguardian.com/world/brazil/rss", "news"),
-                            NewsFeedSource("Reuters", "https://news.yahoo.com/rss/", "world")
+                            NewsFeedSource("Reuters", "https://news.yahoo.com/rss/", "world"),
+                            NewsFeedSource("France 24", "https://www.france24.com/en/americas/rss", "world")
+                        )
+                    }
+                    "za" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("Daily Maverick", "https://www.dailymaverick.co.za/dmrss/", "news"),
+                            NewsFeedSource("Mail & Guardian", "https://mg.co.za/feed/", "news"),
+                            NewsFeedSource("BBC Africa", "https://feeds.bbci.co.uk/news/world/africa/rss.xml", "world"),
+                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "world")
+                        )
+                    }
+                    "nz" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("RNZ Sport", "https://www.rnz.co.nz/rss/sport.xml", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("RNZ News", "https://www.rnz.co.nz/rss/national.xml", "news"),
+                            NewsFeedSource("RNZ World", "https://www.rnz.co.nz/rss/world.xml", "world"),
+                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/newzealand/rss", "news"),
+                            NewsFeedSource("BBC Asia", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", "world")
+                        )
+                    }
+                    "ie" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("RTÉ Sport", "https://www.rte.ie/feeds/rss/?index=/sport/", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("RTÉ News", "https://www.rte.ie/feeds/rss/?index=/news/", "news"),
+                            NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/news-1.1319192", "news"),
+                            NewsFeedSource("The Journal", "https://www.thejournal.ie/feed/", "news"),
+                            NewsFeedSource("BBC Europe", "https://feeds.bbci.co.uk/news/world/europe/rss.xml", "world")
+                        )
+                    }
+                    "nl" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("NL Times", "https://nltimes.nl/rssfeed2", "news"),
+                            NewsFeedSource("DutchNews", "https://www.dutchnews.nl/feed/", "news"),
+                            NewsFeedSource("Euronews", "https://www.euronews.com/rss?format=mrss&level=theme&name=news", "world"),
+                            NewsFeedSource("BBC Europe", "https://feeds.bbci.co.uk/news/world/europe/rss.xml", "world")
+                        )
+                    }
+                    "kr" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("The Korea Herald", "https://www.koreaherald.com/common/rss_xml.php?ct=102", "news"),
+                            NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/news.xml", "news"),
+                            NewsFeedSource("The Korea Times", "https://www.koreatimes.co.kr/www/rss/nation.xml", "news"),
+                            NewsFeedSource("BBC Asia", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", "world")
+                        )
+                    }
+                    "mx" -> when (normCat) {
+                        "sports" -> listOf(
+                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports"),
+                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml", "sports")
+                        )
+                        else -> listOf(
+                            NewsFeedSource("Mexico News Daily", "https://mexiconewsdaily.com/feed/", "news"),
+                            NewsFeedSource("BBC Latin America", "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", "world"),
+                            NewsFeedSource("France 24", "https://www.france24.com/en/americas/rss", "world"),
+                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "world")
                         )
                     }
                     else -> when (normCat) {
@@ -2016,6 +2091,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("Reuters", "https://news.yahoo.com/rss/", "news"),
                             NewsFeedSource("NPR", "https://feeds.npr.org/1001/rss.xml", "news"),
                             NewsFeedSource("Deutsche Welle", "https://rss.dw.com/xml/rss-en-all", "world"),
+                            NewsFeedSource("France 24", "https://www.france24.com/en/rss", "world"),
+                            NewsFeedSource("Euronews", "https://www.euronews.com/rss?format=mrss&level=theme&name=news", "world"),
+                            NewsFeedSource("NHK World", "https://www3.nhk.or.jp/rss/news/cat0.xml", "world"),
+                            NewsFeedSource("The Hindu", "https://www.thehindu.com/news/national/feeder/default.rss", "world"),
                             NewsFeedSource("The Verge", "https://www.theverge.com/rss/index.xml", "tech")
                         )
                     }
@@ -2025,24 +2104,29 @@ open class MediaHubActivity : AppCompatActivity() {
                     var currentUrl = urlStr
                     var redirects = 0
                     while (redirects < 4) {
-                        val conn = URL(currentUrl).openConnection() as HttpURLConnection
-                        conn.connectTimeout = 2500
-                        conn.readTimeout = 2800
-                        conn.instanceFollowRedirects = true
-                        conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36")
-                        val code = conn.responseCode
-                        if (code in 301..308) {
-                            val loc = conn.getHeaderField("Location")
-                            if (!loc.isNullOrBlank()) {
-                                currentUrl = loc
-                                redirects++
-                                continue
+                        var conn: HttpURLConnection? = null
+                        try {
+                            conn = URL(currentUrl).openConnection() as HttpURLConnection
+                            conn.connectTimeout = 2500
+                            conn.readTimeout = 2800
+                            conn.instanceFollowRedirects = true
+                            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36")
+                            val code = conn.responseCode
+                            if (code in 301..308) {
+                                val loc = conn.getHeaderField("Location")
+                                if (!loc.isNullOrBlank()) {
+                                    currentUrl = loc
+                                    redirects++
+                                    continue
+                                }
                             }
+                            if (code == 200) {
+                                return conn.inputStream.bufferedReader().use { it.readText() }
+                            }
+                            break
+                        } finally {
+                            conn?.disconnect()
                         }
-                        if (code == 200) {
-                            return conn.inputStream.bufferedReader().use { it.readText() }
-                        }
-                        break
                     }
                     return null
                 }
@@ -2124,10 +2208,30 @@ open class MediaHubActivity : AppCompatActivity() {
                             it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3].ifEmpty { it.groupValues[4] } } }
                         } ?: ""
 
+                        if (mediaUrl.startsWith("http://")) {
+                            mediaUrl = "https://" + mediaUrl.removePrefix("http://")
+                        }
                         if (mediaUrl.contains("ichef.bbci.co.uk")) {
                             mediaUrl = mediaUrl.replace("/240/", "/800/").replace("/134/", "/450/").replace("/135/", "/450/")
                         }
+                        val lowMedia = mediaUrl.lowercase(Locale.ROOT)
+                        val isJunkThumb = lowMedia.isBlank() ||
+                            !lowMedia.startsWith("https://") ||
+                            lowMedia.endsWith(".svg") ||
+                            lowMedia.contains("spacer") ||
+                            lowMedia.contains("pixel") ||
+                            lowMedia.contains("1x1") ||
+                            lowMedia.contains("blank.") ||
+                            lowMedia.contains("favicon") ||
+                            lowMedia.contains("default_image") ||
+                            lowMedia.contains("default-image") ||
+                            lowMedia.contains("placeholder") ||
+                            lowMedia.contains("brandmark") ||
+                            lowMedia.contains("bbc_news_logo") ||
+                            Regex("""/(logo|icon|avatar)s?([/_.-]|$)""").containsMatchIn(lowMedia)
+                        if (isJunkThumb) mediaUrl = ""
 
+                        val articleDomain = runCatching { Uri.parse(link).host?.removePrefix("www.") }.getOrNull().orEmpty()
                         val query = titleClean.substringBefore(" - ").substringBefore(" | ")
                         val obj = JSONObject().apply {
                             put("title", titleClean)
@@ -2137,6 +2241,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             put("category", normCat)
                             put("region", normRegion)
                             put("url", link)
+                            if (articleDomain.isNotBlank()) put("domain", articleDomain)
                             if (mediaUrl.isNotBlank()) put("img", mediaUrl)
                         }
                         itemsForSource.add(obj)
@@ -6630,8 +6735,27 @@ open class MediaHubActivity : AppCompatActivity() {
             (path == "/shorts" || path.startsWith("/shorts/"))
     }
 
+    private fun isInstagramReelsUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val host = uri.host.orEmpty().lowercase(Locale.ROOT)
+        if (host != "instagram.com" && !host.endsWith(".instagram.com")) return false
+        val path = uri.path.orEmpty().lowercase(Locale.ROOT)
+        return path.startsWith("/reels") || path.startsWith("/reel/") || path == "/reel"
+    }
+
+    private fun syncInstagramReelsChrome(webView: WebView?, showChrome: Boolean) {
+        if (webView == null) return
+        val flag = if (showChrome) "true" else "false"
+        webView.evaluateJavascript(
+            "if (typeof window.__fokkSetIgReelsImmersive === 'function') window.__fokkSetIgReelsImmersive($flag);",
+            null
+        )
+    }
+
     private fun shouldAutoHideChromeOnOpen(url: String?): Boolean {
         if (isYouTubeWatchUrl(url)) return true
+        if (isInstagramReelsUrl(url)) return true
         return isYouTubeShortsUrl(url)
     }
 
@@ -7117,10 +7241,12 @@ open class MediaHubActivity : AppCompatActivity() {
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
             updateContentMargins(targetTop, targetBottom, animated = animated)
             syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+            if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = true)
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
             browserChromeHidden = true
             ignoreScrollUntilMs = System.currentTimeMillis() + 260L
+            if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = false)
 
             val targetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
@@ -7178,8 +7304,13 @@ open class MediaHubActivity : AppCompatActivity() {
         syncDocumentStartScripts(webView, null)
         ensureServiceWorkerAdBlocker()
         runCatching {
+            // Keep WebView algorithmic darkening OFF so it never clashes with #__fokk_amoled or
+            // silently darkens body before heading-contrast checks (prevents black text on dark bg).
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, isDarkMode)
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                WebSettingsCompat.setForceDark(webView.settings, WebSettingsCompat.FORCE_DARK_OFF)
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
@@ -9519,21 +9650,13 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isBenchmarkUrl(curUrl)) return
         val isMediaSite = isThirdPartyMediaService(curUrl)
         try {
+            // Never mix Chromium algorithmic/force darkening with our custom #__fokk_amoled stylesheet
+            // (mixing both causes inverted dark-on-dark headlines/buttons on BBC and similar news sites).
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                // Never algorithmically darken native-theme media sites (prevents half-black/half-white YouTube DOM corruption)
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, enable && !isMediaSite)
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                WebSettingsCompat.setForceDark(
-                    webView.settings,
-                    if (enable && !isMediaSite) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
-                )
-            }
-            if (enable && !isMediaSite && WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
-                WebSettingsCompat.setForceDarkStrategy(
-                    webView.settings,
-                    WebSettingsCompat.DARK_STRATEGY_USER_AGENT_DARKENING_ONLY
-                )
+                WebSettingsCompat.setForceDark(webView.settings, WebSettingsCompat.FORCE_DARK_OFF)
             }
         } catch (e: Exception) {
             Log.e(TAG, "AMOLED Force Dark setup error", e)
@@ -9614,31 +9737,64 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (a < 0.15) return null;
                     return (0.2126 * parseInt(m[1], 10) + 0.7152 * parseInt(m[2], 10) + 0.0722 * parseInt(m[3], 10)) / 255;
                 }
+                // CRITICAL: Remove our own prepaint dark style and any prior dark sheet BEFORE measuring
+                // the page's true native background! Otherwise #__fokk_prepaint_dark poisons rootStyle
+                // (lum < 0.30), causing light news sites (BBC, Guardian, NDTV, etc.) to be falsely skipped
+                // as "pageAlreadyDark" and leaving black headlines/icons on a dark color-scheme canvas.
+                let pp = document.getElementById('__fokk_prepaint_dark');
+                if (pp) pp.remove();
+                let legacy = document.getElementById('__fokk_dark');
+                if (legacy) legacy.remove();
+                let d = document.getElementById('__fokk_amoled');
+                if (d) d.remove();
+                let ls = document.getElementById('__fokk_light_scheme');
+                if (ls) ls.remove();
+                var prevScheme = document.documentElement.style.colorScheme;
+                document.documentElement.style.colorScheme = '';
                 var bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
                 var rootStyle = window.getComputedStyle(document.documentElement);
                 var bgLum = (bodyStyle ? parseRgbLum(bodyStyle.backgroundColor) : null);
                 if (bgLum === null) bgLum = parseRgbLum(rootStyle.backgroundColor);
+                if (bgLum === null) {
+                    var mainEl = document.querySelector('main, #main, [role="main"], article, #app, #root');
+                    if (mainEl) bgLum = parseRgbLum(window.getComputedStyle(mainEl).backgroundColor);
+                }
                 var txtLum = bodyStyle ? parseRgbLum(bodyStyle.color) : null;
-                var pageAlreadyDark = (bgLum !== null && bgLum < 0.30) || (bgLum === null && txtLum !== null && txtLum > 0.65);
-                let pp = document.getElementById('__fokk_prepaint_dark');
-                if (pp) pp.remove();
-                let d = document.getElementById('__fokk_amoled');
-                let legacy = document.getElementById('__fokk_dark');
-                if (legacy) legacy.remove();
-                let ls = document.getElementById('__fokk_light_scheme');
-                if (ls) ls.remove();
+                // Sample up to 12 visible headlines/paragraphs so hidden sr-only headings never fool detection.
+                var brokenDarkSamples = 0;
+                var totalVisibleSamples = 0;
+                var candidates = document.querySelectorAll('h1, h2, main h3, article p, main p, [role="main"] p');
+                for (var ci = 0; ci < candidates.length && totalVisibleSamples < 12; ci++) {
+                    var el = candidates[ci];
+                    var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                    if (!rect || rect.width < 20 || rect.height < 10) continue;
+                    var t = (el.textContent || '').trim();
+                    if (t.length < 4) continue;
+                    var cLum = parseRgbLum(window.getComputedStyle(el).color);
+                    if (cLum === null) continue;
+                    totalVisibleSamples++;
+                    if (cLum < 0.38) brokenDarkSamples++;
+                }
+                var hasBrokenDarkContrast = (bgLum !== null && bgLum < 0.30) && (brokenDarkSamples > 0);
+                var pageAlreadyDark = !hasBrokenDarkContrast && ((bgLum !== null && bgLum < 0.30) || (bgLum === null && txtLum !== null && txtLum > 0.65 && brokenDarkSamples === 0));
+                document.documentElement.style.colorScheme = prevScheme;
+                // Preserve clean native dark themes ONLY when actual visible headline/body text is readable
+                if (pageAlreadyDark) {
+                    try {
+                        var metaDark = document.querySelector('meta[name="color-scheme"]');
+                        if (!metaDark) { metaDark = document.createElement('meta'); metaDark.name = 'color-scheme'; (document.head || document.documentElement).appendChild(metaDark); }
+                        metaDark.content = 'dark';
+                        document.documentElement.style.colorScheme = 'dark';
+                    } catch(_) {}
+                    return;
+                }
                 try {
                     var meta = document.querySelector('meta[name="color-scheme"]');
                     if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
                     meta.content = 'dark';
                     document.documentElement.style.colorScheme = 'dark';
                 } catch(_) {}
-                // Preserve clean native dark themes (avoids double-boxed buttons, broken fades & dark logos)
-                if (pageAlreadyDark) {
-                    if (d) d.remove();
-                    return;
-                }
-                if (!d) {
+                if (!document.getElementById('__fokk_amoled')) {
                     let s = document.createElement('style');
                     s.id = '__fokk_amoled';
                     s.innerHTML = `
@@ -9683,8 +9839,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         [role="search"] [style*="gradient" i], form [style*="gradient" i] {
                             background-image: none !important;
                         }
-                        h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, label, time, address, cite, font {
+                        h1, h2, h3, h4, h5, h6, h1 *, h2 *, h3 *, h4 *, p, p *, li, dt, dd, blockquote, figcaption, label, time, address, cite, font,
+                        [data-testid*="headline" i], [data-testid*="headline" i] *, [data-component="headline-block" i] * {
+                            color: #f1f5f9 !important;
+                        }
+                        button svg:not([class*="logo" i]):not([class*="wordmark" i]), [role="button"] svg:not([class*="logo" i]):not([class*="wordmark" i]) {
                             color: #e4e7eb !important;
+                        }
+                        button span, [role="button"] span {
+                            color: inherit !important;
                         }
                         b, strong, em, i, u, small {
                             color: inherit !important;
@@ -9693,7 +9856,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             color: inherit !important;
                         }
                         a {
-                            color: #38bdf8 !important;
+                            color: #7dd3fc !important;
+                        }
+                        h1 a, h2 a, h3 a, h4 a, h1 a *, h2 a *, h3 a *, h4 a * {
+                            color: #f1f5f9 !important;
                         }
                         [class*="title"], [class*="name"], [class*="heading"], [class*="header"] {
                             color: #f1f5f9 !important;
@@ -9702,7 +9868,21 @@ open class MediaHubActivity : AppCompatActivity() {
                             color: #94a3b8 !important;
                         }
                         a:visited, a:visited * {
-                            color: #a78bfa !important;
+                            color: #c4b5fd !important;
+                        }
+                        h1 a:visited, h2 a:visited, h3 a:visited {
+                            color: #cbd5e1 !important;
+                        }
+                        /* Rescue explicit black/dark fills on small UI icons inside action buttons (Share, Save, menu) */
+                        button svg path[fill="#000" i], button svg path[fill="#000000" i], button svg path[fill="#141414" i], button svg path[fill="#111" i], button svg path[fill="#222" i], button svg path[fill="black" i],
+                        [role="button"] svg path[fill="#000" i], [role="button"] svg path[fill="#000000" i], [role="button"] svg path[fill="#141414" i], [role="button"] svg path[fill="#111" i], [role="button"] svg path[fill="#222" i], [role="button"] svg path[fill="black" i],
+                        button svg rect[fill="#000" i], [role="button"] svg rect[fill="#000" i],
+                        button svg circle[fill="#000" i], [role="button"] svg circle[fill="#000" i] {
+                            fill: #e4e7eb !important;
+                        }
+                        button svg path[stroke="#000" i], button svg path[stroke="#000000" i], button svg path[stroke="#141414" i], button svg path[stroke="black" i],
+                        [role="button"] svg path[stroke="#000" i], [role="button"] svg path[stroke="#000000" i], [role="button"] svg path[stroke="#141414" i], [role="button"] svg path[stroke="black" i] {
+                            stroke: #e4e7eb !important;
                         }
                         /* Clean borderless icon/toolbar buttons — no heavy glass squares */
                         button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"] {
@@ -9736,6 +9916,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     `;
                     (document.head || document.documentElement).appendChild(s);
+                }
+                if (typeof window.__fokkRunContrastGuard === 'function') {
+                    window.__fokkRunContrastGuard();
+                    setTimeout(window.__fokkRunContrastGuard, 600);
                 }
             })();""".trimIndent()
         } else {
@@ -16857,33 +17041,37 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         dialogRootFrame.addView(root)
 
-        // Header row: Brand icon + Title + "+ Watch" pill
+        // Header row: crisp single-line Brand icon + Title + "Check" / "+ Watch" pills
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(14))
+            setPadding(0, 0, 0, dp(10))
         }
         val logo = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(10) }
             setImageResource(if (isLight) R.drawable.ic_fokk_epoch_light else R.drawable.ic_fokk_epoch_dark)
         }
         header.addView(logo)
 
         val titleColBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
         }
         titleColBox.addView(TextView(this).apply {
-            text = if (isPro) "ondwave Epoch · Pro" else "ondwave Epoch"
+            text = if (isPro) "Epoch · Pro" else "ondwave Epoch"
             setTextColor(titleCol)
-            textSize = 19.5f
+            textSize = 17f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = orynTypeface(bold = true)
             letterSpacing = -0.02f
         })
         titleColBox.addView(TextView(this).apply {
-            text = "Live monitors, memory snapshots & privacy grade"
+            text = "Monitors, snapshots & privacy"
             setTextColor(subCol)
-            textSize = 11.8f
+            textSize = 11f
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
             typeface = orynTypeface()
         })
         header.addView(titleColBox)
@@ -16891,12 +17079,12 @@ open class MediaHubActivity : AppCompatActivity() {
         val btnCheckNow = TextView(this).apply {
             text = "Check"
             setTextColor(titleCol)
-            textSize = 12f
+            textSize = 11.5f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(12), dp(8), dp(12), dp(8))
+            setPadding(dp(10), dp(6), dp(10), dp(6))
             visibility = if (store.getMonitorCount() > 0) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(8)
+                marginEnd = dp(6)
             }
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(pillBgCol)
@@ -16909,9 +17097,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val btnWatchCurrent = TextView(this).apply {
             text = "+ Watch"
             setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
-            textSize = 12.5f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setPadding(dp(14), dp(8), dp(14), dp(8))
+            setPadding(dp(12), dp(6), dp(12), dp(6))
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(accentCol)
                 cornerRadius = 20f * d
@@ -17819,7 +18007,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottomClear = maxOf(sysBars.bottom, ime.bottom)
-            root.setPadding(dp(18), sysBars.top + dp(8), dp(18), 0)
+            root.setPadding(dp(18), sysBars.top + dp(4), dp(18), 0)
             listContainer.setPadding(0, 0, 0, bottomClear + dp(88))
             (fabAi.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
                 lp.bottomMargin = bottomClear + dp(18)
@@ -33899,6 +34087,13 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         } else {
             val currentUrl = activeWebView?.url?.takeIf { it.isNotBlank() } ?: activeTab?.url.orEmpty()
+            // On Instagram Reels immersive view, first Back press reveals both our command bar
+            // and Instagram's bottom navigation bar cleanly before leaving the page.
+            if (isInstagramReelsUrl(currentUrl) && browserChromeHidden) {
+                setBrowserChromeVisible(true, animated = true, urlOverride = currentUrl)
+                syncInstagramReelsChrome(activeWebView, showChrome = true)
+                return
+            }
             val isPrivateTab = isIsolatedPrivateProfile || activeTab?.isPrivate == true
             val targetHomeUrl = if (isPrivateTab) {
                 "file:///android_asset/fokk_start.html?incognito=true"

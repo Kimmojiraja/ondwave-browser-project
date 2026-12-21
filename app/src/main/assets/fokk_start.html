@@ -6242,6 +6242,12 @@
                     <option value="sg">Singapore</option>
                     <option value="ae">UAE</option>
                     <option value="br">Brazil</option>
+                    <option value="za">South Africa</option>
+                    <option value="nz">New Zealand</option>
+                    <option value="ie">Ireland</option>
+                    <option value="nl">Netherlands</option>
+                    <option value="kr">South Korea</option>
+                    <option value="mx">Mexico</option>
                 </select>
                 <svg class="pulse-country-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
             </div>
@@ -8365,19 +8371,94 @@
             return 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(
                 '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360">' +
                 '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">' +
-                '<stop offset="0" stop-color="#172A3A"/><stop offset="1" stop-color="#0B1220"/></linearGradient></defs>' +
+                '<stop offset="0" stop-color="#334155"/><stop offset="1" stop-color="#1E293B"/></linearGradient></defs>' +
                 '<rect width="640" height="360" fill="url(#g)"/>' +
-                '<path d="M0 286h640" stroke="#38BDF8" stroke-opacity=".22" stroke-width="2"/>' +
-                '<rect x="46" y="72" width="548" height="150" rx="12" fill="#E0F2FE" fill-opacity=".08" stroke="#7DD3FC" stroke-opacity=".35"/>' +
-                '<path d="M78 112h220M78 140h390M78 168h310" stroke="#BAE6FD" stroke-opacity=".75" stroke-width="10" stroke-linecap="round"/>' +
-                '<circle cx="528" cy="146" r="32" fill="#38BDF8" fill-opacity=".18" stroke="#7DD3FC" stroke-opacity=".7" stroke-width="3"/>' +
-                '<path d="M512 146h32M528 130v32" stroke="#BAE6FD" stroke-width="5" stroke-linecap="round"/>' +
+                '<path d="M0 286h640" stroke="#38BDF8" stroke-opacity=".3" stroke-width="2"/>' +
+                '<rect x="46" y="72" width="548" height="150" rx="14" fill="#F8FAFC" fill-opacity=".1" stroke="#93C5FD" stroke-opacity=".38"/>' +
+                '<path d="M78 112h220M78 140h390M78 168h310" stroke="#E2E8F0" stroke-opacity=".85" stroke-width="10" stroke-linecap="round"/>' +
+                '<circle cx="528" cy="146" r="32" fill="#38BDF8" fill-opacity=".22" stroke="#7DD3FC" stroke-opacity=".8" stroke-width="3"/>' +
+                '<path d="M512 146h32M528 130v32" stroke="#E0F2FE" stroke-width="5" stroke-linecap="round"/>' +
                 '</svg>'
             );
         }
 
-        function getSourceBrandBadge(sourceName) {
+        function resolveSourceDomain(sourceName, itemUrl, itemDomain) {
+            if (itemDomain && typeof itemDomain === 'string' && itemDomain.indexOf('.') !== -1) {
+                return itemDomain.replace(/^www\./i, '').toLowerCase();
+            }
+            if (itemUrl && typeof itemUrl === 'string' && itemUrl.startsWith('http')) {
+                try {
+                    const h = new URL(itemUrl).hostname.replace(/^www\./i, '').toLowerCase();
+                    if (h && !h.includes('feedburner') && !h.includes('news.google')) return h;
+                } catch (e) {}
+            }
+            const low = (sourceName || '').toLowerCase();
+            if (low.includes('bbc')) return 'bbc.com';
+            if (low.includes('guardian')) return 'theguardian.com';
+            if (low.includes('reuters')) return 'reuters.com';
+            if (low.includes('al jazeera')) return 'aljazeera.com';
+            if (low.includes('abc news')) return 'abcnews.go.com';
+            if (low.includes('cbs')) return 'cbsnews.com';
+            if (low.includes('cnn')) return 'cnn.com';
+            if (low.includes('npr')) return 'npr.org';
+            if (low.includes('dw') || low.includes('deutsche welle')) return 'dw.com';
+            if (low.includes('france 24')) return 'france24.com';
+            if (low.includes('euronews')) return 'euronews.com';
+            if (low.includes('nhk')) return 'nhk.or.jp';
+            if (low.includes('cna')) return 'channelnewsasia.com';
+            if (low.includes('straits times')) return 'straitstimes.com';
+            if (low.includes('ndtv')) return 'ndtv.com';
+            if (low.includes('hindu')) return 'thehindu.com';
+            if (low.includes('times of india') || low === 'toi') return 'timesofindia.indiatimes.com';
+            if (low.includes('indian express')) return 'indianexpress.com';
+            if (low.includes('hindustan times')) return 'hindustantimes.com';
+            if (low.includes('economic times')) return 'economictimes.indiatimes.com';
+            if (low.includes('livemint')) return 'livemint.com';
+            if (low.includes('india today')) return 'indiatoday.in';
+            if (low.includes('espn') && low.includes('cric')) return 'espncricinfo.com';
+            if (low.includes('espn')) return 'espn.com';
+            if (low.includes('sky sports')) return 'skysports.com';
+            if (low.includes('sky news')) return 'news.sky.com';
+            if (low.includes('verge')) return 'theverge.com';
+            if (low.includes('wired')) return 'wired.com';
+            if (low.includes('ars technica')) return 'arstechnica.com';
+            if (low.includes('ign')) return 'ign.com';
+            if (low.includes('cbc')) return 'cbc.ca';
+            if (low.includes('ctv')) return 'ctvnews.ca';
+            if (low.includes('global news')) return 'globalnews.ca';
+            if (low.includes('spiegel')) return 'spiegel.de';
+            if (low.includes('tagesschau')) return 'tagesschau.de';
+            if (low.includes('faz')) return 'faz.net';
+            if (low.includes('japan times')) return 'japantimes.co.jp';
+            if (low.includes('daily maverick')) return 'dailymaverick.co.za';
+            if (low.includes('mail & guardian')) return 'mg.co.za';
+            if (low.includes('rnz')) return 'rnz.co.nz';
+            if (low.includes('rté') || low.includes('rte')) return 'rte.ie';
+            if (low.includes('irish times')) return 'irishtimes.com';
+            if (low.includes('journal')) return 'thejournal.ie';
+            if (low.includes('nl times')) return 'nltimes.nl';
+            if (low.includes('dutchnews')) return 'dutchnews.nl';
+            if (low.includes('korea herald')) return 'koreaherald.com';
+            if (low.includes('yonhap')) return 'en.yna.co.kr';
+            if (low.includes('korea times')) return 'koreatimes.co.kr';
+            if (low.includes('mexico news daily')) return 'mexiconewsdaily.com';
+            if (low.includes('financial times') || low === 'ft') return 'ft.com';
+            if (low.includes('telegraph')) return 'telegraph.co.uk';
+            if (low.includes('independent')) return 'independent.co.uk';
+            if (low.includes('sydney morning')) return 'smh.com.au';
+            if (low.includes('sbs')) return 'sbs.com.au';
+            return '';
+        }
+
+        function getSourceBrandBadge(sourceName, itemUrl, itemDomain) {
             const src = (sourceName || 'News').trim();
+            const domain = resolveSourceDomain(src, itemUrl, itemDomain);
+            const safeSrc = src.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            const badgeInit = src.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || 'N';
+            if (domain) {
+                const iconUrl = 'https://icons.duckduckgo.com/ip3/' + encodeURIComponent(domain) + '.ico';
+                return `<span class="source-brand-badge"><img src="${iconUrl}" alt="" width="15" height="15" loading="lazy" decoding="async" style="width:15px;height:15px;border-radius:4px;object-fit:contain;background:#fff;padding:1px;flex-shrink:0;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="generic-brand-badge" style="display:none;">${badgeInit}</span><span class="brand-name">${safeSrc}</span></span>`;
+            }
             const lower = src.toLowerCase();
 
             if (lower.includes('bbc')) {
@@ -8631,9 +8712,45 @@
                 ]
             };
 
+            const defaultFallbackPool = [
+                "https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=640&q=80",
+                "https://images.unsplash.com/photo-1495020689067-958852a7765e?auto=format&fit=crop&w=640&q=80",
+                "https://images.unsplash.com/photo-1504711434969-e33886168f5c?auto=format&fit=crop&w=640&q=80",
+                "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=640&q=80"
+            ];
+
+            window.__fokkSwapNewsThumb = function(imgEl, cat, idx) {
+                if (!imgEl) return;
+                const step = parseInt(imgEl.getAttribute('data-fb-step') || '0', 10);
+                if (step === 0) {
+                    imgEl.setAttribute('data-fb-step', '1');
+                    const pool = editorialPhotoPool[(cat || '').toLowerCase()] || editorialPhotoPool.all || defaultFallbackPool;
+                    const nextUrl = pool[(idx || 0) % pool.length];
+                    if (nextUrl && imgEl.src !== nextUrl) {
+                        imgEl.src = nextUrl;
+                        return;
+                    }
+                }
+                if (step <= 1) {
+                    imgEl.setAttribute('data-fb-step', '2');
+                    imgEl.onerror = null;
+                    imgEl.onload = null;
+                    imgEl.src = getNewsImageFallback();
+                }
+            };
+
             function getDynamicArticlePhoto(item, idx) {
-                if (item.img && typeof item.img === 'string' && item.img.startsWith('http')) {
-                    return item.img;
+                if (item.img && typeof item.img === 'string') {
+                    let u = item.img.trim();
+                    if (u.startsWith('http://')) u = 'https://' + u.slice(7);
+                    const low = u.toLowerCase();
+                    const isBad = !low.startsWith('https://') ||
+                        low.endsWith('.svg') ||
+                        low.includes('spacer') || low.includes('pixel') ||
+                        low.includes('1x1') || low.includes('blank.') ||
+                        low.includes('placeholder') || low.includes('default_image') ||
+                        low.includes('bbc_news_logo') || low.includes('favicon');
+                    if (!isBad) return u;
                 }
                 const cat = (item.category || currentNewsCategory || 'all').toLowerCase();
                 const pool = editorialPhotoPool[cat] || editorialPhotoPool.all;
@@ -8656,13 +8773,14 @@
                 const card = document.createElement('div');
                 card.className = 'pulse-news-card' + (isHero ? ' hero-single' : '');
                 card.onclick = () => openArticleItem(item);
+                const cat = (item.category || currentNewsCategory || 'all').toLowerCase();
                 const imgSrc = getDynamicArticlePhoto(item, idx);
                 card.innerHTML = `
-                    <img src="${imgSrc}" alt="News image" class="pulse-news-img" onerror="this.onerror=null;this.src=getNewsImageFallback();">
+                    <img src="${imgSrc}" alt="News image" class="pulse-news-img" loading="lazy" decoding="async" style="background:#1E293B;" onload="if(this.naturalWidth<120||this.naturalHeight<70)window.__fokkSwapNewsThumb(this,'${cat}',${idx});" onerror="window.__fokkSwapNewsThumb(this,'${cat}',${idx});">
                     <div class="pulse-news-body">
                         <div class="pulse-news-title">${item.title}</div>
                         <div class="pulse-news-footer">
-                            ${getSourceBrandBadge(item.source)}
+                            ${getSourceBrandBadge(item.source, item.url, item.domain)}
                             <span>&bull;</span>
                             <span>${item.time || 'Live'}</span>
                         </div>
@@ -8687,14 +8805,16 @@
                     const row = document.createElement('div');
                     row.className = 'pulse-top-news-row';
                     row.onclick = () => openArticleItem(item);
-                    const imgSrc = getDynamicArticlePhoto(item, startIndex + offset);
+                    const idx = startIndex + offset;
+                    const cat = (item.category || currentNewsCategory || 'all').toLowerCase();
+                    const imgSrc = getDynamicArticlePhoto(item, idx);
                     row.innerHTML = `
                         <div class="pulse-top-news-text">
-                            <div class="pulse-top-news-source">${getSourceBrandBadge(item.source)}</div>
+                            <div class="pulse-top-news-source">${getSourceBrandBadge(item.source, item.url, item.domain)}</div>
                             <div class="pulse-top-news-title">${item.title}</div>
                             <div class="pulse-top-news-time">${item.time || 'Live'}</div>
                         </div>
-                        <img src="${imgSrc}" alt="News thumbnail" class="pulse-top-news-thumb" onerror="this.onerror=null;this.src=getNewsImageFallback();">
+                        <img src="${imgSrc}" alt="News thumbnail" class="pulse-top-news-thumb" loading="lazy" decoding="async" style="background:#1E293B;" onload="if(this.naturalWidth<120||this.naturalHeight<70)window.__fokkSwapNewsThumb(this,'${cat}',${idx});" onerror="window.__fokkSwapNewsThumb(this,'${cat}',${idx});">
                     `;
                     wrapper.appendChild(row);
                 });
@@ -8770,12 +8890,24 @@
                         openPulseQuery(item.query || item.title);
                     }
                 };
-                const imgSrc = (item.img && item.img.startsWith('http')) ? item.img : getNewsImageFallback();
+                const fallbackPhotos = [
+                    "https://images.unsplash.com/photo-1585829365295-ab7cd400c167?auto=format&fit=crop&w=640&q=80",
+                    "https://images.unsplash.com/photo-1495020689067-958852a7765e?auto=format&fit=crop&w=640&q=80",
+                    "https://images.unsplash.com/photo-1504711434969-e33886168f5c?auto=format&fit=crop&w=640&q=80",
+                    "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=640&q=80"
+                ];
+                let imgSrc = (item.img && typeof item.img === 'string') ? item.img.trim() : '';
+                if (imgSrc.startsWith('http://')) imgSrc = 'https://' + imgSrc.slice(7);
+                const lowImg = imgSrc.toLowerCase();
+                if (!lowImg.startsWith('https://') || lowImg.endsWith('.svg') || lowImg.includes('spacer') || lowImg.includes('pixel') || lowImg.includes('1x1') || lowImg.includes('blank.') || lowImg.includes('placeholder') || lowImg.includes('bbc_news_logo') || lowImg.includes('favicon')) {
+                    imgSrc = fallbackPhotos[index % fallbackPhotos.length];
+                }
+                const cat = (item.category || 'all').toLowerCase();
                 card.innerHTML = `
-                    <img src="${imgSrc}" alt="Article thumbnail" class="home-trending-img" onerror="this.onerror=null;this.src=getNewsImageFallback();">
+                    <img src="${imgSrc}" alt="Article thumbnail" class="home-trending-img" loading="lazy" decoding="async" style="background:#1E293B;" onload="if(this.naturalWidth<120||this.naturalHeight<70){if(typeof window.__fokkSwapNewsThumb==='function'){window.__fokkSwapNewsThumb(this,'${cat}',${index});}else{this.src='${fallbackPhotos[index % fallbackPhotos.length]}';}}" onerror="if(typeof window.__fokkSwapNewsThumb==='function'){window.__fokkSwapNewsThumb(this,'${cat}',${index});}else{this.onerror=null;this.src=getNewsImageFallback();}">
                     <div class="home-trending-content">
                         <div class="home-trending-meta">
-                            ${getSourceBrandBadge(item.source)}
+                            ${getSourceBrandBadge(item.source, item.url, item.domain)}
                             <span>&bull;</span>
                             <span>${item.time || 'Live'}</span>
                         </div>

@@ -10623,7 +10623,12 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
-                BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
+                BottomSheetBehavior.from(sheet).apply {
+                    isFitToContents = false
+                    expandedOffset = 0
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
             }
         }
         val isLight = isAppInLightMode()
@@ -11233,7 +11238,12 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
-                BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
+                BottomSheetBehavior.from(sheet).apply {
+                    isFitToContents = false
+                    expandedOffset = 0
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
             }
         }
         val isLight = isAppInLightMode()
@@ -11265,13 +11275,13 @@ open class MediaHubActivity : AppCompatActivity() {
             )
         }
 
-        fun addRowDivider() {
+        fun addRowDivider(startDp: Int = 52) {
             val div = View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     (1f * density).toInt().coerceAtLeast(1)
                 ).apply {
-                    marginStart = (52 * density).toInt()
+                    marginStart = (startDp * density).toInt()
                     marginEnd = (6 * density).toInt()
                 }
                 setBackgroundColor(dividerColor)
@@ -11319,7 +11329,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (currentTab == 0) {
                     val historyJson = localPrefs.getString(PREF_BROWSING_HISTORY, "[]") ?: "[]"
                     val jsonArr = JSONArray(historyJson)
+                    val maxVisible = if (filter.isNotEmpty()) 120 else 60
                     for (i in 0 until jsonArr.length()) {
+                        if (count >= maxVisible) break
                         val obj = jsonArr.getJSONObject(i)
                         val title = obj.optString("title", "Website").ifBlank { "Website" }
                         val url = obj.optString("url", "")
@@ -11328,11 +11340,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (filter.isNotEmpty() && !title.contains(filter, true) && !url.contains(filter, true)) {
                             continue
                         }
-                        if (count > 0) addRowDivider()
+                        if (count > 0) addRowDivider(startDp = 52)
                         count++
 
                         val host = runCatching { Uri.parse(url).host?.removePrefix("www.") }.getOrNull().orEmpty()
-                        val monogram = (host.firstOrNull() ?: title.firstOrNull() ?: 'W').uppercaseChar().toString()
                         val timeStr = formatHistoryTime(ts)
                         val subtitleText = listOfNotNull(
                             host.ifBlank { url },
@@ -11352,18 +11363,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             isFocusable = true
                         }
 
-                        val badgeTv = TextView(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
-                            gravity = Gravity.CENTER
-                            text = monogram
-                            textSize = 14f
-                            setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL))
-                            setTextColor(badgeTextColor)
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                shape = android.graphics.drawable.GradientDrawable.OVAL
-                                setColor(badgeBgColor)
-                            }
-                        }
+                        val faviconView = createEpochSourceLogoView(host.ifBlank { "web" }, sizeDp = 34, marginEndDp = 0)
 
                         val infoCol = LinearLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -11420,7 +11420,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         infoCol.addView(titleTv)
                         infoCol.addView(urlTv)
-                        row.addView(badgeTv)
+                        row.addView(faviconView)
                         row.addView(infoCol)
                         row.addView(deleteBtn)
 
@@ -11452,7 +11452,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else {
                     val aiHistoryJson = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
                     val jsonArr = JSONArray(aiHistoryJson)
+                    val maxAiVisible = if (filter.isNotEmpty()) 120 else 60
                     for (i in 0 until jsonArr.length()) {
+                        if (count >= maxAiVisible) break
                         val obj = jsonArr.getJSONObject(i)
                         val id = obj.optLong("id", 0L)
                         val title = obj.optString("title", "Webpage").ifBlank { "Webpage" }
@@ -11468,7 +11470,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ) {
                             continue
                         }
-                        if (count > 0) addRowDivider()
+                        if (count > 0) addRowDivider(startDp = 6)
                         count++
 
                         val row = LinearLayout(this).apply {
@@ -11478,28 +11480,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             )
-                            setPadding((4 * density).toInt(), (11 * density).toInt(), (2 * density).toInt(), (11 * density).toInt())
+                            setPadding((6 * density).toInt(), (11 * density).toInt(), (2 * density).toInt(), (11 * density).toInt())
                             background = createRowBackground()
                             isClickable = true
                             isFocusable = true
                         }
 
-                        val logoBox = FrameLayout(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
-                            background = null
-                        }
-
-                        val logoIv = ImageView(this).apply {
-                            layoutParams = FrameLayout.LayoutParams((34 * density).toInt(), (34 * density).toInt(), Gravity.CENTER)
-                            setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
-                            imageTintList = null
-                            scaleType = ImageView.ScaleType.FIT_CENTER
-                        }
-                        logoBox.addView(logoIv)
-
                         val infoCol = LinearLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                marginStart = (12 * density).toInt()
                                 marginEnd = (6 * density).toInt()
                             }
                             orientation = LinearLayout.VERTICAL
@@ -11568,7 +11556,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         infoCol.addView(titleTv)
                         infoCol.addView(verdictTv)
-                        row.addView(logoBox)
                         row.addView(infoCol)
                         row.addView(deleteBtn)
 
@@ -17827,12 +17814,12 @@ open class MediaHubActivity : AppCompatActivity() {
         })
         dialogRootFrame.addView(fabAi)
 
-        // Apply live edge-to-edge top/bottom window insets so header never leaves a gap and FAB clears 3-button nav bar
+        // Apply live edge-to-edge top/bottom window insets so header sits flush below status bar (no gap)
         ViewCompat.setOnApplyWindowInsetsListener(dialogRootFrame) { _, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottomClear = maxOf(sysBars.bottom, ime.bottom)
-            root.setPadding(dp(18), sysBars.top + dp(14), dp(18), 0)
+            root.setPadding(dp(18), sysBars.top + dp(8), dp(18), 0)
             listContainer.setPadding(0, 0, 0, bottomClear + dp(88))
             (fabAi.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
                 lp.bottomMargin = bottomClear + dp(18)
@@ -17847,7 +17834,7 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.window?.let { w ->
                 WindowCompat.setDecorFitsSystemWindows(w, false)
-                w.statusBarColor = bgCol
+                w.statusBarColor = Color.TRANSPARENT
                 w.navigationBarColor = Color.TRANSPARENT
                 w.setSoftInputMode(
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
@@ -17869,6 +17856,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheet.setPadding(0, 0, 0, 0)
                 sheet.requestLayout()
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
+                    isFitToContents = false
+                    expandedOffset = 0
                     maxHeight = ViewGroup.LayoutParams.MATCH_PARENT
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
@@ -17942,7 +17931,22 @@ open class MediaHubActivity : AppCompatActivity() {
         epochDialog: BottomSheetDialog
     ) {
         val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
-        val history = store.getMonitorHistory(mon.id, limit = 15)
+        val history = store.getMonitorHistory(mon.id, limit = 25)
+        val isLight = isAppInLightMode()
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#131720")
+        val pillCol = Color.parseColor(if (isLight) "#F1F5F9" else "#181D27")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#222938")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+        val accentSoftCol = Color.parseColor(if (isLight) "#F0FDFA" else "#102826")
+        val prevSoftCol = Color.parseColor(if (isLight) "#FEF2F2" else "#261418")
+        val prevStrokeCol = Color.parseColor(if (isLight) "#FECACA" else "#5B212A")
+        val prevTextCol = Color.parseColor(if (isLight) "#991B1B" else "#FCA5A5")
+
         val timelineText = if (history.isEmpty()) {
             val prevLine = if (mon.previousValue.isNotBlank()) "Previous: ${mon.previousValue}\n" else ""
             "Baseline: ${mon.baselineValue}\n${prevLine}Current: ${mon.currentValue}"
@@ -17952,14 +17956,225 @@ open class MediaHubActivity : AppCompatActivity() {
                 "• $ts — ${h.value}"
             }
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("${mon.title} · History")
-            .setMessage("Target selector: ${mon.selector}\nDomain: ${mon.domain}\n\n$timelineText")
-            .setPositiveButton(if (isPro) "Explain with Oryn AI" else "AI Diff · Pro") { _, _ ->
+
+        val sheetDialog = BottomSheetDialog(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding(dp(18), dp(12), dp(18), dp(16))
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        topRow.addView(createEpochSourceLogoView(mon.domain, 28, 10))
+        topRow.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+            addView(TextView(this@MediaHubActivity).apply {
+                text = mon.title
+                setTextColor(titleCol)
+                textSize = 17f
+                typeface = orynTypeface(bold = true)
+                maxLines = 2
+                ellipsize = TextUtils.TruncateAt.END
+            })
+            addView(TextView(this@MediaHubActivity).apply {
+                text = "${mon.domain} · Change history"
+                setTextColor(subCol)
+                textSize = 12f
+                typeface = orynTypeface()
+            })
+        })
+        topRow.addView(TextView(this).apply {
+            text = "Close"
+            setTextColor(subCol)
+            textSize = 12.2f
+            typeface = orynTypeface(semibold = true)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillCol)
+                cornerRadius = 999f
+            }
+            setOnClickListener { sheetDialog.dismiss() }
+        })
+        root.addView(topRow)
+
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+        // Before -> After Diff Card
+        val beforeVal = mon.previousValue.ifBlank { mon.baselineValue }.ifBlank { "—" }
+        val afterVal = mon.currentValue.ifBlank { "—" }
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(prevSoftCol)
+                setStroke(dp(1), prevStrokeCol)
+                cornerRadius = 14f * d
+            }
+            addView(TextView(this@MediaHubActivity).apply {
+                text = if (mon.previousValue.isNotBlank()) "PREVIOUS" else "BASELINE"
+                textSize = 9.8f
+                typeface = orynTypeface(mono = true)
+                letterSpacing = 0.08f
+                setTextColor(prevTextCol)
+            })
+            addView(TextView(this@MediaHubActivity).apply {
+                text = beforeVal
+                textSize = 14.5f
+                typeface = orynTypeface(medium = true)
+                setTextColor(titleCol)
+                setPadding(0, dp(3), 0, 0)
+            })
+        })
+        body.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(16)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(accentSoftCol)
+                setStroke(dp(1), accentCol)
+                cornerRadius = 14f * d
+            }
+            addView(TextView(this@MediaHubActivity).apply {
+                text = "CURRENT"
+                textSize = 9.8f
+                typeface = orynTypeface(mono = true)
+                letterSpacing = 0.08f
+                setTextColor(accentCol)
+            })
+            addView(TextView(this@MediaHubActivity).apply {
+                text = afterVal
+                textSize = 15f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(titleCol)
+                setPadding(0, dp(3), 0, 0)
+            })
+        })
+
+        // Clean Timeline Section
+        body.addView(TextView(this).apply {
+            text = "TIMELINE"
+            textSize = 10.5f
+            typeface = orynTypeface(semibold = true)
+            letterSpacing = 0.08f
+            setTextColor(subCol)
+            setPadding(dp(2), 0, 0, dp(8))
+        })
+        val timelineItems = if (history.isEmpty()) {
+            listOf(Triple("Current", afterVal, true), Triple("Baseline", beforeVal, false))
+        } else {
+            history.mapIndexed { idx, h ->
+                val ts = android.text.format.DateFormat.format("MMM d, h:mm a", h.recordedAt).toString()
+                Triple(ts, h.value, idx == 0)
+            }
+        }
+        timelineItems.forEachIndexed { idx, (ts, value, isLatest) ->
+            val tRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.TOP
+                setPadding(dp(2), dp(4), dp(2), dp(10))
+            }
+            tRow.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply {
+                    topMargin = dp(6)
+                    marginEnd = dp(12)
+                }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(if (isLatest) accentCol else subCol)
+                }
+            })
+            tRow.addView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                addView(TextView(this@MediaHubActivity).apply {
+                    text = value
+                    textSize = 13.8f
+                    typeface = orynTypeface(medium = isLatest)
+                    setTextColor(titleCol)
+                })
+                addView(TextView(this@MediaHubActivity).apply {
+                    text = ts
+                    textSize = 11.4f
+                    typeface = orynTypeface()
+                    setTextColor(subCol)
+                    setPadding(0, dp(1), 0, 0)
+                })
+            })
+            body.addView(tRow)
+            if (idx < timelineItems.lastIndex) {
+                body.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                        marginStart = dp(22)
+                    }
+                    setBackgroundColor(strokeCol)
+                })
+            }
+        }
+        scroll.addView(body)
+        root.addView(scroll)
+
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(12)
+            }
+            setBackgroundColor(strokeCol)
+        })
+        val actionBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        actionBar.addView(TextView(this).apply {
+            text = "Open Page"
+            setTextColor(titleCol)
+            textSize = 13f
+            typeface = orynTypeface(semibold = true)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(cardCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 12f * d
+            }
+            setOnClickListener {
+                store.markMonitorRead(mon.id)
+                sheetDialog.dismiss()
+                epochDialog.dismiss()
+                loadUrlInActiveWebView(mon.url)
+            }
+        })
+        actionBar.addView(TextView(this).apply {
+            text = if (isPro) "Explain with Oryn AI" else "AI Diff · Pro"
+            setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
+            textSize = 13f
+            typeface = orynTypeface(semibold = true)
+            gravity = Gravity.CENTER
+            setPadding(dp(14), dp(11), dp(14), dp(11))
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.25f)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(accentCol)
+                cornerRadius = 12f * d
+            }
+            setOnClickListener {
+                sheetDialog.dismiss()
                 epochDialog.dismiss()
                 if (!isPro) {
                     showVpnProDialog()
-                    return@setPositiveButton
+                    return@setOnClickListener
                 }
                 launchFokkAiWithCustomContext(
                     title = "Monitor Diff · ${mon.title}",
@@ -17973,13 +18188,40 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                 )
             }
-            .setNeutralButton("Open Page") { _, _ ->
-                store.markMonitorRead(mon.id)
-                epochDialog.dismiss()
-                loadUrlInActiveWebView(mon.url)
+        })
+        root.addView(actionBar)
+
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            root.setPadding(dp(18), sysBars.top + dp(10), dp(18), sysBars.bottom + dp(14))
+            insets
+        }
+        sheetDialog.setContentView(root)
+        sheetDialog.setOnShowListener {
+            sheetDialog.window?.let { w ->
+                WindowCompat.setDecorFitsSystemWindows(w, false)
+                w.statusBarColor = Color.TRANSPARENT
+                w.navigationBarColor = Color.TRANSPARENT
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = isLight
+                    isAppearanceLightNavigationBars = isLight
+                }
             }
-            .setNegativeButton("Close", null)
-            .show()
+            sheetDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
+                sheet.setBackgroundColor(bgCol)
+                sheet.setPadding(0, 0, 0, 0)
+                com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
+                    isFitToContents = false
+                    expandedOffset = 0
+                    maxHeight = ViewGroup.LayoutParams.MATCH_PARENT
+                    state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                    skipCollapsed = true
+                }
+            }
+            ViewCompat.requestApplyInsets(root)
+        }
+        sheetDialog.show()
     }
 
     private fun showEpochSnapshotViewer(
@@ -18005,8 +18247,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
-            setPadding(dp(18), dp(16), dp(18), dp(18))
-            minimumHeight = (resources.displayMetrics.heightPixels * 0.90).toInt()
+            setPadding(dp(18), dp(12), dp(18), dp(16))
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
 
         val topRow = LinearLayout(this).apply {
@@ -18124,10 +18366,10 @@ open class MediaHubActivity : AppCompatActivity() {
             contentBox.addView(TextView(this@MediaHubActivity).apply {
                 text = para
                 setTextColor(if (isHeading) titleCol else bodyCol)
-                textSize = if (isHeading) 15.5f else 14.2f
-                if (isHeading) setTypeface(null, Typeface.BOLD)
-                setLineSpacing(5f * d, 1f)
-                setPadding(0, if (isHeading) dp(6) else 0, 0, dp(10))
+                textSize = if (isHeading) 16f else 14.8f
+                typeface = orynTypeface(semibold = isHeading)
+                setLineSpacing(5.5f * d, 1.06f)
+                setPadding(0, if (isHeading) dp(10) else 0, 0, dp(11))
             })
         }
 
@@ -18212,10 +18454,112 @@ open class MediaHubActivity : AppCompatActivity() {
                     val curTs = android.text.format.DateFormat.format("MMM d, h:mm a", snap.updatedAt)
                     val storeInst = com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
                     val diffSummary = storeInst.computeCompactTextDiff(prevRev.cleanText, snap.cleanText)
-                    MaterialAlertDialogBuilder(this@MediaHubActivity)
-                        .setTitle("Page Changes (${revisions.size} saved revision${if (revisions.size == 1) "" else "s"})")
-                        .setMessage("Comparing $prevTs -> $curTs\n\n$diffSummary")
-                        .setPositiveButton("Explain with Oryn AI") { _, _ ->
+                    val diffSheet = BottomSheetDialog(this@MediaHubActivity)
+                    val diffRoot = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setBackgroundColor(bgCol)
+                        setPadding(dp(18), dp(12), dp(18), dp(16))
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
+                    val dHeader = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(0, 0, 0, dp(12))
+                    }
+                    dHeader.addView(createEpochSourceLogoView(snap.domain, 28, 10))
+                    dHeader.addView(LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                        addView(TextView(this@MediaHubActivity).apply {
+                            text = "Page Changes"
+                            setTextColor(titleCol)
+                            textSize = 17.5f
+                            typeface = orynTypeface(bold = true)
+                        })
+                        addView(TextView(this@MediaHubActivity).apply {
+                            text = "$prevTs  →  $curTs"
+                            setTextColor(subCol)
+                            textSize = 11.8f
+                            typeface = orynTypeface(mono = true)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                    })
+                    dHeader.addView(TextView(this@MediaHubActivity).apply {
+                        text = "Close"
+                        setTextColor(subCol)
+                        textSize = 12.2f
+                        typeface = orynTypeface(semibold = true)
+                        setPadding(dp(12), dp(6), dp(12), dp(6))
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(pillCol)
+                            cornerRadius = 999f
+                        }
+                        setOnClickListener { diffSheet.dismiss() }
+                    })
+                    diffRoot.addView(dHeader)
+                    diffRoot.addView(View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { bottomMargin = dp(12) }
+                        setBackgroundColor(strokeCol)
+                    })
+                    val diffScroll = androidx.core.widget.NestedScrollView(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                    }
+                    val diffLinesBox = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL }
+                    val addBg = Color.parseColor(if (isLight) "#ECFDF5" else "#0C2920")
+                    val addFg = Color.parseColor(if (isLight) "#065F46" else "#6EE7B7")
+                    val remBg = Color.parseColor(if (isLight) "#FEF2F2" else "#2A1419")
+                    val remFg = Color.parseColor(if (isLight) "#991B1B" else "#FCA5A5")
+                    val diffLines = diffSummary.lines().map { it.trim() }.filter { it.isNotBlank() }
+                    if (diffLines.isEmpty()) {
+                        diffLinesBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = "No textual changes detected between these two revisions."
+                            textSize = 14f
+                            typeface = orynTypeface()
+                            setTextColor(subCol)
+                            setPadding(dp(4), dp(12), dp(4), dp(12))
+                        })
+                    } else {
+                        diffLines.forEach { ln ->
+                            val isAdded = ln.startsWith("+") || ln.startsWith("Added", ignoreCase = true)
+                            val isRemoved = ln.startsWith("-") || ln.startsWith("Removed", ignoreCase = true)
+                            diffLinesBox.addView(TextView(this@MediaHubActivity).apply {
+                                text = ln
+                                textSize = 13.4f
+                                typeface = orynTypeface(mono = isAdded || isRemoved)
+                                setTextColor(when { isAdded -> addFg; isRemoved -> remFg; else -> bodyCol })
+                                setLineSpacing(4f * d, 1.08f)
+                                setPadding(dp(12), dp(9), dp(12), dp(9))
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                    bottomMargin = dp(6)
+                                }
+                                if (isAdded || isRemoved) {
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        setColor(if (isAdded) addBg else remBg)
+                                        cornerRadius = 10f * d
+                                    }
+                                }
+                            })
+                        }
+                    }
+                    diffScroll.addView(diffLinesBox)
+                    diffRoot.addView(diffScroll)
+                    diffRoot.addView(TextView(this@MediaHubActivity).apply {
+                        text = "Explain with Oryn AI"
+                        setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
+                        textSize = 13.5f
+                        typeface = orynTypeface(semibold = true)
+                        gravity = Gravity.CENTER
+                        setPadding(dp(14), dp(12), dp(14), dp(12))
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            topMargin = dp(12)
+                        }
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(accentCol)
+                            cornerRadius = 12f * d
+                        }
+                        setOnClickListener {
+                            diffSheet.dismiss()
                             viewerDialog.dismiss()
                             launchFokkAiWithCustomContext(
                                 title = "${snap.title} · Revision Diff",
@@ -18225,8 +18569,38 @@ open class MediaHubActivity : AppCompatActivity() {
                                 autoAskPrompt = "Compare the two revisions of \"${snap.title}\" and summarize what was added, updated, or removed."
                             )
                         }
-                        .setNegativeButton("Close", null)
-                        .show()
+                    })
+                    ViewCompat.setOnApplyWindowInsetsListener(diffRoot) { _, insets ->
+                        val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+                        diffRoot.setPadding(dp(18), sysBars.top + dp(10), dp(18), sysBars.bottom + dp(14))
+                        insets
+                    }
+                    diffSheet.setContentView(diffRoot)
+                    diffSheet.setOnShowListener {
+                        diffSheet.window?.let { w ->
+                            WindowCompat.setDecorFitsSystemWindows(w, false)
+                            w.statusBarColor = Color.TRANSPARENT
+                            w.navigationBarColor = Color.TRANSPARENT
+                            WindowCompat.getInsetsController(w, w.decorView).apply {
+                                isAppearanceLightStatusBars = isLight
+                                isAppearanceLightNavigationBars = isLight
+                            }
+                        }
+                        diffSheet.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                            sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
+                            sheet.setBackgroundColor(bgCol)
+                            sheet.setPadding(0, 0, 0, 0)
+                            com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
+                                isFitToContents = false
+                                expandedOffset = 0
+                                maxHeight = ViewGroup.LayoutParams.MATCH_PARENT
+                                state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                                skipCollapsed = true
+                            }
+                        }
+                        ViewCompat.requestApplyInsets(diffRoot)
+                    }
+                    diffSheet.show()
                 }
             }
             btnRow.addView(btnDiff)
@@ -18237,8 +18611,22 @@ open class MediaHubActivity : AppCompatActivity() {
         btnRow.addView(btnAskAiIcon)
         root.addView(btnRow)
 
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            root.setPadding(dp(18), sysBars.top + dp(10), dp(18), sysBars.bottom + dp(14))
+            insets
+        }
         viewerDialog.setContentView(root)
         viewerDialog.setOnShowListener {
+            viewerDialog.window?.let { w ->
+                WindowCompat.setDecorFitsSystemWindows(w, false)
+                w.statusBarColor = Color.TRANSPARENT
+                w.navigationBarColor = Color.TRANSPARENT
+                WindowCompat.getInsetsController(w, w.decorView).apply {
+                    isAppearanceLightStatusBars = isLight
+                    isAppearanceLightNavigationBars = isLight
+                }
+            }
             root.layoutParams = root.layoutParams?.apply {
                 height = ViewGroup.LayoutParams.MATCH_PARENT
             } ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -18246,13 +18634,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheet.layoutParams = sheet.layoutParams.apply {
                     height = ViewGroup.LayoutParams.MATCH_PARENT
                 }
+                sheet.setBackgroundColor(bgCol)
+                sheet.setPadding(0, 0, 0, 0)
                 sheet.requestLayout()
                 com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
-                    maxHeight = resources.displayMetrics.heightPixels
+                    isFitToContents = false
+                    expandedOffset = 0
+                    maxHeight = ViewGroup.LayoutParams.MATCH_PARENT
                     state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
                     skipCollapsed = true
                 }
             }
+            ViewCompat.requestApplyInsets(root)
         }
         viewerDialog.show()
     }
@@ -34882,7 +35275,12 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
                 sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
-                BottomSheetBehavior.from(sheet).state = BottomSheetBehavior.STATE_EXPANDED
+                BottomSheetBehavior.from(sheet).apply {
+                    isFitToContents = false
+                    expandedOffset = 0
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
             }
         }
         val isLight = isAppInLightMode()

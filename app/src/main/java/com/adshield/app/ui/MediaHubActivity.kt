@@ -22950,7 +22950,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         contentDescription = tooltip
                         setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()).apply {
-                            marginEnd = (6 * density).toInt()
+                            marginEnd = (4 * density).toInt()
                         }
                         isClickable = true
                         isFocusable = true
@@ -23040,7 +23040,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
                         textSize = 11.5f
                         setTypeface(null, Typeface.BOLD)
-                        setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
+                        setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = 999f
                             setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#141923"))
@@ -23049,7 +23049,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = (8 * density).toInt() }
+                        ).apply { marginEnd = (6 * density).toInt() }
                         isClickable = true
                         isFocusable = true
                         setOnClickListener {
@@ -23057,7 +23057,128 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
-                // Quiet single-line source verification & freshness note (zero clunky boxes)
+                // Secondary details & browser actions tucked behind the 2-dot button as compact small cards:
+                // Sources, Time/Freshness, Compare Tabs, and Track (Epoch).
+                var targetSourcesView: View? = null
+                val moreActionsTray = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (6 * density).toInt()
+                        bottomMargin = (4 * density).toInt()
+                    }
+                }
+                var moreMenuExpanded = false
+                val twoDotsIdleTint = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+                val twoDotsActiveTint = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+                val twoDotsActiveBg = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 999f
+                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                }
+                val twoDotsOutValue = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, twoDotsOutValue, true)
+                var twoDotsBtnRef: ImageView? = null
+                fun setMoreTrayExpanded(expanded: Boolean) {
+                    moreMenuExpanded = expanded
+                    twoDotsBtnRef?.let { btn ->
+                        btn.imageTintList = ColorStateList.valueOf(if (expanded) twoDotsActiveTint else twoDotsIdleTint)
+                        if (expanded) {
+                            btn.background = twoDotsActiveBg
+                        } else {
+                            btn.setBackgroundResource(twoDotsOutValue.resourceId)
+                        }
+                    }
+                    if (expanded) {
+                        moreActionsTray.alpha = 0f
+                        moreActionsTray.translationY = -4f * density
+                        moreActionsTray.visibility = View.VISIBLE
+                        moreActionsTray.animate().alpha(1f).translationY(0f).setDuration(150L).start()
+                    } else {
+                        moreActionsTray.visibility = View.GONE
+                    }
+                }
+                fun makeMiniActionCard(
+                    eyebrow: String,
+                    label: String,
+                    isAccentTeal: Boolean = false,
+                    onClick: (() -> Unit)? = null
+                ): LinearLayout {
+                    return LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((11 * density).toInt(), (8 * density).toInt(), (11 * density).toInt(), (8 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 12f * density
+                            setColor(
+                                Color.parseColor(
+                                    when {
+                                        isAccentTeal && isLight -> "#F0FDFA"
+                                        isAccentTeal -> "#102424"
+                                        isLight -> "#F8FAFC"
+                                        else -> "#0F1623"
+                                    }
+                                )
+                            )
+                            setStroke(
+                                (1 * density).toInt(),
+                                Color.parseColor(
+                                    when {
+                                        isAccentTeal && isLight -> "#99F6E4"
+                                        isAccentTeal -> "#1F4B47"
+                                        isLight -> "#E2E8F0"
+                                        else -> "#1E293B"
+                                    }
+                                )
+                            )
+                        }
+                        addView(TextView(this@MediaHubActivity).apply {
+                            text = eyebrow
+                            textSize = 9.2f
+                            typeface = orynTypeface(mono = true)
+                            letterSpacing = 0.08f
+                            setTextColor(
+                                Color.parseColor(
+                                    when {
+                                        isAccentTeal && isLight -> "#0D9488"
+                                        isAccentTeal -> "#5EEAD4"
+                                        else -> "#64748B"
+                                    }
+                                )
+                            )
+                            maxLines = 1
+                        })
+                        addView(TextView(this@MediaHubActivity).apply {
+                            text = label
+                            textSize = 12f
+                            typeface = orynTypeface(semibold = true)
+                            setTextColor(
+                                Color.parseColor(
+                                    when {
+                                        isAccentTeal && isLight -> "#0F766E"
+                                        isAccentTeal -> "#2DD4BF"
+                                        isLight -> "#0F172A"
+                                        else -> "#E2E8F0"
+                                    }
+                                )
+                            )
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = (1 * density).toInt() }
+                        })
+                        if (onClick != null) {
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener { onClick() }
+                        }
+                    }
+                }
+                val moreMiniCards = mutableListOf<View>()
                 if (searchSources.isNotEmpty()) {
                     val distinctDoms = searchSources.map { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.filter { it.isNotBlank() }.distinct().size
                     val hasLiveFactDb = searchSources.any { it.sourceType == "FACT_DB" }
@@ -23075,45 +23196,38 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     val confSig = FokkAiEngine.lastResponseConfidence
                     val showLowConf = FokkAiHonestyEngine.shouldShowUncertaintyBadge(confSig)
-                    val verifyLine = buildString {
-                        append(if (distinctDoms == 1) "1 source" else "$distinctDoms sources")
-                        if (dateLabel.isNotBlank()) append(" · $dateLabel")
+                    val sourceCountText = if (distinctDoms == 1) "1 source" else "$distinctDoms sources"
+                    moreMiniCards.add(
+                        makeMiniActionCard(eyebrow = "SOURCES", label = sourceCountText) {
+                            setMoreTrayExpanded(false)
+                            targetSourcesView?.let { sv ->
+                                sv.visibility = View.VISIBLE
+                                scrollToTurnTop(sv, smooth = true, force = true)
+                            }
+                        }
+                    )
+                    val timeCardText = buildString {
+                        append(if (dateLabel.isNotBlank()) dateLabel else "Not dated")
                         if (showLowConf) append(" · Verify")
                     }
-                    actionRow.addView(TextView(this@MediaHubActivity).apply {
-                        text = verifyLine
-                        textSize = 10.6f
-                        typeface = orynTypeface(mono = true)
-                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#64748B"))
-                        setPadding(0, 0, (8 * density).toInt(), 0)
-                        maxLines = 1
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                    })
+                    moreMiniCards.add(
+                        makeMiniActionCard(
+                            eyebrow = "TIME",
+                            label = timeCardText,
+                            onClick = if (freshestTs.isNotBlank()) {
+                                { Toast.makeText(this@MediaHubActivity, "Latest source: $freshestTs", Toast.LENGTH_SHORT).show() }
+                            } else null
+                        )
+                    )
                 }
-                actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
-                actionRow.addView(makeQuickActionPill("Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
                 if (tabs.size >= 2) {
-                    val comparePill = TextView(this@MediaHubActivity).apply {
-                        text = "Compare Tabs"
-                        setTextColor(Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF"))
-                        textSize = 11.5f
-                        typeface = orynTypeface(semibold = true)
-                        setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 999f
-                            setColor(Color.parseColor(if (isLight) "#F0FDFA" else "#102424"))
-                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#99F6E4" else "#1F4B47"))
-                        }
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            marginEnd = (8 * density).toInt()
-                        }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
+                    moreMiniCards.add(
+                        makeMiniActionCard(eyebrow = "TABS", label = "Compare Tabs", isAccentTeal = true) {
+                            setMoreTrayExpanded(false)
                             val candidates = tabs.filter { !it.url.isNullOrBlank() && !isHomePageUrl(it.url) }.take(10)
                             if (candidates.size < 2) {
                                 Toast.makeText(this@MediaHubActivity, "Open at least 2 webpages to compare", Toast.LENGTH_SHORT).show()
-                                return@setOnClickListener
+                                return@makeMiniActionCard
                             }
                             val labels = candidates.map { t ->
                                 val dom = runCatching { Uri.parse(t.url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
@@ -23166,33 +23280,55 @@ open class MediaHubActivity : AppCompatActivity() {
                                 .setNegativeButton("Cancel", null)
                                 .show()
                         }
-                    }
-                    actionRow.addView(comparePill)
+                    )
                 }
                 if (activeUrl.startsWith("http") && !isHomePageUrl(activeUrl)) {
-                    val trackPill = TextView(this@MediaHubActivity).apply {
-                        text = "Track"
-                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                        textSize = 11.5f
-                        typeface = orynTypeface(semibold = true)
-                        setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 999f
-                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#141923"))
-                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#CBD5E1" else "#232B3A"))
-                        }
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            marginEnd = (8 * density).toInt()
-                        }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
+                    moreMiniCards.add(
+                        makeMiniActionCard(eyebrow = "EPOCH", label = "Track") {
+                            setMoreTrayExpanded(false)
                             sheetDialog.dismiss()
                             startEpochElementPicker()
                         }
-                    }
-                    actionRow.addView(trackPill)
+                    )
                 }
+                moreMiniCards.chunked(2).forEachIndexed { rowIdx, pair ->
+                    val cardRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            if (rowIdx > 0) topMargin = (8 * density).toInt()
+                        }
+                    }
+                    pair.forEachIndexed { colIdx, cardView ->
+                        cardView.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (colIdx == 0 && pair.size > 1) marginEnd = (8 * density).toInt()
+                        }
+                        cardRow.addView(cardView)
+                    }
+                    if (pair.size == 1 && moreMiniCards.size > 2) {
+                        cardRow.addView(View(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, 0, 1f).apply {
+                                marginStart = (8 * density).toInt()
+                            }
+                        })
+                    }
+                    moreActionsTray.addView(cardRow)
+                }
+                if (moreMiniCards.isNotEmpty()) {
+                    val twoDotsBtn = makeIconButton(R.drawable.ic_more_two_dots, "More options") {
+                        setMoreTrayExpanded(!moreMenuExpanded)
+                    }.apply {
+                        layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                    }
+                    twoDotsBtnRef = twoDotsBtn
+                    actionRow.addView(twoDotsBtn)
+                }
+                actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
+                actionRow.addView(makeQuickActionPill("Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
 
                 // 2.8 Adaptive Editorial Media Showcase (No fixed restrictions or tables; rich artwork + crisp details for 1 or many items)
                 val qMetaLower = cleanIntentLower
@@ -25540,6 +25676,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }.also { attachHorizontalTouchGuard(it) }
                 actionScroll.addView(actionRow)
                 container.addView(actionScroll)
+                container.addView(moreActionsTray)
 
                 // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
                 if (FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
@@ -25646,6 +25783,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = (12 * density).toInt() }
                 }
+                targetSourcesView = sourcesContainer
 
                 val sourcesLabel = TextView(this@MediaHubActivity).apply {
                     text = "Sources"

@@ -9737,25 +9737,48 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (a < 0.15) return null;
                     return (0.2126 * parseInt(m[1], 10) + 0.7152 * parseInt(m[2], 10) + 0.0722 * parseInt(m[3], 10)) / 255;
                 }
+                // CRITICAL: Remove our own prepaint dark style and any prior dark sheet BEFORE measuring
+                // the page's true native background! Otherwise #__fokk_prepaint_dark poisons rootStyle
+                // (lum < 0.30), causing light news sites (BBC, Guardian, NDTV, etc.) to be falsely skipped
+                // as "pageAlreadyDark" and leaving black headlines/icons on a dark color-scheme canvas.
+                let pp = document.getElementById('__fokk_prepaint_dark');
+                if (pp) pp.remove();
+                let legacy = document.getElementById('__fokk_dark');
+                if (legacy) legacy.remove();
+                let d = document.getElementById('__fokk_amoled');
+                if (d) d.remove();
+                let ls = document.getElementById('__fokk_light_scheme');
+                if (ls) ls.remove();
+                var prevScheme = document.documentElement.style.colorScheme;
+                document.documentElement.style.colorScheme = '';
                 var bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
                 var rootStyle = window.getComputedStyle(document.documentElement);
                 var bgLum = (bodyStyle ? parseRgbLum(bodyStyle.backgroundColor) : null);
                 if (bgLum === null) bgLum = parseRgbLum(rootStyle.backgroundColor);
+                if (bgLum === null) {
+                    var mainEl = document.querySelector('main, #main, [role="main"], article, #app, #root');
+                    if (mainEl) bgLum = parseRgbLum(window.getComputedStyle(mainEl).backgroundColor);
+                }
                 var txtLum = bodyStyle ? parseRgbLum(bodyStyle.color) : null;
-                // Check visible headline contrast too — if a site has dark bg AND dark headline/body text
-                // (e.g. partial prefers-color-scheme or color-scheme clash on news sites like BBC), rescue it!
-                var sampleHeading = document.querySelector('h1, article h2, main h1, main p');
-                var sampleTxtLum = sampleHeading ? parseRgbLum(window.getComputedStyle(sampleHeading).color) : null;
-                var hasBrokenDarkContrast = (bgLum !== null && bgLum < 0.30) && (sampleTxtLum !== null && sampleTxtLum < 0.38);
-                var pageAlreadyDark = !hasBrokenDarkContrast && ((bgLum !== null && bgLum < 0.30) || (bgLum === null && txtLum !== null && txtLum > 0.65));
-                let pp = document.getElementById('__fokk_prepaint_dark');
-                if (pp) pp.remove();
-                let d = document.getElementById('__fokk_amoled');
-                let legacy = document.getElementById('__fokk_dark');
-                if (legacy) legacy.remove();
-                let ls = document.getElementById('__fokk_light_scheme');
-                if (ls) ls.remove();
-                // Preserve clean native dark themes ONLY when actual headline/body text is readable
+                // Sample up to 12 visible headlines/paragraphs so hidden sr-only headings never fool detection.
+                var brokenDarkSamples = 0;
+                var totalVisibleSamples = 0;
+                var candidates = document.querySelectorAll('h1, h2, main h3, article p, main p, [role="main"] p');
+                for (var ci = 0; ci < candidates.length && totalVisibleSamples < 12; ci++) {
+                    var el = candidates[ci];
+                    var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                    if (!rect || rect.width < 20 || rect.height < 10) continue;
+                    var t = (el.textContent || '').trim();
+                    if (t.length < 4) continue;
+                    var cLum = parseRgbLum(window.getComputedStyle(el).color);
+                    if (cLum === null) continue;
+                    totalVisibleSamples++;
+                    if (cLum < 0.38) brokenDarkSamples++;
+                }
+                var hasBrokenDarkContrast = (bgLum !== null && bgLum < 0.30) && (brokenDarkSamples > 0);
+                var pageAlreadyDark = !hasBrokenDarkContrast && ((bgLum !== null && bgLum < 0.30) || (bgLum === null && txtLum !== null && txtLum > 0.65 && brokenDarkSamples === 0));
+                document.documentElement.style.colorScheme = prevScheme;
+                // Preserve clean native dark themes ONLY when actual visible headline/body text is readable
                 if (pageAlreadyDark) {
                     try {
                         var metaDark = document.querySelector('meta[name="color-scheme"]');
@@ -9763,7 +9786,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         metaDark.content = 'dark';
                         document.documentElement.style.colorScheme = 'dark';
                     } catch(_) {}
-                    if (d) d.remove();
                     return;
                 }
                 try {
@@ -9772,7 +9794,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     meta.content = 'dark';
                     document.documentElement.style.colorScheme = 'dark';
                 } catch(_) {}
-                if (!d) {
+                if (!document.getElementById('__fokk_amoled')) {
                     let s = document.createElement('style');
                     s.id = '__fokk_amoled';
                     s.innerHTML = `
@@ -9834,7 +9856,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             color: inherit !important;
                         }
                         a {
-                            color: #38bdf8 !important;
+                            color: #7dd3fc !important;
+                        }
+                        h1 a, h2 a, h3 a, h4 a, h1 a *, h2 a *, h3 a *, h4 a * {
+                            color: #f1f5f9 !important;
                         }
                         [class*="title"], [class*="name"], [class*="heading"], [class*="header"] {
                             color: #f1f5f9 !important;
@@ -9843,7 +9868,21 @@ open class MediaHubActivity : AppCompatActivity() {
                             color: #94a3b8 !important;
                         }
                         a:visited, a:visited * {
-                            color: #a78bfa !important;
+                            color: #c4b5fd !important;
+                        }
+                        h1 a:visited, h2 a:visited, h3 a:visited {
+                            color: #cbd5e1 !important;
+                        }
+                        /* Rescue explicit black/dark fills on small UI icons inside action buttons (Share, Save, menu) */
+                        button svg path[fill="#000" i], button svg path[fill="#000000" i], button svg path[fill="#141414" i], button svg path[fill="#111" i], button svg path[fill="#222" i], button svg path[fill="black" i],
+                        [role="button"] svg path[fill="#000" i], [role="button"] svg path[fill="#000000" i], [role="button"] svg path[fill="#141414" i], [role="button"] svg path[fill="#111" i], [role="button"] svg path[fill="#222" i], [role="button"] svg path[fill="black" i],
+                        button svg rect[fill="#000" i], [role="button"] svg rect[fill="#000" i],
+                        button svg circle[fill="#000" i], [role="button"] svg circle[fill="#000" i] {
+                            fill: #e4e7eb !important;
+                        }
+                        button svg path[stroke="#000" i], button svg path[stroke="#000000" i], button svg path[stroke="#141414" i], button svg path[stroke="black" i],
+                        [role="button"] svg path[stroke="#000" i], [role="button"] svg path[stroke="#000000" i], [role="button"] svg path[stroke="#141414" i], [role="button"] svg path[stroke="black" i] {
+                            stroke: #e4e7eb !important;
                         }
                         /* Clean borderless icon/toolbar buttons — no heavy glass squares */
                         button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"] {
@@ -9877,6 +9916,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     `;
                     (document.head || document.documentElement).appendChild(s);
+                }
+                if (typeof window.__fokkRunContrastGuard === 'function') {
+                    window.__fokkRunContrastGuard();
+                    setTimeout(window.__fokkRunContrastGuard, 600);
                 }
             })();""".trimIndent()
         } else {

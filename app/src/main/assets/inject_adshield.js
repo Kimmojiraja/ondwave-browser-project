@@ -2345,23 +2345,29 @@
 
         function markIgBottomNavBar() {
             try {
-                var navLinks = document.querySelectorAll('a[href="/"], a[href="/explore/"], a[href="/reels/"], a[href="/direct/inbox/"]');
-                navLinks.forEach(function(a) {
-                    var node = a.parentElement;
+                // Match Instagram's bottom tab bar whether fixed, sticky, OR flex-column bottom child
+                var navLinks = document.querySelectorAll(
+                    'a[href="/"], a[href="/explore/"], a[href="/reels/"], a[href="/direct/inbox/"], ' +
+                    '[aria-label="Home" i], [aria-label="Search" i], [aria-label="Reels" i]'
+                );
+                for (var li = 0; li < navLinks.length; li++) {
+                    var node = navLinks[li].parentElement;
                     for (var depth = 0; node && depth < 6; depth++) {
-                        var cs = window.getComputedStyle(node);
+                        if (node === document.body || node === document.documentElement) break;
                         var rect = node.getBoundingClientRect();
-                        if ((cs.position === 'fixed' || cs.position === 'sticky') &&
-                            rect.height >= 40 && rect.height <= 88 &&
-                            rect.bottom >= window.innerHeight - 24 &&
+                        if (rect.height >= 40 && rect.height <= 96 &&
+                            rect.bottom >= window.innerHeight - 36 &&
                             rect.width >= window.innerWidth * 0.7 &&
-                            node.querySelectorAll('a, button').length >= 3) {
-                            node.setAttribute('data-fokk-ig-bottom-bar', '1');
-                            return;
+                            !node.querySelector('video, article')) {
+                            var count = node.querySelectorAll('a, button, [role="link"], [role="tab"]').length;
+                            if (count >= 3 && count <= 8) {
+                                node.setAttribute('data-fokk-ig-bottom-bar', '1');
+                                return;
+                            }
                         }
                         node = node.parentElement;
                     }
-                });
+                }
             } catch (e) {}
         }
 

@@ -21,6 +21,7 @@ on:
       - 'version.json'
       - '.github/workflows/build.yml'
       - 'desktop/**'
+      - 'tools/test_shield_js.js'
   workflow_dispatch:
 
 jobs:
@@ -44,6 +45,9 @@ jobs:
 
       - name: Make gradlew executable
         run: chmod +x gradlew
+
+      - name: Verify shield JS assets & defusers
+        run: node tools/test_shield_js.js
 
       - name: Build Release APK (R8 Obfuscated)
         env:

@@ -59,7 +59,15 @@ class AdShieldApp : Application() {
             isEnabled = prefs.getBoolean("fokk_doh_tunnel", true)
         }
         applicationScope.launch { blocklistEngine.initialize() }
-        applicationScope.launch { braveEngine.initialize() }
+        applicationScope.launch {
+            braveEngine.initialize()
+            runCatching {
+                val updater = com.adshield.app.model.FilterListUpdater
+                if (updater.isUpdateDue(this@AdShieldApp) && updater.updateNow(this@AdShieldApp)) {
+                    braveEngine.reloadFromDisk()
+                }
+            }.onFailure { Log.w("AdShieldApp", "Filter list auto-update failed: ${it.message}") }
+        }
         com.adshield.app.engine.FokkTunnelEngine.init(this)
 
         // Sync Fokk Pro engines (Pro = 1 by default in Beta; gated by isProModeEnabled)

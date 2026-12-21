@@ -4934,6 +4934,15 @@
                 };
             }
         } catch(e) {}
+
+        // 3. Stable hardware profile (hides device-class fingerprint differences without GPU spoofing)
+        try {
+            Object.defineProperty(navigator, 'hardwareConcurrency', { get: function() { return 4; }, configurable: true });
+            Object.defineProperty(navigator, 'deviceMemory', { get: function() { return 4; }, configurable: true });
+        } catch(e) {}
+        try {
+            Object.defineProperty(navigator, 'webdriver', { get: function() { return undefined; }, configurable: true });
+        } catch(e) {}
     })();
 
     // =========================================================================

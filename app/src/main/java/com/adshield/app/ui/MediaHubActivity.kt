@@ -7285,7 +7285,9 @@ open class MediaHubActivity : AppCompatActivity() {
         if (AdShieldApp.instance.consumeNeedsWebViewCacheClear()) {
             runCatching { webView.clearCache(true) }
         }
-        webView.setLayerType(View.LAYER_TYPE_HARDWARE, null)
+        // Leave layerType at default LAYER_TYPE_NONE so Chromium renders hardware video overlays directly
+        // instead of wrapping the entire WebView in an offscreen FBO (prevents audio-only frozen video frames).
+        webView.setLayerType(View.LAYER_TYPE_NONE, null)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching {
                 webView.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
@@ -9301,12 +9303,32 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun createBlockedResourceResponse(urlStr: String): WebResourceResponse {
+        val cleanPath = urlStr.substringBefore('?').substringBefore('#')
         val expectsJson = urlStr.contains("/youtubei/") || urlStr.contains("/api/stats/ads") ||
             urlStr.contains(".json") || urlStr.contains("format=json") || urlStr.contains("output=json")
         val isVast = !expectsJson && (urlStr.contains("vast") || urlStr.contains("vpaid") ||
-            urlStr.contains("adtag") || urlStr.contains("/ad_tag") || urlStr.contains("spotxchange"))
+            urlStr.contains("adtag") || urlStr.contains("/ad_tag") || urlStr.contains("spotxchange") ||
+            urlStr.contains("pubads.g.doubleclick.net/gampad/ads"))
         val isJson = expectsJson
-        val isJs = !isVast && !isJson && (urlStr.endsWith(".js") || urlStr.contains(".js?"))
+        val isPixelImage = !isVast && !isJson && (
+            cleanPath.endsWith(".gif") || cleanPath.endsWith(".png") ||
+            cleanPath.endsWith(".jpg") || cleanPath.endsWith(".jpeg") ||
+            cleanPath.endsWith(".webp") || urlStr.contains("/pixel") || urlStr.contains("/beacon")
+        )
+        val isJs = !isVast && !isJson && !isPixelImage && (cleanPath.endsWith(".js") || urlStr.contains(".js?") || urlStr.contains("ima3"))
+        if (isPixelImage) {
+            return WebResourceResponse(
+                "image/gif",
+                null,
+                200,
+                "OK",
+                mapOf(
+                    "Cache-Control" to "no-store",
+                    "Access-Control-Allow-Origin" to "*"
+                ),
+                ByteArrayInputStream(TRANSPARENT_1X1_GIF)
+            )
+        }
         val mimeType = when {
             isVast -> "application/xml"
             isJson -> "application/json"
@@ -9314,10 +9336,15 @@ open class MediaHubActivity : AppCompatActivity() {
             else -> "text/plain"
         }
         val emptyPayload = when {
+            isVast -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?><VAST version=\"3.0\"></VAST>"
             isJson -> "{}"
+            urlStr.contains("imasdk.googleapis.com") || urlStr.contains("ima3") ->
+                "(function(){var n=function(){},g=window.google=window.google||{};if(!g.ima){g.ima={AdDisplayContainer:function(){this.initialize=n;this.destroy=n;},AdsLoader:function(){var l={};this.addEventListener=function(e,cb){l[e]=cb;};this.removeEventListener=n;this.contentComplete=n;this.destroy=n;this.getSettings=function(){return{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setNumRedirects:n};};this.requestAds=function(){if(l.adError){setTimeout(function(){l.adError({getError:function(){return{getErrorCode:function(){return 1009;},getMessage:function(){return 'No ad';}};}});},10);}};},AdsRequest:function(){},AdsRenderingSettings:function(){},AdsManagerLoadedEvent:{Type:{ADS_MANAGER_LOADED:'adsManagerLoaded'}},AdErrorEvent:{Type:{AD_ERROR:'adError'}},AdEvent:{Type:{ALL_ADS_COMPLETED:'allAdsCompleted',COMPLETE:'complete',CONTENT_PAUSE_REQUESTED:'contentPauseRequested',CONTENT_RESUME_REQUESTED:'contentResumeRequested',LOADED:'loaded',STARTED:'started',SKIPPED:'skipped'}},ViewMode:{NORMAL:'normal',FULLSCREEN:'fullscreen'},ImaSdkSettings:{VpaidMode:{ENABLED:2,INSECURE:1,DISABLED:0}},settings:{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setPlayerType:n,setPlayerVersion:n}};}})();"
             urlStr.contains("adsbygoogle") -> "(function(){window.adsbygoogle=window.adsbygoogle||[];window.adsbygoogle.loaded=true;})();"
             urlStr.contains("gpt.js") || urlStr.contains("googletagservices") -> "(function(){window.googletag=window.googletag||{cmd:[],apiReady:true};window.googletag.pubads=window.googletag.pubads||function(){var s={addEventListener:function(){},clear:function(){},display:function(){},enableAsyncRendering:function(){},enableSingleRequest:function(){},getSlots:function(){return[];},getSlotIdMap:function(){return{};},isInitialLoadDisabled:function(){return false;},refresh:function(){},setTargeting:function(){}};return s;};})();"
-            urlStr.contains("prebid") -> "(function(){window.pbjs=window.pbjs||{cmd:[],adUnits:[],que:[]};})();"
+            urlStr.contains("prebid") -> "(function(){window.pbjs=window.pbjs||{cmd:[],adUnits:[],que:[],getHighestCpmBids:function(){return[];},requestBids:function(o){if(o&&typeof o.bidsBackHandler==='function')setTimeout(o.bidsBackHandler,5);}};})();"
+            urlStr.contains("blockadblock") || urlStr.contains("fuckadblock") || urlStr.contains("detectadblock") || urlStr.contains("btloader") || urlStr.contains("ad-shield") || urlStr.contains("adshield") || urlStr.contains("admiral") ->
+                "(function(){window.canRunAds=true;window.isAdBlockActive=false;window.isAdBlocked=false;window.adBlock=false;window.adblock=false;window.adblockDetected=false;window.adBlockerDetected=false;var f=function(){this.check=function(){return false;};this.on=function(d,fn){if(!d&&typeof fn==='function')setTimeout(fn,5);return this;};this.onDetected=function(){return this;};this.onNotDetected=function(fn){if(typeof fn==='function')setTimeout(fn,5);return this;};this.setOption=function(){return this;};};window.blockAdBlock=window.blockAdBlock||new f();window.fuckAdBlock=window.fuckAdBlock||new f();window.sniffAdBlock=window.sniffAdBlock||new f();window.BlockAdBlock=f;window.FuckAdBlock=f;})();"
             urlStr.contains("analytics") || urlStr.contains("gtag") || urlStr.contains("ga.js") -> "(function(){window.ga=window.ga||function(){};window.gtag=window.gtag||function(){};})();"
             urlStr.contains("cookielaw") || urlStr.contains("onetrust") -> "(function(){window.OneTrust=window.OneTrust||{IsAlertBoxClosed:function(){return true;},Close:function(){}};})();"
             urlStr.contains("cookiebot") -> "(function(){window.Cookiebot=window.Cookiebot||{consent:{necessary:true,preferences:false,statistics:false,marketing:false},hasResponse:true};})();"
@@ -39271,6 +39298,10 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     companion object {
+        private val TRANSPARENT_1X1_GIF: ByteArray = Base64.decode(
+            "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
+            Base64.DEFAULT
+        )
         private val AUTH_PATH_SEGMENT_REGEX = Regex(
             """(?:^|/)(?:login|signin|sign-in|log-in|oauth2?|auth|sso|saml|oidc|checkpoint|challenge|two[_-]?factor|2fa|mfa|onetap|fxcal|consent|authorize)(?:$|/|\.(?:php|aspx?|html?|jsp))"""
         )

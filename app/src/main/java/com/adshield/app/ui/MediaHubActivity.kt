@@ -10207,8 +10207,20 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (!hasText) return;
                             var ecs = window.getComputedStyle(el);
                             var fgL = parseRgbLum(ecs.color);
-                            if (fgL === null || fgL >= 0.42) return;
+                            if (fgL === null) return;
                             var eff = getEffBg(el);
+                            // Light surface still visible under the text (highlight spans, suggestion chips,
+                            // tinted pills, search-answer mark boxes). Keep the box light and make the
+                            // text dark, instead of leaving light text on a light box.
+                            if (eff.lum >= 0.45) {
+                                if (fgL > 0.5) {
+                                    var isLinkOnLight = el.tagName === 'A' || !!el.closest('a');
+                                    el.style.setProperty('color', isLinkOnLight ? '#0b4a8f' : '#0f172a', 'important');
+                                    if (el.dataset) el.dataset.fokkDarkTxt = '1';
+                                }
+                                return;
+                            }
+                            if (fgL >= 0.42) return;
                             if (eff.lum < 0.34) {
                                 var isLink = el.tagName === 'A' || !!el.closest('a');
                                 var isHeadingOrBold = /^H[1-6]$/.test(el.tagName) || el.tagName === 'STRONG' || el.tagName === 'B' || parseInt(ecs.fontWeight, 10) >= 600;

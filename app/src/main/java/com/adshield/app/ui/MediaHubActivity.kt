@@ -7241,7 +7241,8 @@ open class MediaHubActivity : AppCompatActivity() {
             loadsImagesAutomatically = true
             useWideViewPort = true
             loadWithOverviewMode = true
-            cacheMode = if (isPrivate) WebSettings.LOAD_NO_CACHE else WebSettings.LOAD_DEFAULT
+            // Keep HTTP/asset cache enabled for smooth fast video loading across clicks (private cookies/storage/history stay isolated)
+            cacheMode = WebSettings.LOAD_DEFAULT
             mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             allowFileAccess = true
             allowContentAccess = true
@@ -33126,9 +33127,9 @@ open class MediaHubActivity : AppCompatActivity() {
         backgroundNoMediaTicks = 0
         pausedByAudioFocusLoss = false
         audioFocusSilentTicks = 0
-        // Request AudioFocus strictly while backgrounded so other apps pause our browser media cleanly
-        // and we auto-resume when they release focus — without interfering with foreground Chromium playback.
-        requestMediaAudioFocus()
+        // Let Chromium WebView hold its native C++ AudioFocus directly so pressing Home / switching apps
+        // never self-evicts WebContents playback. JS pause/heartbeat logic yields cleanly whenever another
+        // app takes AudioFocus and resumes automatically via audioPlaybackCallback once external audio stops.
         if (mediaWakeLock?.isHeld == false) {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }

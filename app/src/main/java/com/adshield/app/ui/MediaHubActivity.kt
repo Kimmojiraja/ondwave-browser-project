@@ -9959,9 +9959,23 @@ open class MediaHubActivity : AppCompatActivity() {
                     (document.head || document.documentElement).appendChild(s);
                 }
                 // Neutralize bright white linear-gradient fade masks (e.g. Google "Show more" & search input edge fade)
-                function stripBrightGradientMasks() {
+                function collectSubtree(roots, selector, cap) {
+                    if (!roots || !roots.length) return document.querySelectorAll(selector);
+                    var out = [];
+                    for (var ri = 0; ri < roots.length && out.length < cap; ri++) {
+                        var rt = roots[ri];
+                        if (!rt || rt.nodeType !== 1) continue;
+                        if (rt.matches && rt.matches(selector)) out.push(rt);
+                        if (rt.querySelectorAll) {
+                            var sub = rt.querySelectorAll(selector);
+                            for (var si = 0; si < sub.length && out.length < cap; si++) out.push(sub[si]);
+                        }
+                    }
+                    return out;
+                }
+                function stripBrightGradientMasks(roots) {
                     try {
-                        var els = document.querySelectorAll('div, span, button, a');
+                        var els = collectSubtree(roots, 'div, span, button, a', 500);
                         var limit = Math.min(els.length, 900);
                         for (var gi = 0; gi < limit; gi++) {
                             var node = els[gi];
@@ -9979,7 +9993,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 // Universal dark-mode polish pass (fixes News18 sticky overlap, RPSC dark links/white boxes,
                 // BBC dark bylines/credit badges, and any site using div/span/inline !important colors).
-                function runUniversalDarkRepair() {
+                function runUniversalDarkRepair(roots) {
                     try {
                         if (!document.getElementById('__fokk_amoled')) return;
                         function getEffBg(el) {
@@ -10006,7 +10020,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         // 1. Make sticky/fixed bars opaque dark (prevents overlapping text bleed on scroll)
                         //    and darken stray pure-white neutral cards/boxes.
-                        var boxes = document.querySelectorAll('header, nav, footer, div, section, article, aside, ul, form');
+                        var boxes = collectSubtree(roots, 'header, nav, footer, div, section, article, aside, ul, form', 400);
                         var bLim = Math.min(boxes.length, 900);
                         for (var bi = 0; bi < bLim; bi++) {
                             var box = boxes[bi];
@@ -10032,7 +10046,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
 
                         // 2. Rescue unreadable dark-on-dark text (BBC byline/GETTY IMAGES, RPSC Important Links, etc.)
-                        var tNodes = document.querySelectorAll('a, h1, h2, h3, h4, h5, h6, p, span, div, li, td, th, label, button, strong, b, time, figcaption');
+                        var tNodes = collectSubtree(roots, 'a, h1, h2, h3, h4, h5, h6, p, span, div, li, td, th, label, button, strong, b, time, figcaption', 700);
                         var tLim = Math.min(tNodes.length, 1500);
                         for (var ti = 0; ti < tLim; ti++) {
                             var el = tNodes[ti];
@@ -10059,15 +10073,48 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     } catch(_) {}
                 }
-                stripBrightGradientMasks();
-                runUniversalDarkRepair();
-                setTimeout(function() { stripBrightGradientMasks(); runUniversalDarkRepair(); }, 450);
-                setTimeout(function() { stripBrightGradientMasks(); runUniversalDarkRepair(); }, 1250);
+                stripBrightGradientMasks(null);
+                runUniversalDarkRepair(null);
+                setTimeout(function() { stripBrightGradientMasks(null); runUniversalDarkRepair(null); }, 450);
+                setTimeout(function() { stripBrightGradientMasks(null); runUniversalDarkRepair(null); }, 1250);
+                // Permanent incremental MutationObserver for infinite scroll, SPAs, lazy comments & hydration
+                if (typeof MutationObserver !== 'undefined' && document.body) {
+                    if (window.__fokkDarkObserver) {
+                        try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
+                    }
+                    var darkPendingRoots = [];
+                    var darkScheduled = false;
+                    var idleDark = window.requestIdleCallback || function(cb) { return setTimeout(cb, 220); };
+                    window.__fokkDarkObserver = new MutationObserver(function(mutations) {
+                        if (!document.getElementById('__fokk_amoled')) return;
+                        for (var m = 0; m < mutations.length && darkPendingRoots.length < 64; m++) {
+                            var added = mutations[m].addedNodes;
+                            for (var a = 0; a < added.length && darkPendingRoots.length < 64; a++) {
+                                if (added[a] && added[a].nodeType === 1) darkPendingRoots.push(added[a]);
+                            }
+                        }
+                        if (!darkScheduled && darkPendingRoots.length > 0) {
+                            darkScheduled = true;
+                            idleDark(function() {
+                                var batch = darkPendingRoots.splice(0, 64);
+                                darkScheduled = false;
+                                if (!document.getElementById('__fokk_amoled')) return;
+                                stripBrightGradientMasks(batch);
+                                runUniversalDarkRepair(batch);
+                            });
+                        }
+                    });
+                    window.__fokkDarkObserver.observe(document.body, { childList: true, subtree: true });
+                }
             })();""".trimIndent()
         } else {
             """javascript:(function(){
                 try {
                     window.__fokkContrastGuardDisabledForDark = false;
+                    if (window.__fokkDarkObserver) {
+                        try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
+                        window.__fokkDarkObserver = null;
+                    }
                     var gf = document.querySelectorAll('[data-fokk-grad-fixed="1"]');
                     for (var gfi = 0; gfi < gf.length; gfi++) {
                         gf[gfi].style.removeProperty('background-image');

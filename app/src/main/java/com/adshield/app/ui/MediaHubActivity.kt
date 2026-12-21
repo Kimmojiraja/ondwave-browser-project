@@ -23514,14 +23514,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         displayRows.take(2).forEachIndexed { idx, item ->
                             val card = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.VERTICAL
-                                clipToOutline = true
                                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                    if (idx == 0) marginEnd = (5 * density).toInt() else marginStart = (5 * density).toInt()
-                                }
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 16 * density
-                                    setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0E1525"))
-                                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                                    if (idx == 0) marginEnd = (6 * density).toInt() else marginStart = (6 * density).toInt()
                                 }
                                 isClickable = true
                                 isFocusable = true
@@ -23530,6 +23524,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             val heroBox = android.widget.FrameLayout(this@MediaHubActivity).apply {
                                 clipToOutline = true
                                 background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 14f * density
                                     setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
                                 }
                                 layoutParams = LinearLayout.LayoutParams(
@@ -23557,6 +23552,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         Gravity.BOTTOM
                                     )
                                 })
+                                addOrynImageRimOverlay(heroBox, 14f, isLight)
                             } else {
                                 heroBox.addView(TextView(this@MediaHubActivity).apply {
                                     text = item.title.take(2).uppercase(Locale.ROOT)
@@ -23570,7 +23566,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             card.addView(heroBox)
                             val tCol = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.VERTICAL
-                                setPadding((10 * density).toInt(), (9 * density).toInt(), (10 * density).toInt(), (11 * density).toInt())
+                                setPadding((2 * density).toInt(), (9 * density).toInt(), (2 * density).toInt(), (4 * density).toInt())
                             }
                             tCol.addView(TextView(this@MediaHubActivity).apply {
                                 text = "${item.title} ↗"
@@ -30216,7 +30212,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val maxCellLen = allPlainLens.maxOrNull() ?: 0
                     val useStackedMobileCards = headers.size >= 3 && (avgCellLen >= 18.0 || maxCellLen >= 36)
                     if (useStackedMobileCards) {
-                        // Wide text-heavy comparison tables render as clean stacked mobile cards (zero clipping!)
+                        // Wide text-heavy comparison tables render in an open hairline-divided layout (zero boxed cards, zero clipping!)
                         val stackedWrap = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(
@@ -30228,21 +30224,25 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
                         rows.forEachIndexed { rIdx, rCells ->
+                            if (rIdx > 0) {
+                                stackedWrap.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        (1 * density).toInt().coerceAtLeast(1)
+                                    )
+                                    setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                                })
+                            }
                             val rowCard = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.VERTICAL
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 12 * density
-                                    setColor(if (rIdx % 2 == 0) cardBgCol else tableAltRowCol)
-                                    setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
-                                }
-                                setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                                setPadding(0, ((if (rIdx == 0) 4 else 11) * density).toInt(), 0, (11 * density).toInt())
                                 layoutParams = LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.WRAP_CONTENT
-                                ).apply { bottomMargin = (8 * density).toInt() }
+                                )
                             }
                             val cardTitleRaw = rCells.getOrElse(0) { "" }.ifBlank { "—" }
-                            rowCard.addView(makeStyledTv(renderSpanned(cardTitleRaw), 14.2f, isSemiBold = true).apply {
+                            rowCard.addView(makeStyledTv(renderSpanned(cardTitleRaw), 14.5f, isSemiBold = true).apply {
                                 setLineSpacing(2.2f * density, 1.12f)
                                 setPadding(0, 0, 0, (6 * density).toInt())
                             })
@@ -30251,14 +30251,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val valRaw = rCells.getOrElse(cIdx) { "—" }.ifBlank { "—" }
                                 rowCard.addView(TextView(this@MediaHubActivity).apply {
                                     text = labelClean.uppercase(Locale.ROOT)
-                                    textSize = 9.6f
+                                    textSize = 9.8f
                                     typeface = orynTypeface(semibold = true)
-                                    letterSpacing = 0.05f
+                                    letterSpacing = 0.06f
                                     setTextColor(mutedCol)
-                                    setPadding(0, (if (cIdx == 1) 2 else 6) * density.toInt(), 0, (1 * density).toInt())
+                                    setPadding(0, ((if (cIdx == 1) 2 else 7) * density).toInt(), 0, (1 * density).toInt())
                                 })
-                                rowCard.addView(makeStyledTv(renderSpanned(valRaw), 13.4f).apply {
-                                    setLineSpacing(2.2f * density, 1.12f)
+                                rowCard.addView(makeStyledTv(renderSpanned(valRaw), 13.6f).apply {
+                                    setLineSpacing(2.2f * density, 1.14f)
                                 })
                             }
                             stackedWrap.addView(rowCard)

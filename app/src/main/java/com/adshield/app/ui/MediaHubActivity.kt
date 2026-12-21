@@ -2615,7 +2615,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val isPrivateActive = activeTab?.isPrivate == true
         applyCommandBarThemeAndSurface(isLight, isPrivateActive)
 
-        val webBg = if (isLight && !isPrivateActive) Color.parseColor("#FAF9F6") else Color.parseColor("#090D14")
+        val webBg = if (isLight) Color.parseColor("#FAF9F6") else Color.parseColor("#090D14")
         binding.root.setBackgroundColor(webBg)
         binding.mainContentLayout.setBackgroundColor(webBg)
         binding.dualDeckContainer.setBackgroundColor(webBg)
@@ -2633,7 +2633,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val customData = if (savedTheme == "custom") getCustomWallpaperDataUri() else ""
         val currentActiveWv = activeWebView
         tabs.forEach { tab ->
-            val tabLight = if (tab.isPrivate) false else isLight
+            val tabLight = isLight
             val tabDark = !tabLight
             val tabTheme = if (tab.isPrivate) "default" else savedTheme
             val tabData = if (tab.isPrivate) "" else customData
@@ -2641,7 +2641,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val safeTabData = if (tabData.length < 2000) org.json.JSONObject.quote(tabData) else "\"\""
             val wv = tab.webView ?: return@forEach
             val curUrl = wv.url.orEmpty()
-            val effectiveDarkForPage = if (isThirdPartyMediaService(curUrl)) !isLight else tabDark
+            val effectiveDarkForPage = !isLight
             if (isHomePageUrl(curUrl) || curUrl.contains("fokk_start.html")) {
                 wv.evaluateJavascript(
                     "if (typeof applyThemeFromNative === 'function') applyThemeFromNative($safeTabTheme, $safeTabData, $tabLight);",
@@ -7605,7 +7605,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val fokkoHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
                     val isAuthPage = isAuthOrChallengeUrl(pageUrl)
                     val isMediaPage = isThirdPartyMediaService(pageUrl)
-                    val wantDark = if (isMediaPage) !isAppInLightMode() else if (loadedTab?.isPrivate == true) true else !isAppInLightMode()
+                    val wantDark = !isAppInLightMode()
                     isDarkMode = !isAppInLightMode()
                     if (wantDark && !isAuthPage && !isHomePageUrl(pageUrl)) {
                         injectDarkModeScript(view, true, allowYtReload = false)
@@ -8582,6 +8582,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (current.isPrivate) {
             ensureIncognitoBlurOverlay()
         }
+        syncWindowPrivacyFlag()
         if (current.isHibernated) {
             current.isHibernated = false
             current.webView?.onResume()
@@ -9562,9 +9563,36 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val js = if (enable) {
             """javascript:(function(){
+                function parseRgbLum(c) {
+                    if (!c) return null;
+                    var m = c.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/i);
+                    if (!m) return null;
+                    var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+                    if (a < 0.15) return null;
+                    return (0.2126 * parseInt(m[1], 10) + 0.7152 * parseInt(m[2], 10) + 0.0722 * parseInt(m[3], 10)) / 255;
+                }
+                var bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
+                var rootStyle = window.getComputedStyle(document.documentElement);
+                var bgLum = (bodyStyle ? parseRgbLum(bodyStyle.backgroundColor) : null);
+                if (bgLum === null) bgLum = parseRgbLum(rootStyle.backgroundColor);
+                var txtLum = bodyStyle ? parseRgbLum(bodyStyle.color) : null;
+                var pageAlreadyDark = (bgLum !== null && bgLum < 0.30) || (bgLum === null && txtLum !== null && txtLum > 0.65);
                 let d = document.getElementById('__fokk_amoled');
                 let legacy = document.getElementById('__fokk_dark');
                 if (legacy) legacy.remove();
+                let ls = document.getElementById('__fokk_light_scheme');
+                if (ls) ls.remove();
+                try {
+                    var meta = document.querySelector('meta[name="color-scheme"]');
+                    if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
+                    meta.content = 'dark';
+                    document.documentElement.style.colorScheme = 'dark';
+                } catch(_) {}
+                // Preserve clean native dark themes (avoids double-boxed buttons, broken fades & dark logos)
+                if (pageAlreadyDark) {
+                    if (d) d.remove();
+                    return;
+                }
                 if (!d) {
                     let s = document.createElement('style');
                     s.id = '__fokk_amoled';
@@ -9574,7 +9602,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             color: #e4e7eb !important;
                             color-scheme: dark !important;
                         }
-                        /* All layout containers, links, figures, list items, and video cards inherit dark background (preserve dropdowns/popups/menus!) */
+                        /* All layout containers inherit dark background cleanly while keeping menus/dropdowns opaque */
                         article, section, main, header, footer, nav, aside,
                         a, figure, figcaption, dl, dd, dt,
                         div:not([role="img"]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([role="tooltip"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="popup" i]):not([class*="popover" i]):not([class*="modal" i]):not([class*="search-results" i]):not([class*="search_suggest" i]):not([class*="ac-list" i]):not([class*="typeahead" i]),
@@ -9598,7 +9626,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         main, #main, #app, #root, [role="main"] {
                             background-color: #12141a !important;
                         }
-                        /* Darken any element with explicit white or light background styles */
                         [style*="background:#fff" i], [style*="background: #fff" i],
                         [style*="background:#ffffff" i], [style*="background: #ffffff" i],
                         [style*="background-color:#fff" i], [style*="background-color: #fff" i],
@@ -9606,6 +9633,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         [style*="background:white" i], [style*="background: white" i],
                         [style*="background-color:white" i], [style*="background-color: white" i] {
                             background-color: #12141a !important;
+                        }
+                        /* Remove bright gradient fade strips inside search bars */
+                        [role="search"] [style*="gradient" i], form [style*="gradient" i] {
+                            background-image: none !important;
                         }
                         h1, h2, h3, h4, h5, h6, p, li, dt, dd, blockquote, figcaption, label, time, address, cite, font {
                             color: #e4e7eb !important;
@@ -9619,7 +9650,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         a {
                             color: #38bdf8 !important;
                         }
-                        /* Video titles and card headings must always be crisp, bright white */
                         [class*="title"], [class*="name"], [class*="heading"], [class*="header"] {
                             color: #f1f5f9 !important;
                         }
@@ -9629,21 +9659,35 @@ open class MediaHubActivity : AppCompatActivity() {
                         a:visited, a:visited * {
                             color: #a78bfa !important;
                         }
-                        input, textarea, select {
-                            background-color: #1e222d !important;
-                            color: #f1f5f9 !important;
-                            border: 1px solid #334155 !important;
+                        /* Clean borderless icon/toolbar buttons — no heavy glass squares */
+                        button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"] {
+                            background-color: transparent !important;
+                            color: #e4e7eb !important;
+                            border-color: transparent !important;
+                            box-shadow: none !important;
                         }
-                        button, [role="button"] {
-                            background-color: #1e222d !important;
-                            color: #f1f5f9 !important;
-                            border-color: #334155 !important;
+                        form[role="search"], [role="search"] {
+                            background-color: #1b202b !important;
+                            border-color: #2f3746 !important;
                         }
-                        /* Media Protection: NEVER invert or wash out photos, videos, canvas, or svgs */
+                        input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="reset"]), textarea, select {
+                            background-color: #1b202b !important;
+                            color: #f1f5f9 !important;
+                            border: 1px solid #2f3746 !important;
+                        }
+                        [role="search"] input, input[type="search"] {
+                            background-color: transparent !important;
+                            border: none !important;
+                            box-shadow: none !important;
+                        }
+                        /* Media Protection: NEVER invert photos/videos/canvases; invert only monochrome wordmarks */
                         img, video, canvas, svg, picture, [role="img"], iframe, [style*="background-image"] {
                             background-color: transparent !important;
                             filter: none !important;
                             opacity: 1.0 !important;
+                        }
+                        img[class*="wordmark" i], img[src*="wordmark" i], svg[class*="wordmark" i] {
+                            filter: invert(1) hue-rotate(180deg) !important;
                         }
                     `;
                     (document.head || document.documentElement).appendChild(s);
@@ -32554,30 +32598,32 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private var incognitoBlurOverlay: View? = null
 
+    private fun syncWindowPrivacyFlag() {
+        val isPrivateNow = activeTab?.isPrivate == true || showingPrivateTabs || isIsolatedPrivateProfile
+        if (isPrivateNow) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { setRecentsScreenshotEnabled(false) }
+            }
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                runCatching { setRecentsScreenshotEnabled(true) }
+            }
+        }
+    }
+
     private fun ensureIncognitoBlurOverlay(): View? {
-        incognitoBlurOverlay?.let { return it }
+        val isLightNow = isAppInLightMode()
+        incognitoBlurOverlay?.let { existing ->
+            existing.setBackgroundColor(Color.parseColor(if (isLightNow) "#F1F5F9" else "#090D14"))
+            return existing
+        }
         val decor = window.decorView as? android.widget.FrameLayout ?: return null
-        val isApi31Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-        // Pure frosted-glass blur overlay: zero logos, zero ghost icons, zero text.
-        // High frost opacity guarantees private content stays unreadable even if an OEM
-        // Recents snapshot fires before RenderEffect finishes compositing its frame.
+        // Solid clean privacy shield matching theme (zero logos, zero icons, zero text).
+        // Paired with FLAG_SECURE + setRecentsScreenshotEnabled(false) for OS-guaranteed Recents hiding.
         val overlay = View(this).apply {
-            background = android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                if (isApi31Plus) {
-                    intArrayOf(
-                        Color.parseColor("#D10E131F"),
-                        Color.parseColor("#C41B2436"),
-                        Color.parseColor("#DB090D15")
-                    )
-                } else {
-                    intArrayOf(
-                        Color.parseColor("#F50D111A"),
-                        Color.parseColor("#FA141A28"),
-                        Color.parseColor("#F7090D14")
-                    )
-                }
-            )
+            setBackgroundColor(Color.parseColor(if (isLightNow) "#F1F5F9" else "#090D14"))
             layoutParams = android.widget.FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -32595,15 +32641,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val isPrivateNow = activeTab?.isPrivate == true || showingPrivateTabs || isIsolatedPrivateProfile
         if (!isPrivateNow) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            runCatching {
-                binding.root.setRenderEffect(
-                    android.graphics.RenderEffect.createBlurEffect(
-                        80f, 80f, android.graphics.Shader.TileMode.CLAMP
-                    )
-                )
-            }
-        }
+        syncWindowPrivacyFlag()
         val overlay = ensureIncognitoBlurOverlay() ?: return
         overlay.visibility = View.VISIBLE
         overlay.bringToFront()
@@ -32616,6 +32654,7 @@ open class MediaHubActivity : AppCompatActivity() {
             runCatching { binding.root.setRenderEffect(null) }
         }
         incognitoBlurOverlay?.visibility = View.GONE
+        syncWindowPrivacyFlag()
     }
 
     override fun onResume() {

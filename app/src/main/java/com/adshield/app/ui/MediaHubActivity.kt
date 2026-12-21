@@ -4778,6 +4778,7 @@ open class MediaHubActivity : AppCompatActivity() {
         } else {
             WebSettings.LOAD_DEFAULT
         }
+        prepareDocumentStartPageScripts(webView, targetUrl)
         webView.loadUrl(targetUrl)
     }
 
@@ -8951,6 +8952,62 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private val docStartScriptHandlers = java.util.WeakHashMap<WebView, MutableList<androidx.webkit.ScriptHandler>>()
     private val docStartScriptState = java.util.WeakHashMap<WebView, String>()
+    private val docStartPageHandlers = java.util.WeakHashMap<WebView, MutableList<androidx.webkit.ScriptHandler>>()
+    private val docStartPageState = java.util.WeakHashMap<WebView, String>()
+
+    private fun originRuleForUrl(rawUrl: String?): String? {
+        if (rawUrl.isNullOrBlank()) return null
+        val uri = runCatching { Uri.parse(rawUrl) }.getOrNull() ?: return null
+        val scheme = uri.scheme?.lowercase(Locale.ROOT) ?: return null
+        if (scheme != "http" && scheme != "https") return null
+        val host = uri.host?.lowercase(Locale.ROOT) ?: return null
+        val port = uri.port
+        return if (port > 0 && port != 80 && port != 443) "$scheme://$host:$port" else "$scheme://$host"
+    }
+
+    /**
+     * Registers Brave adblock-rust cosmetic CSS and scriptlets for the target page origin as a
+     * document-start script. This lets anti-adblock scriptlets (+js) run before the publisher's
+     * own inline scripts, which is required for Brave/uBlock-compatible filter lists to work.
+     */
+    private fun prepareDocumentStartPageScripts(webView: WebView?, url: String?) {
+        if (webView == null || url.isNullOrBlank()) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        if (isBenchmarkUrl(url) || isAuthOrChallengeUrl(url) || !isShieldEnabledFor(url)) return
+        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        if (host.isBlank() || isSocialAppHost(host) || host.contains("youtube.com") || host.contains("youtu.be")) return
+        val originRule = originRuleForUrl(url) ?: return
+        val stateKey = "$originRule|${!isAppInLightMode()}"
+        if (docStartPageState[webView] == stateKey) return
+
+        val cosmetic = runCatching { AdShieldApp.instance.braveEngine.getCosmeticResources(url) }.getOrNull()
+        val css = if (cosmetic != null && cosmetic.selectors.isNotEmpty()) {
+            runCatching { cosmetic.css() }.getOrDefault("")
+        } else ""
+        val js = runCatching { cosmetic?.js.orEmpty() }.getOrDefault("")
+        if (css.isEmpty() && js.isEmpty()) return
+
+        docStartPageHandlers.remove(webView)?.forEach { handler -> runCatching { handler.remove() } }
+        try {
+            val script = StringBuilder(js.length + css.length + 512)
+            script.append("(function(){try{")
+            if (js.isNotEmpty()) {
+                script.append(js).append(";")
+            }
+            if (css.isNotEmpty()) {
+                val quotedCss = org.json.JSONObject.quote(css)
+                script.append("var s=document.getElementById('fokk-brave-cosmetic');")
+                script.append("if(!s){s=document.createElement('style');s.id='fokk-brave-cosmetic';(document.head||document.documentElement).appendChild(s);}")
+                script.append("s.textContent=").append(quotedCss).append(";")
+            }
+            script.append("}catch(e){}})();")
+            val handler = WebViewCompat.addDocumentStartJavaScript(webView, script.toString(), setOf(originRule))
+            docStartPageHandlers[webView] = mutableListOf(handler)
+            docStartPageState[webView] = stateKey
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to register document-start page scriptlets: ${e.message}")
+        }
+    }
 
     private fun syncDocumentStartScripts(webView: WebView?, url: String?) {
         if (webView == null) return
@@ -9343,12 +9400,13 @@ open class MediaHubActivity : AppCompatActivity() {
             urlStr.contains("adsbygoogle") -> "(function(){window.adsbygoogle=window.adsbygoogle||[];window.adsbygoogle.loaded=true;})();"
             urlStr.contains("gpt.js") || urlStr.contains("googletagservices") -> "(function(){window.googletag=window.googletag||{cmd:[],apiReady:true};window.googletag.pubads=window.googletag.pubads||function(){var s={addEventListener:function(){},clear:function(){},display:function(){},enableAsyncRendering:function(){},enableSingleRequest:function(){},getSlots:function(){return[];},getSlotIdMap:function(){return{};},isInitialLoadDisabled:function(){return false;},refresh:function(){},setTargeting:function(){}};return s;};})();"
             urlStr.contains("prebid") -> "(function(){window.pbjs=window.pbjs||{cmd:[],adUnits:[],que:[],getHighestCpmBids:function(){return[];},requestBids:function(o){if(o&&typeof o.bidsBackHandler==='function')setTimeout(o.bidsBackHandler,5);}};})();"
-            urlStr.contains("blockadblock") || urlStr.contains("fuckadblock") || urlStr.contains("detectadblock") || urlStr.contains("btloader") || urlStr.contains("ad-shield") || urlStr.contains("adshield") || urlStr.contains("admiral") ->
+            urlStr.contains("admiral") -> "(function(){var n=function(){};try{var a=function(){return undefined;};try{Object.defineProperty(a,'loaded',{configurable:false,get:function(){return false;},set:n});Object.defineProperty(a,'a',{configurable:false,get:function(){return undefined;},set:n});}catch(e){}['admiral','Admiral','_admiral','4dm1r11545242527'].forEach(function(k){try{Object.defineProperty(window,k,{configurable:true,enumerable:false,get:function(){return a;},set:n});}catch(e){}});}catch(e){}})();"
+        urlStr.contains("blockadblock") || urlStr.contains("fuckadblock") || urlStr.contains("detectadblock") || urlStr.contains("btloader") || urlStr.contains("ad-shield") || urlStr.contains("adshield") ->
                 "(function(){window.canRunAds=true;window.isAdBlockActive=false;window.isAdBlocked=false;window.adBlock=false;window.adblock=false;window.adblockDetected=false;window.adBlockerDetected=false;var f=function(){this.check=function(){return false;};this.on=function(d,fn){if(!d&&typeof fn==='function')setTimeout(fn,5);return this;};this.onDetected=function(){return this;};this.onNotDetected=function(fn){if(typeof fn==='function')setTimeout(fn,5);return this;};this.setOption=function(){return this;};};window.blockAdBlock=window.blockAdBlock||new f();window.fuckAdBlock=window.fuckAdBlock||new f();window.sniffAdBlock=window.sniffAdBlock||new f();window.BlockAdBlock=f;window.FuckAdBlock=f;})();"
             urlStr.contains("analytics") || urlStr.contains("gtag") || urlStr.contains("ga.js") -> "(function(){window.ga=window.ga||function(){};window.gtag=window.gtag||function(){};})();"
             urlStr.contains("cookielaw") || urlStr.contains("onetrust") -> "(function(){window.OneTrust=window.OneTrust||{IsAlertBoxClosed:function(){return true;},Close:function(){}};})();"
             urlStr.contains("cookiebot") -> "(function(){window.Cookiebot=window.Cookiebot||{consent:{necessary:true,preferences:false,statistics:false,marketing:false},hasResponse:true};})();"
-            urlStr.contains("fundingchoices") -> "(function(){window.googlefc=window.googlefc||{callbackQueue:[],controlledMessagingFunction:function(){},getAdBlockerStatus:function(cb){if(typeof cb==='function')setTimeout(function(){cb(0);},5);return 0;},showRevocationMessage:function(){}};})();"
+            urlStr.contains("fundingchoices") -> "(function(){var q=[],f=window.googlefc=window.googlefc||{callbackQueue:q};f.callbackQueue=q;try{q.push=function(){for(var i=0;i<arguments.length;i++){var c=arguments[i];try{if(typeof c==='function')c();else if(c&&typeof c.callback==='function')c.callback();}catch(e){}}return Array.prototype.push.apply(this,arguments);};}catch(e){}f.AD_BLOCK_DATA_READY='AD_BLOCK_DATA_READY';f.CONSENT_DATA_READY='CONSENT_DATA_READY';f.FOUNDATION_READY='FOUNDATION_READY';f.consentDataReady=true;f.adBlockDataReady=true;f.controlledMessagingFunction=function(){};f.getAdBlockerStatus=function(cb){if(typeof cb==='function')setTimeout(function(){cb(0);},5);return 0;};f.getGoogleAdBlockStatus=f.getAdBlockerStatus;f.showRevocationMessage=function(){};f.openConsentDialog=function(){};f.close=function(){};})();"
             urlStr.contains("fncstatic.com") || urlStr.contains("foxnews") -> "(function(){window.canRunAds=true;window.isAdBlockActive=false;window.isAdBlocked=false;window.adBlock=false;window.adblock=false;window.adblockDetected=false;window.FNC=window.FNC||{};})();"
             urlStr.contains("/ads.js") || urlStr.contains("advertisement.js") || urlStr.contains("adframe.js") || urlStr.contains("/advert.js") || urlStr.contains("adserver.js") || urlStr.contains("ad-zone.js") -> "(function(){window.canRunAds=true;window.isAdBlockActive=false;window.isAdBlocked=false;window.adBlock=false;window.adblock=false;window.adblockDetected=false;window.google_ad_client='ca-pub-0000000000000000';})();"
             isJs -> "/* blocked by fokk brave-shield */"
@@ -9852,6 +9910,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
                     meta.content = 'dark';
                     document.documentElement.style.colorScheme = 'dark';
+                    var themeMeta = document.querySelector('meta[name="theme-color"]');
+                    if (themeMeta) themeMeta.setAttribute('content', '#12141a');
                 } catch(_) {}
                 if (!document.getElementById('__fokk_amoled')) {
                     let s = document.createElement('style');
@@ -9945,8 +10005,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             fill: #e4e7eb !important;
                         }
                         button svg path[stroke="#000" i], button svg path[stroke="#000000" i], button svg path[stroke="#141414" i], button svg path[stroke="black" i],
-                        [role="button"] svg path[stroke="#000" i], [role="button"] svg path[stroke="#000000" i], [role="button"] svg path[stroke="#141414" i], [role="button"] svg path[stroke="black" i] {
+                        [role="button"] svg path[stroke="#000" i], [role="button"] svg path[stroke="#000000" i], [role="button"] svg path[stroke="#141414" i], [role="button"] svg path[stroke="black" i],
+                        a svg path[stroke="#000" i], a svg path[stroke="#000000" i], a svg path[stroke="#141414" i], a svg path[stroke="black" i],
+                        nav svg path[stroke="#000" i], nav svg path[stroke="#000000" i], nav svg path[stroke="black" i] {
                             stroke: #e4e7eb !important;
+                        }
+                        a svg path[fill="#000" i], a svg path[fill="#000000" i], a svg path[fill="#141414" i], a svg path[fill="black" i],
+                        a svg rect[fill="#000" i], a svg circle[fill="#000" i],
+                        nav svg path[fill="#000" i], nav svg path[fill="#000000" i], nav svg path[fill="black" i],
+                        nav svg rect[fill="#000" i], nav svg circle[fill="#000" i] {
+                            fill: #e4e7eb !important;
                         }
                         /* Keep labels/sitelinks inside search cards and dark panels readable */
                         [role="button"], button, a div, a span {
@@ -9982,6 +10050,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         img[class*="wordmark" i], img[src*="wordmark" i], svg[class*="wordmark" i] {
                             filter: invert(1) hue-rotate(180deg) !important;
                         }
+                        [data-fokk-grad-fixed="1"]::before, [data-fokk-grad-fixed="1"]::after,
+                        [data-fokk-grad-fixed-pseudo="1"]::before, [data-fokk-grad-fixed-pseudo="1"]::after {
+                            background-image: none !important;
+                            background-color: transparent !important;
+                        }
+                        select option, option {
+                            background-color: #1b202b !important;
+                            color: #f1f5f9 !important;
+                        }
                     `;
                     (document.head || document.documentElement).appendChild(s);
                 }
@@ -10000,21 +10077,46 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     return out;
                 }
+                function isBrightGradientCss(bgImg) {
+                    if (!bgImg || bgImg === 'none' || bgImg.indexOf('gradient(') === -1) return false;
+                    return /rgba?\(\s*2[45]\d\s*,\s*2[45]\d\s*,\s*2[45]\d|#fff|#fef|#f8f|#f1f|white/i.test(bgImg);
+                }
+                function stripBrightGradientFromNode(node) {
+                    try {
+                        if (!node || node.nodeType !== 1) return;
+                        var tag = node.tagName;
+                        if (tag === 'IMG' || tag === 'PICTURE' || tag === 'VIDEO' || tag === 'CANVAS' || tag === 'SVG' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME') return;
+                        var cs = window.getComputedStyle(node);
+                        var bgImg = cs.backgroundImage || '';
+                        if (isBrightGradientCss(bgImg) && !(node.dataset && node.dataset.fokkGradFixed)) {
+                            node.style.setProperty('background-image', 'none', 'important');
+                            var bcol = (cs.backgroundColor || '').toLowerCase();
+                            if (!bcol || bcol === 'rgba(0, 0, 0, 0)' || bcol === 'transparent' || /^rgba?\(\s*2[45]\d/.test(bcol)) {
+                                node.style.setProperty('background-color', 'transparent', 'important');
+                            }
+                            if (node.dataset) node.dataset.fokkGradFixed = '1';
+                        }
+                        if (!(node.dataset && node.dataset.fokkGradFixedPseudo)) {
+                            var clsId = ((typeof node.className === 'string' ? node.className : '') + ' ' + (node.id || '')).toLowerCase();
+                            var posHint = cs.position === 'absolute' || cs.position === 'fixed' || cs.position === 'sticky';
+                            if (posHint || /(gradient|fade|mask|shade|overlay|edge|carousel|ticker|marquee|rail|scroll|swipe|nav|menu|header)/.test(clsId)) {
+                                var beforeImg = '';
+                                var afterImg = '';
+                                try { beforeImg = window.getComputedStyle(node, '::before').backgroundImage || ''; } catch(_) {}
+                                try { afterImg = window.getComputedStyle(node, '::after').backgroundImage || ''; } catch(_) {}
+                                if (isBrightGradientCss(beforeImg) || isBrightGradientCss(afterImg)) {
+                                    if (node.dataset) node.dataset.fokkGradFixedPseudo = '1';
+                                }
+                            }
+                        }
+                    } catch(_) {}
+                }
                 function stripBrightGradientMasks(roots) {
                     try {
-                        var els = collectSubtree(roots, 'div, span, button, a', 500);
-                        var limit = Math.min(els.length, 900);
+                        var els = collectSubtree(roots, 'div, span, button, a, section, header, nav, li, aside, p, form, label', 2500);
+                        var limit = Math.min(els.length, 2500);
                         for (var gi = 0; gi < limit; gi++) {
-                            var node = els[gi];
-                            if (node.dataset && node.dataset.fokkGradFixed) continue;
-                            var cs = window.getComputedStyle(node);
-                            var bgImg = cs.backgroundImage;
-                            if (!bgImg || bgImg === 'none' || bgImg.indexOf('gradient(') === -1) continue;
-                            if (/rgba?\(\s*2[45]\d\s*,\s*2[45]\d\s*,\s*2[45]\d|#fff|#fef|#f8f|#f1f|white/i.test(bgImg)) {
-                                node.style.setProperty('background-image', 'none', 'important');
-                                node.style.setProperty('background-color', 'transparent', 'important');
-                                if (node.dataset) node.dataset.fokkGradFixed = '1';
-                            }
+                            stripBrightGradientFromNode(els[gi]);
                         }
                     } catch(_) {}
                 }
@@ -10044,40 +10146,38 @@ open class MediaHubActivity : AppCompatActivity() {
                             // Neutral white / very light gray only (preserve yellow/blue/red brand bars!)
                             return lum > 0.80 && (maxC - minC) < 32;
                         }
-
-                        // 1. Make sticky/fixed bars opaque dark (prevents overlapping text bleed on scroll)
-                        //    and darken stray pure-white neutral cards/boxes.
-                        var boxes = collectSubtree(roots, 'header, nav, footer, div, section, article, aside, ul, form', 400);
-                        var bLim = Math.min(boxes.length, 900);
-                        for (var bi = 0; bi < bLim; bi++) {
-                            var box = boxes[bi];
-                            if (box.dataset && box.dataset.fokkDarkBg) continue;
+                        function darkenBarIfNeeded(box) {
+                            if (!box || box.nodeType !== 1) return;
+                            if (box.dataset && box.dataset.fokkDarkBg) return;
+                            var tagName = box.tagName;
+                            if (tagName === 'IMG' || tagName === 'PICTURE' || tagName === 'VIDEO' || tagName === 'CANVAS' || tagName === 'SVG' || tagName === 'IFRAME') return;
                             var bcs = window.getComputedStyle(box);
+                            var bgCheck = parseRgbLum(bcs.backgroundColor);
                             if (bcs.position === 'fixed' || bcs.position === 'sticky') {
-                                var bgCheck = parseRgbLum(bcs.backgroundColor);
-                                var isTopOrBottomBar = box.offsetHeight > 0 && box.offsetHeight <= 180 && box.offsetWidth >= window.innerWidth * 0.6;
-                                if (isTopOrBottomBar && (bgCheck === null || bgCheck > 0.75)) {
+                                var rectBar = box.getBoundingClientRect ? box.getBoundingClientRect() : null;
+                                var barW = rectBar ? rectBar.width : box.offsetWidth;
+                                var barH = rectBar ? rectBar.height : box.offsetHeight;
+                                var isTopOrBottomBar = barH > 0 && barH <= 240 && barW >= window.innerWidth * 0.55;
+                                if (isTopOrBottomBar && (bgCheck === null || bgCheck > 0.62)) {
                                     box.style.setProperty('background-color', '#161922', 'important');
+                                    box.style.setProperty('background-image', 'none', 'important');
                                     if (box.dataset) box.dataset.fokkDarkBg = '1';
-                                    continue;
+                                    return;
                                 }
                             }
-                            if (box.tagName !== 'IMG' && isNeutralLightBg(bcs.backgroundColor) &&
+                            if (isNeutralLightBg(bcs.backgroundColor) && box.matches &&
                                 !box.matches('[role="img"], [class*="logo" i], [class*="badge" i]')) {
                                 var rect = box.getBoundingClientRect ? box.getBoundingClientRect() : null;
-                                if (rect && rect.width >= 60 && rect.height >= 28) {
+                                if (rect && rect.width >= 40 && rect.height >= 18 &&
+                                    (!box.closest || !box.closest('img, picture, video, svg'))) {
                                     box.style.setProperty('background-color', '#1a1f2b', 'important');
                                     if (box.dataset) box.dataset.fokkDarkBg = '1';
                                 }
                             }
                         }
-
-                        // 2. Rescue unreadable dark-on-dark text (BBC byline/GETTY IMAGES, RPSC Important Links, etc.)
-                        var tNodes = collectSubtree(roots, 'a, h1, h2, h3, h4, h5, h6, p, span, div, li, td, th, label, button, strong, b, time, figcaption', 700);
-                        var tLim = Math.min(tNodes.length, 1500);
-                        for (var ti = 0; ti < tLim; ti++) {
-                            var el = tNodes[ti];
-                            if (el.dataset && el.dataset.fokkDarkTxt) continue;
+                        function rescueText(el) {
+                            if (!el || el.nodeType !== 1) return;
+                            if (el.dataset && el.dataset.fokkDarkTxt) return;
                             var hasText = false;
                             for (var ci = 0; ci < el.childNodes.length; ci++) {
                                 if (el.childNodes[ci].nodeType === 3 && el.childNodes[ci].nodeValue.trim().length > 0) {
@@ -10085,10 +10185,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                     break;
                                 }
                             }
-                            if (!hasText) continue;
+                            if (!hasText) return;
                             var ecs = window.getComputedStyle(el);
                             var fgL = parseRgbLum(ecs.color);
-                            if (fgL === null || fgL >= 0.42) continue;
+                            if (fgL === null || fgL >= 0.42) return;
                             var eff = getEffBg(el);
                             if (eff.lum < 0.34) {
                                 var isLink = el.tagName === 'A' || !!el.closest('a');
@@ -10098,12 +10198,60 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (el.dataset) el.dataset.fokkDarkTxt = '1';
                             }
                         }
+                        function processEl(el) {
+                            if (!el || el.nodeType !== 1) return;
+                            try {
+                                var tag = el.tagName;
+                                if (tag === 'IMG' || tag === 'PICTURE' || tag === 'VIDEO' || tag === 'AUDIO' || tag === 'CANVAS' || tag === 'SVG' || tag === 'IFRAME' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'META' || tag === 'HEAD') return;
+                                darkenBarIfNeeded(el);
+                                stripBrightGradientFromNode(el);
+                                rescueText(el);
+                            } catch(_) {}
+                        }
+
+                        if (roots && roots.length) {
+                            var count = 0;
+                            for (var ri = 0; ri < roots.length && count < 1500; ri++) {
+                                var rt = roots[ri];
+                                if (!rt || rt.nodeType !== 1) continue;
+                                processEl(rt); count++;
+                                if (rt.querySelectorAll) {
+                                    var sub = rt.querySelectorAll('*');
+                                    for (var si = 0; si < sub.length && count < 1500; si++, count++) processEl(sub[si]);
+                                }
+                            }
+                            return;
+                        }
+
+                        // Full-page resumable scan in idle slices (no document-order caps, so bottom
+                        // nav bars, sticky headers and lazily hydrated cards are all repaired).
+                        if (window.__fokkDarkFullScanRunning) return;
+                        window.__fokkDarkFullScanRunning = true;
+                        var all = document.getElementsByTagName('*');
+                        var idx = 0;
+                        var step = function() {
+                            try {
+                                if (!document.getElementById('__fokk_amoled')) { window.__fokkDarkFullScanRunning = false; return; }
+                                var start = Date.now();
+                                var total = all.length;
+                                var processed = 0;
+                                while (idx < total && (Date.now() - start) < 8 && processed < 180) {
+                                    processEl(all[idx++]);
+                                    processed++;
+                                }
+                                if (idx < total) {
+                                    (window.requestIdleCallback || function(cb) { return setTimeout(cb, 16); })(step, { timeout: 300 });
+                                } else {
+                                    window.__fokkDarkFullScanRunning = false;
+                                }
+                            } catch(_) { window.__fokkDarkFullScanRunning = false; }
+                        };
+                        step();
                     } catch(_) {}
                 }
-                stripBrightGradientMasks(null);
                 runUniversalDarkRepair(null);
-                setTimeout(function() { stripBrightGradientMasks(null); runUniversalDarkRepair(null); }, 450);
-                setTimeout(function() { stripBrightGradientMasks(null); runUniversalDarkRepair(null); }, 1250);
+                setTimeout(function() { runUniversalDarkRepair(null); }, 500);
+                setTimeout(function() { runUniversalDarkRepair(null); }, 1500);
                 // Permanent incremental MutationObserver for infinite scroll, SPAs, lazy comments & hydration
                 if (typeof MutationObserver !== 'undefined' && document.body) {
                     if (window.__fokkDarkObserver) {
@@ -10126,7 +10274,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                 var batch = darkPendingRoots.splice(0, 64);
                                 darkScheduled = false;
                                 if (!document.getElementById('__fokk_amoled')) return;
-                                stripBrightGradientMasks(batch);
                                 runUniversalDarkRepair(batch);
                             });
                         }
@@ -10147,6 +10294,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         gf[gfi].style.removeProperty('background-image');
                         gf[gfi].style.removeProperty('background-color');
                         delete gf[gfi].dataset.fokkGradFixed;
+                    }
+                    var gfp = document.querySelectorAll('[data-fokk-grad-fixed-pseudo="1"]');
+                    for (var gfpi = 0; gfpi < gfp.length; gfpi++) {
+                        delete gfp[gfpi].dataset.fokkGradFixedPseudo;
                     }
                     var dbs = document.querySelectorAll('[data-fokk-dark-bg="1"]');
                     for (var dbi = 0; dbi < dbs.length; dbi++) {

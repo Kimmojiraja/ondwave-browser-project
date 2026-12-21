@@ -9835,17 +9835,22 @@ open class MediaHubActivity : AppCompatActivity() {
                             color: #e4e7eb !important;
                             color-scheme: dark !important;
                         }
-                        /* All layout containers inherit dark background cleanly while keeping menus/dropdowns opaque */
-                        article, section, main, header, footer, nav, aside,
+                        /* All layout containers inherit dark background cleanly while keeping sticky bars, headers, navs, and menus opaque */
+                        article, section, main, aside,
                         a, figure, figcaption, dl, dd, dt,
-                        div:not([role="img"]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([role="tooltip"]):not([style*="background-image"]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="popup" i]):not([class*="popover" i]):not([class*="modal" i]):not([class*="search-results" i]):not([class*="search_suggest" i]):not([class*="ac-list" i]):not([class*="typeahead" i]),
+                        div:not([role="img"]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([role="tooltip"]):not([role="banner"]):not([role="navigation"]):not([style*="background-image"]):not([style*="position:fixed" i]):not([style*="position: fixed" i]):not([style*="position:sticky" i]):not([style*="position: sticky" i]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="popup" i]):not([class*="popover" i]):not([class*="modal" i]):not([class*="search-results" i]):not([class*="search_suggest" i]):not([class*="ac-list" i]):not([class*="typeahead" i]):not([class*="sticky" i]):not([class*="fixed" i]):not([class*="header" i]):not([class*="navbar" i]):not([class*="topbar" i]):not([class*="toolbar" i]):not([class*="banner" i]),
                         ul:not([role="listbox"]):not([role="menu"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="typeahead" i]),
                         ol:not([role="listbox"]):not([role="menu"]),
                         li, table, tr, td, th,
                         [class*="card"], [class*="item"], [class*="thumb"], [class*="box"]:not([class*="suggest" i]):not([class*="dropdown" i]):not([role="listbox"]), [class*="wrapper"], [class*="container"],
                         [class*="video"], [class*="grid"], [class*="list"]:not([role="listbox"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="typeahead" i]), [class*="info"] {
                             background-color: transparent !important;
-                            border-color: #27272a !important;
+                            border-color: rgba(255, 255, 255, 0.12) !important;
+                        }
+                        /* Keep headers, nav bars, footers, and sticky bars SOLID opaque dark so scrolling text NEVER bleeds through (fixes News18, etc.) */
+                        header, nav, footer, [role="banner"], [role="navigation"], [role="contentinfo"] {
+                            background-color: #161922 !important;
+                            border-color: rgba(255, 255, 255, 0.12) !important;
                         }
                         [role="listbox"], [role="menu"], [role="dialog"], [role="tooltip"],
                         [class*="autocomplete" i], [class*="suggest" i]:not(input):not(button),
@@ -9954,9 +9959,23 @@ open class MediaHubActivity : AppCompatActivity() {
                     (document.head || document.documentElement).appendChild(s);
                 }
                 // Neutralize bright white linear-gradient fade masks (e.g. Google "Show more" & search input edge fade)
-                function stripBrightGradientMasks() {
+                function collectSubtree(roots, selector, cap) {
+                    if (!roots || !roots.length) return document.querySelectorAll(selector);
+                    var out = [];
+                    for (var ri = 0; ri < roots.length && out.length < cap; ri++) {
+                        var rt = roots[ri];
+                        if (!rt || rt.nodeType !== 1) continue;
+                        if (rt.matches && rt.matches(selector)) out.push(rt);
+                        if (rt.querySelectorAll) {
+                            var sub = rt.querySelectorAll(selector);
+                            for (var si = 0; si < sub.length && out.length < cap; si++) out.push(sub[si]);
+                        }
+                    }
+                    return out;
+                }
+                function stripBrightGradientMasks(roots) {
                     try {
-                        var els = document.querySelectorAll('div, span, button, a');
+                        var els = collectSubtree(roots, 'div, span, button, a', 500);
                         var limit = Math.min(els.length, 900);
                         for (var gi = 0; gi < limit; gi++) {
                             var node = els[gi];
@@ -9972,19 +9991,145 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     } catch(_) {}
                 }
-                stripBrightGradientMasks();
-                setTimeout(stripBrightGradientMasks, 550);
-                setTimeout(stripBrightGradientMasks, 1400);
+                // Universal dark-mode polish pass (fixes News18 sticky overlap, RPSC dark links/white boxes,
+                // BBC dark bylines/credit badges, and any site using div/span/inline !important colors).
+                function runUniversalDarkRepair(roots) {
+                    try {
+                        if (!document.getElementById('__fokk_amoled')) return;
+                        function getEffBg(el) {
+                            var cur = el;
+                            while (cur && cur.nodeType === 1) {
+                                var cs = window.getComputedStyle(cur);
+                                var l = parseRgbLum(cs.backgroundColor);
+                                if (l !== null) return { lum: l, raw: cs.backgroundColor };
+                                cur = cur.parentElement;
+                            }
+                            return { lum: 0.08, raw: 'rgb(18, 20, 26)' };
+                        }
+                        function isNeutralLightBg(raw) {
+                            var m = (raw || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/i);
+                            if (!m) return false;
+                            var r = +m[1], g = +m[2], b = +m[3];
+                            var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
+                            if (a < 0.7) return false;
+                            var maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
+                            var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+                            // Neutral white / very light gray only (preserve yellow/blue/red brand bars!)
+                            return lum > 0.80 && (maxC - minC) < 32;
+                        }
+
+                        // 1. Make sticky/fixed bars opaque dark (prevents overlapping text bleed on scroll)
+                        //    and darken stray pure-white neutral cards/boxes.
+                        var boxes = collectSubtree(roots, 'header, nav, footer, div, section, article, aside, ul, form', 400);
+                        var bLim = Math.min(boxes.length, 900);
+                        for (var bi = 0; bi < bLim; bi++) {
+                            var box = boxes[bi];
+                            if (box.dataset && box.dataset.fokkDarkBg) continue;
+                            var bcs = window.getComputedStyle(box);
+                            if (bcs.position === 'fixed' || bcs.position === 'sticky') {
+                                var bgCheck = parseRgbLum(bcs.backgroundColor);
+                                var isTopOrBottomBar = box.offsetHeight > 0 && box.offsetHeight <= 180 && box.offsetWidth >= window.innerWidth * 0.6;
+                                if (isTopOrBottomBar && (bgCheck === null || bgCheck > 0.75)) {
+                                    box.style.setProperty('background-color', '#161922', 'important');
+                                    if (box.dataset) box.dataset.fokkDarkBg = '1';
+                                    continue;
+                                }
+                            }
+                            if (box.tagName !== 'IMG' && isNeutralLightBg(bcs.backgroundColor) &&
+                                !box.matches('[role="img"], [class*="logo" i], [class*="badge" i]')) {
+                                var rect = box.getBoundingClientRect ? box.getBoundingClientRect() : null;
+                                if (rect && rect.width >= 60 && rect.height >= 28) {
+                                    box.style.setProperty('background-color', '#1a1f2b', 'important');
+                                    if (box.dataset) box.dataset.fokkDarkBg = '1';
+                                }
+                            }
+                        }
+
+                        // 2. Rescue unreadable dark-on-dark text (BBC byline/GETTY IMAGES, RPSC Important Links, etc.)
+                        var tNodes = collectSubtree(roots, 'a, h1, h2, h3, h4, h5, h6, p, span, div, li, td, th, label, button, strong, b, time, figcaption', 700);
+                        var tLim = Math.min(tNodes.length, 1500);
+                        for (var ti = 0; ti < tLim; ti++) {
+                            var el = tNodes[ti];
+                            if (el.dataset && el.dataset.fokkDarkTxt) continue;
+                            var hasText = false;
+                            for (var ci = 0; ci < el.childNodes.length; ci++) {
+                                if (el.childNodes[ci].nodeType === 3 && el.childNodes[ci].nodeValue.trim().length > 0) {
+                                    hasText = true;
+                                    break;
+                                }
+                            }
+                            if (!hasText) continue;
+                            var ecs = window.getComputedStyle(el);
+                            var fgL = parseRgbLum(ecs.color);
+                            if (fgL === null || fgL >= 0.42) continue;
+                            var eff = getEffBg(el);
+                            if (eff.lum < 0.34) {
+                                var isLink = el.tagName === 'A' || !!el.closest('a');
+                                var isHeadingOrBold = /^H[1-6]$/.test(el.tagName) || el.tagName === 'STRONG' || el.tagName === 'B' || parseInt(ecs.fontWeight, 10) >= 600;
+                                var rescuedColor = isHeadingOrBold ? '#f1f5f9' : (isLink ? '#7dd3fc' : '#cbd5e1');
+                                el.style.setProperty('color', rescuedColor, 'important');
+                                if (el.dataset) el.dataset.fokkDarkTxt = '1';
+                            }
+                        }
+                    } catch(_) {}
+                }
+                stripBrightGradientMasks(null);
+                runUniversalDarkRepair(null);
+                setTimeout(function() { stripBrightGradientMasks(null); runUniversalDarkRepair(null); }, 450);
+                setTimeout(function() { stripBrightGradientMasks(null); runUniversalDarkRepair(null); }, 1250);
+                // Permanent incremental MutationObserver for infinite scroll, SPAs, lazy comments & hydration
+                if (typeof MutationObserver !== 'undefined' && document.body) {
+                    if (window.__fokkDarkObserver) {
+                        try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
+                    }
+                    var darkPendingRoots = [];
+                    var darkScheduled = false;
+                    var idleDark = window.requestIdleCallback || function(cb) { return setTimeout(cb, 220); };
+                    window.__fokkDarkObserver = new MutationObserver(function(mutations) {
+                        if (!document.getElementById('__fokk_amoled')) return;
+                        for (var m = 0; m < mutations.length && darkPendingRoots.length < 64; m++) {
+                            var added = mutations[m].addedNodes;
+                            for (var a = 0; a < added.length && darkPendingRoots.length < 64; a++) {
+                                if (added[a] && added[a].nodeType === 1) darkPendingRoots.push(added[a]);
+                            }
+                        }
+                        if (!darkScheduled && darkPendingRoots.length > 0) {
+                            darkScheduled = true;
+                            idleDark(function() {
+                                var batch = darkPendingRoots.splice(0, 64);
+                                darkScheduled = false;
+                                if (!document.getElementById('__fokk_amoled')) return;
+                                stripBrightGradientMasks(batch);
+                                runUniversalDarkRepair(batch);
+                            });
+                        }
+                    });
+                    window.__fokkDarkObserver.observe(document.body, { childList: true, subtree: true });
+                }
             })();""".trimIndent()
         } else {
             """javascript:(function(){
                 try {
                     window.__fokkContrastGuardDisabledForDark = false;
+                    if (window.__fokkDarkObserver) {
+                        try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
+                        window.__fokkDarkObserver = null;
+                    }
                     var gf = document.querySelectorAll('[data-fokk-grad-fixed="1"]');
                     for (var gfi = 0; gfi < gf.length; gfi++) {
                         gf[gfi].style.removeProperty('background-image');
                         gf[gfi].style.removeProperty('background-color');
                         delete gf[gfi].dataset.fokkGradFixed;
+                    }
+                    var dbs = document.querySelectorAll('[data-fokk-dark-bg="1"]');
+                    for (var dbi = 0; dbi < dbs.length; dbi++) {
+                        dbs[dbi].style.removeProperty('background-color');
+                        delete dbs[dbi].dataset.fokkDarkBg;
+                    }
+                    var dts = document.querySelectorAll('[data-fokk-dark-txt="1"]');
+                    for (var dti = 0; dti < dts.length; dti++) {
+                        dts[dti].style.removeProperty('color');
+                        delete dts[dti].dataset.fokkDarkTxt;
                     }
                 } catch(_) {}
                 let pp = document.getElementById('__fokk_prepaint_dark');

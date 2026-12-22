@@ -1020,6 +1020,28 @@
         } catch(e) {}
     };
 
+    // Instant document-start CSS shield for known anti-adblock / Admiral / Funding Choices walls
+    // so they never flash even for a single frame while JS defusers execute.
+    try {
+        if (!document.getElementById('__fokk_nag_css')) {
+            var nagStyle = document.createElement('style');
+            nagStyle.id = '__fokk_nag_css';
+            nagStyle.textContent = [
+                '.admiral-root, div[class*="admiral-"], .admiral-overlay, div[id*="admiral"],',
+                '.fc-ab-root, .fc-dialog-container, .fc-whitelist-root, .fc-message-root,',
+                'div[id^="sp_message_container"], iframe[id^="sp_message_iframe"], .sp_veil,',
+                'div[class*="fnc-alert"], [class*="fnc-modal"],',
+                'iframe[src*="fundingchoices"], iframe[src*="admiral"],',
+                'div[class*="adblock-wall" i], div[id*="adblock-wall" i],',
+                'div[class*="adblock-modal" i], div[id*="adblock-modal" i],',
+                'div[class*="adblock-overlay" i], div[id*="adblock-overlay" i] {',
+                '  display: none !important; visibility: hidden !important; opacity: 0 !important; pointer-events: none !important;',
+                '}'
+            ].join('\n');
+            (document.head || document.documentElement).appendChild(nagStyle);
+        }
+    } catch (_) {}
+
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', function() {
             scrubNagElements();
@@ -1063,7 +1085,7 @@
                 nagScheduled = false;
                 scrubNagElements();
                 restoreScroll();
-            }, 450);
+            }, 50);
         });
 
         var targetObserveNode = document.body || document.documentElement;

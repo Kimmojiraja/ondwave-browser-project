@@ -8133,6 +8133,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 // while never letting keyword path matches replace real media streams on streaming CDNs.
                 val isVastAdNetworkHost = hostLower.contains("trafficjunky") ||
                     hostLower.contains("exoclick") ||
+                    hostLower.contains("exosrv") ||
                     hostLower.contains("tsyndicate") ||
                     hostLower.contains("realsrv") ||
                     hostLower.contains("magsrv") ||
@@ -8142,22 +8143,53 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("ero-advertising") ||
                     hostLower.contains("eroadvertising") ||
                     hostLower.contains("adxadserv") ||
+                    hostLower.contains("adxpansion") ||
+                    hostLower.contains("plugrush") ||
                     hostLower.contains("adsterra") ||
                     hostLower.contains("highperformanceformat") ||
+                    hostLower.contains("effectivegatecpm") ||
+                    hostLower.contains("profitablegatecpm") ||
                     hostLower.contains("profitabledisplaynetwork") ||
                     hostLower.contains("clickadu") ||
+                    hostLower.contains("clickaine") ||
                     hostLower.contains("propellerads") ||
                     hostLower.contains("monetag") ||
                     hostLower.contains("hilltopads") ||
+                    hostLower.contains("galaksion") ||
+                    hostLower.contains("bidgear") ||
+                    hostLower.contains("mobicow") ||
+                    hostLower.contains("richpush") ||
                     hostLower.contains("admaven") ||
                     hostLower.contains("juicyads") ||
                     hostLower.contains("popcash") ||
                     hostLower.contains("popads") ||
+                    hostLower.contains("trafficstars") ||
+                    hostLower.contains("traffichaus") ||
+                    hostLower.contains("trafficforce") ||
+                    hostLower.contains("trafficfactory") ||
+                    hostLower.contains("doublepimp") ||
+                    hostLower.contains("twinrdengine") ||
+                    hostLower.contains("twinrdsrv") ||
+                    hostLower.contains("crackrevenue") ||
                     hostLower.contains("a-ads.com") ||
                     hostLower.contains("stripchat") ||
+                    hostLower.contains("strpst.com") ||
+                    hostLower.contains("doppiocdn.") ||
+                    hostLower.contains("mnaspm.com") ||
+                    hostLower.contains("rmhfrtnd.com") ||
                     hostLower.contains("chaturbate") ||
+                    hostLower.contains("highwebmedia.com") ||
+                    hostLower.contains("mmcdn.com") ||
                     hostLower.contains("bongacams") ||
+                    hostLower.contains("bngpt.com") ||
+                    hostLower.contains("bongacash") ||
                     hostLower.contains("livejasmin") ||
+                    hostLower.contains("dditscdn.com") ||
+                    hostLower.contains("awempire.com") ||
+                    hostLower.contains("jerkmate") ||
+                    hostLower.contains("xlovecam") ||
+                    hostLower.contains("flirt4free") ||
+                    hostLower.contains("cam4.com") ||
                     hostLower.contains("camsoda") ||
                     hostLower.contains("myfreecams")
                 val isKnownVideoCdnHost = hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||

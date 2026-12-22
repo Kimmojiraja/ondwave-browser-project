@@ -12935,27 +12935,42 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         updateTabsView()
-        dialog.show()
-        // Auto-scroll to the active / recent tab so users don't always land at the top.
+        // Position the scroll view on the active / recent tab BEFORE the first frame renders (zero visible jump).
         run {
             val visibleTabs = tabs.filter { it.isPrivate == showingPrivateTabs }
             val activeIdx = visibleTabs.indexOfFirst { it === activeTab }
             val targetIdx = if (activeIdx >= 0) activeIdx else (visibleTabs.size - 1)
             if (targetIdx >= 2) {
-                sheetBinding.scrollTabsGrid.postDelayed({
-                    if (!dialog.isShowing) return@postDelayed
-                    val density = resources.displayMetrics.density
-                    val approxRowPx = (183 * density).toInt()
-                    val rowIdx = targetIdx / 2
-                    val scrollTarget = (rowIdx * approxRowPx - (sheetBinding.scrollTabsGrid.height / 4)).coerceAtLeast(0)
-                    sheetBinding.scrollTabsGrid.smoothScrollTo(0, scrollTarget)
-                }, 80L)
+                val sv = sheetBinding.scrollTabsGrid
+                sv.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        sv.viewTreeObserver.removeOnPreDrawListener(this)
+                        val grid = sheetBinding.layoutTabsGrid
+                        val rowIdx = (targetIdx / 2).coerceAtMost((grid.childCount - 1).coerceAtLeast(0))
+                        val rowView = grid.getChildAt(rowIdx)
+                        val scrollTarget = if (rowView != null) {
+                            (rowView.top - (sv.height / 4)).coerceAtLeast(0)
+                        } else {
+                            val density = resources.displayMetrics.density
+                            ((targetIdx / 2) * (183 * density).toInt() - (sv.height / 4)).coerceAtLeast(0)
+                        }
+                        sv.scrollTo(0, scrollTarget)
+                        return true
+                    }
+                })
             }
         }
+        dialog.show()
         activeTab?.let { cur ->
             captureActiveTabThumbnail(cur) {
                 if (dialog.isShowing) {
+                    val savedY = sheetBinding.scrollTabsGrid.scrollY
                     updateTabsView()
+                    if (savedY > 0) {
+                        sheetBinding.scrollTabsGrid.post {
+                            if (dialog.isShowing) sheetBinding.scrollTabsGrid.scrollTo(0, savedY)
+                        }
+                    }
                 }
             }
         }

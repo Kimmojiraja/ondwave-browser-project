@@ -19,9 +19,11 @@ import java.security.MessageDigest
 object FokkLicenseManager {
 
     /**
-     * Flip to `true` when exiting Beta and deploying your Cloudflare Worker `FOKK_LICENSES` KV.
+     * Beta build: Pro is open for testers. The Pro switch on the Pro page turns Pro on and off
+     * without a key. Flip to `true` when exiting Beta and deploying the Cloudflare Worker
+     * `FOKK_LICENSES` KV.
      */
-    const val REQUIRE_PAID_PRO_LICENSE = true
+    const val REQUIRE_PAID_PRO_LICENSE = false
 
     private const val PREFS_LICENSE = "fokk_pro_license_prefs"
     private const val KEY_LICENSE = "license_key"

@@ -555,6 +555,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 behavior.state = BottomSheetBehavior.STATE_EXPANDED
                 behavior.skipCollapsed = true
             }
+            // Crisp GPU-accelerated sheet entrance animation (Material 3 overrides windowAnimationStyle)
+            if (tag != "ai") {
+                val density = resources.displayMetrics.density
+                bs.alpha = 0f
+                bs.translationY = 72f * density
+                bs.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(240L)
+                    .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                    .start()
+            }
             behavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
                 override fun onStateChanged(bottomSheet: View, newState: Int) {
                     if (newState == BottomSheetBehavior.STATE_HIDDEN) {
@@ -8121,6 +8133,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 // while never letting keyword path matches replace real media streams on streaming CDNs.
                 val isVastAdNetworkHost = hostLower.contains("trafficjunky") ||
                     hostLower.contains("exoclick") ||
+                    hostLower.contains("exosrv") ||
                     hostLower.contains("tsyndicate") ||
                     hostLower.contains("realsrv") ||
                     hostLower.contains("magsrv") ||
@@ -8130,22 +8143,53 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("ero-advertising") ||
                     hostLower.contains("eroadvertising") ||
                     hostLower.contains("adxadserv") ||
+                    hostLower.contains("adxpansion") ||
+                    hostLower.contains("plugrush") ||
                     hostLower.contains("adsterra") ||
                     hostLower.contains("highperformanceformat") ||
+                    hostLower.contains("effectivegatecpm") ||
+                    hostLower.contains("profitablegatecpm") ||
                     hostLower.contains("profitabledisplaynetwork") ||
                     hostLower.contains("clickadu") ||
+                    hostLower.contains("clickaine") ||
                     hostLower.contains("propellerads") ||
                     hostLower.contains("monetag") ||
                     hostLower.contains("hilltopads") ||
+                    hostLower.contains("galaksion") ||
+                    hostLower.contains("bidgear") ||
+                    hostLower.contains("mobicow") ||
+                    hostLower.contains("richpush") ||
                     hostLower.contains("admaven") ||
                     hostLower.contains("juicyads") ||
                     hostLower.contains("popcash") ||
                     hostLower.contains("popads") ||
+                    hostLower.contains("trafficstars") ||
+                    hostLower.contains("traffichaus") ||
+                    hostLower.contains("trafficforce") ||
+                    hostLower.contains("trafficfactory") ||
+                    hostLower.contains("doublepimp") ||
+                    hostLower.contains("twinrdengine") ||
+                    hostLower.contains("twinrdsrv") ||
+                    hostLower.contains("crackrevenue") ||
                     hostLower.contains("a-ads.com") ||
                     hostLower.contains("stripchat") ||
+                    hostLower.contains("strpst.com") ||
+                    hostLower.contains("doppiocdn.") ||
+                    hostLower.contains("mnaspm.com") ||
+                    hostLower.contains("rmhfrtnd.com") ||
                     hostLower.contains("chaturbate") ||
+                    hostLower.contains("highwebmedia.com") ||
+                    hostLower.contains("mmcdn.com") ||
                     hostLower.contains("bongacams") ||
+                    hostLower.contains("bngpt.com") ||
+                    hostLower.contains("bongacash") ||
                     hostLower.contains("livejasmin") ||
+                    hostLower.contains("dditscdn.com") ||
+                    hostLower.contains("awempire.com") ||
+                    hostLower.contains("jerkmate") ||
+                    hostLower.contains("xlovecam") ||
+                    hostLower.contains("flirt4free") ||
+                    hostLower.contains("cam4.com") ||
                     hostLower.contains("camsoda") ||
                     hostLower.contains("myfreecams")
                 val isKnownVideoCdnHost = hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
@@ -12891,27 +12935,42 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         updateTabsView()
-        dialog.show()
-        // Auto-scroll to the active / recent tab so users don't always land at the top.
+        // Position the scroll view on the active / recent tab BEFORE the first frame renders (zero visible jump).
         run {
             val visibleTabs = tabs.filter { it.isPrivate == showingPrivateTabs }
             val activeIdx = visibleTabs.indexOfFirst { it === activeTab }
             val targetIdx = if (activeIdx >= 0) activeIdx else (visibleTabs.size - 1)
             if (targetIdx >= 2) {
-                sheetBinding.scrollTabsGrid.postDelayed({
-                    if (!dialog.isShowing) return@postDelayed
-                    val density = resources.displayMetrics.density
-                    val approxRowPx = (183 * density).toInt()
-                    val rowIdx = targetIdx / 2
-                    val scrollTarget = (rowIdx * approxRowPx - (sheetBinding.scrollTabsGrid.height / 4)).coerceAtLeast(0)
-                    sheetBinding.scrollTabsGrid.smoothScrollTo(0, scrollTarget)
-                }, 80L)
+                val sv = sheetBinding.scrollTabsGrid
+                sv.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        sv.viewTreeObserver.removeOnPreDrawListener(this)
+                        val grid = sheetBinding.layoutTabsGrid
+                        val rowIdx = (targetIdx / 2).coerceAtMost((grid.childCount - 1).coerceAtLeast(0))
+                        val rowView = grid.getChildAt(rowIdx)
+                        val scrollTarget = if (rowView != null) {
+                            (rowView.top - (sv.height / 4)).coerceAtLeast(0)
+                        } else {
+                            val density = resources.displayMetrics.density
+                            ((targetIdx / 2) * (183 * density).toInt() - (sv.height / 4)).coerceAtLeast(0)
+                        }
+                        sv.scrollTo(0, scrollTarget)
+                        return true
+                    }
+                })
             }
         }
+        dialog.show()
         activeTab?.let { cur ->
             captureActiveTabThumbnail(cur) {
                 if (dialog.isShowing) {
+                    val savedY = sheetBinding.scrollTabsGrid.scrollY
                     updateTabsView()
+                    if (savedY > 0) {
+                        sheetBinding.scrollTabsGrid.post {
+                            if (dialog.isShowing) sheetBinding.scrollTabsGrid.scrollTo(0, savedY)
+                        }
+                    }
                 }
             }
         }

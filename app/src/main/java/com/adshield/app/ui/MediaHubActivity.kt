@@ -9068,20 +9068,27 @@ open class MediaHubActivity : AppCompatActivity() {
         val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
         try {
             val schemeStr = if (preferDarkWeb) "dark" else "light"
+            val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+            val isMediaDocStart = isThirdPartyMediaService(url)
             val matchMediaShim = """
                 (function(){
                     try {
                         var wantDark = ${if (preferDarkWeb) "true" else "false"};
                         window.__fokkPreferDarkWeb = wantDark;
+                        // CRITICAL: On non-media sites when Chromium native ALGORITHMIC_DARKENING is active,
+                        // do NOT set document.documentElement.style.colorScheme = 'dark'! Doing so tells Chromium
+                        // the site natively supports dark mode, which DISABLES algorithmic darkening and produces
+                        // black text on a dark canvas across BBC, News18, RPSC, and other light sites.
+                        var isNativeAlgo = ${if (hasAlgoDark && !isMediaDocStart) "true" else "false"};
                         var root = document.documentElement;
-                        if (root) {
+                        if (root && !isNativeAlgo) {
                             root.style.colorScheme = '$schemeStr';
                             if (!wantDark) {
                                 root.removeAttribute('dark');
                                 root.removeAttribute('darker-dark-theme');
                             }
                         }
-                        if (wantDark && ${if (!WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) "true" else "false"}) {
+                        if (wantDark && !isNativeAlgo && ${if (!hasAlgoDark) "true" else "false"}) {
                             var pre = document.getElementById('__fokk_prepaint_dark');
                             if (!pre) {
                                 pre = document.createElement('style');
@@ -9443,7 +9450,7 @@ open class MediaHubActivity : AppCompatActivity() {
             isVast -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?><VAST version=\"3.0\"></VAST>"
             isJson -> "{}"
             urlStr.contains("imasdk.googleapis.com") || urlStr.contains("ima3") ->
-                "(function(){var n=function(){},g=window.google=window.google||{};if(!g.ima){g.ima={AdDisplayContainer:function(){this.initialize=n;this.destroy=n;},AdsLoader:function(){var l={};this.addEventListener=function(e,cb){l[e]=cb;};this.removeEventListener=n;this.contentComplete=n;this.destroy=n;this.getSettings=function(){return{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setNumRedirects:n};};this.requestAds=function(){if(l.adError){setTimeout(function(){l.adError({getError:function(){return{getErrorCode:function(){return 1009;},getMessage:function(){return 'No ad';}};}});},10);}};},AdsRequest:function(){},AdsRenderingSettings:function(){},AdsManagerLoadedEvent:{Type:{ADS_MANAGER_LOADED:'adsManagerLoaded'}},AdErrorEvent:{Type:{AD_ERROR:'adError'}},AdEvent:{Type:{ALL_ADS_COMPLETED:'allAdsCompleted',COMPLETE:'complete',CONTENT_PAUSE_REQUESTED:'contentPauseRequested',CONTENT_RESUME_REQUESTED:'contentResumeRequested',LOADED:'loaded',STARTED:'started',SKIPPED:'skipped'}},ViewMode:{NORMAL:'normal',FULLSCREEN:'fullscreen'},ImaSdkSettings:{VpaidMode:{ENABLED:2,INSECURE:1,DISABLED:0}},settings:{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setPlayerType:n,setPlayerVersion:n}};}})();"
+                "(function(){var n=function(){},g=window.google=window.google||{};if(!g.ima){g.ima={AdDisplayContainer:function(){this.initialize=n;this.destroy=n;},AdsLoader:function(){var l={};this.addEventListener=function(e,cb){(l[e]=l[e]||[]).push(cb);};this.removeEventListener=n;this.contentComplete=n;this.destroy=n;this.getSettings=function(){return{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setNumRedirects:n,setPlayerType:n,setPlayerVersion:n,setAutoPlayAdBreaks:n};};this.requestAds=function(req){var ctx=(req&&req.userRequestContext)||null;var ev={getUserRequestContext:function(){return ctx;},getError:function(){return{getErrorCode:function(){return 1009;},getVastErrorCode:function(){return 303;},getMessage:function(){return 'No ad';},getType:function(){return 'adLoadError';},getInnerError:function(){return null;}};}};var cbs=l.adError||[];if(cbs.length){setTimeout(function(){for(var i=0;i<cbs.length;i++){try{cbs[i](ev);}catch(_){}}},10);}};},AdsRequest:function(){this.userRequestContext=null;this.setAdWillAutoPlay=n;this.setAdWillPlayMuted=n;this.setContinuousPlayback=n;},AdsRenderingSettings:function(){},AdsManagerLoadedEvent:{Type:{ADS_MANAGER_LOADED:'adsManagerLoaded'}},AdErrorEvent:{Type:{AD_ERROR:'adError'}},AdEvent:{Type:{ALL_ADS_COMPLETED:'allAdsCompleted',COMPLETE:'complete',CONTENT_PAUSE_REQUESTED:'contentPauseRequested',CONTENT_RESUME_REQUESTED:'contentResumeRequested',LOADED:'loaded',STARTED:'started',SKIPPED:'skipped'}},ViewMode:{NORMAL:'normal',FULLSCREEN:'fullscreen'},ImaSdkSettings:{VpaidMode:{ENABLED:2,INSECURE:1,DISABLED:0}},settings:{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setPlayerType:n,setPlayerVersion:n,setAutoPlayAdBreaks:n}};}})();"
             urlStr.contains("adsbygoogle") -> "(function(){window.adsbygoogle=window.adsbygoogle||[];window.adsbygoogle.loaded=true;})();"
             urlStr.contains("gpt.js") || urlStr.contains("googletagservices") -> "(function(){window.googletag=window.googletag||{cmd:[],apiReady:true};window.googletag.pubads=window.googletag.pubads||function(){var s={addEventListener:function(){},clear:function(){},display:function(){},enableAsyncRendering:function(){},enableSingleRequest:function(){},getSlots:function(){return[];},getSlotIdMap:function(){return{};},isInitialLoadDisabled:function(){return false;},refresh:function(){},setTargeting:function(){}};return s;};})();"
             urlStr.contains("prebid") -> "(function(){window.pbjs=window.pbjs||{cmd:[],adUnits:[],que:[],getHighestCpmBids:function(){return[];},requestBids:function(o){if(o&&typeof o.bidsBackHandler==='function')setTimeout(o.bidsBackHandler,5);}};})();"
@@ -9893,12 +9900,13 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         // For all non-media sites: let Chromium's native C++ darkening handle colors, drawers, dropdowns,
-        // and iframes cleanly at 60fps (just like Via/Bromite/Chrome). Strip any legacy injected dark CSS
-        // or inline patches and never run heavy full-DOM getComputedStyle/getBoundingClientRect loops.
+        // and iframes cleanly at 60fps (just like Via/Bromite/Chrome). CRITICAL: do NOT inject
+        // meta[name="color-scheme"]=dark or html{color-scheme:dark}, because that signals "site already
+        // supports dark mode" to Chromium and DISABLES ALGORITHMIC_DARKENING (causing black text on dark bg!).
         val cleanupAndSchemeJs = """javascript:(function(){
             try {
                 var targetDark = ${if (enable) "true" else "false"};
-                var targetScheme = targetDark ? 'dark' : 'light';
+                var useNativeAlgo = ${if (hasAlgoDarkening) "true" else "false"};
                 window.__fokkPreferDarkWeb = targetDark;
                 window.__fokkContrastGuardDisabledForDark = targetDark;
                 window.__fokkDarkFullScanRunning = false;
@@ -9906,7 +9914,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
                     window.__fokkDarkObserver = null;
                 }
-                ['__fokk_prepaint_dark', '__fokk_amoled', '__fokk_dark', '__fokk_light_scheme'].forEach(function(id) {
+                ['__fokk_prepaint_dark', '__fokk_amoled', '__fokk_dark', '__fokk_light_scheme', '__fokk_theme_scheme'].forEach(function(id) {
                     var n = document.getElementById(id);
                     if (n) n.remove();
                 });
@@ -9927,14 +9935,28 @@ open class MediaHubActivity : AppCompatActivity() {
                     oldGrad[k].style.removeProperty('background-color');
                     if (oldGrad[k].dataset) { delete oldGrad[k].dataset.fokkGradFixed; delete oldGrad[k].dataset.fokkGradFixedPseudo; }
                 }
-                var meta = document.querySelector('meta[name="color-scheme"]');
-                if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
-                meta.content = targetScheme;
-                document.documentElement.style.colorScheme = targetScheme;
-                if (!targetDark) document.documentElement.removeAttribute('dark');
-                var schemeStyle = document.getElementById('__fokk_theme_scheme');
-                if (!schemeStyle) { schemeStyle = document.createElement('style'); schemeStyle.id = '__fokk_theme_scheme'; (document.head || document.documentElement).appendChild(schemeStyle); }
-                schemeStyle.textContent = 'html, :root { color-scheme: ' + targetScheme + ' !important; }';
+                if (useNativeAlgo) {
+                    // Remove any synthetic color-scheme override so Chromium's compositor darkens light sites naturally.
+                    if (document.documentElement.style.colorScheme) {
+                        document.documentElement.style.colorScheme = '';
+                    }
+                    var existingMeta = document.querySelector('meta[name="color-scheme"]');
+                    if (existingMeta && existingMeta.dataset && existingMeta.dataset.fokkInjected === '1') {
+                        existingMeta.remove();
+                    }
+                } else {
+                    var targetScheme = targetDark ? 'dark' : 'light';
+                    var meta = document.querySelector('meta[name="color-scheme"]');
+                    if (!meta) {
+                        meta = document.createElement('meta');
+                        meta.name = 'color-scheme';
+                        if (meta.dataset) meta.dataset.fokkInjected = '1';
+                        (document.head || document.documentElement).appendChild(meta);
+                    }
+                    meta.content = targetScheme;
+                    document.documentElement.style.colorScheme = targetScheme;
+                    if (!targetDark) document.documentElement.removeAttribute('dark');
+                }
             } catch(_) {}
         })();""".trimIndent()
         webView.evaluateJavascript(cleanupAndSchemeJs, null)

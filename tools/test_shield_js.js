@@ -112,7 +112,7 @@ check('Kotlin references for auto-update wiring exist', () => {
     throw new Error('auto-update is not wired in AdShieldApp');
   }
   const activity = read('app/src/main/java/com/adshield/app/ui/MediaHubActivity.kt');
-  for (const token of ['PREF_BLOCK_THIRD_PARTY_COOKIES', 'shouldAllowThirdPartyCookies', 'FilterListUpdater.updateNow', 'MIXED_CONTENT_NEVER_ALLOW']) {
+  for (const token of ['PREF_BLOCK_THIRD_PARTY_COOKIES', 'shouldAllowThirdPartyCookies', 'FilterListUpdater.updateNow', 'MIXED_CONTENT_COMPATIBILITY_MODE']) {
     if (!activity.includes(token)) throw new Error(`MediaHubActivity missing ${token}`);
   }
   const layout = read('app/src/main/res/layout/sheet_shield_settings.xml');

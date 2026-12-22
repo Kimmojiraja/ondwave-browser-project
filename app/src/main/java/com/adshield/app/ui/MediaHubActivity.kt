@@ -609,9 +609,10 @@ open class MediaHubActivity : AppCompatActivity() {
     @Volatile private var cachedStrictAdblock = true
     @Volatile private var cachedSocialShield = true
     @Volatile private var cachedEliteDnsFilter = true
+    @Volatile private var cachedHttpsOnly = true
     private val shieldPrefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         when (key) {
-            PREF_GLOBAL_SHIELD_ENABLED, PREF_STRICT_ADBLOCK, PREF_SOCIAL_WIDGETS, PREF_ELITE_DNS_FILTER -> {
+            PREF_GLOBAL_SHIELD_ENABLED, PREF_STRICT_ADBLOCK, PREF_SOCIAL_WIDGETS, PREF_ELITE_DNS_FILTER, PREF_HTTPS_ONLY -> {
                 refreshCachedShieldPrefs()
             }
         }
@@ -622,6 +623,7 @@ open class MediaHubActivity : AppCompatActivity() {
         cachedStrictAdblock = prefs.getBoolean(PREF_STRICT_ADBLOCK, true)
         cachedSocialShield = prefs.getBoolean(PREF_SOCIAL_WIDGETS, true)
         cachedEliteDnsFilter = prefs.getBoolean(PREF_ELITE_DNS_FILTER, true)
+        cachedHttpsOnly = prefs.getBoolean(PREF_HTTPS_ONLY, true)
     }
     private val pendingFilteredCounts = WeakHashMap<WebView, Int>()
     private val pendingFilteredHosts = WeakHashMap<WebView, MutableMap<String, Int>>()
@@ -7378,8 +7380,9 @@ open class MediaHubActivity : AppCompatActivity() {
             loadWithOverviewMode = true
             // Keep HTTP/asset cache enabled for smooth fast video loading across clicks (private cookies/storage/history stay isolated)
             cacheMode = WebSettings.LOAD_DEFAULT
-            mixedContentMode = if (prefs.getBoolean(PREF_HTTPS_ONLY, true)) {
-                WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            mixedContentMode = if (cachedHttpsOnly) {
+                // Match Chrome/Brave default: allow passive HTTPS-page media/video embeds while blocking active mixed scripts.
+                WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
             } else {
                 WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
             }
@@ -7991,7 +7994,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 // HTTPS-Only: block plaintext HTTP subresources on HTTPS pages (mixed content).
                 // Media/streams, localhost and private LAN addresses are kept working.
-                if (!isMediaRequest && prefs.getBoolean(PREF_HTTPS_ONLY, true) &&
+                if (!isMediaRequest && cachedHttpsOnly &&
                     pageUrl?.startsWith("https://", ignoreCase = true) == true &&
                     requestUrl?.startsWith("http://", ignoreCase = true) == true) {
                     val isLocalOrPrivate = hostLower == "localhost" || hostLower == "127.0.0.1" ||
@@ -8107,19 +8110,37 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // Dedicated Video Ad Network & VAST/VPAID Interceptor:
-                // Always block known video/banner ad network hosts (even .mp4/.webm creatives),
+                // Always block known video/banner/popunder ad network hosts (even .mp4/.webm/.gif creatives),
                 // while never letting keyword path matches replace real media streams on streaming CDNs.
                 val isVastAdNetworkHost = hostLower.contains("trafficjunky") ||
                     hostLower.contains("exoclick") ||
                     hostLower.contains("tsyndicate") ||
+                    hostLower.contains("realsrv") ||
+                    hostLower.contains("magsrv") ||
+                    hostLower.contains("pemsrv") ||
+                    hostLower.contains("opoxv") ||
+                    hostLower.contains("onclkds") ||
                     hostLower.contains("ero-advertising") ||
                     hostLower.contains("eroadvertising") ||
                     hostLower.contains("adxadserv") ||
+                    hostLower.contains("adsterra") ||
+                    hostLower.contains("highperformanceformat") ||
+                    hostLower.contains("profitabledisplaynetwork") ||
+                    hostLower.contains("clickadu") ||
+                    hostLower.contains("propellerads") ||
+                    hostLower.contains("monetag") ||
+                    hostLower.contains("hilltopads") ||
+                    hostLower.contains("admaven") ||
                     hostLower.contains("juicyads") ||
                     hostLower.contains("popcash") ||
                     hostLower.contains("popads") ||
+                    hostLower.contains("a-ads.com") ||
                     hostLower.contains("stripchat") ||
-                    hostLower.contains("chaturbate")
+                    hostLower.contains("chaturbate") ||
+                    hostLower.contains("bongacams") ||
+                    hostLower.contains("livejasmin") ||
+                    hostLower.contains("camsoda") ||
+                    hostLower.contains("myfreecams")
                 val isKnownVideoCdnHost = hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
                     hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com") ||
                     hostLower == "phncdn.com" || hostLower.endsWith(".phncdn.com") ||
@@ -8142,6 +8163,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     !urlStr.contains("popup") && !urlStr.contains("popunder") &&
                     !hostLower.startsWith("ip186269007.")
                 val isSameSitePlayerAsset = !isCrossSiteRequest && !isAdScript &&
+                    !urlStr.contains("/ad/") && !urlStr.contains("/ads/") &&
+                    !urlStr.contains("popunder") && !urlStr.contains("popup") &&
+                    !urlStr.contains("banner") && !urlStr.contains("/vast") && !urlStr.contains("/vpaid") &&
                     (urlStr.contains("/video") || urlStr.contains("/stream") || urlStr.contains("/hls") || urlStr.contains("/dash") || urlStr.contains("/api/") || urlStr.contains("/x-api"))
                 val isVastOrPrerollPath = urlStr.contains("/vast?") ||
                     urlStr.contains("/vast/") ||
@@ -9057,7 +9081,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 root.removeAttribute('darker-dark-theme');
                             }
                         }
-                        if (wantDark) {
+                        if (wantDark && ${if (!WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) "true" else "false"}) {
                             var pre = document.getElementById('__fokk_prepaint_dark');
                             if (!pre) {
                                 pre = document.createElement('style');
@@ -9382,9 +9406,13 @@ open class MediaHubActivity : AppCompatActivity() {
         val cleanPath = urlStr.substringBefore('?').substringBefore('#')
         val expectsJson = urlStr.contains("/youtubei/") || urlStr.contains("/api/stats/ads") ||
             urlStr.contains(".json") || urlStr.contains("format=json") || urlStr.contains("output=json")
-        val isVast = !expectsJson && (urlStr.contains("vast") || urlStr.contains("vpaid") ||
-            urlStr.contains("adtag") || urlStr.contains("/ad_tag") || urlStr.contains("spotxchange") ||
-            urlStr.contains("pubads.g.doubleclick.net/gampad/ads"))
+        val isVast = !expectsJson && (
+            urlStr.contains("/vast") || urlStr.contains("vast.xml") || urlStr.contains("vast?") ||
+            urlStr.contains("/vpaid") || urlStr.contains("vpaid.js") ||
+            urlStr.contains("/adtag") || urlStr.contains("/ad_tag") ||
+            urlStr.contains("spotxchange") ||
+            urlStr.contains("pubads.g.doubleclick.net/gampad/ads")
+        )
         val isJson = expectsJson
         val isPixelImage = !isVast && !isJson && (
             cleanPath.endsWith(".gif") || cleanPath.endsWith(".png") ||
@@ -9776,17 +9804,27 @@ open class MediaHubActivity : AppCompatActivity() {
         val curUrl = webView.url.orEmpty()
         if (isBenchmarkUrl(curUrl)) return
         val isMediaSite = isThirdPartyMediaService(curUrl)
+        val hasAlgoDarkening = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
         try {
-            // Never mix Chromium algorithmic/force darkening with our custom #__fokk_amoled stylesheet
-            // (mixing both causes inverted dark-on-dark headlines/buttons on BBC and similar news sites).
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
+            // Use Chromium's native C++ compositor darkening directly on non-media sites (like Via/Bromite/Chrome).
+            // Never mix it with custom #__fokk_amoled CSS or JS DOM loops (mixing both breaks drawers/text and lags).
+            if (hasAlgoDarkening) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, enable && !isMediaSite)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                WebSettingsCompat.setForceDark(webView.settings, WebSettingsCompat.FORCE_DARK_OFF)
+                WebSettingsCompat.setForceDark(
+                    webView.settings,
+                    if (enable && !isMediaSite && !hasAlgoDarkening) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+                )
+            }
+            if (enable && !isMediaSite && !hasAlgoDarkening && WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
+                WebSettingsCompat.setForceDarkStrategy(
+                    webView.settings,
+                    WebSettingsCompat.DARK_STRATEGY_USER_AGENT_DARKENING_ONLY
+                )
             }
         } catch (e: Exception) {
-            Log.e(TAG, "AMOLED Force Dark setup error", e)
+            Log.e(TAG, "Native Dark Mode setup error", e)
         }
 
         // For YouTube & native-theme media sites: sync cookie + color-scheme + clean reload without corrupting live DOM attributes.
@@ -9854,512 +9892,52 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
 
-        val js = if (enable) {
-            """javascript:(function(){
-                function parseRgbLum(c) {
-                    if (!c) return null;
-                    var m = c.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/i);
-                    if (!m) return null;
-                    var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
-                    if (a < 0.15) return null;
-                    return (0.2126 * parseInt(m[1], 10) + 0.7152 * parseInt(m[2], 10) + 0.0722 * parseInt(m[3], 10)) / 255;
+        // For all non-media sites: let Chromium's native C++ darkening handle colors, drawers, dropdowns,
+        // and iframes cleanly at 60fps (just like Via/Bromite/Chrome). Strip any legacy injected dark CSS
+        // or inline patches and never run heavy full-DOM getComputedStyle/getBoundingClientRect loops.
+        val cleanupAndSchemeJs = """javascript:(function(){
+            try {
+                var targetDark = ${if (enable) "true" else "false"};
+                var targetScheme = targetDark ? 'dark' : 'light';
+                window.__fokkPreferDarkWeb = targetDark;
+                window.__fokkContrastGuardDisabledForDark = targetDark;
+                window.__fokkDarkFullScanRunning = false;
+                if (window.__fokkDarkObserver) {
+                    try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
+                    window.__fokkDarkObserver = null;
                 }
-                // Clear any stale white-on-white contrast-guard overrides before applying dark mode
-                try {
-                    window.__fokkContrastGuardDisabledForDark = true;
-                    var oldCg = document.querySelectorAll('[data-fokk-cg="1"]');
-                    for (var cgI = 0; cgI < oldCg.length; cgI++) {
-                        oldCg[cgI].style.removeProperty('color');
-                        delete oldCg[cgI].dataset.fokkCg;
-                    }
-                } catch(_) {}
-                // CRITICAL: Remove our own prepaint dark style and any prior dark sheet BEFORE measuring
-                // the page's true native background! Otherwise #__fokk_prepaint_dark poisons rootStyle
-                // (lum < 0.30), causing light news sites (BBC, Guardian, NDTV, etc.) to be falsely skipped
-                // as "pageAlreadyDark" and leaving black headlines/icons on a dark color-scheme canvas.
-                let pp = document.getElementById('__fokk_prepaint_dark');
-                if (pp) pp.remove();
-                let legacy = document.getElementById('__fokk_dark');
-                if (legacy) legacy.remove();
-                let d = document.getElementById('__fokk_amoled');
-                if (d) d.remove();
-                let ls = document.getElementById('__fokk_light_scheme');
-                if (ls) ls.remove();
-                var prevScheme = document.documentElement.style.colorScheme;
-                document.documentElement.style.colorScheme = '';
-                var bodyStyle = document.body ? window.getComputedStyle(document.body) : null;
-                var rootStyle = window.getComputedStyle(document.documentElement);
-                var bgLum = (bodyStyle ? parseRgbLum(bodyStyle.backgroundColor) : null);
-                if (bgLum === null) bgLum = parseRgbLum(rootStyle.backgroundColor);
-                if (bgLum === null) {
-                    var mainEl = document.querySelector('main, #main, [role="main"], article, #app, #root');
-                    if (mainEl) bgLum = parseRgbLum(window.getComputedStyle(mainEl).backgroundColor);
+                ['__fokk_prepaint_dark', '__fokk_amoled', '__fokk_dark', '__fokk_light_scheme'].forEach(function(id) {
+                    var n = document.getElementById(id);
+                    if (n) n.remove();
+                });
+                var old = document.querySelectorAll('[data-fokk-cg="1"], [data-fokk-dark-txt="1"]');
+                for (var i = 0; i < old.length; i++) {
+                    old[i].style.removeProperty('color');
+                    if (old[i].dataset) { delete old[i].dataset.fokkCg; delete old[i].dataset.fokkDarkTxt; }
                 }
-                var txtLum = bodyStyle ? parseRgbLum(bodyStyle.color) : null;
-                // Sample up to 12 visible headlines/paragraphs so hidden sr-only headings never fool detection.
-                var brokenDarkSamples = 0;
-                var totalVisibleSamples = 0;
-                var candidates = document.querySelectorAll('h1, h2, main h3, article p, main p, [role="main"] p');
-                for (var ci = 0; ci < candidates.length && totalVisibleSamples < 12; ci++) {
-                    var el = candidates[ci];
-                    var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
-                    if (!rect || rect.width < 20 || rect.height < 10) continue;
-                    var t = (el.textContent || '').trim();
-                    if (t.length < 4) continue;
-                    var cLum = parseRgbLum(window.getComputedStyle(el).color);
-                    if (cLum === null) continue;
-                    totalVisibleSamples++;
-                    if (cLum < 0.38) brokenDarkSamples++;
+                var oldBg = document.querySelectorAll('[data-fokk-dark-bg="1"]');
+                for (var j = 0; j < oldBg.length; j++) {
+                    oldBg[j].style.removeProperty('background-color');
+                    oldBg[j].style.removeProperty('background-image');
+                    if (oldBg[j].dataset) delete oldBg[j].dataset.fokkDarkBg;
                 }
-                var hasBrokenDarkContrast = (bgLum !== null && bgLum < 0.30) && (brokenDarkSamples > 0);
-                var pageAlreadyDark = !hasBrokenDarkContrast && ((bgLum !== null && bgLum < 0.30) || (bgLum === null && txtLum !== null && txtLum > 0.65 && brokenDarkSamples === 0));
-                document.documentElement.style.colorScheme = prevScheme;
-                // Preserve clean native dark themes ONLY when actual visible headline/body text is readable
-                if (pageAlreadyDark) {
-                    try {
-                        var metaDark = document.querySelector('meta[name="color-scheme"]');
-                        if (!metaDark) { metaDark = document.createElement('meta'); metaDark.name = 'color-scheme'; (document.head || document.documentElement).appendChild(metaDark); }
-                        metaDark.content = 'dark';
-                        document.documentElement.style.colorScheme = 'dark';
-                    } catch(_) {}
-                    return;
+                var oldGrad = document.querySelectorAll('[data-fokk-grad-fixed="1"], [data-fokk-grad-fixed-pseudo="1"]');
+                for (var k = 0; k < oldGrad.length; k++) {
+                    oldGrad[k].style.removeProperty('background-image');
+                    oldGrad[k].style.removeProperty('background-color');
+                    if (oldGrad[k].dataset) { delete oldGrad[k].dataset.fokkGradFixed; delete oldGrad[k].dataset.fokkGradFixedPseudo; }
                 }
-                try {
-                    var meta = document.querySelector('meta[name="color-scheme"]');
-                    if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
-                    meta.content = 'dark';
-                    document.documentElement.style.colorScheme = 'dark';
-                    var themeMeta = document.querySelector('meta[name="theme-color"]');
-                    if (themeMeta) themeMeta.setAttribute('content', '#12141a');
-                } catch(_) {}
-                if (!document.getElementById('__fokk_amoled')) {
-                    let s = document.createElement('style');
-                    s.id = '__fokk_amoled';
-                    s.innerHTML = `
-                        html, body {
-                            background-color: #12141a !important;
-                            color: #e4e7eb !important;
-                            color-scheme: dark !important;
-                        }
-                        /* All layout containers inherit dark background cleanly while keeping sticky bars, headers, navs, and menus opaque */
-                        article, section, main, aside,
-                        a, figure, figcaption, dl, dd, dt,
-                        div:not([role="img"]):not([role="listbox"]):not([role="menu"]):not([role="dialog"]):not([role="tooltip"]):not([role="banner"]):not([role="navigation"]):not([style*="background-image"]):not([style*="position:fixed" i]):not([style*="position: fixed" i]):not([style*="position:sticky" i]):not([style*="position: sticky" i]):not([class*="player"]):not([id*="player"]):not([class*="video-player"]):not([class*="jw-"]):not([class*="vjs-"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="popup" i]):not([class*="popover" i]):not([class*="modal" i]):not([class*="search-results" i]):not([class*="search_suggest" i]):not([class*="ac-list" i]):not([class*="typeahead" i]):not([class*="sticky" i]):not([class*="fixed" i]):not([class*="header" i]):not([class*="navbar" i]):not([class*="topbar" i]):not([class*="toolbar" i]):not([class*="banner" i]),
-                        ul:not([role="listbox"]):not([role="menu"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="typeahead" i]),
-                        ol:not([role="listbox"]):not([role="menu"]),
-                        li, table, tr, td, th,
-                        [class*="card"], [class*="item"], [class*="thumb"], [class*="box"]:not([class*="suggest" i]):not([class*="dropdown" i]):not([role="listbox"]), [class*="wrapper"], [class*="container"],
-                        [class*="video"], [class*="grid"], [class*="list"]:not([role="listbox"]):not([class*="suggest" i]):not([class*="autocomplete" i]):not([class*="dropdown" i]):not([class*="typeahead" i]), [class*="info"] {
-                            background-color: transparent !important;
-                            border-color: rgba(255, 255, 255, 0.12) !important;
-                        }
-                        /* Keep headers, nav bars, footers, and sticky bars SOLID opaque dark so scrolling text NEVER bleeds through (fixes News18, etc.) */
-                        header, nav, footer, [role="banner"], [role="navigation"], [role="contentinfo"] {
-                            background-color: #161922 !important;
-                            border-color: rgba(255, 255, 255, 0.12) !important;
-                        }
-                        [role="listbox"], [role="menu"], [role="dialog"], [role="tooltip"],
-                        [class*="autocomplete" i], [class*="suggest" i]:not(input):not(button),
-                        [class*="search_suggest" i], [class*="ac-list" i],
-                        [class*="dropdown" i]:not(button):not(a), [class*="typeahead" i],
-                        [class*="popover" i], [class*="popup" i]:not(button) {
-                            background-color: #181c24 !important;
-                            border-color: #2f3746 !important;
-                            color: #e4e7eb !important;
-                        }
-                        main, #main, #app, #root, [role="main"] {
-                            background-color: #12141a !important;
-                        }
-                        [style*="background:#fff" i], [style*="background: #fff" i],
-                        [style*="background:#ffffff" i], [style*="background: #ffffff" i],
-                        [style*="background-color:#fff" i], [style*="background-color: #fff" i],
-                        [style*="background-color:#ffffff" i], [style*="background-color: #ffffff" i],
-                        [style*="background:white" i], [style*="background: white" i],
-                        [style*="background-color:white" i], [style*="background-color: white" i] {
-                            background-color: #12141a !important;
-                        }
-                        /* Remove bright gradient fade strips inside search bars */
-                        [role="search"] [style*="gradient" i], form [style*="gradient" i] {
-                            background-image: none !important;
-                        }
-                        h1, h2, h3, h4, h5, h6, h1 *, h2 *, h3 *, h4 *, p, p *, li, dt, dd, blockquote, figcaption, label, time, address, cite, font,
-                        [data-testid*="headline" i], [data-testid*="headline" i] *, [data-component="headline-block" i] * {
-                            color: #f1f5f9 !important;
-                        }
-                        button svg:not([class*="logo" i]):not([class*="wordmark" i]), [role="button"] svg:not([class*="logo" i]):not([class*="wordmark" i]) {
-                            color: #e4e7eb !important;
-                        }
-                        button span, [role="button"] span {
-                            color: inherit !important;
-                        }
-                        b, strong, em, i, u, small {
-                            color: inherit !important;
-                        }
-                        span:not([class*="icon"]):not([aria-hidden="true"]) {
-                            color: inherit !important;
-                        }
-                        a {
-                            color: #7dd3fc !important;
-                        }
-                        h1 a, h2 a, h3 a, h4 a, h1 a *, h2 a *, h3 a *, h4 a * {
-                            color: #f1f5f9 !important;
-                        }
-                        [class*="title"], [class*="name"], [class*="heading"], [class*="header"] {
-                            color: #f1f5f9 !important;
-                        }
-                        [class*="meta"], [class*="view"], [class*="sub"], [class*="info"], [class*="desc"], [class*="date"] {
-                            color: #94a3b8 !important;
-                        }
-                        a:visited, a:visited * {
-                            color: #c4b5fd !important;
-                        }
-                        h1 a:visited, h2 a:visited, h3 a:visited {
-                            color: #cbd5e1 !important;
-                        }
-                        /* Rescue explicit black/dark fills on small UI icons inside action buttons (Share, Save, menu) */
-                        button svg path[fill="#000" i], button svg path[fill="#000000" i], button svg path[fill="#141414" i], button svg path[fill="#111" i], button svg path[fill="#222" i], button svg path[fill="black" i],
-                        [role="button"] svg path[fill="#000" i], [role="button"] svg path[fill="#000000" i], [role="button"] svg path[fill="#141414" i], [role="button"] svg path[fill="#111" i], [role="button"] svg path[fill="#222" i], [role="button"] svg path[fill="black" i],
-                        button svg rect[fill="#000" i], [role="button"] svg rect[fill="#000" i],
-                        button svg circle[fill="#000" i], [role="button"] svg circle[fill="#000" i] {
-                            fill: #e4e7eb !important;
-                        }
-                        button svg path[stroke="#000" i], button svg path[stroke="#000000" i], button svg path[stroke="#141414" i], button svg path[stroke="black" i],
-                        [role="button"] svg path[stroke="#000" i], [role="button"] svg path[stroke="#000000" i], [role="button"] svg path[stroke="#141414" i], [role="button"] svg path[stroke="black" i],
-                        a svg path[stroke="#000" i], a svg path[stroke="#000000" i], a svg path[stroke="#141414" i], a svg path[stroke="black" i],
-                        nav svg path[stroke="#000" i], nav svg path[stroke="#000000" i], nav svg path[stroke="black" i] {
-                            stroke: #e4e7eb !important;
-                        }
-                        a svg path[fill="#000" i], a svg path[fill="#000000" i], a svg path[fill="#141414" i], a svg path[fill="black" i],
-                        a svg rect[fill="#000" i], a svg circle[fill="#000" i],
-                        nav svg path[fill="#000" i], nav svg path[fill="#000000" i], nav svg path[fill="black" i],
-                        nav svg rect[fill="#000" i], nav svg circle[fill="#000" i] {
-                            fill: #e4e7eb !important;
-                        }
-                        /* Keep labels/sitelinks inside search cards and dark panels readable */
-                        [role="button"], button, a div, a span {
-                            border-color: rgba(255, 255, 255, 0.14);
-                        }
-                        /* Clean borderless icon/toolbar buttons — no heavy glass squares */
-                        button, [role="button"], input[type="submit"], input[type="button"], input[type="reset"] {
-                            background-color: transparent !important;
-                            color: #e4e7eb !important;
-                            border-color: transparent !important;
-                            box-shadow: none !important;
-                        }
-                        form[role="search"], [role="search"] {
-                            background-color: #1b202b !important;
-                            border-color: #2f3746 !important;
-                        }
-                        input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]):not([type="submit"]):not([type="button"]):not([type="image"]):not([type="reset"]), textarea, select {
-                            background-color: #1b202b !important;
-                            color: #f1f5f9 !important;
-                            border: 1px solid #2f3746 !important;
-                        }
-                        [role="search"] input, input[type="search"] {
-                            background-color: transparent !important;
-                            border: none !important;
-                            box-shadow: none !important;
-                        }
-                        /* Media Protection: NEVER invert photos/videos/canvases; invert only monochrome wordmarks */
-                        img, video, canvas, svg, picture, [role="img"], iframe, [style*="background-image"] {
-                            background-color: transparent !important;
-                            filter: none !important;
-                            opacity: 1.0 !important;
-                        }
-                        img[class*="wordmark" i], img[src*="wordmark" i], svg[class*="wordmark" i] {
-                            filter: invert(1) hue-rotate(180deg) !important;
-                        }
-                        [data-fokk-grad-fixed="1"]::before, [data-fokk-grad-fixed="1"]::after,
-                        [data-fokk-grad-fixed-pseudo="1"]::before, [data-fokk-grad-fixed-pseudo="1"]::after {
-                            background-image: none !important;
-                            background-color: transparent !important;
-                        }
-                        select option, option {
-                            background-color: #1b202b !important;
-                            color: #f1f5f9 !important;
-                        }
-                    `;
-                    (document.head || document.documentElement).appendChild(s);
-                }
-                // Neutralize bright white linear-gradient fade masks (e.g. Google "Show more" & search input edge fade)
-                function collectSubtree(roots, selector, cap) {
-                    if (!roots || !roots.length) return document.querySelectorAll(selector);
-                    var out = [];
-                    for (var ri = 0; ri < roots.length && out.length < cap; ri++) {
-                        var rt = roots[ri];
-                        if (!rt || rt.nodeType !== 1) continue;
-                        if (rt.matches && rt.matches(selector)) out.push(rt);
-                        if (rt.querySelectorAll) {
-                            var sub = rt.querySelectorAll(selector);
-                            for (var si = 0; si < sub.length && out.length < cap; si++) out.push(sub[si]);
-                        }
-                    }
-                    return out;
-                }
-                function isBrightGradientCss(bgImg) {
-                    if (!bgImg || bgImg === 'none' || bgImg.indexOf('gradient(') === -1) return false;
-                    return /rgba?\(\s*2[45]\d\s*,\s*2[45]\d\s*,\s*2[45]\d|#fff|#fef|#f8f|#f1f|white/i.test(bgImg);
-                }
-                function stripBrightGradientFromNode(node) {
-                    try {
-                        if (!node || node.nodeType !== 1) return;
-                        var tag = node.tagName;
-                        if (tag === 'IMG' || tag === 'PICTURE' || tag === 'VIDEO' || tag === 'CANVAS' || tag === 'SVG' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'IFRAME') return;
-                        var cs = window.getComputedStyle(node);
-                        var bgImg = cs.backgroundImage || '';
-                        if (isBrightGradientCss(bgImg) && !(node.dataset && node.dataset.fokkGradFixed)) {
-                            node.style.setProperty('background-image', 'none', 'important');
-                            var bcol = (cs.backgroundColor || '').toLowerCase();
-                            if (!bcol || bcol === 'rgba(0, 0, 0, 0)' || bcol === 'transparent' || /^rgba?\(\s*2[45]\d/.test(bcol)) {
-                                node.style.setProperty('background-color', 'transparent', 'important');
-                            }
-                            if (node.dataset) node.dataset.fokkGradFixed = '1';
-                        }
-                        if (!(node.dataset && node.dataset.fokkGradFixedPseudo)) {
-                            var clsId = ((typeof node.className === 'string' ? node.className : '') + ' ' + (node.id || '')).toLowerCase();
-                            var posHint = cs.position === 'absolute' || cs.position === 'fixed' || cs.position === 'sticky';
-                            if (posHint || /(gradient|fade|mask|shade|overlay|edge|carousel|ticker|marquee|rail|scroll|swipe|nav|menu|header)/.test(clsId)) {
-                                var beforeImg = '';
-                                var afterImg = '';
-                                try { beforeImg = window.getComputedStyle(node, '::before').backgroundImage || ''; } catch(_) {}
-                                try { afterImg = window.getComputedStyle(node, '::after').backgroundImage || ''; } catch(_) {}
-                                if (isBrightGradientCss(beforeImg) || isBrightGradientCss(afterImg)) {
-                                    if (node.dataset) node.dataset.fokkGradFixedPseudo = '1';
-                                }
-                            }
-                        }
-                    } catch(_) {}
-                }
-                function stripBrightGradientMasks(roots) {
-                    try {
-                        var els = collectSubtree(roots, 'div, span, button, a, section, header, nav, li, aside, p, form, label', 2500);
-                        var limit = Math.min(els.length, 2500);
-                        for (var gi = 0; gi < limit; gi++) {
-                            stripBrightGradientFromNode(els[gi]);
-                        }
-                    } catch(_) {}
-                }
-                // Universal dark-mode polish pass (fixes News18 sticky overlap, RPSC dark links/white boxes,
-                // BBC dark bylines/credit badges, and any site using div/span/inline !important colors).
-                function runUniversalDarkRepair(roots) {
-                    try {
-                        if (!document.getElementById('__fokk_amoled')) return;
-                        function getEffBg(el) {
-                            var cur = el;
-                            while (cur && cur.nodeType === 1) {
-                                var cs = window.getComputedStyle(cur);
-                                var l = parseRgbLum(cs.backgroundColor);
-                                if (l !== null) return { lum: l, raw: cs.backgroundColor };
-                                cur = cur.parentElement;
-                            }
-                            return { lum: 0.08, raw: 'rgb(18, 20, 26)' };
-                        }
-                        function isNeutralLightBg(raw) {
-                            var m = (raw || '').match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([0-9.]+))?\)/i);
-                            if (!m) return false;
-                            var r = +m[1], g = +m[2], b = +m[3];
-                            var a = m[4] !== undefined ? parseFloat(m[4]) : 1;
-                            if (a < 0.7) return false;
-                            var maxC = Math.max(r, g, b), minC = Math.min(r, g, b);
-                            var lum = (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
-                            // Neutral white / very light gray only (preserve yellow/blue/red brand bars!)
-                            return lum > 0.80 && (maxC - minC) < 32;
-                        }
-                        function darkenBarIfNeeded(box) {
-                            if (!box || box.nodeType !== 1) return;
-                            if (box.dataset && box.dataset.fokkDarkBg) return;
-                            var tagName = box.tagName;
-                            if (tagName === 'IMG' || tagName === 'PICTURE' || tagName === 'VIDEO' || tagName === 'CANVAS' || tagName === 'SVG' || tagName === 'IFRAME') return;
-                            var bcs = window.getComputedStyle(box);
-                            var bgCheck = parseRgbLum(bcs.backgroundColor);
-                            if (bcs.position === 'fixed' || bcs.position === 'sticky') {
-                                var rectBar = box.getBoundingClientRect ? box.getBoundingClientRect() : null;
-                                var barW = rectBar ? rectBar.width : box.offsetWidth;
-                                var barH = rectBar ? rectBar.height : box.offsetHeight;
-                                var isTopOrBottomBar = barH > 0 && barH <= 240 && barW >= window.innerWidth * 0.55;
-                                if (isTopOrBottomBar && (bgCheck === null || bgCheck > 0.62)) {
-                                    box.style.setProperty('background-color', '#161922', 'important');
-                                    box.style.setProperty('background-image', 'none', 'important');
-                                    if (box.dataset) box.dataset.fokkDarkBg = '1';
-                                    return;
-                                }
-                            }
-                            if (isNeutralLightBg(bcs.backgroundColor) && box.matches &&
-                                !box.matches('[role="img"], [class*="logo" i], [class*="badge" i]')) {
-                                var rect = box.getBoundingClientRect ? box.getBoundingClientRect() : null;
-                                if (rect && rect.width >= 40 && rect.height >= 18 &&
-                                    (!box.closest || !box.closest('img, picture, video, svg'))) {
-                                    box.style.setProperty('background-color', '#1a1f2b', 'important');
-                                    if (box.dataset) box.dataset.fokkDarkBg = '1';
-                                }
-                            }
-                        }
-                        function rescueText(el) {
-                            if (!el || el.nodeType !== 1) return;
-                            if (el.dataset && el.dataset.fokkDarkTxt) return;
-                            var hasText = false;
-                            for (var ci = 0; ci < el.childNodes.length; ci++) {
-                                if (el.childNodes[ci].nodeType === 3 && el.childNodes[ci].nodeValue.trim().length > 0) {
-                                    hasText = true;
-                                    break;
-                                }
-                            }
-                            if (!hasText) return;
-                            var ecs = window.getComputedStyle(el);
-                            var fgL = parseRgbLum(ecs.color);
-                            if (fgL === null) return;
-                            var eff = getEffBg(el);
-                            // Light surface still visible under the text (highlight spans, suggestion chips,
-                            // tinted pills, search-answer mark boxes). Keep the box light and make the
-                            // text dark, instead of leaving light text on a light box.
-                            if (eff.lum >= 0.45) {
-                                if (fgL > 0.5) {
-                                    var isLinkOnLight = el.tagName === 'A' || !!el.closest('a');
-                                    el.style.setProperty('color', isLinkOnLight ? '#0b4a8f' : '#0f172a', 'important');
-                                    if (el.dataset) el.dataset.fokkDarkTxt = '1';
-                                }
-                                return;
-                            }
-                            if (fgL >= 0.42) return;
-                            if (eff.lum < 0.34) {
-                                var isLink = el.tagName === 'A' || !!el.closest('a');
-                                var isHeadingOrBold = /^H[1-6]$/.test(el.tagName) || el.tagName === 'STRONG' || el.tagName === 'B' || parseInt(ecs.fontWeight, 10) >= 600;
-                                var rescuedColor = isHeadingOrBold ? '#f1f5f9' : (isLink ? '#7dd3fc' : '#cbd5e1');
-                                el.style.setProperty('color', rescuedColor, 'important');
-                                if (el.dataset) el.dataset.fokkDarkTxt = '1';
-                            }
-                        }
-                        function processEl(el) {
-                            if (!el || el.nodeType !== 1) return;
-                            try {
-                                var tag = el.tagName;
-                                if (tag === 'IMG' || tag === 'PICTURE' || tag === 'VIDEO' || tag === 'AUDIO' || tag === 'CANVAS' || tag === 'SVG' || tag === 'IFRAME' || tag === 'SCRIPT' || tag === 'STYLE' || tag === 'LINK' || tag === 'META' || tag === 'HEAD') return;
-                                darkenBarIfNeeded(el);
-                                stripBrightGradientFromNode(el);
-                                rescueText(el);
-                            } catch(_) {}
-                        }
-
-                        if (roots && roots.length) {
-                            var count = 0;
-                            for (var ri = 0; ri < roots.length && count < 1500; ri++) {
-                                var rt = roots[ri];
-                                if (!rt || rt.nodeType !== 1) continue;
-                                processEl(rt); count++;
-                                if (rt.querySelectorAll) {
-                                    var sub = rt.querySelectorAll('*');
-                                    for (var si = 0; si < sub.length && count < 1500; si++, count++) processEl(sub[si]);
-                                }
-                            }
-                            return;
-                        }
-
-                        // Full-page resumable scan in idle slices (no document-order caps, so bottom
-                        // nav bars, sticky headers and lazily hydrated cards are all repaired).
-                        if (window.__fokkDarkFullScanRunning) return;
-                        window.__fokkDarkFullScanRunning = true;
-                        var all = document.getElementsByTagName('*');
-                        var idx = 0;
-                        var step = function() {
-                            try {
-                                if (!document.getElementById('__fokk_amoled')) { window.__fokkDarkFullScanRunning = false; return; }
-                                var start = Date.now();
-                                var total = all.length;
-                                var processed = 0;
-                                while (idx < total && (Date.now() - start) < 8 && processed < 180) {
-                                    processEl(all[idx++]);
-                                    processed++;
-                                }
-                                if (idx < total) {
-                                    (window.requestIdleCallback || function(cb) { return setTimeout(cb, 16); })(step, { timeout: 300 });
-                                } else {
-                                    window.__fokkDarkFullScanRunning = false;
-                                }
-                            } catch(_) { window.__fokkDarkFullScanRunning = false; }
-                        };
-                        step();
-                    } catch(_) {}
-                }
-                runUniversalDarkRepair(null);
-                setTimeout(function() { runUniversalDarkRepair(null); }, 500);
-                setTimeout(function() { runUniversalDarkRepair(null); }, 1500);
-                // Permanent incremental MutationObserver for infinite scroll, SPAs, lazy comments & hydration
-                if (typeof MutationObserver !== 'undefined' && document.body) {
-                    if (window.__fokkDarkObserver) {
-                        try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
-                    }
-                    var darkPendingRoots = [];
-                    var darkScheduled = false;
-                    var idleDark = window.requestIdleCallback || function(cb) { return setTimeout(cb, 220); };
-                    window.__fokkDarkObserver = new MutationObserver(function(mutations) {
-                        if (!document.getElementById('__fokk_amoled')) return;
-                        for (var m = 0; m < mutations.length && darkPendingRoots.length < 64; m++) {
-                            var added = mutations[m].addedNodes;
-                            for (var a = 0; a < added.length && darkPendingRoots.length < 64; a++) {
-                                if (added[a] && added[a].nodeType === 1) darkPendingRoots.push(added[a]);
-                            }
-                        }
-                        if (!darkScheduled && darkPendingRoots.length > 0) {
-                            darkScheduled = true;
-                            idleDark(function() {
-                                var batch = darkPendingRoots.splice(0, 64);
-                                darkScheduled = false;
-                                if (!document.getElementById('__fokk_amoled')) return;
-                                runUniversalDarkRepair(batch);
-                            });
-                        }
-                    });
-                    window.__fokkDarkObserver.observe(document.body, { childList: true, subtree: true });
-                }
-            })();""".trimIndent()
-        } else {
-            """javascript:(function(){
-                try {
-                    window.__fokkContrastGuardDisabledForDark = false;
-                    if (window.__fokkDarkObserver) {
-                        try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
-                        window.__fokkDarkObserver = null;
-                    }
-                    var gf = document.querySelectorAll('[data-fokk-grad-fixed="1"]');
-                    for (var gfi = 0; gfi < gf.length; gfi++) {
-                        gf[gfi].style.removeProperty('background-image');
-                        gf[gfi].style.removeProperty('background-color');
-                        delete gf[gfi].dataset.fokkGradFixed;
-                    }
-                    var gfp = document.querySelectorAll('[data-fokk-grad-fixed-pseudo="1"]');
-                    for (var gfpi = 0; gfpi < gfp.length; gfpi++) {
-                        delete gfp[gfpi].dataset.fokkGradFixedPseudo;
-                    }
-                    var dbs = document.querySelectorAll('[data-fokk-dark-bg="1"]');
-                    for (var dbi = 0; dbi < dbs.length; dbi++) {
-                        dbs[dbi].style.removeProperty('background-color');
-                        delete dbs[dbi].dataset.fokkDarkBg;
-                    }
-                    var dts = document.querySelectorAll('[data-fokk-dark-txt="1"]');
-                    for (var dti = 0; dti < dts.length; dti++) {
-                        dts[dti].style.removeProperty('color');
-                        delete dts[dti].dataset.fokkDarkTxt;
-                    }
-                } catch(_) {}
-                let pp = document.getElementById('__fokk_prepaint_dark');
-                if (pp) pp.remove();
-                let d = document.getElementById('__fokk_amoled');
-                if (d) d.remove();
-                let legacy = document.getElementById('__fokk_dark');
-                if (legacy) legacy.remove();
-                try {
-                    var meta = document.querySelector('meta[name="color-scheme"]');
-                    if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
-                    meta.content = 'light';
-                    document.documentElement.style.colorScheme = 'light';
-                    document.documentElement.removeAttribute('dark');
-                    var ls = document.getElementById('__fokk_light_scheme');
-                    if (!ls) { ls = document.createElement('style'); ls.id = '__fokk_light_scheme'; (document.head || document.documentElement).appendChild(ls); }
-                    ls.innerHTML = 'html, :root { color-scheme: light !important; }';
-                } catch(e) {}
-            })();""".trimIndent()
-        }
-        webView.evaluateJavascript(js, null)
+                var meta = document.querySelector('meta[name="color-scheme"]');
+                if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
+                meta.content = targetScheme;
+                document.documentElement.style.colorScheme = targetScheme;
+                if (!targetDark) document.documentElement.removeAttribute('dark');
+                var schemeStyle = document.getElementById('__fokk_theme_scheme');
+                if (!schemeStyle) { schemeStyle = document.createElement('style'); schemeStyle.id = '__fokk_theme_scheme'; (document.head || document.documentElement).appendChild(schemeStyle); }
+                schemeStyle.textContent = 'html, :root { color-scheme: ' + targetScheme + ' !important; }';
+            } catch(_) {}
+        })();""".trimIndent()
+        webView.evaluateJavascript(cleanupAndSchemeJs, null)
     }
 
     private fun isStreamingHost(host: String): Boolean {

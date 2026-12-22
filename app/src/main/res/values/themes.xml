@@ -32,6 +32,5 @@
 
     <style name="Theme.AdShield.BottomSheet" parent="Theme.Material3.Dark.BottomSheetDialog">
         <item name="android:windowAnimationStyle">@style/FokkSheetWindowAnimation</item>
-        <item name="android:windowIsFloating">false</item>
     </style>
 </resources>

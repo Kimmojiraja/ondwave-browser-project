@@ -5905,7 +5905,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showFokkHaloSheet(isFromFullscreen: Boolean = false) {
         if (!shouldOpenBottomSheet("fokk_halo")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("fokk_halo", dialog)
 
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
@@ -10983,7 +10983,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showExtensionsManagerDialog() {
         if (!shouldOpenBottomSheet("extensions")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("extensions", dialog)
         val sheetBinding = SheetExtensionsManagerBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
@@ -11598,7 +11598,7 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
         if (!shouldOpenBottomSheet("history")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("history", dialog)
         val sheetBinding = SheetHistoryBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
@@ -13639,7 +13639,7 @@ open class MediaHubActivity : AppCompatActivity() {
     fun showBrowserMenuDialog() {
         if (!shouldOpenBottomSheet("menu")) return
         flushFilteredRequestCounts()
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         dialog.setCancelable(true)
         dialog.setCanceledOnTouchOutside(true)
         trackActiveBottomSheet("menu", dialog)
@@ -14601,7 +14601,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun showGeneralSettingsDialog() {
         if (!shouldOpenBottomSheet("general_settings")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("general_settings", dialog)
         val b = SheetGeneralSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
@@ -14811,7 +14811,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showMediaSettingsDialog() {
         if (!shouldOpenBottomSheet("media_settings")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("media_settings", dialog)
         val b = SheetMediaHubSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
@@ -14869,7 +14869,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun openSovereignVaultSheet(isDecoy: Boolean) {
         if (!shouldOpenBottomSheet("vault")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("vault", dialog)
         val b = SheetSovereignVaultBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
@@ -15300,7 +15300,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showMediaHubDialog() {
         if (!shouldOpenBottomSheet("media_hub")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("media_hub", dialog)
         val b = SheetMediaHubBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
@@ -16634,7 +16634,7 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
         if (!shouldOpenBottomSheet("downloads")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("downloads", dialog)
         val isLight = isAppInLightMode()
         val density = resources.displayMetrics.density
@@ -16884,7 +16884,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showNotificationCenterDialog() {
         if (!shouldOpenBottomSheet("notifications")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("notifications", dialog)
         val isLight = isAppInLightMode()
         val density = resources.displayMetrics.density
@@ -17332,7 +17332,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showFokkEpochDialog() {
         if (!shouldOpenBottomSheet("fokk_epoch")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("fokk_epoch", dialog)
 
         val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
@@ -18741,7 +18741,7 @@ open class MediaHubActivity : AppCompatActivity() {
         onOpenUrl: () -> Unit,
         onAskAi: () -> Unit
     ) {
-        val viewerDialog = BottomSheetDialog(this)
+        val viewerDialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         val isLight = isAppInLightMode()
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
@@ -18965,7 +18965,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val curTs = android.text.format.DateFormat.format("MMM d, h:mm a", snap.updatedAt)
                     val storeInst = com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
                     val diffSummary = storeInst.computeCompactTextDiff(prevRev.cleanText, snap.cleanText)
-                    val diffSheet = BottomSheetDialog(this@MediaHubActivity)
+                    val diffSheet = BottomSheetDialog(this@MediaHubActivity, R.style.Theme_AdShield_BottomSheet)
                     val diffRoot = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.VERTICAL
                         setBackgroundColor(bgCol)
@@ -19251,7 +19251,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showPageWatcherDialog() {
         if (!shouldOpenBottomSheet("page_watcher")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("page_watcher", dialog)
         val isLight = isAppInLightMode()
         val density = resources.displayMetrics.density
@@ -19443,7 +19443,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showListenLaterQueueDialog() {
         if (!shouldOpenBottomSheet("listen_later")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("listen_later", dialog)
         val isLight = isAppInLightMode()
         val density = resources.displayMetrics.density
@@ -32832,7 +32832,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun showSavedSummariesDialog() {
         if (!shouldOpenBottomSheet("saved_summaries")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("saved_summaries", dialog)
         val b = SheetSavedSummariesBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)
@@ -34588,7 +34588,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showPrivacyAccountDialog() {
         if (!shouldOpenBottomSheet("privacy_account")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("privacy_account", dialog)
         val sheetBinding = SheetPrivacyAccountBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
@@ -35781,7 +35781,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showLiveSportsSheet(initialLeagueKey: String? = null) {
         if (!shouldOpenBottomSheet("live_sports")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("live_sports", dialog)
         dialog.setOnDismissListener { d ->
             if (pendingSportsDialog === dialog) {

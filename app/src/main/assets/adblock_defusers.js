@@ -486,22 +486,43 @@
                     AdDisplayContainer: function() { this.initialize = noop; this.destroy = noop; },
                     AdsLoader: function() {
                         var listeners = {};
-                        this.addEventListener = function(type, cb) { listeners[type] = cb; };
+                        this.addEventListener = function(type, cb) { (listeners[type] = listeners[type] || []).push(cb); };
                         this.removeEventListener = noop;
                         this.contentComplete = noop;
                         this.destroy = noop;
                         this.getSettings = function() {
-                            return { setVpaidMode: noop, setDisableCustomPlaybackForIOS10Plus: noop, setLocale: noop, setNumRedirects: noop, setPlayerType: noop, setPlayerVersion: noop };
+                            return { setVpaidMode: noop, setDisableCustomPlaybackForIOS10Plus: noop, setLocale: noop, setNumRedirects: noop, setPlayerType: noop, setPlayerVersion: noop, setAutoPlayAdBreaks: noop };
                         };
-                        this.requestAds = function() {
-                            if (typeof listeners.adError === 'function') {
+                        this.requestAds = function(req) {
+                            var cbs = listeners.adError || [];
+                            if (cbs.length) {
+                                var ctx = (req && req.userRequestContext) || null;
+                                var ev = {
+                                    getUserRequestContext: function() { return ctx; },
+                                    getError: function() {
+                                        return {
+                                            getErrorCode: function() { return 1009; },
+                                            getVastErrorCode: function() { return 303; },
+                                            getMessage: function() { return 'No ad'; },
+                                            getType: function() { return 'adLoadError'; },
+                                            getInnerError: function() { return null; }
+                                        };
+                                    }
+                                };
                                 setTimeout(function() {
-                                    listeners.adError({ getError: function() { return { getErrorCode: function() { return 1009; }, getMessage: function() { return 'No ad'; } }; } });
+                                    for (var i = 0; i < cbs.length; i++) {
+                                        try { cbs[i](ev); } catch (_) {}
+                                    }
                                 }, 10);
                             }
                         };
                     },
-                    AdsRequest: function() {},
+                    AdsRequest: function() {
+                        this.userRequestContext = null;
+                        this.setAdWillAutoPlay = noop;
+                        this.setAdWillPlayMuted = noop;
+                        this.setContinuousPlayback = noop;
+                    },
                     AdsRenderingSettings: function() {},
                     AdsManagerLoadedEvent: { Type: { ADS_MANAGER_LOADED: 'adsManagerLoaded' } },
                     AdErrorEvent: { Type: { AD_ERROR: 'adError' } },

@@ -555,6 +555,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 behavior.state = BottomSheetBehavior.STATE_EXPANDED
                 behavior.skipCollapsed = true
             }
+            // Crisp GPU-accelerated sheet entrance animation (Material 3 overrides windowAnimationStyle)
+            if (tag != "ai") {
+                val density = resources.displayMetrics.density
+                bs.alpha = 0f
+                bs.translationY = 72f * density
+                bs.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(240L)
+                    .setInterpolator(android.view.animation.PathInterpolator(0.22f, 1f, 0.36f, 1f))
+                    .start()
+            }
             behavior.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
                 override fun onStateChanged(bottomSheet: View, newState: Int) {
                     if (newState == BottomSheetBehavior.STATE_HIDDEN) {

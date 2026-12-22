@@ -2567,8 +2567,17 @@
                     '[id*="floating-cam"], [class*="juicyads"], [id*="juicyads"], [class*="exo-native"],',
                     '[class*="tj-ad"], [class*="video-ad-banner"], [class*="under-video-ad"], [id*="under-video-ad"],',
                     '[class*="bottom-banner-ad"], [id*="bottom-banner-ad"], [class*="mobile-footer-ad"],',
-                    'ins.adsbygoogle, [data-ad-slot], [data-ad-unit], [class*="promo-banner"], [id*="promo-banner"] {',
+                    'ins.adsbygoogle, [data-ad-slot], [data-ad-unit], [class*="promo-banner"], [id*="promo-banner"],',
+                    '[class*="banner-wrap" i], [class*="ad-wrapper" i], [class*="ad-wrap" i], [id*="ad-wrap" i],',
+                    '[class*="under-video" i], [class*="under-player" i], [class*="spot-banner" i], [class*="ad-box" i] {',
                     '  display: none !important;',
+                    '  height: 0 !important;',
+                    '  min-height: 0 !important;',
+                    '  max-height: 0 !important;',
+                    '  margin: 0 !important;',
+                    '  padding: 0 !important;',
+                    '  border: 0 !important;',
+                    '  overflow: hidden !important;',
                     '}'
                 ].join('\n');
                 (document.head || document.documentElement).appendChild(style);
@@ -2585,19 +2594,40 @@
                 'iframe[src*="exoclick"]', 'iframe[src*="realsrv"]', 'iframe[src*="magsrv"]',
                 'iframe[src*="pemsrv"]', 'iframe[src*="trafficjunky"]', 'iframe[src*="juicyads"]',
                 'iframe[src*="tsyndicate"]', 'iframe[src*="stripchat"]', 'iframe[src*="chaturbate"]',
-                'ins.adsbygoogle', '[data-ad-slot]', '[data-ad-unit]'
+                'ins.adsbygoogle', '[data-ad-slot]', '[data-ad-unit]',
+                '[class*="cam-box" i]', '[class*="floating-cam" i]', '[id*="floating-cam" i]',
+                '[class*="exo-native" i]', '[class*="tj-ad" i]', '[class*="video-ad-banner" i]',
+                '[class*="under-video-ad" i]', '[class*="bottom-banner-ad" i]', '[class*="mobile-footer-ad" i]'
             ].join(', ');
+
+            var collapseNode = function(node) {
+                node.style.setProperty('display', 'none', 'important');
+                node.style.setProperty('height', '0px', 'important');
+                node.style.setProperty('min-height', '0px', 'important');
+                node.style.setProperty('margin', '0px', 'important');
+                node.style.setProperty('padding', '0px', 'important');
+                node.style.setProperty('border', '0px', 'important');
+                node.style.setProperty('overflow', 'hidden', 'important');
+            };
 
             document.querySelectorAll(selectors).forEach(function(el) {
                 try {
                     if (el.querySelector('video, audio, [class*="player"], [id*="player"]')) return;
-                    el.style.setProperty('display', 'none', 'important');
+                    collapseNode(el);
+                    // Collapse up to 2 empty/ad-only ancestor wrapper boxes so no blank gap remains
                     var parent = el.parentElement;
-                    if (parent && parent.tagName !== 'BODY' && parent.tagName !== 'MAIN' &&
-                        parent.tagName !== 'HEADER' && parent.tagName !== 'NAV' &&
-                        !parent.querySelector('video, audio, [class*="player"], [id*="player"]') &&
-                        parent.children.length <= 3 && (parent.innerText || '').trim().length < 160) {
-                        parent.style.setProperty('display', 'none', 'important');
+                    for (var depth = 0; parent && depth < 2; depth++) {
+                        if (parent.tagName === 'BODY' || parent.tagName === 'MAIN' ||
+                            parent.tagName === 'HEADER' || parent.tagName === 'NAV' ||
+                            parent.tagName === 'ARTICLE' ||
+                            parent.querySelector('video, audio, [class*="player"], [id*="player"]')) break;
+                        var textLen = (parent.innerText || '').trim().length;
+                        if (parent.children.length <= 3 && textLen < 120) {
+                            collapseNode(parent);
+                            parent = parent.parentElement;
+                        } else {
+                            break;
+                        }
                     }
                 } catch (e) {}
             });
@@ -3473,8 +3503,12 @@
                 var style = document.createElement('style');
                 style.id = dockStyleId;
                 style.textContent =
-                    'html [data-fokk-nav-clear="1"] {' +
-                    '  transition: translate 0.2s cubic-bezier(0.2, 0.8, 0.2, 1) !important;' +
+                    'html [data-fokk-nav-clear="1"],' +
+                    'html ytm-pivot-bar-renderer {' +
+                    '  will-change: translate, transform !important;' +
+                    '  backface-visibility: hidden !important;' +
+                    '  -webkit-backface-visibility: hidden !important;' +
+                    '  transition: translate 0.14s cubic-bezier(0.22, 1, 0.36, 1), transform 0.14s cubic-bezier(0.22, 1, 0.36, 1) !important;' +
                     '}' +
                     'html.fokk-needs-nav-clear [data-fokk-nav-clear="1"] {' +
                     '  translate: 0 calc(-1 * var(--fokk-safe-bottom, 0px)) !important;' +

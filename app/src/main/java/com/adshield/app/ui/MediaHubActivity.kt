@@ -3150,6 +3150,13 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun notifyMediaStalled() {
+            activity.runOnUiThread {
+                activity.showShieldPauseBannerForStalledVideo(sourceWebView)
+            }
+        }
+
+        @JavascriptInterface
         fun nativeHttp(urlStr: String, method: String?, postBody: String?, headersJson: String?): String {
             try {
                 val uri = java.net.URI(urlStr)
@@ -9572,6 +9579,165 @@ open class MediaHubActivity : AppCompatActivity() {
         if (customJs.isNotEmpty()) {
             webView.evaluateJavascript(customJs, null)
         }
+
+        // Lightweight stalled-video detector on news/publisher sites ONLY (never YouTube/social).
+        // If a publisher video fails or stays stuck at 00:00 for 3.5s, surface a subtle auto-dismissing
+        // "Pause Shield" pill so users can immediately recover without staring at a spinner.
+        if (!isYt && !isSocial && pageHost != null && isNewsOrPublisherHost(pageHost)) {
+            val stallJs = """
+                (function(){
+                    if (window.__fokk_media_stall_guard) return;
+                    window.__fokk_media_stall_guard = true;
+                    var sent = false;
+                    var timer = null;
+                    function reportOnce() {
+                        if (sent) return;
+                        sent = true;
+                        try {
+                            if (window.FokkShieldBridge && typeof window.FokkShieldBridge.notifyMediaStalled === 'function') {
+                                window.FokkShieldBridge.notifyMediaStalled();
+                            }
+                        } catch (_) {}
+                    }
+                    function watchVideo(v) {
+                        if (!v || v.__fokkWatched) return;
+                        v.__fokkWatched = true;
+                        function arm() {
+                            if (sent || timer) return;
+                            timer = setTimeout(function() {
+                                timer = null;
+                                if (!sent && (v.error || (v.currentTime < 0.25 && v.readyState < 2))) {
+                                    reportOnce();
+                                }
+                            }, 3500);
+                        }
+                        function clear() {
+                            if (timer) { clearTimeout(timer); timer = null; }
+                        }
+                        v.addEventListener('error', function() { if (!sent) setTimeout(reportOnce, 800); }, true);
+                        v.addEventListener('play', arm, true);
+                        v.addEventListener('waiting', arm, true);
+                        v.addEventListener('stalled', arm, true);
+                        v.addEventListener('playing', clear, true);
+                        v.addEventListener('timeupdate', function() { if (v.currentTime >= 0.4) clear(); }, true);
+                    }
+                    function scan() {
+                        var vids = document.querySelectorAll('video');
+                        for (var i = 0; i < vids.length; i++) watchVideo(vids[i]);
+                    }
+                    scan();
+                    document.addEventListener('play', function(e) { if (e.target && e.target.tagName === 'VIDEO') watchVideo(e.target); }, true);
+                    document.addEventListener('error', function(e) { if (e.target && e.target.tagName === 'VIDEO' && !sent) setTimeout(reportOnce, 800); }, true);
+                    setTimeout(scan, 1500);
+                    setTimeout(scan, 4000);
+                })();
+            """.trimIndent()
+            webView.evaluateJavascript(stallJs, null)
+        }
+    }
+
+    private val shieldPauseHintShownHosts = mutableSetOf<String>()
+    private var activeShieldPauseBanner: View? = null
+    private val shieldPauseDismissRunnable = Runnable { dismissShieldPauseBanner() }
+
+    private fun dismissShieldPauseBanner() {
+        mainHandler.removeCallbacks(shieldPauseDismissRunnable)
+        val banner = activeShieldPauseBanner ?: return
+        activeShieldPauseBanner = null
+        banner.animate().alpha(0f).translationY(16f).setDuration(180L).withEndAction {
+            (banner.parent as? ViewGroup)?.removeView(banner)
+        }.start()
+    }
+
+    private fun showShieldPauseBannerForStalledVideo(sourceWebView: WebView?) {
+        if (isFinishing || isDestroyed) return
+        val wv = activeWebView ?: return
+        if (sourceWebView != null && sourceWebView !== wv) return
+        val curUrl = wv.url.orEmpty()
+        if (curUrl.isBlank() || isHomePageUrl(curUrl) || !isShieldEnabledFor(curUrl)) return
+        val host = runCatching { Uri.parse(curUrl).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return
+        if (host.contains("youtube.com") || host.contains("youtu.be") || isSocialAppHost(host) || !isNewsOrPublisherHost(host)) return
+        val site = registrableDomain(host)
+        if (!shieldPauseHintShownHosts.add(site)) return
+
+        dismissShieldPauseBanner()
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
+
+        val pill = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(8), dp(10), dp(8))
+            elevation = 8f * d
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#161B26"))
+                setStroke(dp(1), Color.parseColor(if (isLight) "#CBD5E1" else "#2D3648"))
+                cornerRadius = 999f * d
+            }
+            alpha = 0f
+            translationY = if (isTop) -12f * d else 12f * d
+        }
+
+        val label = TextView(this).apply {
+            text = "Video stuck? Pause Shield"
+            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
+            textSize = 12.5f
+            setTypeface(null, Typeface.NORMAL)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(10)
+            }
+        }
+        pill.addView(label)
+
+        val pauseBtn = TextView(this).apply {
+            text = "Pause"
+            setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#042F2E"))
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(dp(11), dp(5), dp(11), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(if (isLight) "#0284C7" else "#2DD4BF"))
+                cornerRadius = 999f * d
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6)
+            }
+            setOnClickListener {
+                dismissShieldPauseBanner()
+                setShieldEnabledForCurrentSite(false)
+                Toast.makeText(this@MediaHubActivity, "Shield paused for $site", Toast.LENGTH_SHORT).show()
+                wv.reload()
+            }
+        }
+        pill.addView(pauseBtn)
+
+        val closeBtn = TextView(this).apply {
+            text = "×"
+            setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+            textSize = 16f
+            setPadding(dp(6), dp(2), dp(4), dp(2))
+            setOnClickListener { dismissShieldPauseBanner() }
+        }
+        pill.addView(closeBtn)
+
+        val rootContainer = binding.root as? ViewGroup ?: return
+        val lp = FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply {
+            gravity = if (isTop) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            if (isTop) {
+                topMargin = systemTopInsetPx + dp(72)
+            } else {
+                bottomMargin = systemBottomInsetPx + dp(82)
+            }
+        }
+        rootContainer.addView(pill, lp)
+        activeShieldPauseBanner = pill
+        pill.animate().alpha(1f).translationY(0f).setDuration(200L).start()
+        mainHandler.postDelayed(shieldPauseDismissRunnable, 6500L)
     }
 
     private fun isNewsOrPublisherHost(host: String): Boolean {

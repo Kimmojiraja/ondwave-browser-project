@@ -12389,7 +12389,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun showTabSwitcherDialog() {
         if (!shouldOpenBottomSheet("tabs")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("tabs", dialog)
         val sheetBinding = SheetTabSwitcherBinding.inflate(layoutInflater)
         dialog.setContentView(sheetBinding.root)
@@ -12892,6 +12892,22 @@ open class MediaHubActivity : AppCompatActivity() {
 
         updateTabsView()
         dialog.show()
+        // Auto-scroll to the active / recent tab so users don't always land at the top.
+        run {
+            val visibleTabs = tabs.filter { it.isPrivate == showingPrivateTabs }
+            val activeIdx = visibleTabs.indexOfFirst { it === activeTab }
+            val targetIdx = if (activeIdx >= 0) activeIdx else (visibleTabs.size - 1)
+            if (targetIdx >= 2) {
+                sheetBinding.scrollTabsGrid.postDelayed({
+                    if (!dialog.isShowing) return@postDelayed
+                    val density = resources.displayMetrics.density
+                    val approxRowPx = (183 * density).toInt()
+                    val rowIdx = targetIdx / 2
+                    val scrollTarget = (rowIdx * approxRowPx - (sheetBinding.scrollTabsGrid.height / 4)).coerceAtLeast(0)
+                    sheetBinding.scrollTabsGrid.smoothScrollTo(0, scrollTarget)
+                }, 80L)
+            }
+        }
         activeTab?.let { cur ->
             captureActiveTabThumbnail(cur) {
                 if (dialog.isShowing) {
@@ -12967,53 +12983,110 @@ open class MediaHubActivity : AppCompatActivity() {
             Toast.makeText(this, "Saved pages are unavailable in private tabs", Toast.LENGTH_SHORT).show()
             return
         }
+        if (!shouldOpenBottomSheet("saved_pages")) return
         try {
             val savedPages = offlinePageStore.list()
+            val isLight = isAppInLightMode()
+            val density = resources.displayMetrics.density
+            val bgCol = if (isLight) Color.parseColor("#FAF9F5") else Color.parseColor("#0C0F14")
+            val cardBgCol = if (isLight) Color.parseColor("#FFFFFF") else Color.parseColor("#131823")
+            val textPrimary = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
+            val textSecondary = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
+            val dividerCol = if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1E293B")
+            val accentCol = if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8")
+
+            val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+            trackActiveBottomSheet("saved_pages", dialog)
+
+            val root = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setBackgroundColor(bgCol)
+                setPadding((18 * density).toInt(), (10 * density).toInt(), (18 * density).toInt(), (20 * density).toInt())
+            }
+            // Drag handle
+            root.addView(View(this).apply {
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(if (isLight) Color.parseColor("#CBD5E1") else Color.parseColor("#2A3446"))
+                    cornerRadius = 3f * density
+                }
+            }, LinearLayout.LayoutParams((36 * density).toInt(), (4 * density).toInt()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = (14 * density).toInt()
+            })
+            // Header row
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, 0, 0, (12 * density).toInt())
+            }
+            header.addView(TextView(this).apply {
+                text = "Bookmarks & Saved"
+                setTextColor(textPrimary)
+                textSize = 18f
+                setTypeface(null, Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            header.addView(TextView(this).apply {
+                text = "Done"
+                setTextColor(accentCol)
+                textSize = 14f
+                setTypeface(null, Typeface.BOLD)
+                setPadding((10 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
+                setOnClickListener { dialog.dismiss() }
+            })
+            root.addView(header)
+
             val content = layoutInflater.inflate(R.layout.dialog_saved_pages, null)
-            val searchInput = content.findViewById<EditText>(R.id.editSavedPageSearch)
-            val status = content.findViewById<TextView>(R.id.textSavedPageSearchStatus)
+            content.setPadding(0, 0, 0, 0)
+            val searchInput = content.findViewById<EditText>(R.id.editSavedPageSearch).apply {
+                setTextColor(textPrimary)
+                setHintTextColor(textSecondary)
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(cardBgCol)
+                    cornerRadius = 14f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), dividerCol)
+                }
+            }
+            val status = content.findViewById<TextView>(R.id.textSavedPageSearchStatus).apply {
+                setTextColor(textSecondary)
+            }
             val results = content.findViewById<LinearLayout>(R.id.layoutSavedPageResults)
-            val dialog = MaterialAlertDialogBuilder(this)
-                .setTitle("Bookmarks & Saved Pages")
-                .setView(content)
-                .setNegativeButton("Close", null)
-                .create()
+            root.addView(content, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            dialog.setContentView(root)
+            dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+            dialog.behavior.skipCollapsed = true
 
             fun renderPages(pages: List<OfflinePageStore.SavedPage>, query: String) {
                 results.removeAllViews()
                 if (pages.isEmpty()) {
                     status.text = if (query.isBlank()) "No saved pages yet" else "No matches found"
                     val emptyTv = TextView(this@MediaHubActivity).apply {
-                        text = if (query.isBlank()) "No bookmarks or saved pages yet.\nTap the Star or Save button on any webpage to save pages for quick offline access!" else "No saved pages matching \"$query\""
-                        setTextColor(ContextCompat.getColor(this@MediaHubActivity, R.color.text_secondary))
+                        text = if (query.isBlank()) "Tap Save or Bookmark on any page to keep it here for quick offline access." else "No saved pages matching \"$query\""
+                        setTextColor(textSecondary)
                         textSize = 13.5f
                         gravity = Gravity.CENTER
-                        setPadding(0, (24 * resources.displayMetrics.density).toInt(), 0, (24 * resources.displayMetrics.density).toInt())
+                        setPadding((12 * density).toInt(), (36 * density).toInt(), (12 * density).toInt(), (36 * density).toInt())
                     }
                     results.addView(emptyTv)
                     return
                 }
                 status.text = if (query.isBlank()) {
-                    "${pages.size} saved pages · search titles and text · long press to delete"
+                    "${pages.size} saved · hold any item to remove"
                 } else {
                     "${pages.size} result${if (pages.size == 1) "" else "s"}"
                 }
-                val horizontalPadding = (12 * resources.displayMetrics.density).toInt()
-                pages.forEach { page ->
+                pages.forEachIndexed { idx, page ->
                     val hasVisualArchive = page.id?.let(offlinePageStore::hasOfflineArchive) == true
                     val hasOfflineCopy = hasVisualArchive || (page.id?.let(offlinePageStore::hasOfflineCopy) == true)
-                    val formatBadge = if (hasVisualArchive) " [Visual Archive]" else if (hasOfflineCopy) " [Text]" else ""
-                    val row = TextView(this).apply {
-                        text = "${page.title}$formatBadge\n${Uri.parse(page.url).host ?: page.url}"
-                        setTextColor(ContextCompat.getColor(this@MediaHubActivity, R.color.text_primary))
-                        textSize = 14f
-                        maxLines = 2
-                        ellipsize = TextUtils.TruncateAt.END
+                    val host = runCatching { Uri.parse(page.url).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { page.url }
+                    val row = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
-                        setPadding(horizontalPadding, horizontalPadding / 2, horizontalPadding, horizontalPadding / 2)
+                        setPadding((8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt())
                         isClickable = true
                         isFocusable = true
-                        contentDescription = "Open saved page ${page.title}. Long press to delete."
+                        val outValue = android.util.TypedValue()
+                        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+                        setBackgroundResource(outValue.resourceId)
                         setOnClickListener {
                             dialog.dismiss()
                             openSavedPage(page)
@@ -13021,23 +13094,17 @@ open class MediaHubActivity : AppCompatActivity() {
                         setOnLongClickListener {
                             MaterialAlertDialogBuilder(this@MediaHubActivity)
                                 .setTitle("Delete saved page?")
-                                .setMessage("Remove the offline text and its saved-page entry from this device?")
+                                .setMessage("Remove \"${page.title}\" and its offline copy?")
                                 .setNegativeButton("Cancel", null)
                                 .setPositiveButton("Delete") { _, _ ->
                                     lifecycleScope.launch {
                                         val deleted = withContext(Dispatchers.IO) { offlinePageStore.delete(page) }
-                                        val query = searchInput.text.toString()
-                                        val updated = withContext(Dispatchers.IO) {
-                                             offlinePageStore.search(query)
-                                        }
+                                        val q = searchInput.text.toString()
+                                        val updated = withContext(Dispatchers.IO) { offlinePageStore.search(q) }
                                         if (dialog.isShowing) {
-                                            renderPages(updated, query)
+                                            renderPages(updated, q)
                                             if (!deleted) {
-                                                Toast.makeText(
-                                                    this@MediaHubActivity,
-                                                    "Could not update saved pages",
-                                                    Toast.LENGTH_LONG
-                                                ).show()
+                                                Toast.makeText(this@MediaHubActivity, "Could not update saved pages", Toast.LENGTH_LONG).show()
                                             }
                                         }
                                     }
@@ -13046,20 +13113,40 @@ open class MediaHubActivity : AppCompatActivity() {
                             true
                         }
                     }
-                    results.addView(row, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        (60 * resources.displayMetrics.density).toInt()
-                    ))
-                    val divider = View(this).apply {
-                        setBackgroundColor(android.graphics.Color.parseColor("#263246"))
+                    // Site favicon badge
+                    row.addView(createEpochSourceLogoView(host, sizeDp = 28, marginEndDp = 12))
+                    val textCol = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
                     }
-                    results.addView(divider, LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        (1 * resources.displayMetrics.density).toInt()
-                    ))
-                }
-                if (pages.isEmpty()) {
-                    status.text = "No saved pages match that search"
+                    textCol.addView(TextView(this@MediaHubActivity).apply {
+                        text = page.title.ifBlank { host }
+                        setTextColor(textPrimary)
+                        textSize = 14.5f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setTypeface(null, Typeface.BOLD)
+                    })
+                    val subLabel = buildString {
+                        append(host)
+                        if (hasVisualArchive) append(" · Archive")
+                        else if (hasOfflineCopy) append(" · Offline")
+                    }
+                    textCol.addView(TextView(this@MediaHubActivity).apply {
+                        text = subLabel
+                        setTextColor(textSecondary)
+                        textSize = 12f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    row.addView(textCol, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                    results.addView(row)
+                    if (idx < pages.lastIndex) {
+                        results.addView(View(this@MediaHubActivity).apply {
+                            setBackgroundColor(dividerCol)
+                        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (0.75f * density).toInt().coerceAtLeast(1)).apply {
+                            marginStart = (42 * density).toInt()
+                        })
+                    }
                 }
             }
 
@@ -13071,7 +13158,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val query = editable?.toString().orEmpty()
                     savedPagesSearchJob?.cancel()
                     savedPagesSearchJob = lifecycleScope.launch {
-                        delay(250)
+                        delay(220)
                         val matches = withContext(Dispatchers.IO) { offlinePageStore.search(query) }
                         if (dialog.isShowing) renderPages(matches, query)
                     }
@@ -14632,7 +14719,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showShieldSettingsDialog() {
         if (!shouldOpenBottomSheet("shield_settings")) return
-        val dialog = BottomSheetDialog(this)
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("shield_settings", dialog)
         val b = SheetShieldSettingsBinding.inflate(layoutInflater)
         dialog.setContentView(b.root)

@@ -65,10 +65,6 @@ class MainActivity : AppCompatActivity() {
         binding.btnSupport.setOnClickListener {
             showSupportDialog()
         }
-
-        binding.btnFokkPro.setOnClickListener {
-            showFokkProDialog()
-        }
     }
 
     private fun setupNativePrivateDns() {

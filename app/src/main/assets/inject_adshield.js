@@ -2352,14 +2352,56 @@
             if (document.getElementById('fokk-ig-reels-style')) return;
             var st = document.createElement('style');
             st.id = 'fokk-ig-reels-style';
-            // Only hide the single marked bottom tab bar (never broad `nav` which breaks headers/overlays)
-            // and collapse its layout space cleanly so no blank white band appears behind the reel.
+            // Smoothly slide Instagram's single marked bottom tab bar without abrupt display:none reflows,
+            // and keep Reels caption/bio clear of the bottom bar when chrome is shown.
             st.textContent = [
+                '[data-fokk-ig-bottom-bar="1"] {',
+                '  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease !important;',
+                '  will-change: transform, opacity !important;',
+                '}',
                 'html.fokk-ig-reels-immersive [data-fokk-ig-bottom-bar="1"] {',
-                '  display: none !important;',
+                '  transform: translateY(110%) !important;',
+                '  opacity: 0 !important;',
+                '  pointer-events: none !important;',
+                '}',
+                'html.fokk-ig-reels-path:not(.fokk-ig-reels-immersive) main video ~ div,',
+                'html.fokk-ig-reels-path:not(.fokk-ig-reels-immersive) [data-fokk-ig-reel-meta="1"] {',
+                '  padding-bottom: 62px !important;',
+                '  box-sizing: border-box !important;',
                 '}'
             ].join('\n');
             (document.head || document.documentElement).appendChild(st);
+        }
+
+        function markIgReelMetaClearance() {
+            try {
+                if (!isIgReelsPath()) return;
+                var videos = document.querySelectorAll('video');
+                var vh = window.innerHeight || 0;
+                if (vh < 300) return;
+                for (var i = 0; i < videos.length && i < 6; i++) {
+                    var vr = videos[i].getBoundingClientRect();
+                    if (vr.height < vh * 0.5 || vr.bottom < 0 || vr.top > vh) continue;
+                    var host = videos[i].closest('article, section, div[style*="height"]') || videos[i].parentElement;
+                    if (!host) continue;
+                    var candidates = host.querySelectorAll('a[href^="/"], div[dir="auto"], span[dir="auto"]');
+                    for (var c = 0; c < candidates.length && c < 20; c++) {
+                        var el = candidates[c];
+                        var r = el.getBoundingClientRect();
+                        if (r.height > 8 && r.bottom >= vh - 86 && r.top >= vh * 0.55) {
+                            var row = el.parentElement;
+                            for (var d = 0; row && d < 4; d++) {
+                                var rr = row.getBoundingClientRect();
+                                if (rr.width >= window.innerWidth * 0.45 && rr.bottom >= vh - 86 && !row.querySelector('video')) {
+                                    row.setAttribute('data-fokk-ig-reel-meta', '1');
+                                    break;
+                                }
+                                row = row.parentElement;
+                            }
+                        }
+                    }
+                }
+            } catch (e) {}
         }
 
         function markIgBottomNavBar() {
@@ -2415,11 +2457,14 @@
             try {
                 ensureIgReelsStyle();
                 markIgBottomNavBar();
-                if (!showChrome && isIgReelsPath()) {
+                var onReels = isIgReelsPath();
+                document.documentElement.classList.toggle('fokk-ig-reels-path', onReels);
+                if (!showChrome && onReels) {
                     document.documentElement.classList.add('fokk-ig-reels-immersive');
                     setTimeout(settleIgReelsSnap, 220);
                 } else {
                     document.documentElement.classList.remove('fokk-ig-reels-immersive');
+                    if (onReels) markIgReelMetaClearance();
                     setTimeout(settleIgReelsSnap, 220);
                 }
             } catch (e) {}
@@ -2429,9 +2474,10 @@
         if (isIgReelsPath()) {
             ensureIgReelsStyle();
             markIgBottomNavBar();
+            document.documentElement.classList.add('fokk-ig-reels-path');
             document.documentElement.classList.add('fokk-ig-reels-immersive');
-            setTimeout(markIgBottomNavBar, 700);
-            setTimeout(markIgBottomNavBar, 1800);
+            setTimeout(function() { markIgBottomNavBar(); markIgReelMetaClearance(); }, 700);
+            setTimeout(function() { markIgBottomNavBar(); markIgReelMetaClearance(); }, 1800);
         } else {
             // Only scrub feed ads on non-Reels screens so Reels scrolling stays 60fps smooth
             scrubInstagramAds();
@@ -2505,6 +2551,22 @@
                     'a[href*="parimatch"], a[href*="1xbet"], a[href*="melbet"], a[href*="mostbet"],',
                     'a[href*="pin-up"], a[href*="stake.com"], a[href*="betway"], a[href*="dafabet"],',
                     'a[href*="chaturbate"], a[href*="stripchat"], a[href*="bongacams"], a[href*="livejasmin"],',
+                    'a[href*="cam4."], a[href*="camsoda"], a[href*="myfreecams"], a[href*="jerkmate"],',
+                    'a[href*="xlovecam"], a[href*="flirt4free"], a[href*="imlive"], a[href*="cams.com"],',
+                    'a[href*="realsrv"], a[href*="magsrv"], a[href*="pemsrv"], a[href*="exosrv"],',
+                    'a[href*="exoclick"], a[href*="trafficjunky"], a[href*="juicyads"], a[href*="tsyndicate"],',
+                    'a[href*="adxpansion"], a[href*="eroadvertising"], a[href*="plugrush"], a[href*="clickadu"],',
+                    'iframe[src*="exoclick"], iframe[src*="syndication.exoclick"], iframe[src*="exosrv"],',
+                    'iframe[src*="trafficjunky"], iframe[src*="syndication.trafficjunky"], iframe[src*="realsrv"],',
+                    'iframe[src*="magsrv"], iframe[src*="pemsrv"], iframe[src*="juicyads"], iframe[src*="tsyndicate"],',
+                    'iframe[src*="popads"], iframe[src*="popcash"], iframe[src*="clickadu"], iframe[src*="propellerads"],',
+                    'iframe[src*="hilltopads"], iframe[src*="plugrush"], iframe[src*="a-ads.com"], iframe[src*="mobicow"],',
+                    'iframe[src*="stripchat"], iframe[src*="chaturbate"], iframe[src*="bongacams"], iframe[src*="livejasmin"],',
+                    'iframe[src*="cam4."], iframe[src*="camsoda"], iframe[src*="jerkmate"], iframe[src*="xlovecam"],',
+                    '[class*="cam-box"], [class*="exoclick"], [class*="trafficjunky"], [class*="floating-cam"],',
+                    '[id*="floating-cam"], [class*="juicyads"], [id*="juicyads"], [class*="exo-native"],',
+                    '[class*="tj-ad"], [class*="video-ad-banner"], [class*="under-video-ad"], [id*="under-video-ad"],',
+                    '[class*="bottom-banner-ad"], [id*="bottom-banner-ad"], [class*="mobile-footer-ad"],',
                     'ins.adsbygoogle, [data-ad-slot], [data-ad-unit], [class*="promo-banner"], [id*="promo-banner"] {',
                     '  display: none !important;',
                     '}'
@@ -2517,6 +2579,12 @@
                 'a[href*="mostbet"]', 'a[href*="pin-up"]', 'a[href*="stake.com"]',
                 'a[href*="betway"]', 'a[href*="dafabet"]', 'a[href*="chaturbate"]',
                 'a[href*="stripchat"]', 'a[href*="bongacams"]', 'a[href*="livejasmin"]',
+                'a[href*="cam4."]', 'a[href*="camsoda"]', 'a[href*="jerkmate"]',
+                'a[href*="realsrv"]', 'a[href*="magsrv"]', 'a[href*="pemsrv"]',
+                'a[href*="exoclick"]', 'a[href*="trafficjunky"]', 'a[href*="juicyads"]',
+                'iframe[src*="exoclick"]', 'iframe[src*="realsrv"]', 'iframe[src*="magsrv"]',
+                'iframe[src*="pemsrv"]', 'iframe[src*="trafficjunky"]', 'iframe[src*="juicyads"]',
+                'iframe[src*="tsyndicate"]', 'iframe[src*="stripchat"]', 'iframe[src*="chaturbate"]',
                 'ins.adsbygoogle', '[data-ad-slot]', '[data-ad-unit]'
             ].join(', ');
 
@@ -3287,6 +3355,7 @@
                     scrubNewsAds();
                     scrubAppPromos();
                     scrubCookieBanners();
+                    scrubThirdPartyBanners();
                     if (!hasPlayingVideo) {
                         scrubAdultAndStreamingAds();
                     }
@@ -4491,6 +4560,19 @@
                 var style = document.createElement('style');
                 style.id = '__fokk_yt_glass_ui';
                 style.textContent =
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts)::before,' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts)::before {' +
+                    '  content: "" !important;' +
+                    '  position: fixed !important;' +
+                    '  top: 0 !important;' +
+                    '  left: 0 !important;' +
+                    '  right: 0 !important;' +
+                    '  height: var(--fokk-safe-top, 0px) !important;' +
+                    '  z-index: 2147483640 !important;' +
+                    '  pointer-events: none !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts)::before { background-color: #0f0f0f !important; }' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts)::before { background-color: #ffffff !important; }' +
                     'html.fokk-yt-fixed-header:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-app {' +
                     '  padding-top: var(--fokk-yt-app-pad-top, calc(48px + var(--fokk-safe-top, 0px))) !important;' +
                     '}' +
@@ -4500,6 +4582,7 @@
                     '  min-height: calc(48px + var(--fokk-safe-top, 0px)) !important;' +
                     '  height: auto !important;' +
                     '  box-sizing: border-box !important;' +
+                    '  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1) !important;' +
                     '}' +
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-mobile-topbar-renderer[data-mode="searching"],' +
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-mobile-topbar-renderer:has(input),' +

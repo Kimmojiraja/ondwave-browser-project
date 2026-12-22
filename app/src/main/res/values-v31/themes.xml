@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.AdShield" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="colorPrimary">@color/secondary</item>
+        <item name="colorSecondary">@color/accent_green</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowBackground">@color/background_dark</item>
+        <item name="android:fontFamily">@font/geist</item>
+        <item name="fontFamily">@font/geist</item>
+        <!-- Seamless splash screen: match dark background & hide thick gray/white outer icon frame -->
+        <item name="android:windowSplashScreenBackground">#0C0F14</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#0C0F14</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground_ondwave</item>
+    </style>
+</resources>

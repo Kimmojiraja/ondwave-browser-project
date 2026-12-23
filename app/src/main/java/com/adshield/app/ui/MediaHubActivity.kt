@@ -22131,15 +22131,25 @@ open class MediaHubActivity : AppCompatActivity() {
                     "songs", "track", "tracks", "album", "music", "hits", "best", "top", "latest",
                     "movie", "movies", "film", "films", "list", "overview", "story", "parts", "part",
                     "chapter", "chapters", "franchise", "trilogy", "saga", "book", "books", "novel",
-                    "poem", "game", "games", "anime"
+                    "poem", "game", "games", "anime",
+                    "listen", "listening", "watch", "watching", "read", "reading", "write", "play",
+                    "hear", "feel", "make", "take", "give", "keep", "find", "know", "think", "want",
+                    "need", "good", "great", "nice", "cool", "right", "today", "tonight", "mood",
+                    "vibe", "catalog", "apple", "itunes"
                 )
+                val turnCognitiveMode = FokkAiEngine.classifyCognitiveMode(cleanIntentQuestion, pageSourceHost)
                 val queryOrAnsWantsFilmBadge = Regex("""\b(?:film|movie|blockbuster|imax|cinema|director|nolan|villeneuve|starring|cast|box\s+office|trilogy|sequel|prequel|parts?)\b""")
                     .containsMatchIn("$cleanIntentLower $answerPreviewLower")
                 val contextYears = Regex("""\b(19\d\d|20[0-2]\d)\b""")
                     .findAll("$cleanIntentLower $title ${answer.take(1800)}")
                     .map { it.groupValues[1] }
                     .toSet()
-                val verifiedFactSources = searchSources.filter { src ->
+                val verifiedFactSources = if (turnCognitiveMode in setOf(
+                        com.adshield.app.engine.CognitiveMode.MATH_LOGIC,
+                        com.adshield.app.engine.CognitiveMode.CODE_TECHNICAL,
+                        com.adshield.app.engine.CognitiveMode.ADVISORY_CREATIVE
+                    )
+                ) emptyList() else searchSources.filter { src ->
                     (src.sourceType == "FACT_DB" || src.sourceType == "ENCYCLOPEDIA") && run {
                         val snipLow = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
                         if (queryOrAnsWantsFilmBadge && (snipLow.contains("epic poem") || snipLow.contains("ancient greek") || snipLow.contains("poem attributed"))) {
@@ -22535,6 +22545,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     Regex("""\b(?:from\s+which|where\s+is\s+(?:he|she)|is\s+(?:he|she)\s+from|native\s+of|hometown|born\s+in|how\s+old|what\s+age|nationality|any\s+other\s+hits?|other\s+hits?|other\s+songs?)\b""").containsMatchIn(qModeLower)
                 val isNonVisualOrUnverifiedQuery =
                     isShortYesNoOrOriginQuestion ||
+                    turnCognitiveMode == com.adshield.app.engine.CognitiveMode.MATH_LOGIC ||
+                    turnCognitiveMode == com.adshield.app.engine.CognitiveMode.CODE_TECHNICAL ||
+                    (turnCognitiveMode == com.adshield.app.engine.CognitiveMode.ADVISORY_CREATIVE && !Regex("""\b(?:photos?|images?|pictures?|pics|posters?|videos?|trailer)\b""").containsMatchIn(qModeLower)) ||
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.LYRICS_SHEET ||
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.QUICK_DIRECT_FACT ||
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.LIVE_DATA_SNAPSHOT ||
@@ -28481,13 +28494,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> Triple(resolvedQuery.take(320), "", "")
                 }
 
-                val needsLiveWeb = Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|context)\b""").containsMatchIn(qLower) ||
+                val isMathOrCodePrompt = !isReferentialQuery && FokkAiEngine.isMathOrCodeQuery(cleanQuery)
+                val needsLiveWeb = !isMathOrCodePrompt && (Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|context)\b""").containsMatchIn(qLower) ||
                     typedFollowUpQuery.isNotBlank() ||
-                    (Regex("""\blast\b""").containsMatchIn(qLower) && Regex("""\b(?:scored?|goal|goals?|match|game|played|won)\b""").containsMatchIn(qLower))
-                val isPureReasoningOrCreative = !isReferentialQuery && !needsLiveWeb && (
+                    (Regex("""\blast\b""").containsMatchIn(qLower) && Regex("""\b(?:scored?|goal|goals?|match|game|played|won)\b""").containsMatchIn(qLower)))
+                val isPureReasoningOrCreative = isMathOrCodePrompt || (!isReferentialQuery && !needsLiveWeb && (
                     Regex("""\b(calculate|solve|equation|integral|derivative|translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLower) ||
                     Regex("""^[\d\s+\-*/().^%=?]+$""").matches(cleanQuery)
-                )
+                ))
                 val isPureOcrImageQuery = visionBmp != null && !isReferentialQuery && !needsLiveWeb &&
                     Regex("""\b(?:translate|transcribe|read\s+(?:the\s+)?text|extract\s+text|copy\s+text|retype|solve|calculate|equation|ocr|summarize\s+this\s+(?:image|screenshot))\b""").containsMatchIn(qLower) &&
                     !Regex("""\b(?:who|where|why|what\s+happened|story|plot|scene|meaning|lyrics?|explain|context|fact[\s-]?check|verify|real|fake)\b""").containsMatchIn(qLower)
@@ -28561,6 +28575,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val shouldRunWebSearch = clarificationAnswer.isBlank() &&
                         !activeUrl.startsWith("epoch://") &&
                         !isPureOcrImageQuery &&
+                        !isMathOrCodePrompt &&
                         (queryPlan.scope == "WEB_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
 
                     val shouldExtractSearchFromImage = shouldRunWebSearch && !base64Img.isNullOrBlank() &&

@@ -128,6 +128,9 @@ object FokkSearchAggregator {
         // Gossip & tabloid clickbait
         "thesun.co.uk", "dailystar.co.uk", "express.co.uk", "dailymail.co.uk",
         "mirror.co.uk", "ok.co.uk", "heatworld.com", "tmz.com",
+        // Quiz / clickbait / UGC listicle spam (never reliable advisory or factual sources)
+        "opinionstage.com", "lemon8-app.com", "buzzfeed.com", "playbuzz.com",
+        "quotev.com", "proprofs.com", "sporcle.com", "ranker.com",
         // B2B data scraping & library-guide meta pages
         "cbinsights.com", "rocketreach.co", "zoominfo.com", "crunchbase.com",
         "tavily.com", "fixthecourt.com", "libguides.com",
@@ -1294,7 +1297,10 @@ object FokkSearchAggregator {
             "happening", "happened", "happens", "scene", "scenes", "clip", "clips", "narrate",
             "narration", "music", "song", "songs", "track", "tracks", "album", "movie", "movies",
             "film", "films", "show", "shows", "series", "lyrics", "lyric", "verse", "verses",
-            "chorus", "hook", "line", "lines", "official", "sing", "sang", "sung", "title"
+            "chorus", "hook", "line", "lines", "official", "sing", "sang", "sung", "title",
+            "listen", "listening", "hear", "hearing", "watch", "watching", "read", "reading",
+            "play", "playing", "pick", "picks", "choose", "mood", "vibe", "best", "good",
+            "great", "nice", "cool", "favorite", "favourite", "enjoy", "right"
         )
         val subjectEntityKeywords = coreKeywords.filterNot { it in genericVisualAndSceneWords }
 

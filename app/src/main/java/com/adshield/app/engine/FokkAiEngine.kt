@@ -1966,22 +1966,23 @@ object FokkAiEngine {
         val qLow = q.lowercase(Locale.ROOT)
         if (Regex("""^[\d\s+\-*/().^%=?]+$""").matches(q)) return true
         val hasCodeSyntaxOrCue = q.contains("```") ||
-            Regex("""\b(?:write\s+(?:a\s+|an\s+|the\s+)?(?:function|method|class|script|program|code|query|regex|algorithm|snippet)|debug\s+(?:this|my)?|fix\s+(?:this|my)\s+(?:code|bug|error|exception)|time\s+complexity|space\s+complexity|big[\s-]?o|implement\s+.{2,40}\s+in\s+(?:python|java|kotlin|javascript|typescript|c\+\+|rust|go|sql|bash)|sql\s+query|regular\s+expression|regex\s+(?:for|to))\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)
+            Regex("""\b(?:write\s+(?:a\s+|an\s+|the\s+)?(?:function|method|class|script|program|code|query|regex|algorithm|snippet)|debug\s+(?:this|my)?|fix\s+(?:this|my)\s+(?:code|bug|error|exception)|time\s+complexity|space\s+complexity|big[\s-]?o|implement\s+.{2,40}\s+in\s+(?:python|java|kotlin|javascript|typescript|c\+\+|rust|go|sql|bash)|sql\s+query|regular\s+expression|regex\s+(?:for|to)|refactor\s+(?:this|the)|unit\s+tests?\s+(?:for|using)|stack\s+trace|null\s*pointer|syntax\s+error|compile\s+error)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)
         if (hasCodeSyntaxOrCue) return true
 
         val numCount = Regex("""(?:₹|\$|€|£)?\d+(?:[.,]\d+)?%?""").findAll(q).count()
-        val hasMathOpsCue = Regex("""\b(?:calculate|compute|solve(?:\s+for)?|equation|integral|derivative|factorial|probability|percentage|percent|%\s*off|discount(?:ed)?|gst|vat|tax\s+(?:added|included|rate)|markup|profit|loss|compound\s+interest|simple\s+interest|emi|what\s+(?:do|will|would)\s+i\s+pay|total\s+(?:cost|amount|price|bill)|how\s+much\s+(?:left|remain(?:s|ing)?|is\s+the\s+final|would\s+it\s+cost)|average\s+of|ratio\s+of|sum\s+of|product\s+of|divided\s+by|multiplied\s+by)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)
+        val hasMathOpsCue = Regex("""\b(?:calculate|compute|solve(?:\s+for)?|equation|integral|derivative|factorial|square\s+root|cube\s+root|logarithm|probability|percentage|percent|%\s*off|%\s*of|discount(?:ed)?|gst|vat|tax\s+(?:added|included|rate)|markup|profit|loss|compound\s+interest|simple\s+interest|emi|what\s+(?:do|will|would)\s+i\s+pay|total\s+(?:cost|amount|price|bill)|how\s+much\s+(?:left|remain(?:s|ing)?|is\s+the\s+final|would\s+it\s+cost)|average\s+of|ratio\s+of|sum\s+of|product\s+of|divided\s+by|multiplied\s+by|modulo|remainder)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)
         // Word math problem: >= 2 given quantities + mathematical operation/pay/discount/solve cue
         if (numCount >= 2 && hasMathOpsCue) return true
-        // Explicit algebraic/calculation directive with numbers
-        if (numCount >= 1 && Regex("""\b(?:solve|calculate|compute|simplify|factorize|differentiate|integrate|what\s+is\s+\d+\s*[+\-*/^%])\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)) return true
+        // Single-value explicit math/logic/conversion/expression queries
+        if (numCount >= 1 && Regex("""\b(?:solve|calculate|compute|simplify|factorize|differentiate|integrate|evaluate|factorial|square\s+root|cube\s+root|logarithm)\b|\d+\s*(?:\^\s*\d+|[+\-*/%]\s*\d+)|convert\s+\d+(?:[.,]\d+)?\s+[a-z]+\s+(?:to|into)\s+[a-z]+""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)) return true
         return false
     }
 
     internal fun classifyCognitiveMode(
         userQuery: String,
         pageHost: String = "",
-        queryPlan: QueryPlan? = null
+        queryPlan: QueryPlan? = null,
+        conversationHistory: List<Pair<String, String>> = emptyList()
     ): CognitiveMode {
         val qLow = userQuery.lowercase(Locale.ROOT).trim()
         // Explicit code/math patterns take priority so web-lookup fallbacks can never accidentally suppress reasoning
@@ -2005,9 +2006,28 @@ object FokkAiEngine {
             }
         }
 
-        val isFactualOrLive = Regex("""\b(news|latest|recent|today|tonight|yesterday|score|scores|fixture|result|weather|price|stock|salary|net\s+worth|born|died|death|married|cast|director|release\s+date|lyrics?|fact[\s-]?check|verify|confirm|rumou?r|who\s+is|who\s+was|when\s+did|where\s+is)\b""").containsMatchIn(qLow) ||
+        // Inherit MATH_LOGIC or CODE_TECHNICAL across follow-up turns (e.g. "what if GST is 12%?",
+        // "optimize it for O(n)", "now in Python", "explain why step 2 works") when continuing the thread.
+        val isExplicitFactualOrNews = Regex("""\b(news|latest|recent|today|tonight|yesterday|score|scores|fixture|result|weather|stock|salary|net\s+worth|born|died|death|married|cast|director|release\s+date|lyrics?|fact[\s-]?check|verify|confirm|rumou?r|who\s+is|who\s+was|when\s+did|where\s+is)\b""").containsMatchIn(qLow) ||
             (pageHost.isNotBlank() && queryPlan?.scope in setOf("PAGE_ONLY", "PAGE_AND_WEB"))
-        if (isFactualOrLive) return CognitiveMode.FACTUAL_GROUNDED
+        if (conversationHistory.isNotEmpty() && !isExplicitFactualOrNews) {
+            val isContinuation = !isNewTopicTurn(
+                userQuery = userQuery,
+                conversationHistory = conversationHistory,
+                isContinuationOverride = if (queryPlan?.isPlannedByLlm == true) queryPlan.isContinuation else null
+            )
+            if (isContinuation) {
+                val prevUserQ = conversationHistory.lastOrNull()?.first.orEmpty()
+                val prevMode = if (prevUserQ.isNotBlank()) {
+                    classifyCognitiveMode(prevUserQ, pageHost, null, conversationHistory.dropLast(1))
+                } else null
+                if (prevMode == CognitiveMode.MATH_LOGIC || prevMode == CognitiveMode.CODE_TECHNICAL) {
+                    return prevMode
+                }
+            }
+        }
+
+        if (isExplicitFactualOrNews) return CognitiveMode.FACTUAL_GROUNDED
 
         val isConceptOrTutorial = Regex("""\b(?:explain|how\s+(?:does|do|to)|why\s+(?:does|do|is|are)|difference\s+between|what\s+is\s+(?:the\s+)?concept|tutorial|guide|learn|translate|rewrite|proofread)\b""").containsMatchIn(qLow)
         if (isConceptOrTutorial) return CognitiveMode.CONCEPT_TUTORIAL
@@ -2106,12 +2126,15 @@ object FokkAiEngine {
         isPageLocalOnly: Boolean = false,
         fallbackSearchQuery: String = "",
         fallbackAnchorTitle: String = "",
-        needsFrame: Boolean = false
+        needsFrame: Boolean = false,
+        conversationHistory: List<Pair<String, String>> = emptyList()
     ): QueryPlan {
         val q = userQuery.trim()
         val qLow = q.lowercase(Locale.ROOT)
+        val fallbackCognitiveEnum = classifyCognitiveMode(q, pageHost, null, conversationHistory)
         val isPureTransformOrMath = !hasExplicitPageRef && (
-            isMathOrCodeQuery(q) ||
+            fallbackCognitiveEnum == CognitiveMode.MATH_LOGIC ||
+                fallbackCognitiveEnum == CognitiveMode.CODE_TECHNICAL ||
                 Regex("""\b(?:translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLow)
             )
         val scope = when {
@@ -2137,7 +2160,7 @@ object FokkAiEngine {
             else -> listOf(fallbackSearchQuery.ifBlank { q }.take(140)).filter { it.isNotBlank() }
         }
         val isSocialPage = pageHost.isNotBlank() && FokkSearchAggregator.isSocialDomain(pageHost)
-        val fallbackCognitive = classifyCognitiveMode(q, pageHost, null).name
+        val fallbackCognitive = fallbackCognitiveEnum.name
         return QueryPlan(
             scope = scope,
             searchQueries = queries,
@@ -2874,10 +2897,16 @@ object FokkAiEngine {
             "${yrNow - 1}-${yrNow % 100}"
         }
 
-        val effectiveCognitiveMode = classifyCognitiveMode(userQuery, pageHost, queryPlan)
+        val effectiveCognitiveMode = classifyCognitiveMode(userQuery, pageHost, queryPlan, conversationHistory)
         val allowDeepReasoning = effectiveCognitiveMode == CognitiveMode.MATH_LOGIC ||
             effectiveCognitiveMode == CognitiveMode.CODE_TECHNICAL ||
             queryPlan?.answerKind in setOf("ANALYSIS", "COMPARE")
+        val modeTemperature = when (effectiveCognitiveMode) {
+            CognitiveMode.MATH_LOGIC -> 0.08
+            CognitiveMode.CODE_TECHNICAL -> 0.10
+            CognitiveMode.ADVISORY_CREATIVE -> 0.28
+            else -> 0.18
+        }
         val dynamicFormatBlueprint = buildQueryFormatBlueprint(
             userQuery = userQuery,
             pageHost = pageHost,
@@ -3060,6 +3089,7 @@ object FokkAiEngine {
             onPartialText = safePartialTextCallback,
             maxTokensOverride = 8192,
             readTimeoutMs = if (allowDeepReasoning) 30000 else DEFAULT_READ_TIMEOUT,
+            temperatureOverride = modeTemperature,
             isContinuationOverride = if (queryPlan?.isPlannedByLlm == true) queryPlan.isContinuation else null,
             allowDeepReasoning = allowDeepReasoning
         )

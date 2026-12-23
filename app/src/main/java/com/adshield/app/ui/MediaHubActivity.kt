@@ -22137,7 +22137,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     "need", "good", "great", "nice", "cool", "right", "today", "tonight", "mood",
                     "vibe", "catalog", "apple", "itunes"
                 )
-                val turnCognitiveMode = FokkAiEngine.classifyCognitiveMode(cleanIntentQuestion, pageSourceHost)
+                val priorChatForMode = if (chatHistory.size >= 2) chatHistory.dropLast(1) else emptyList()
+                val turnCognitiveMode = FokkAiEngine.classifyCognitiveMode(cleanIntentQuestion, pageSourceHost, null, priorChatForMode)
                 val queryOrAnsWantsFilmBadge = Regex("""\b(?:film|movie|blockbuster|imax|cinema|director|nolan|villeneuve|starring|cast|box\s+office|trilogy|sequel|prequel|parts?)\b""")
                     .containsMatchIn("$cleanIntentLower $answerPreviewLower")
                 val contextYears = Regex("""\b(19\d\d|20[0-2]\d)\b""")
@@ -28494,7 +28495,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     else -> Triple(resolvedQuery.take(320), "", "")
                 }
 
-                val isMathOrCodePrompt = !isReferentialQuery && FokkAiEngine.isMathOrCodeQuery(cleanQuery)
+                val preCognitiveMode = FokkAiEngine.classifyCognitiveMode(cleanQuery, sourceHost, null, historySnapshot)
+                val isMathOrCodePrompt = !isReferentialQuery && (
+                    preCognitiveMode == com.adshield.app.engine.CognitiveMode.MATH_LOGIC ||
+                        preCognitiveMode == com.adshield.app.engine.CognitiveMode.CODE_TECHNICAL
+                    )
                 val needsLiveWeb = !isMathOrCodePrompt && (Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|context)\b""").containsMatchIn(qLower) ||
                     typedFollowUpQuery.isNotBlank() ||
                     (Regex("""\blast\b""").containsMatchIn(qLower) && Regex("""\b(?:scored?|goal|goals?|match|game|played|won)\b""").containsMatchIn(qLower)))
@@ -28539,9 +28544,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         isPageLocalOnly = isStrictPageLocalRequest,
                         fallbackSearchQuery = searchQuery,
                         fallbackAnchorTitle = anchorTitle,
-                        needsFrame = !base64Img.isNullOrBlank()
+                        needsFrame = !base64Img.isNullOrBlank(),
+                        conversationHistory = historySnapshot
                     )
-                    val queryPlan = if (clarificationAnswer.isNotBlank() || isEpochDiagnosticUrl || isPureOcrImageQuery) {
+                    val queryPlan = if (clarificationAnswer.isNotBlank() || isEpochDiagnosticUrl || isPureOcrImageQuery || (isMathOrCodePrompt && attachedBmp == null)) {
                         fallbackPlan
                     } else {
                         FokkAiEngine.planTurn(

@@ -6796,7 +6796,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val targetTop = when {
             isHome -> 0
-            isTop && !isChromeHidden -> systemTopInsetPx + dockHeightSpace
+            isTop -> if (!isChromeHidden) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
             isFullBleed -> 0
             else -> systemTopInsetPx
         }
@@ -6894,7 +6894,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val webBottom = overrideBottomMargin ?: computedBottom
         val topDp = if (webTop >= systemTopInsetPx && systemTopInsetPx > 0) 0 else rawTopDp
         val bottomDp = if (webBottom >= systemBottomInsetPx && systemBottomInsetPx > 0) 0 else rawBottomDp
-        val js = "(function(){var r=document.documentElement;if(r&&r.style){r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkSyncNavClearance==='function')window.__fokkSyncNavClearance();})();"
+        val js = "(function(){var r=document.documentElement;if(r&&r.style){r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');}if(r&&r.classList){r.classList.toggle('fokk-env-inset',${bottomDp > 0});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkSyncNavClearance==='function')window.__fokkSyncNavClearance();})();"
         webView.evaluateJavascript(js, null)
     }
 
@@ -7196,14 +7196,15 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val startTop = currentTop
         val startBottom = currentBottom
-        val interpolator = if (targetTop == 0 && targetBottom == 0) {
+        val shrinking = (targetTop - startTop) + (targetBottom - startBottom) < 0
+        val interpolator = if (shrinking) {
             AccelerateInterpolator()
         } else {
             DecelerateInterpolator()
         }
 
         val animator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 170
+            duration = 180
             this.interpolator = interpolator
             addUpdateListener { va ->
                 val fraction = va.animatedFraction
@@ -7305,7 +7306,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
-            val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
+            val animateLayout = animated && (isTop || !prefersInstantChromeLayout(currentUrl))
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom)
             }
@@ -7336,7 +7337,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = true)
-            val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
+            val animateLayout = animated && (isTop || !prefersInstantChromeLayout(currentUrl))
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom)
             }

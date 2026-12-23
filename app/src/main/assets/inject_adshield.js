@@ -2356,8 +2356,17 @@
             // and keep Reels caption/bio clear of the bottom bar when chrome is shown.
             st.textContent = [
                 '[data-fokk-ig-bottom-bar="1"] {',
-                '  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease !important;',
+                '  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease, padding-bottom 0.18s ease !important;',
                 '  will-change: transform, opacity !important;',
+                '}',
+                'html:not(.fokk-env-inset) [data-fokk-ig-bottom-bar="1"],',
+                'html:not(.fokk-env-inset) [data-fokk-ig-bottom-bar="1"] * {',
+                '  padding-bottom: 0 !important;',
+                '  margin-bottom: 0 !important;',
+                '}',
+                'html:not(.fokk-env-inset) [data-fokk-ig-bottom-bar="1"] {',
+                '  height: auto !important;',
+                '  min-height: 44px !important;',
                 '}',
                 'html.fokk-ig-reels-immersive [data-fokk-ig-bottom-bar="1"] {',
                 '  transform: translateY(110%) !important;',
@@ -2366,7 +2375,7 @@
                 '}',
                 'html.fokk-ig-reels-path:not(.fokk-ig-reels-immersive) main video ~ div,',
                 'html.fokk-ig-reels-path:not(.fokk-ig-reels-immersive) [data-fokk-ig-reel-meta="1"] {',
-                '  padding-bottom: 62px !important;',
+                '  padding-bottom: calc(var(--fokk-ig-nav-h, 58px) + 20px) !important;',
                 '  box-sizing: border-box !important;',
                 '}'
             ].join('\n');
@@ -2379,6 +2388,11 @@
                 var videos = document.querySelectorAll('video');
                 var vh = window.innerHeight || 0;
                 if (vh < 300) return;
+                var igNavH = 58;
+                try {
+                    igNavH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fokk-ig-nav-h') || '0') || 58;
+                } catch (_) {}
+                var metaSafeBottom = vh - Math.max(86, igNavH + 34);
                 for (var i = 0; i < videos.length && i < 6; i++) {
                     var vr = videos[i].getBoundingClientRect();
                     if (vr.height < vh * 0.5 || vr.bottom < 0 || vr.top > vh) continue;
@@ -2388,11 +2402,11 @@
                     for (var c = 0; c < candidates.length && c < 20; c++) {
                         var el = candidates[c];
                         var r = el.getBoundingClientRect();
-                        if (r.height > 8 && r.bottom >= vh - 86 && r.top >= vh * 0.55) {
+                        if (r.height > 8 && r.bottom >= metaSafeBottom && r.top >= vh * 0.55) {
                             var row = el.parentElement;
                             for (var d = 0; row && d < 4; d++) {
                                 var rr = row.getBoundingClientRect();
-                                if (rr.width >= window.innerWidth * 0.45 && rr.bottom >= vh - 86 && !row.querySelector('video')) {
+                                if (rr.width >= window.innerWidth * 0.45 && rr.bottom >= metaSafeBottom && !row.querySelector('video')) {
                                     row.setAttribute('data-fokk-ig-reel-meta', '1');
                                     break;
                                 }
@@ -2411,18 +2425,24 @@
                     'a[href="/"], a[href="/explore/"], a[href="/reels/"], a[href="/direct/inbox/"], ' +
                     '[aria-label="Home" i], [aria-label="Search" i], [aria-label="Reels" i]'
                 );
+                var vh = window.innerHeight || 0;
+                if (vh < 200) return;
                 for (var li = 0; li < navLinks.length; li++) {
                     var node = navLinks[li].parentElement;
                     for (var depth = 0; node && depth < 6; depth++) {
                         if (node === document.body || node === document.documentElement) break;
                         var rect = node.getBoundingClientRect();
-                        if (rect.height >= 40 && rect.height <= 96 &&
-                            rect.bottom >= window.innerHeight - 36 &&
+                        if (rect.height >= 40 && rect.height <= 150 &&
+                            rect.bottom >= vh - 48 &&
                             rect.width >= window.innerWidth * 0.7 &&
                             !node.querySelector('video, article')) {
                             var count = node.querySelectorAll('a, button, [role="link"], [role="tab"]').length;
-                            if (count >= 3 && count <= 8) {
-                                node.setAttribute('data-fokk-ig-bottom-bar', '1');
+                            if (count >= 3 && count <= 9) {
+                                if (node.getAttribute('data-fokk-ig-bottom-bar') !== '1') {
+                                    node.setAttribute('data-fokk-ig-bottom-bar', '1');
+                                }
+                                var navH = Math.max(48, Math.min(96, Math.round(rect.height)));
+                                document.documentElement.style.setProperty('--fokk-ig-nav-h', navH + 'px');
                                 return;
                             }
                         }
@@ -2431,6 +2451,7 @@
                 }
             } catch (e) {}
         }
+        window.__fokkMarkIgBottomNav = markIgBottomNavBar;
 
         function settleIgReelsSnap() {
             try {
@@ -2471,9 +2492,12 @@
         };
 
         // Initial pass: hide IG bottom bar smoothly when directly landing on Reels
+        ensureIgReelsStyle();
+        markIgBottomNavBar();
+        window.addEventListener('resize', function() {
+            setTimeout(markIgBottomNavBar, 80);
+        }, { passive: true });
         if (isIgReelsPath()) {
-            ensureIgReelsStyle();
-            markIgBottomNavBar();
             document.documentElement.classList.add('fokk-ig-reels-path');
             document.documentElement.classList.add('fokk-ig-reels-immersive');
             setTimeout(function() { markIgBottomNavBar(); markIgReelMetaClearance(); }, 700);
@@ -2481,6 +2505,8 @@
         } else {
             // Only scrub feed ads on non-Reels screens so Reels scrolling stays 60fps smooth
             scrubInstagramAds();
+            setTimeout(markIgBottomNavBar, 450);
+            setTimeout(markIgBottomNavBar, 1400);
         }
 
         // Track SPA feed <-> reels transitions cleanly
@@ -2527,6 +2553,7 @@
                         markIgBottomNavBar();
                     } else {
                         scrubInstagramAds();
+                        markIgBottomNavBar();
                     }
                 }, 1200);
             });
@@ -3572,6 +3599,9 @@
                             el.removeAttribute('data-fokk-nav-clear');
                             el.removeAttribute('data-fokk-lifted');
                         });
+                        if (typeof window.__fokkMarkIgBottomNav === 'function') {
+                            setTimeout(window.__fokkMarkIgBottomNav, 0);
+                        }
                         return;
                     }
 
@@ -3727,7 +3757,14 @@
             } else {
                 window.__fokkScanBottomControls(true);
             }
-            window.addEventListener('resize', function() { window.__fokkScanBottomControls(true); }, { passive: true });
+            var dockResizeTimer = null;
+            window.addEventListener('resize', function() {
+                if (dockResizeTimer) clearTimeout(dockResizeTimer);
+                dockResizeTimer = setTimeout(function() {
+                    dockResizeTimer = null;
+                    window.__fokkScanBottomControls(true);
+                }, 140);
+            }, { passive: true });
             setTimeout(function() { window.__fokkScanBottomControls(true); }, 500);
             setTimeout(function() { window.__fokkScanBottomControls(true); }, 1400);
 
@@ -3738,6 +3775,7 @@
                 dockObsTimer = setTimeout(function() {
                     dockObsTimer = null;
                     if (Date.now() - lastTouchMoveAt < 220) return;
+                    if (dockResizeTimer) return;
                     window.__fokkScanBottomControls(true);
                 }, 420);
             });
@@ -4973,7 +5011,14 @@
             });
 
             window.addEventListener('scroll', function() { scheduleYtLayoutSync(false); }, { passive: true });
-            window.addEventListener('resize', function() { scheduleYtLayoutSync(true); }, { passive: true });
+            var ytResizeTimer = null;
+            window.addEventListener('resize', function() {
+                if (ytResizeTimer) clearTimeout(ytResizeTimer);
+                ytResizeTimer = setTimeout(function() {
+                    ytResizeTimer = null;
+                    scheduleYtLayoutSync(false);
+                }, 100);
+            }, { passive: true });
             document.addEventListener('click', function() {
                 setTimeout(function() { scheduleYtLayoutSync(true); }, 60);
                 setTimeout(function() { scheduleYtLayoutSync(true); }, 240);

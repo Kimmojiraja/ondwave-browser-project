@@ -3693,36 +3693,65 @@
                 } catch (_) {}
             }
 
-            window.__fokkScanBottomControls = function() {
+            // The native bridge calls __fokkSyncNavClearance after every inset update.
+            // Re-scan only when the safe-bottom value changed or a DOM change asks for it,
+            // so long social feeds do not run a full DOM scan on every scroll frame.
+            var lastScannedSafeBottom = -1;
+            var scanHasRun = false;
+            var lastTouchMoveAt = 0;
+            document.addEventListener('touchmove', function() {
+                lastTouchMoveAt = Date.now();
+            }, { capture: true, passive: true });
+
+            function runBottomControlScan() {
                 if (dockScanTimer) return;
                 dockScanTimer = requestAnimationFrame(function() {
                     dockScanTimer = null;
                     scanAndLiftBottomControls();
                 });
+            }
+
+            window.__fokkScanBottomControls = function(force) {
+                var sb = readSafeBottomPx();
+                if (!force && scanHasRun && Math.abs(sb - lastScannedSafeBottom) < 0.5) return;
+                lastScannedSafeBottom = sb;
+                scanHasRun = true;
+                runBottomControlScan();
             };
-            window.__fokkSyncNavClearance = window.__fokkScanBottomControls;
+            window.__fokkSyncNavClearance = function() {
+                window.__fokkScanBottomControls(false);
+            };
 
             if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', window.__fokkScanBottomControls, { once: true });
+                document.addEventListener('DOMContentLoaded', function() { window.__fokkScanBottomControls(true); }, { once: true });
             } else {
-                window.__fokkScanBottomControls();
+                window.__fokkScanBottomControls(true);
             }
-            window.addEventListener('resize', window.__fokkScanBottomControls, { passive: true });
-            setTimeout(window.__fokkScanBottomControls, 500);
-            setTimeout(window.__fokkScanBottomControls, 1400);
+            window.addEventListener('resize', function() { window.__fokkScanBottomControls(true); }, { passive: true });
+            setTimeout(function() { window.__fokkScanBottomControls(true); }, 500);
+            setTimeout(function() { window.__fokkScanBottomControls(true); }, 1400);
 
+            var dockObsTimer = null;
             var dockObserver = new MutationObserver(function() {
-                if (readSafeBottomPx() > 1) {
-                    window.__fokkScanBottomControls();
-                }
+                if (readSafeBottomPx() <= 1) return;
+                if (dockObsTimer) return;
+                dockObsTimer = setTimeout(function() {
+                    dockObsTimer = null;
+                    if (Date.now() - lastTouchMoveAt < 220) return;
+                    window.__fokkScanBottomControls(true);
+                }, 420);
             });
             dockObserver.observe(document.documentElement, { childList: true, subtree: true });
 
             // Sync inner container & touch scroll gestures with native command pill hide/show.
+            // One signal per direction change, so the bar can hide and reveal in the same swipe.
             var touchStartY = 0;
             var touchStartX = 0;
-            var gestureSent = false;
-            var startInnerScrollTop = 0;
+            var lastTouchY = 0;
+            var touchDir = 0;
+            var touchAccum = 0;
+            var touchHorizontal = false;
+            var MIN_DIRECTION_STEP = 12;
             function findScrollParentTop(target) {
                 var node = target;
                 while (node && node !== document && node !== document.body && node !== document.documentElement) {
@@ -3731,29 +3760,64 @@
                 }
                 return 0;
             }
+            function sendChromeScrollGesture(direction, target) {
+                if (!window.FokkShieldBridge || typeof window.FokkShieldBridge.onPageScrollGesture !== 'function') return;
+                if (direction < 0) {
+                    var atTop = (window.scrollY || 0) <= 6 && findScrollParentTop(target) <= 6;
+                    if (atTop) return;
+                }
+                try { window.FokkShieldBridge.onPageScrollGesture(direction); } catch (_) {}
+            }
             document.addEventListener('touchstart', function(e) {
                 if (!e.touches || e.touches.length !== 1) return;
                 touchStartX = e.touches[0].clientX;
                 touchStartY = e.touches[0].clientY;
-                gestureSent = false;
-                startInnerScrollTop = findScrollParentTop(e.target);
+                lastTouchY = touchStartY;
+                touchDir = 0;
+                touchAccum = 0;
+                touchHorizontal = false;
             }, { capture: true, passive: true });
 
             document.addEventListener('touchmove', function(e) {
-                if (gestureSent || !e.touches || e.touches.length !== 1) return;
+                if (!e.touches || e.touches.length !== 1) return;
+                if (touchHorizontal) return;
                 if (window.location.pathname.includes('/shorts') && e.target && e.target.closest && e.target.closest(
                     'ytm-engagement-panel-section-list-renderer, .engagement-panel-container, .engagement-panel-content, ytm-comment-section-renderer, ytm-bottom-sheet-renderer, [role="dialog"]'
                 )) return;
-                if (!window.FokkShieldBridge || typeof window.FokkShieldBridge.onPageScrollGesture !== 'function') return;
-                var dy = touchStartY - e.touches[0].clientY;
-                var dx = touchStartX - e.touches[0].clientX;
-                if (Math.abs(dy) < 26 || Math.abs(dy) <= Math.abs(dx) * 1.35) return;
-                if (dy > 26) {
-                    gestureSent = true;
-                    try { window.FokkShieldBridge.onPageScrollGesture(1); } catch (_) {}
-                } else if (dy < -36 && ((window.scrollY || 0) > 10 || startInnerScrollTop > 10)) {
-                    gestureSent = true;
-                    try { window.FokkShieldBridge.onPageScrollGesture(-1); } catch (_) {}
+                var x = e.touches[0].clientX;
+                var y = e.touches[0].clientY;
+                var totalDx = Math.abs(x - touchStartX);
+                var totalDy = Math.abs(y - touchStartY);
+                if (totalDx > 14 && totalDx > totalDy * 1.25) {
+                    touchHorizontal = true;
+                    touchDir = 0;
+                    touchAccum = 0;
+                    return;
+                }
+                var step = lastTouchY - y; // positive = finger moves up = page scrolls down
+                lastTouchY = y;
+                if (Math.abs(step) > 64) step = step > 0 ? 64 : -64;
+                var dir = step > 0 ? 1 : (step < 0 ? -1 : 0);
+                if (dir === 0) return;
+                if (touchDir === 0) {
+                    touchAccum += step;
+                    if (Math.abs(touchAccum) < MIN_DIRECTION_STEP) return;
+                    touchDir = touchAccum > 0 ? 1 : -1;
+                    touchAccum = 0;
+                    sendChromeScrollGesture(touchDir, e.target);
+                } else if (dir === touchDir) {
+                    touchAccum = 0;
+                } else {
+                    touchAccum += step;
+                    if (touchAccum <= -MIN_DIRECTION_STEP && touchDir === 1) {
+                        touchDir = -1;
+                        touchAccum = 0;
+                        sendChromeScrollGesture(-1, e.target);
+                    } else if (touchAccum >= MIN_DIRECTION_STEP && touchDir === -1) {
+                        touchDir = 1;
+                        touchAccum = 0;
+                        sendChromeScrollGesture(1, e.target);
+                    }
                 }
             }, { capture: true, passive: true });
 

@@ -3309,20 +3309,9 @@ open class MediaHubActivity : AppCompatActivity() {
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
                 if (sourceWebView == null || sourceWebView !== activity.activeWebView) return@runOnUiThread
-                if (System.currentTimeMillis() < activity.ignoreScrollUntilMs) return@runOnUiThread
                 val currentUrl = sourceWebView?.url.orEmpty()
                 if (activity.isHomePageUrl(currentUrl)) return@runOnUiThread
-                if (direction > 0) {
-                    if (!activity.browserChromeHidden && !activity.binding.urlInput.hasFocus()) {
-                        activity.setBrowserChromeVisible(false)
-                        activity.binding.cardSuggestions.visibility = View.GONE
-                    }
-                } else if (direction < 0) {
-                    val isShorts = currentUrl.contains("/shorts/") || currentUrl.contains("tiktok.com") || currentUrl.contains("instagram.com/reels")
-                    if (activity.browserChromeHidden && !isShorts) {
-                        activity.setBrowserChromeVisible(true)
-                    }
-                }
+                activity.handleUserScrollDirection(direction, currentUrl)
             }
         }
 
@@ -6800,9 +6789,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val isHome = isHomePageUrl(activeUrl)
         val isFullBleed = isFullBleedContentUrl(activeUrl)
         val density = resources.displayMetrics.density
-        val dockGap = (8 * density).toInt()
-        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (52 * density).toInt()
-        val dockHeightSpace = barHeight + dockGap * 2
+        val dockGap = (6 * density).toInt()
+        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (48 * density).toInt()
+        val dockHeightSpace = barHeight + dockGap
         val navBottom = systemBottomInsetPx
 
         val targetTop = when {
@@ -7022,9 +7011,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val isFullBleed = isFullBleedAsset || isEdgeMedia
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         val density = resources.displayMetrics.density
-        val dockMarginH = (12 * density).toInt()
-        val dockGap = (8 * density).toInt()
-        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (52 * density).toInt()
+        val dockMarginH = (10 * density).toInt()
+        val dockGap = (6 * density).toInt()
+        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (48 * density).toInt()
         val navBottom = systemBottomInsetPx
         val bottomClearance = maxOf(navBottom, imeBottomInsetPx)
         val isWebpageImeOpen = !isHome && !isTop && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom
@@ -7099,8 +7088,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         (binding.cardSuggestions.layoutParams as? RelativeLayout.LayoutParams)?.let { cardLp ->
-            val wantTop = if (isTop) systemTopInsetPx + barHeight + dockGap * 2 else 0
-            val wantBottom = if (isTop) bottomClearance else bottomClearance + barHeight + dockGap * 2
+            val wantTop = if (isTop) systemTopInsetPx + barHeight + dockGap else 0
+            val wantBottom = if (isTop) bottomClearance else bottomClearance + barHeight + dockGap
             if (isTop) {
                 cardLp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
                 cardLp.addRule(RelativeLayout.ALIGN_PARENT_TOP)
@@ -7116,7 +7105,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         (binding.cardPinnedMatch.layoutParams as? RelativeLayout.LayoutParams)?.let { pinLp ->
-            val wantTop = systemTopInsetPx + (if (!isHome && isTop && !browserChromeHidden) barHeight + dockGap * 2 else (10 * density).toInt())
+            val wantTop = systemTopInsetPx + (if (!isHome && isTop && !browserChromeHidden) barHeight + dockGap else (10 * density).toInt())
             if (pinLp.topMargin != wantTop) {
                 pinLp.topMargin = wantTop
                 binding.cardPinnedMatch.layoutParams = pinLp
@@ -7138,21 +7127,70 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private var commandBarCollapsed = false
     private var contentMarginAnimator: ValueAnimator? = null
+    private var lastChromeScrollDir: Int = 0
+    private var chromeToggleAtMs: Long = 0L
 
-    private fun updateContentMargins(targetTop: Int, targetBottom: Int, animated: Boolean = true) {
-        if (isFinishing || isDestroyed) return
-        val lp = binding.mainContentLayout.layoutParams as? RelativeLayout.LayoutParams ?: return
+    private fun prefersInstantChromeLayout(url: String?): Boolean {
+        val host = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
+        if (host.isBlank()) return false
+        if (isSocialAppHost(host)) return true
+        return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+    }
+
+    private fun handleUserScrollDirection(direction: Int, currentUrl: String) {
+        if (direction == 0 || binding.urlInput.hasFocus()) return
+        val now = System.currentTimeMillis()
+        if (now < ignoreScrollUntilMs) {
+            if (direction == lastChromeScrollDir) return
+            if (now - chromeToggleAtMs < 140L) return
+        }
+        val isShorts = currentUrl.contains("/shorts/") || currentUrl.contains("tiktok.com") || currentUrl.contains("instagram.com/reels")
+        if (direction > 0) {
+            if (!browserChromeHidden) {
+                lastChromeScrollDir = 1
+                chromeToggleAtMs = now
+                setBrowserChromeVisible(false)
+                binding.cardSuggestions.visibility = View.GONE
+            }
+        } else if (browserChromeHidden && !isShorts) {
+            lastChromeScrollDir = -1
+            chromeToggleAtMs = now
+            setBrowserChromeVisible(true)
+        }
+    }
+
+    private fun updateContentMargins(
+        targetTop: Int,
+        targetBottom: Int,
+        animated: Boolean = true,
+        onEnd: (() -> Unit)? = null
+    ) {
+        if (isFinishing || isDestroyed) {
+            onEnd?.invoke()
+            return
+        }
+        val lp = binding.mainContentLayout.layoutParams as? RelativeLayout.LayoutParams
+        if (lp == null) {
+            onEnd?.invoke()
+            return
+        }
         val currentTop = lp.topMargin
         val currentBottom = lp.bottomMargin
 
-        if (currentTop == targetTop && currentBottom == targetBottom) return
+        if (currentTop == targetTop && currentBottom == targetBottom) {
+            onEnd?.invoke()
+            return
+        }
 
-        contentMarginAnimator?.cancel()
+        val previous = contentMarginAnimator
+        contentMarginAnimator = null
+        previous?.cancel()
 
         if (!animated) {
             lp.topMargin = targetTop
             lp.bottomMargin = targetBottom
             binding.mainContentLayout.layoutParams = lp
+            onEnd?.invoke()
             return
         }
 
@@ -7164,8 +7202,8 @@ open class MediaHubActivity : AppCompatActivity() {
             DecelerateInterpolator()
         }
 
-        contentMarginAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 180
+        val animator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 170
             this.interpolator = interpolator
             addUpdateListener { va ->
                 val fraction = va.animatedFraction
@@ -7180,16 +7218,20 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
+                    if (contentMarginAnimator !== animation) return
+                    contentMarginAnimator = null
                     val curLp = binding.mainContentLayout.layoutParams as? RelativeLayout.LayoutParams
                     if (curLp != null) {
                         curLp.topMargin = targetTop
                         curLp.bottomMargin = targetBottom
                         binding.mainContentLayout.layoutParams = curLp
                     }
+                    onEnd?.invoke()
                 }
             })
-            start()
         }
+        contentMarginAnimator = animator
+        animator.start()
     }
 
     private fun collapseCommandBar(animated: Boolean = true) {
@@ -7222,10 +7264,10 @@ open class MediaHubActivity : AppCompatActivity() {
         urlOverride: String? = null
     ) {
         if (customView != null || isFullscreenCustomView) return
-        val isTop = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") == "top"
+        val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         val density = resources.displayMetrics.density
-        val barHeight = if (binding.topBar.height > 0) binding.topBar.height.toFloat() else 56 * density
-        val slideDistance = barHeight + (8 * density)
+        val barHeight = if (binding.topBar.height > 0) binding.topBar.height.toFloat() else 48 * density
+        val slideDistance = barHeight + (6 * density)
 
         binding.layoutCollapsedBar.visibility = View.GONE
 
@@ -7253,8 +7295,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 binding.topBar.animate()
                     .alpha(1f)
                     .translationY(0f)
-                    .setDuration(180)
+                    .setDuration(200)
                     .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .withLayer()
                     .start()
             } else {
                 binding.topBar.alpha = 1f
@@ -7262,8 +7305,10 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
-            updateContentMargins(targetTop, targetBottom, animated = animated)
-            syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+            val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
+            updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+            }
             if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = true)
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
@@ -7279,6 +7324,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     .translationY(targetY)
                     .setDuration(180)
                     .setInterpolator(android.view.animation.AccelerateInterpolator())
+                    .withLayer()
                     .withEndAction {
                         if (browserChromeHidden) binding.topBar.visibility = View.GONE
                     }
@@ -7290,8 +7336,10 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = true)
-            updateContentMargins(targetTop, targetBottom, animated = animated)
-            syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+            val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
+            updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+            }
         }
     }
 
@@ -8513,7 +8561,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 syncRefreshLayoutWithActiveScroll()
                 if (customView != null || isFullscreenCustomView) return@setOnScrollChangeListener
                 if (isDualDeckMode) return@setOnScrollChangeListener
-                if (System.currentTimeMillis() < ignoreScrollUntilMs) return@setOnScrollChangeListener
                 val currentUrl = activeWebView?.url.orEmpty()
                 val isShorts = currentUrl.contains("/shorts/") || currentUrl.contains("tiktok.com") || currentUrl.contains("instagram.com/reels")
                 val isGoogleImageSearch = currentUrl.contains("google.") && (currentUrl.contains("tbm=isch") || currentUrl.contains("udm=2") || currentUrl.contains("/imgres"))
@@ -8521,8 +8568,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 binding.topBar.removeCallbacks(showChromeOnIdleRunnable)
 
                 val density = resources.displayMetrics.density
-                val scrollThreshold = (10 * density).toInt().coerceAtLeast(22)
-                val minScrollToHide = (24 * density).toInt()
+                val scrollThreshold = (6 * density).toInt().coerceAtLeast(12)
+                val minScrollToHide = (18 * density).toInt()
 
                 // On Google Images, keep the bottom bar docked to avoid flickering while tapping or inspecting thumbnails
                 if (isGoogleImageSearch) {
@@ -8532,11 +8579,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     return@setOnScrollChangeListener
                 }
 
-                if (dy > scrollThreshold && scrollY > minScrollToHide) {
-                    setBrowserChromeVisible(false)
-                    binding.cardSuggestions.visibility = View.GONE
-                } else if (!isShorts && (dy < -scrollThreshold || scrollY < (25 * density).toInt())) {
-                    setBrowserChromeVisible(true)
+                if (dy >= scrollThreshold && scrollY > minScrollToHide) {
+                    handleUserScrollDirection(1, currentUrl)
+                } else if (dy <= -scrollThreshold || scrollY <= (4 * density).toInt()) {
+                    if (!isShorts || scrollY <= (4 * density).toInt()) {
+                        handleUserScrollDirection(-1, currentUrl)
+                    }
                 }
             }
         }

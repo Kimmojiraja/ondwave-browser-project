@@ -311,18 +311,18 @@
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
+        android:layout_height="48dp"
         android:layout_alignParentBottom="true"
-        android:layout_marginStart="12dp"
-        android:layout_marginEnd="12dp"
-        android:layout_marginBottom="8dp"
+        android:layout_marginStart="10dp"
+        android:layout_marginEnd="10dp"
+        android:layout_marginBottom="6dp"
         android:background="@drawable/bg_docked_command_bar_bottom"
         android:clipToOutline="true"
         android:elevation="16dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone"
-        android:paddingHorizontal="10dp">
+        android:paddingHorizontal="8dp">
 
         <LinearLayout
             android:id="@+id/layoutUrlInput"
@@ -337,11 +337,11 @@
             <LinearLayout
                 android:id="@+id/btnEngineSelector"
                 android:layout_width="wrap_content"
-                android:layout_height="36dp"
+                android:layout_height="32dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="7dp"
-                android:paddingEnd="7dp"
+                android:paddingStart="5dp"
+                android:paddingEnd="5dp"
                 android:clickable="true"
                 android:focusable="true"
                 android:background="@drawable/bg_engine_capsule"
@@ -349,8 +349,8 @@
 
                 <ImageView
                     android:id="@+id/imgEngineIcon"
-                    android:layout_width="20dp"
-                    android:layout_height="20dp"
+                    android:layout_width="18dp"
+                    android:layout_height="18dp"
                     android:src="@drawable/ic_engine_bing"
                     android:contentDescription="Search engine and site security" />
 
@@ -369,8 +369,8 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginStart="8dp"
-                android:layout_marginEnd="6dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="4dp"
                 android:background="@null"
                 android:hint="Search or enter address"
                 android:imeOptions="actionGo"

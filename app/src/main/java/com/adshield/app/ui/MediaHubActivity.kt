@@ -24367,6 +24367,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|discography|lyrics?|singer|vocalist)\b""").containsMatchIn(qMetaLower) ||
                     (answerLooksLikeTracklist && (Regex("""\b(songs?|tracks?|albums?|soundtrack|tracklist|music|singer)\b""").containsMatchIn("$prevQMetaLower $title") || cleanAnswerText.contains("Composer", ignoreCase = true) || cleanAnswerText.contains("Singer", ignoreCase = true) || cleanAnswerText.contains("Vocalist", ignoreCase = true)))
                 )
+                val isOpenEndedMusicTurn = isSongListQuery &&
+                    FokkSearchAggregator.isOpenEndedMusicRequest(cleanIntentQuestion)
                 val isSeriesHintQuery = Regex("""\b(series|tv\s*shows?|web\s+series|seasons?|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
                 val isMovieContextFromText = Regex("""\b(?:film|movie|series|tv\s*show|season|seasons|episodes|director|cast|imax|blockbuster|starring|box\s+office|theatrical|trailer|cinemat|imdb|rotten\s+tomatoes|streaming)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
                 val isMovieListQuery = !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ && !isPageOrVideoTakeawayQ && (
@@ -24395,7 +24397,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     .count { Regex("""^[A-Z][A-Za-z0-9'’\-]{2,}$""").matches(it) } >= 1
                 val hasTitledLineInAnswer = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*[^*\n]{2,80}\*\*|[^\n]{2,80}\(\d{4}(?:[–-](?:\d{4}|present))?\))""")
                     .findAll(cleanAnswerText).count() >= 2
-                val showcaseEligible = !answerIsClarification && !isPageOrVideoTakeawayQ && (
+                val showcaseEligible = !answerIsClarification && !isPageOrVideoTakeawayQ && !isOpenEndedMusicTurn && (
                     isComparisonDisplay ||
                         hasExplicitShowcaseNoun ||
                         isMovieListQuery ||
@@ -26069,7 +26071,17 @@ open class MediaHubActivity : AppCompatActivity() {
                             "performed", "recorded", "released", "single", "serves", "emotional", "deep",
                             "full", "lyrical", "jukebox", "hd", "4k", "official", "promo", "teaser",
                             "2020", "2021", "2022", "2023", "2024", "2025", "2026", "jan", "feb", "mar", "apr", "may", "jun",
-                            "jul", "aug", "sep", "oct", "nov", "dec"
+                            "jul", "aug", "sep", "oct", "nov", "dec",
+                            "listen", "listening", "hear", "hearing", "play", "playing", "want", "wanna",
+                            "some", "any", "something", "anything", "thing", "things", "like", "love",
+                            "vibe", "vibes", "mood", "moods", "fresh", "cool", "great", "need", "sound", "sounds"
+                        )
+                        val genericSongHintWords = setOf(
+                            "listen", "listening", "hear", "hearing", "play", "playing", "want", "wanna",
+                            "like", "love", "some", "any", "something", "anything", "thing", "things",
+                            "right", "now", "today", "tonight", "good", "great", "nice", "best", "top",
+                            "new", "fresh", "cool", "vibe", "vibes", "mood", "moods", "please",
+                            "recommend", "suggest", "give", "need", "sound", "sounds", "currently", "current"
                         )
                         val isMovieSoundtrackListQ = isSongListQuery && !isSingleSongMeaningQ && (
                             Regex("""\b(?:movies?|films?|soundtrack|album|ost)\b""").containsMatchIn("$qMetaLower ${cleanAnswerText.take(280).lowercase(Locale.ROOT)}") ||
@@ -26103,7 +26115,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             albumOrMovieHint,
                             answerNamedArtist,
                             titleArtistSeg,
-                            title,
+                            if (isInternalTitle) "" else title,
                             question,
                             actualPrevUserQuestion,
                             answerHeaderLine
@@ -26111,17 +26123,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         val hintTokens = hintSourceText.lowercase(Locale.ROOT)
                             .split(Regex("""[^a-z0-9]+"""))
                             .filter { w ->
-                                ((w.length >= 3 && !hintStopWords.contains(w) && !FokkSearchAggregator.isFunctionalStopWord(w)) ||
+                                ((w.length >= 3 && !hintStopWords.contains(w) && !genericSongHintWords.contains(w) && !FokkSearchAggregator.isFunctionalStopWord(w)) ||
                                     Regex("""^\d$""").matches(w))
                             }
                             .distinct()
                             .take(6)
+                        val queryMusicArtist = if (isSongListQuery) FokkSearchAggregator.extractMusicArtistFromQuery(cleanIntentQuestion) else ""
                         val artistHint = albumOrMovieHint.ifBlank {
-                            listOf(answerNamedArtist, titleArtistSeg)
+                            listOf(queryMusicArtist, answerNamedArtist, titleArtistSeg)
                                 .firstOrNull { cand ->
                                     cand.length >= 3 && showcasePairs.none { sp -> sp.rawTitle.contains(cand, ignoreCase = true) }
                                 }
-                                ?: hintTokens.joinToString(" ")
+                                .orEmpty()
                         }
 
                         // Keep mediaRowsContainer hidden until real items/bitmaps resolve cleanly
@@ -26350,32 +26363,31 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     runCatching {
                                                         val arr = JSONObject(json).optJSONArray("results")
                                                         var obj: JSONObject? = null
+                                                        val songHintFilter = { tok: String -> tok.length >= 3 && !hintStopWords.contains(tok) && !genericSongHintWords.contains(tok) && !FokkSearchAggregator.isFunctionalStopWord(tok) }
                                                         val requiredAlbumTokens = if (isSongListQuery && albumOrMovieHint.isNotBlank()) {
                                                             albumOrMovieHint.lowercase(Locale.ROOT)
                                                                 .split(Regex("""[^a-z0-9]+"""))
-                                                                .filter { it.length >= 3 && !hintStopWords.contains(it) && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                                                                .filter(songHintFilter)
                                                                 .distinct()
                                                         } else emptyList()
-                                                        val validationTokens = when {
-                                                            requiredAlbumTokens.isNotEmpty() -> {
-                                                                val extraLine = lineArtist.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
-                                                                (requiredAlbumTokens + extraLine).distinct()
-                                                            }
-                                                            lineArtist.isNotBlank() -> {
-                                                                lineArtist.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
-                                                            }
-                                                            else -> {
-                                                                val namedOrTitleToks = listOf(answerNamedArtist, titleArtistSeg)
-                                                                    .joinToString(" ")
-                                                                    .lowercase(Locale.ROOT)
-                                                                    .split(Regex("""[^a-z0-9]+"""))
-                                                                    .filter { it.length >= 3 && !hintStopWords.contains(it) && !FokkSearchAggregator.isFunctionalStopWord(it) }
-                                                                if (namedOrTitleToks.isNotEmpty()) namedOrTitleToks.distinct() else hintTokens.filter { it.length >= 3 }
-                                                            }
-                                                        }
+                                                        val lineArtistTokens = if (isSongListQuery && lineArtist.isNotBlank()) {
+                                                            lineArtist.lowercase(Locale.ROOT)
+                                                                .split(Regex("""[^a-z0-9]+"""))
+                                                                .filter(songHintFilter)
+                                                                .distinct()
+                                                        } else emptyList()
+                                                        val namedArtistTokens = if (isSongListQuery && requiredAlbumTokens.isEmpty()) {
+                                                            listOf(answerNamedArtist, titleArtistSeg, queryMusicArtist)
+                                                                .joinToString(" ")
+                                                                .lowercase(Locale.ROOT)
+                                                                .split(Regex("""[^a-z0-9]+"""))
+                                                                .filter(songHintFilter)
+                                                                .distinct()
+                                                        } else emptyList()
+                                                        val artistContextTokens = (lineArtistTokens + namedArtistTokens).distinct()
+                                                        val validationTokens = artistContextTokens
                                                         val wantsCoverOrInstrumental = Regex("""\b(?:cover|guitar|acoustic|piano|instrumental|karaoke|tribute|remix|lullaby)\b""", RegexOption.IGNORE_CASE)
                                                             .containsMatchIn("$question $title")
-                                                        val coverRegex = Regex("""\b(?:cover|guitar|acoustic|piano|violin|cello|saxophone|flute|instrumental|karaoke|tribute|lullaby|music\s+box|made\s+famous|originally\s+performed)\b""", RegexOption.IGNORE_CASE)
                                                         if (arr != null && arr.length() > 0) {
                                                             if (isSongListQuery) {
                                                                 var bestCand: JSONObject? = null
@@ -26386,21 +26398,19 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     if (!artTitleMatches(cTrack)) continue
                                                                     val cArtist = cand.optString("artistName", "")
                                                                     val cAlbum = cand.optString("collectionName", "")
-                                                                    val candFull = "$cTrack $cArtist $cAlbum"
-                                                                    if (!wantsCoverOrInstrumental && coverRegex.containsMatchIn(candFull)) continue
+                                                                    if (!wantsCoverOrInstrumental && FokkSearchAggregator.isDerivativeRecording(cTrack, cArtist, cAlbum)) continue
                                                                     val artistLow = cArtist.lowercase(Locale.ROOT)
-                                                                    val hayLow = "$cTrack $cArtist $cAlbum".lowercase(Locale.ROOT)
                                                                     val albumAndArtistLow = "$cAlbum $cArtist".lowercase(Locale.ROOT)
                                                                     val albumHits = if (requiredAlbumTokens.isNotEmpty()) {
                                                                         requiredAlbumTokens.count { ht ->
                                                                             albumAndArtistLow.contains(ht) || (ht.length >= 4 && albumAndArtistLow.contains(ht.replace("aa", "a")))
                                                                         }
                                                                     } else 0
-                                                                    val artHits = validationTokens.count { ht -> artistLow.contains(ht) || (ht.length >= 4 && artistLow.contains(ht.replace("aa", "a"))) }
-                                                                    val hayHits = validationTokens.count { ht -> hayLow.contains(ht) }
+                                                                    val artHits = artistContextTokens.count { ht -> artistLow.contains(ht) || (ht.length >= 4 && artistLow.contains(ht.replace("aa", "a"))) }
                                                                     if (requiredAlbumTokens.isNotEmpty() && albumHits == 0) continue
-                                                                    if (validationTokens.isNotEmpty() && artHits == 0 && hayHits == 0) continue
-                                                                    var score = (albumHits * 45) + (artHits * 35) + (hayHits * 10)
+                                                                    if (lineArtistTokens.isNotEmpty() && artHits == 0) continue
+                                                                    if (requiredAlbumTokens.isEmpty() && artistContextTokens.isNotEmpty() && artHits == 0) continue
+                                                                    var score = (albumHits * 45) + (artHits * 35)
                                                                     if (Regex("""\b(?:soundtrack|music\s+from\s+the\s+motion\s+picture|original\s+score|ost)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cAlbum)) score += 10
                                                                     if (cand.optString("previewUrl", "").isNotBlank()) score += 4
                                                                     if (score > bestScore) {
@@ -26643,13 +26653,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                     "${it.title.replace(Regex("""\s*\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)}|${it.yearTag}"
                                 }
                                 val rowsWithImages = uniqueRows.filter { it.bmp != null }
-                                val displayRows = when {
+                                val rawDisplayRows = when {
                                     isComparisonDisplay -> uniqueRows
                                     rowsWithImages.size >= 2 -> rowsWithImages
                                     rowsWithImages.size == 1 && uniqueRows.size == 1 -> rowsWithImages
                                     uniqueRows.any { it.bmp != null } -> rowsWithImages
                                     else -> emptyList()
                                 }
+                                val displayRows = if (isOpenEndedMusicTurn && rawDisplayRows.size == 1) emptyList() else rawDisplayRows
                                 if (displayRows.isNotEmpty()) {
                                     val stageTitle = when {
                                         isSongListQuery -> "Listen Next · ${displayRows.size}"
@@ -28496,6 +28507,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 val preCognitiveMode = FokkAiEngine.classifyCognitiveMode(cleanQuery, sourceHost, null, historySnapshot)
+                val isOpenEndedAdvisoryTurn = !isReferentialQuery &&
+                    FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery(cleanQuery)
                 val isMathOrCodePrompt = !isReferentialQuery && (
                     preCognitiveMode == com.adshield.app.engine.CognitiveMode.MATH_LOGIC ||
                         preCognitiveMode == com.adshield.app.engine.CognitiveMode.CODE_TECHNICAL
@@ -28582,6 +28595,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         !activeUrl.startsWith("epoch://") &&
                         !isPureOcrImageQuery &&
                         !isMathOrCodePrompt &&
+                        !isOpenEndedAdvisoryTurn &&
                         (queryPlan.scope == "WEB_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
 
                     val shouldExtractSearchFromImage = shouldRunWebSearch && !base64Img.isNullOrBlank() &&

@@ -226,6 +226,74 @@ object FokkSearchAggregator {
         return FUNCTIONAL_STOP_WORDS.contains(term.lowercase(Locale.ROOT))
     }
 
+    /**
+     * Generic words that describe asking for content or advice rather than naming a concrete
+     * subject. They let open-ended turns avoid catalog/web lookups on raw conversational text.
+     */
+    private val OPEN_REQUEST_GENERIC_WORDS = setOf(
+        "want", "wanna", "wish", "would", "like", "love", "need", "please", "pls", "hey", "hi", "hello",
+        "some", "any", "something", "anything", "stuff", "thing", "things",
+        "good", "great", "nice", "cool", "fun", "funny", "interesting", "best", "better", "top",
+        "new", "fresh", "recommend", "recommended", "recommendation", "recommendations",
+        "suggest", "suggestion", "suggestions", "give", "show", "tell", "find", "play", "put",
+        "listen", "listening", "hear", "hearing", "music", "song", "songs", "track", "tracks",
+        "tune", "tunes", "playlist", "playlists", "audio", "sound", "sounds", "vibe", "vibes",
+        "mood", "moods", "day", "time", "life", "right", "now", "today", "tonight",
+        "currently", "current", "trending", "popular", "chart", "charts", "weekly", "daily",
+        "week", "month", "year", "sad", "happy", "romantic", "party", "workout", "gym",
+        "study", "studying", "focus", "relax", "relaxing", "sleep", "sleepy", "chill", "upbeat",
+        "energetic", "motivational", "motivation", "latest", "famous", "iconic", "similar",
+        "vocalist", "vocalists", "singer", "singers", "artist", "artists", "band", "bands",
+        "composer", "composers", "director", "directors", "actor", "actors", "actress", "actresses",
+        "hero", "heroine", "soundtrack", "soundtracks", "tracklist", "discography", "filmography",
+        "watchlist", "lyrics", "video", "videos", "full", "audio", "meaning", "cast",
+        "movie", "movies", "film", "films", "cinema", "hindi", "telugu", "tamil", "english",
+        "malayalam", "kannada", "marathi", "punjabi", "bengali", "bollywood", "tollywood", "kollywood"
+    )
+
+    internal fun hasConcreteDiscoverySubject(query: String): Boolean {
+        val tokens = query.lowercase(Locale.ROOT)
+            .split(Regex("""[^\p{L}\p{N}']+"""))
+            .map { it.trim('\'', '’') }
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return false
+        return tokens.any { tok ->
+            tok !in OPEN_REQUEST_GENERIC_WORDS && !isFunctionalStopWord(tok)
+        }
+    }
+
+    /** True for open-ended music requests such as "I want to listen to some music". */
+    internal fun isOpenEndedMusicRequest(query: String): Boolean {
+        val q = query.lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ").trim()
+        if (q.isBlank()) return false
+        if (Regex("""\b(?:this|that|these|those)\s+(?:song|track|album|playlist|artist|page|video)\b""").containsMatchIn(q)) return false
+        val hasMusicCue = Regex("""\b(?:music|songs?|tracks?|tunes?|playlists?|something\s+to\s+(?:listen|play)|dj)\b""").containsMatchIn(q)
+        if (!hasMusicCue) return false
+        if (hasConcreteDiscoverySubject(q)) return false
+        return Regex("""\b(?:want|wanna|wish|would\s+like|like\s+to|need|give|play|put\s+on|listen|hear|suggest|recommend|find|some|any|what\s+should)\b|^(?:music|songs?|tracks?)\b""").containsMatchIn(q)
+    }
+
+    /** True for open-ended personal-advice questions with no concrete subject or live fact. */
+    internal fun isOpenEndedAdviceQuery(query: String): Boolean {
+        val q = query.lowercase(Locale.ROOT).replace(Regex("""\s+"""), " ").trim()
+        if (q.isBlank() || hasConcreteDiscoverySubject(q)) return false
+        return Regex("""\b(?:what\s+(?:is\s+the\s+)?(?:best|good|great)\s+thing|what\s+should\s+i\s+do|what\s+can\s+i\s+do|how\s+(?:should|can)\s+i\s+spend|something\s+(?:fun|interesting|productive|relaxing|useful)\s+to\s+do|give\s+me\s+(?:some\s+)?(?:ideas?|advice|suggestions?)|any\s+(?:ideas?|suggestions?|advice))\b""").containsMatchIn(q)
+    }
+
+    internal fun isOpenEndedDiscoveryOrAdviceQuery(query: String): Boolean =
+        isOpenEndedMusicRequest(query) || isOpenEndedAdviceQuery(query)
+
+    /** True when a catalog lookup carries a real entity (artist, title, album, creator, franchise). */
+    internal fun hasConcreteMusicCatalogSubject(query: String): Boolean {
+        val tokens = query.lowercase(Locale.ROOT)
+            .replace(Regex("""['’]s\b"""), " ")
+            .split(Regex("""[^\p{L}\p{N}']+"""))
+            .map { it.trim('\'', '’') }
+            .filter { it.length >= 2 && !isFunctionalStopWord(it) && !it.all { c -> c.isDigit() } }
+        if (tokens.isEmpty()) return false
+        return tokens.any { it !in OPEN_REQUEST_GENERIC_WORDS }
+    }
+
     fun isBlockedDomain(domain: String): Boolean {
         val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
         if (d.isBlank()) return true
@@ -1196,6 +1264,7 @@ object FokkSearchAggregator {
             .take(3)
         val cleanQuery = normalizeHinglishSearchQuery(query.ifBlank { cleanPlannedQueries.firstOrNull().orEmpty() })
         if (cleanQuery.isBlank() && cleanPlannedQueries.isEmpty()) return@withContext emptyList()
+        if (isOpenEndedDiscoveryOrAdviceQuery(cleanQuery)) return@withContext emptyList()
         val effectiveIntentText = if (cleanPlannedQueries.isNotEmpty()) {
             (cleanPlannedQueries + cleanQuery).distinct().joinToString(" ")
         } else cleanQuery
@@ -1299,8 +1368,9 @@ object FokkSearchAggregator {
             "film", "films", "show", "shows", "series", "lyrics", "lyric", "verse", "verses",
             "chorus", "hook", "line", "lines", "official", "sing", "sang", "sung", "title",
             "listen", "listening", "hear", "hearing", "watch", "watching", "read", "reading",
-            "play", "playing", "pick", "picks", "choose", "mood", "vibe", "best", "good",
-            "great", "nice", "cool", "favorite", "favourite", "enjoy", "right"
+            "play", "playing", "pick", "picks", "choose", "mood", "vibe", "vibes", "best", "good",
+            "great", "nice", "cool", "favorite", "favourite", "enjoy", "right", "thing", "things",
+            "something", "anything", "advice", "idea", "ideas", "suggestion", "suggestions", "tip", "tips"
         )
         val subjectEntityKeywords = coreKeywords.filterNot { it in genericVisualAndSceneWords }
 
@@ -1382,7 +1452,9 @@ object FokkSearchAggregator {
                 async { fetchBingNews(q, max = 10) }
             }
             val liveStructuredDeferred = async { runCatching { fetchLiveStructuredFeeds(routingSeedQuery) }.getOrDefault(emptyList()) }
-            val itunesCatalogDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isSongOrAlbumQuery || isMovieCatalogQuery) {
+            val shouldFetchItunesCatalog = (isSongOrAlbumQuery || isMovieCatalogQuery) &&
+                hasConcreteMusicCatalogSubject(routingSeedQuery)
+            val itunesCatalogDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (shouldFetchItunesCatalog) {
                 async { runCatching { fetchItunesCatalogSource(routingSeedQuery, isSong = isSongOrAlbumQuery) }.getOrDefault(emptyList()) }
             } else null
             val lyricsDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isLyricsIntent) {
@@ -2993,8 +3065,16 @@ object FokkSearchAggregator {
                         val artist = obj.optString("artistName", "").trim()
                         val album = obj.optString("collectionName", "").trim()
                         val year = obj.optString("releaseDate", "").take(4)
+                        if (isDerivativeRecording(track, artist, album)) continue
                         val hay = "$track $artist $album".lowercase(Locale.ROOT)
-                        if (termTokens.isNotEmpty() && termTokens.none { hay.contains(it) }) continue
+                        val primaryHay = "$track $artist".lowercase(Locale.ROOT)
+                        if (termTokens.isNotEmpty()) {
+                            val hits = termTokens.count { tok ->
+                                Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(hay) || (tok.length >= 5 && hay.contains(tok))
+                            }
+                            val required = if (termTokens.size >= 3) termTokens.size - 1 else termTokens.size
+                            if (hits < required || termTokens.none { tok -> primaryHay.contains(tok) }) continue
+                        }
                         if (track.isNotBlank()) {
                             val meta = listOf(artist, album, year).filter { it.isNotBlank() }.joinToString(", ")
                             items.add(if (meta.isNotBlank()) "$track ($meta)" else track)
@@ -3009,15 +3089,14 @@ object FokkSearchAggregator {
             }
         }
 
-        val cleanTerm = query.lowercase(Locale.ROOT)
-            .replace(Regex("""['’]s\b"""), "")
-            .replace(Regex("""\b(what|which|who|give|me|show|list|all|the|best|top|most|popular|iconic|hit|hits|other|more|similar|famous|latest|new|artist|artists|singer|singers|vocalist|band|composer|director|actor|actress|hero|heroine|cast|songs?|tracks?|albums?|soundtrack|tracklist|discography|filmography|movies?|films?|recommendations?|recommend|watchlist|lyrics?|video|full|audio|meaning|please|right|now|in|of|for|by|from|this|that|and|or|to|with)\b"""), " ")
-            .replace(Regex("""\s+"""), " ")
-            .trim()
-            .ifBlank { query.take(80) }
-        val termTokens = cleanTerm.lowercase(Locale.ROOT)
+        val catalogTokens = query.lowercase(Locale.ROOT)
+            .replace(Regex("""['’]s\b"""), " ")
             .split(Regex("""[^a-z0-9]+"""))
-            .filter { it.length >= 3 && !isFunctionalStopWord(it) }
+            .filter { it.length >= 2 && !isFunctionalStopWord(it) && !OPEN_REQUEST_GENERIC_WORDS.contains(it) && !it.all { c -> c.isDigit() } }
+            .distinct()
+        if (catalogTokens.isEmpty()) return emptyList()
+        val cleanTerm = catalogTokens.joinToString(" ").take(80)
+        val termTokens = catalogTokens
         val distinct = queryStore(cleanTerm, termTokens, "US").ifEmpty {
             queryStore(cleanTerm, termTokens, "IN")
         }
@@ -4372,6 +4451,19 @@ object FokkSearchAggregator {
      * using the free iTunes Search catalog (zero API key required), excluding covers/karaoke
      * and the currently playing track itself.
      */
+    private val COVER_VERSION_WORDS = Regex(
+        """\b(?:cover|guitar|acoustic|piano|violin|cello|saxophone|flute|instrumental|karaoke|tribute|lullaby|music\s+box|made\s+famous|originally\s+performed|8-?bit|16-?bit|sped\s+up|slowed(?:\s*\+?\s*reverb)?|nightcore|glee\s+cast|kidz\s+bop|piano\s+version|orchestral\s+version|string\s+version|rendition)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val COVER_PERFORMER_WORDS = Regex(
+        """\b(?:orchestra|orchestral|philharmonic|string\s+quartet|brass\s+band|pipe\s+band|big\s+band|wind\s+ensemble|choir|chorus|ensemble|tribute\s+band|karaoke\s+band)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    internal fun isDerivativeRecording(title: String, artist: String = "", album: String = ""): Boolean =
+        COVER_VERSION_WORDS.containsMatchIn("$title $album") || COVER_PERFORMER_WORDS.containsMatchIn("$artist $album")
+
     suspend fun fetchSimilarMusicRecommendations(
         songTitle: String,
         artistName: String,
@@ -4392,10 +4484,6 @@ object FokkSearchAggregator {
             .trim()
         if (cleanArtist.isBlank() && cleanSong.isBlank()) return@withContext emptyList()
 
-        val coverFilter = Regex(
-            """\b(?:cover|guitar|acoustic|piano|violin|cello|saxophone|flute|instrumental|karaoke|tribute|lullaby|music\s+box|made\s+famous|originally\s+performed|8-?bit|sped\s+up|slowed|reverb|nightcore|glee\s+cast|kidz\s+bop)\b""",
-            RegexOption.IGNORE_CASE
-        )
         val artistNormTokens = searchArtist.lowercase(Locale.ROOT)
             .split(Regex("""[^a-z0-9]+"""))
             .filter { it.length >= 2 && !isFunctionalStopWord(it) }
@@ -4431,7 +4519,7 @@ object FokkSearchAggregator {
                         val album = obj.optString("collectionName", "").trim()
                         val genre = obj.optString("primaryGenreName", "").trim()
                         if (track.isBlank() || artist.isBlank()) continue
-                        if (coverFilter.containsMatchIn("$track $artist $album")) continue
+                        if (isDerivativeRecording(track, artist, album)) continue
                         val year = obj.optString("releaseDate", "").take(4)
                         val yearNum = year.toIntOrNull() ?: 0
                         if (detectedGenre.isBlank() && genre.isNotBlank()) detectedGenre = genre

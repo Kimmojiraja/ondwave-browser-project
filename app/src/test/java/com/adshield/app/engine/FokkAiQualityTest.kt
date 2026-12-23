@@ -1132,4 +1132,39 @@ class FokkAiQualityTest {
             )
         )
     }
+
+    @Test
+    fun `open ended advice and music discovery skip raw catalog and web lookups`() {
+        assertTrue(FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery("What is the best thing that I can do right now"))
+        assertTrue(FokkSearchAggregator.isOpenEndedMusicRequest("I want to listen some music..!"))
+        assertTrue(FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery("play some good songs"))
+        assertFalse(FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery("best songs of Arijit Singh"))
+        assertFalse(FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery("best phone I can buy right now"))
+        assertFalse(FokkSearchAggregator.isOpenEndedMusicRequest("what does this song mean"))
+
+        assertFalse(FokkSearchAggregator.hasConcreteMusicCatalogSubject("I want to listen some music..!"))
+        assertFalse(FokkSearchAggregator.hasConcreteMusicCatalogSubject("top songs this week"))
+        assertTrue(FokkSearchAggregator.hasConcreteMusicCatalogSubject("best songs of Arijit Singh"))
+        assertTrue(FokkSearchAggregator.hasConcreteMusicCatalogSubject("Inception movie"))
+
+        assertEquals(
+            CognitiveMode.ADVISORY_CREATIVE,
+            FokkAiEngine.classifyCognitiveMode("What is the best thing that I can do right now")
+        )
+        assertEquals(
+            CognitiveMode.ADVISORY_CREATIVE,
+            FokkAiEngine.classifyCognitiveMode("I want to listen some music..!")
+        )
+        val fallback = FokkAiEngine.buildFallbackQueryPlan("I want to listen some music..!", isInternalPage = true)
+        assertEquals("DIRECT_NO_WEB", fallback.scope)
+        assertEquals("ADVISORY_CREATIVE", fallback.cognitiveMode)
+    }
+
+    @Test
+    fun `derivative orchestral and cover recordings are rejected as song matches`() {
+        assertTrue(FokkSearchAggregator.isDerivativeRecording("Winter Song", "City Orchestra", "Holiday Classics"))
+        assertTrue(FokkSearchAggregator.isDerivativeRecording("Winter Song (Karaoke Version)", "Studio Band", "Karaoke Hits"))
+        assertTrue(FokkSearchAggregator.isDerivativeRecording("Winter Song", "Various Artists", "Piano Tribute"))
+        assertFalse(FokkSearchAggregator.isDerivativeRecording("Winter Song", "Original Singer", "Winter Album"))
+    }
 }

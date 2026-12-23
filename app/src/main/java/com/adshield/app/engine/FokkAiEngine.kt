@@ -1991,7 +1991,8 @@ object FokkAiEngine {
         if (hasCodeCue) return CognitiveMode.CODE_TECHNICAL
         if (isMathOrCodeQuery(userQuery)) return CognitiveMode.MATH_LOGIC
 
-        val isPersonalTasteOrAdvice = Regex("""\b(?:what\s+(?:is\s+the\s+best|should\s+i|can\s+i)\s+(?:song|track|music|movie|film|series|show|book|game|gift|hobby|project)\b|(?:best|good|great)\s+(?:song|music|track|movie|film|book|game)\s+(?:that\s+)?(?:i\s+can\s+)?(?:listen|watch|read|play)\s*(?:right\s+now|now|today|tonight)?|suggest\s+(?:me\s+)?(?:a|some)|recommend\s+(?:me\s+)?(?:a|some)|what\s+mood|brainstorm|write\s+(?:a|an|me)\s+(?:poem|story|email|letter|caption|bio|speech|essay))\b""").containsMatchIn(qLow)
+        val isPersonalTasteOrAdvice = FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery(userQuery) ||
+            Regex("""\b(?:what\s+(?:is\s+the\s+best|should\s+i|can\s+i)\s+(?:song|track|music|movie|film|series|show|book|game|gift|hobby|project)\b|(?:best|good|great)\s+(?:song|music|track|movie|film|book|game)\s+(?:that\s+)?(?:i\s+can\s+)?(?:listen|watch|read|play)\s*(?:right\s+now|now|today|tonight)?|suggest\s+(?:me\s+)?(?:a|some)|recommend\s+(?:me\s+)?(?:a|some)|what\s+mood|brainstorm|write\s+(?:a|an|me)\s+(?:poem|story|email|letter|caption|bio|speech|essay))\b""").containsMatchIn(qLow)
         if (isPersonalTasteOrAdvice && queryPlan?.scope != "PAGE_ONLY") {
             return CognitiveMode.ADVISORY_CREATIVE
         }
@@ -2132,12 +2133,14 @@ object FokkAiEngine {
         val q = userQuery.trim()
         val qLow = q.lowercase(Locale.ROOT)
         val fallbackCognitiveEnum = classifyCognitiveMode(q, pageHost, null, conversationHistory)
+        val isOpenEndedAdvisory = FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery(q)
         val isPureTransformOrMath = !hasExplicitPageRef && (
             fallbackCognitiveEnum == CognitiveMode.MATH_LOGIC ||
                 fallbackCognitiveEnum == CognitiveMode.CODE_TECHNICAL ||
                 Regex("""\b(?:translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLow)
             )
         val scope = when {
+            isOpenEndedAdvisory -> "DIRECT_NO_WEB"
             isPureTransformOrMath -> "DIRECT_NO_WEB"
             isInternalPage -> "WEB_ONLY"
             isPageLocalOnly -> "PAGE_ONLY"
@@ -2196,6 +2199,14 @@ object FokkAiEngine {
         if (cleanQ.isBlank()) return@withContext null
         if (requestControl?.isCancelled == true) return@withContext null
         if (isAdultDomainOrUrl(pageHost, pageUrl) || isExplicitNsfwPrompt(cleanQ)) return@withContext null
+        if (FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery(cleanQ)) {
+            return@withContext QueryPlan(
+                scope = "DIRECT_NO_WEB",
+                answerKind = if (FokkSearchAggregator.isOpenEndedMusicRequest(cleanQ)) "LIST" else "EXPLAIN",
+                isPlannedByLlm = false,
+                cognitiveMode = CognitiveMode.ADVISORY_CREATIVE.name
+            )
+        }
         if (isInternalPage && conversationHistory.isEmpty() && isMathOrCodeQuery(cleanQ)) {
             return@withContext QueryPlan(
                 scope = "DIRECT_NO_WEB",
@@ -2220,11 +2231,12 @@ object FokkAiEngine {
             - PAGE_ONLY: The user asks strictly about content inside the active page, document, post, or video (e.g., summarizing it, extracting quotes/data, finding timestamps/chapters/key moments/outline/transcript, or explicitly restricting to this page/video/description). Set search_queries to [].
             - PAGE_AND_WEB: The user asks about the subject of the active page/video/post/document AND needs external verified information (full text, background facts, reviews, specs, current status, fact-checking claims, or related works). Write 1-3 crisp canonical search_queries anchored to the EXACT entity/title/creator/model/author from the page (never copy vague conversational words or generic "this/that" pronouns).
             - WEB_ONLY: The user asks about an external topic unrelated to the active page, or there is no active page, and factual/current web retrieval is helpful. Resolve any follow-up pronouns, ordinals (e.g. "the second one", "#7"), or short references using Recent Conversation and Earlier Digest. When comparing or asking about 2-3 distinct entities (plural question), emit a SEPARATE crisp search_query for EACH entity (up to 3 total) so every entity gets retrieved evidence.
+            - Exception: open-ended personal advice or mood discovery with no named entity and no time-bound fact (for example "what should I do right now", "I want to listen to some music") must use DIRECT_NO_WEB with search_queries [] — answer with practical curated options and one clarifying question instead of searching the raw sentence.
             - DIRECT_NO_WEB: Word math / discount / GST / percentage / finance problems where all inputs are in the prompt, pure equations, coding/debugging/algorithms/SQL/regex, creative writing, translation, rewriting, proofreading, or self-contained reasoning needing neither the page nor web sources. Set search_queries to [].
             - cognitive_mode:
               * MATH_LOGIC: Arithmetic, word problems, percentages, discounts, tax/GST math with given numbers, equations, logic puzzles.
               * CODE_TECHNICAL: Writing code, debugging, SQL, regex, algorithms, complexity analysis, developer scripts.
-              * ADVISORY_CREATIVE: Subjective taste / mood picks ("what is the best song to listen now", "movie for tonight"), personal recommendations, brainstorming, creative drafts. If "now"/charts helps, search real charts/trends (e.g. "Billboard Hot 100 current top songs") — NEVER vague conversational phrases.
+              * ADVISORY_CREATIVE: Subjective taste / mood picks ("what is the best song to listen now", "movie for tonight"), personal advice, recommendations, brainstorming, creative drafts. Use DIRECT_NO_WEB with [] when the request names no concrete title, artist, product, or live fact. If a concrete entity or real-time chart is needed, emit a short entity/chart query (e.g. "Billboard Hot 100 current top songs") — NEVER the user's conversational sentence or filler words like "listen/some/want".
               * CONCEPT_TUTORIAL: How-to guides, learning concepts, language translation, rewriting, general explainers.
               * FACTUAL_GROUNDED: News, sports, live prices/rates/scores, biographies, fact-checks, historical events, active webpage/video questions.
             - is_continuation: true if the question follows up on, filters, compares, clarifies, or references ANY earlier turn (or the active page thread); false if it starts a clearly unrelated new topic (or there is no prior conversation).
@@ -2935,7 +2947,7 @@ object FokkAiEngine {
                     append("10. SESSION ISOLATION: Earlier turns in CONVERSATION MEMORY are reference only; build cleanly on the current codebase or technical question.\n\n")
                 }
                 CognitiveMode.ADVISORY_CREATIVE -> {
-                    append("9. THOUGHTFUL CURATION & TASTE (ADVISORY MODE): For subjective or mood-based questions (music, movies, books, ideas, personal advice), explain naturally that 'best' depends on vibe/context, then offer 3–5 genuinely strong, diverse picks grouped cleanly by mood or angle with 1 crisp sentence per pick. If current chart/trending context is retrieved in reputable sources, weave those in cleanly alongside timeless standouts—NEVER copy random quiz-site picks or obscure matches just to cite a snippet. End naturally with one short clarifying question about their vibe or preference.\n")
+                    append("9. THOUGHTFUL CURATION & TASTE (ADVISORY MODE): For subjective, mood-based, or personal-advice questions (music, movies, books, what to do next), make 'best' concrete for the user's situation. Note briefly when it depends on mood or context and use the device date/time when relevant. Offer 3–5 genuinely strong, diverse, practical options with 1 crisp sentence each — no generic lecture, no repeated filler. For open-ended music or movie requests with no named title or artist, give a small varied set of real, well-known picks across moods and end with one short clarifying question. If current chart/trending context is retrieved in reputable sources, weave it in cleanly—NEVER copy random quiz-site picks or obscure matches just to cite a snippet. When no relevant live sources are attached, rely on stable general knowledge and DO NOT cite or invent sources.\n")
                     append("10. CLEAN SCANNABLE STRUCTURE: Use concise bullets or grouped picks sized for easy phone reading without filler.\n\n")
                 }
                 CognitiveMode.CONCEPT_TUTORIAL -> {

@@ -2323,56 +2323,77 @@
         .country-picker-list {
             display: flex;
             flex-direction: column;
-            gap: 6px;
+            gap: 0;
             max-height: 54vh;
             overflow-y: auto;
-            padding-right: 2px;
+            padding: 2px 2px 4px;
         }
 
         .country-picker-item {
             display: flex;
             align-items: center;
-            gap: 12px;
+            gap: 14px;
             width: 100%;
             text-align: left;
-            background: #161922;
-            border: 1px solid #232936;
-            border-radius: 14px;
-            padding: 10px 12px;
+            background: transparent;
+            border: none;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+            border-radius: 0;
+            padding: 13px 4px;
             cursor: pointer;
             box-sizing: border-box;
-            transition: border-color 0.15s ease, background 0.15s ease;
+            transition: opacity 0.15s ease;
+        }
+
+        .country-picker-item:last-child {
+            border-bottom: none;
+        }
+
+        .country-picker-item:active {
+            opacity: 0.72;
         }
 
         .country-picker-item.active {
-            background: rgba(56, 189, 248, 0.10);
-            border-color: rgba(56, 189, 248, 0.55);
+            background: transparent;
+            border-bottom-color: rgba(255, 255, 255, 0.06);
+        }
+
+        .country-picker-item.active .country-item-name > span:first-child {
+            color: #38BDF8;
         }
 
         body.light-theme .country-picker-item {
-            background: #F8FAFC !important;
-            border-color: #E2E8F0 !important;
+            background: transparent !important;
+            border: none !important;
+            border-bottom: 1px solid rgba(15, 23, 42, 0.07) !important;
+        }
+
+        body.light-theme .country-picker-item:last-child {
+            border-bottom: none !important;
         }
 
         body.light-theme .country-picker-item.active {
-            background: #E0F2FE !important;
-            border-color: #0284C7 !important;
+            background: transparent !important;
+        }
+
+        body.light-theme .country-picker-item.active .country-item-name > span:first-child {
+            color: #0284C7 !important;
         }
 
         .country-code-pill {
-            width: 34px;
-            height: 34px;
-            border-radius: 10px;
+            width: 28px;
+            height: 28px;
+            border-radius: 0;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 16px;
-            background: #1E2430;
+            font-size: 20px;
+            background: transparent;
             flex-shrink: 0;
         }
 
         body.light-theme .country-code-pill {
-            background: #E2E8F0 !important;
+            background: transparent !important;
         }
 
         .country-item-meta {

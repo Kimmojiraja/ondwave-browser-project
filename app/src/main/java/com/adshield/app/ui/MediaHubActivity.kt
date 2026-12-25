@@ -4433,7 +4433,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     targetHost.contains("winbuzz")
                 // Block known popunder/ad-network redirects even when triggered during a user tap on an adult/video page
                 val isBlankPopupToAd = isKnownAdPopunderHost && !isSocialNavigation && !isAuthOrVerifyNav &&
-                    (webView?.url.isNullOrBlank() || webView?.url == "about:blank" || !currentHost.contains(targetHost.substringBeforeLast('.')))
+                    (webView?.url.isNullOrBlank() || webView?.url == "about:blank" || currentHost.isBlank() || registrableDomain(currentHost) != registrableDomain(targetHost))
                 if (isBlankPopupToAd && targetHost.isNotEmpty() && isShieldEnabledFor(currentHost.ifBlank { targetHost })) {
                     recordFilteredRequest(webView, targetHost)
                     runOnUiThread {
@@ -10851,174 +10851,185 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else null
             }.take(3)
 
-            val matchingMemory = runCatching {
-                com.adshield.app.engine.FokkEpochStore.getInstance(this)
-                    .searchSnapshots(currentQuery, limit = 3)
-            }.getOrDefault(emptyList())
-
-            if (matchingTabs.isNotEmpty() || matchingMemory.isNotEmpty()) {
-                val intentCard = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (12 * density).toInt() }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(cardBg)
-                        cornerRadius = 16f * density
-                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
-                    }
-                    setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+            val intentCard = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = (12 * density).toInt() }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(cardBg)
+                    cornerRadius = 16f * density
+                    setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
                 }
+                setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+                visibility = if (matchingTabs.isNotEmpty()) View.VISIBLE else View.GONE
+            }
 
-                val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#1F38BDF8")
-                val emeraldColor = Color.parseColor(if (isLight) "#047857" else "#34D399")
-                var addedRows = 0
+            val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#1F38BDF8")
+            val emeraldColor = Color.parseColor(if (isLight) "#047857" else "#34D399")
+            var addedRows = 0
 
-                for ((tabIdx, tab) in matchingTabs) {
-                    if (addedRows > 0) {
-                        intentCard.addView(View(this).apply {
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                (1 * density).toInt().coerceAtLeast(1)
-                            ).apply { marginStart = (44 * density).toInt() }
-                            setBackgroundColor(cardStroke)
-                        })
-                    }
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
-                        background = android.graphics.drawable.RippleDrawable(
-                            ColorStateList.valueOf(rippleColor),
-                            null,
-                            android.graphics.drawable.ColorDrawable(Color.WHITE)
-                        )
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            binding.cardSuggestions.visibility = View.GONE
-                            binding.urlInput.clearFocus()
-                            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-                            imm?.hideSoftInputFromWindow(binding.urlInput.windowToken, 0)
-                            switchToTab(tabIdx)
-                        }
-                    }
-                    row.addView(ImageView(this).apply {
-                        layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
-                        setImageResource(R.drawable.ic_tab_windows)
-                        imageTintList = ColorStateList.valueOf(accentColor)
-                    })
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            marginStart = (12 * density).toInt()
-                            marginEnd = (8 * density).toInt()
-                        }
-                    }
-                    col.addView(TextView(this).apply {
-                        text = tab.title?.takeIf { it.isNotBlank() } ?: tab.url.orEmpty()
-                        setTextColor(primaryTextColor)
-                        textSize = 13.5f
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
-                    col.addView(TextView(this).apply {
-                        text = tab.url.orEmpty()
-                        setTextColor(secondaryTextColor)
-                        textSize = 11f
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
-                    row.addView(col)
-                    row.addView(TextView(this).apply {
-                        text = "Switch"
-                        setTextColor(accentColor)
-                        textSize = 11.5f
-                        setTypeface(null, Typeface.BOLD)
-                        setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(if (isLight) Color.parseColor("#E0F2FE") else Color.parseColor("#0F2438"))
-                            cornerRadius = 10f * density
-                        }
-                    })
-                    intentCard.addView(row)
-                    addedRows++
-                }
-
-                val openUrls = matchingTabs.map { it.second.url.orEmpty() }.toSet()
-                for (snap in matchingMemory) {
-                    if (snap.url in openUrls) continue
-                    if (addedRows > 0) {
-                        intentCard.addView(View(this).apply {
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                (1 * density).toInt().coerceAtLeast(1)
-                            ).apply { marginStart = (44 * density).toInt() }
-                            setBackgroundColor(cardStroke)
-                        })
-                    }
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
-                        background = android.graphics.drawable.RippleDrawable(
-                            ColorStateList.valueOf(rippleColor),
-                            null,
-                            android.graphics.drawable.ColorDrawable(Color.WHITE)
-                        )
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            binding.cardSuggestions.visibility = View.GONE
-                            binding.urlInput.clearFocus()
-                            loadUrlInActiveWebView(snap.url)
-                        }
-                    }
-                    row.addView(ImageView(this).apply {
-                        layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
-                        setImageResource(R.drawable.ic_globe)
-                        imageTintList = ColorStateList.valueOf(emeraldColor)
-                    })
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            marginStart = (12 * density).toInt()
-                            marginEnd = (8 * density).toInt()
-                        }
-                    }
-                    col.addView(TextView(this).apply {
-                        text = snap.title.ifBlank { snap.domain }
-                        setTextColor(primaryTextColor)
-                        textSize = 13.5f
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
-                    col.addView(TextView(this).apply {
-                        text = snap.domain.ifBlank { snap.url }
-                        setTextColor(secondaryTextColor)
-                        textSize = 11f
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
-                    row.addView(col)
-                    row.addView(TextView(this).apply {
-                        text = "Memory"
-                        setTextColor(emeraldColor)
-                        textSize = 11.5f
-                        setTypeface(null, Typeface.BOLD)
-                        setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(if (isLight) Color.parseColor("#E6F7F2") else Color.parseColor("#102420"))
-                            cornerRadius = 10f * density
-                        }
-                    })
-                    intentCard.addView(row)
-                    addedRows++
-                }
-
+            for ((tabIdx, tab) in matchingTabs) {
                 if (addedRows > 0) {
-                    binding.layoutSuggestionsList.addView(intentCard)
+                    intentCard.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (1 * density).toInt().coerceAtLeast(1)
+                        ).apply { marginStart = (44 * density).toInt() }
+                        setBackgroundColor(cardStroke)
+                    })
+                }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+                    background = android.graphics.drawable.RippleDrawable(
+                        ColorStateList.valueOf(rippleColor),
+                        null,
+                        android.graphics.drawable.ColorDrawable(Color.WHITE)
+                    )
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        binding.cardSuggestions.visibility = View.GONE
+                        binding.urlInput.clearFocus()
+                        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                        imm?.hideSoftInputFromWindow(binding.urlInput.windowToken, 0)
+                        switchToTab(tabIdx)
+                    }
+                }
+                row.addView(ImageView(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
+                    setImageResource(R.drawable.ic_tab_windows)
+                    imageTintList = ColorStateList.valueOf(accentColor)
+                })
+                val col = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                        marginStart = (12 * density).toInt()
+                        marginEnd = (8 * density).toInt()
+                    }
+                }
+                col.addView(TextView(this).apply {
+                    text = tab.title?.takeIf { it.isNotBlank() } ?: tab.url.orEmpty()
+                    setTextColor(primaryTextColor)
+                    textSize = 13.5f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                col.addView(TextView(this).apply {
+                    text = tab.url.orEmpty()
+                    setTextColor(secondaryTextColor)
+                    textSize = 11f
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                row.addView(col)
+                row.addView(TextView(this).apply {
+                    text = "Switch"
+                    setTextColor(accentColor)
+                    textSize = 11.5f
+                    setTypeface(null, Typeface.BOLD)
+                    setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(if (isLight) Color.parseColor("#E0F2FE") else Color.parseColor("#0F2438"))
+                        cornerRadius = 10f * density
+                    }
+                })
+                intentCard.addView(row)
+                addedRows++
+            }
+
+            binding.layoutSuggestionsList.addView(intentCard)
+
+            val querySnapshot = currentQuery
+            val openUrls = matchingTabs.map { it.second.url.orEmpty() }.toSet()
+            lifecycleScope.launch(Dispatchers.IO) {
+                val matchingMemory = runCatching {
+                    com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
+                        .searchSnapshots(querySnapshot, limit = 3)
+                }.getOrDefault(emptyList())
+                if (matchingMemory.isEmpty()) return@launch
+                withContext(Dispatchers.Main) {
+                    if (isFinishing || isDestroyed || !binding.urlInput.hasFocus() ||
+                        binding.urlInput.text?.toString()?.trim() != querySnapshot ||
+                        !intentCard.isAttachedToWindow) {
+                        return@withContext
+                    }
+                    var rowCount = addedRows
+                    for (snap in matchingMemory) {
+                        if (snap.url in openUrls) continue
+                        if (rowCount > 0) {
+                            intentCard.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    (1 * density).toInt().coerceAtLeast(1)
+                                ).apply { marginStart = (44 * density).toInt() }
+                                setBackgroundColor(cardStroke)
+                            })
+                        }
+                        val row = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+                            background = android.graphics.drawable.RippleDrawable(
+                                ColorStateList.valueOf(rippleColor),
+                                null,
+                                android.graphics.drawable.ColorDrawable(Color.WHITE)
+                            )
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                binding.cardSuggestions.visibility = View.GONE
+                                binding.urlInput.clearFocus()
+                                loadUrlInActiveWebView(snap.url)
+                            }
+                        }
+                        row.addView(ImageView(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
+                            setImageResource(R.drawable.ic_globe)
+                            imageTintList = ColorStateList.valueOf(emeraldColor)
+                        })
+                        val col = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                marginStart = (12 * density).toInt()
+                                marginEnd = (8 * density).toInt()
+                            }
+                        }
+                        col.addView(TextView(this@MediaHubActivity).apply {
+                            text = snap.title.ifBlank { snap.domain }
+                            setTextColor(primaryTextColor)
+                            textSize = 13.5f
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        col.addView(TextView(this@MediaHubActivity).apply {
+                            text = snap.domain.ifBlank { snap.url }
+                            setTextColor(secondaryTextColor)
+                            textSize = 11f
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        row.addView(col)
+                        row.addView(TextView(this@MediaHubActivity).apply {
+                            text = "Memory"
+                            setTextColor(emeraldColor)
+                            textSize = 11.5f
+                            setTypeface(null, Typeface.BOLD)
+                            setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                setColor(if (isLight) Color.parseColor("#E6F7F2") else Color.parseColor("#102420"))
+                                cornerRadius = 10f * density
+                            }
+                        })
+                        intentCard.addView(row)
+                        rowCount++
+                    }
+                    if (rowCount > 0) {
+                        intentCard.visibility = View.VISIBLE
+                    }
                 }
             }
         }
@@ -22803,7 +22814,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 val protectedCardCode = mutableListOf<String>()
-                val answerWithCodeShield = Regex("""(?s)```[^\n]*\n.*?```""").replace(answer) { m ->
+                val answerWithCodeShield = Regex("""(?s)```[^\n]*\n.*?(?:```|$)|```[^`\n]+```""").replace(answer) { m ->
                     val idxCode = protectedCardCode.size
                     protectedCardCode.add(m.value)
                     "\n__FOKK_UI_CODE_${idxCode}__\n"
@@ -23265,7 +23276,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                             lowerImgUrl.contains("site-icon") ||
                                             !FokkSearchAggregator.isReliableVisualImageUrl(imgUrl)
                                         if (imgUrl.startsWith("http") && !isLowQualityOrBrandAsset) {
-                                            aiResolvedImageUrlCache[src.url] = imgUrl
                                             val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
                                                 setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
                                                 connectTimeout = 2600; readTimeout = 2600
@@ -23347,6 +23357,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     }
                                                 }
                                                 if (hasVariance && !isSplitSilhouettePlaceholder && !isSolidBrandLogoCard) {
+                                                    aiResolvedImageUrlCache[src.url] = imgUrl
                                                     aiInlineBitmapCache.put(src.url, bmp)
                                                     val cleanWikiEntity = if (cleanDom.contains("wikipedia.org", true)) {
                                                         src.title.replace(Regex("""\s*[-–—]\s*Wikipedia.*$""", RegexOption.IGNORE_CASE), "")
@@ -24191,7 +24202,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             textAlign = Paint.Align.CENTER
                                         }
                                         val nFm = numPaint.fontMetrics
-                                        val textBaseY = cy - (nFm.ascent + nFm.descent()) * 0.5f
+                                        val textBaseY = cy - (nFm.ascent + nFm.descent) * 0.5f
                                         canvas.drawText(badgeChar, cx, textBaseY, numPaint)
                                     }
                                 }
@@ -31219,9 +31230,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
         var activeCalloutGroupCard: LinearLayout? = null
         val seenBulletKeys = mutableSetOf<String>()
+        var orderedListCounter = 0
 
         fun addToTarget(v: View, isCalloutGroup: Boolean = false) {
             if (!isCalloutGroup) activeCalloutGroupCard = null
+            if (v.tag != "oryn_ordered_item") orderedListCounter = 0
             target.addView(v)
         }
 
@@ -33010,9 +33023,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     ).apply { bottomMargin = (12 * density).toInt() }
                 }
                 if (isNumbered) {
-                    // Minimalist circular index badge for ordered sequences
+                    orderedListCounter++
+                    row.tag = "oryn_ordered_item"
+                    // Minimalist circular index badge for ordered sequences (always contiguous 1..N)
                     val badge = TextView(this@MediaHubActivity).apply {
-                        text = numPrefix
+                        text = orderedListCounter.toString()
                         textSize = 11.4f
                         typeface = orynTypeface(semibold = true, mono = true)
                         setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))

@@ -750,7 +750,7 @@ object FokkAiEngine {
         // Shield fenced code blocks (```...```) before any prose/markdown sanitization so
         // operators like `*`, empty calls `()`, `#` comments, and indentation stay 100% intact.
         val protectedCodeBlocks = mutableListOf<String>()
-        s = Regex("""(?s)```[^\n]*\n.*?```""").replace(s) { m ->
+        s = Regex("""(?s)```[^\n]*\n.*?(?:```|$)|```[^`\n]+```""").replace(s) { m ->
             val idx = protectedCodeBlocks.size
             protectedCodeBlocks.add(m.value)
             "\n__FOKK_CODE_BLOCK_${idx}__\n"

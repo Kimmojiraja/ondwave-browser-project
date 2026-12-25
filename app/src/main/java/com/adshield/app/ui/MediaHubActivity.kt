@@ -9586,8 +9586,8 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             if (css.isNotEmpty()) {
                 val quotedCss = org.json.JSONObject.quote(css)
-                script.append("var s=document.getElementById('fokk-brave-cosmetic');")
-                script.append("if(!s){s=document.createElement('style');s.id='fokk-brave-cosmetic';(document.head||document.documentElement).appendChild(s);}")
+                script.append("var s=document.getElementById('fokk-shield-cosmetic');")
+                script.append("if(!s){s=document.createElement('style');s.id='fokk-shield-cosmetic';(document.head||document.documentElement).appendChild(s);}")
                 script.append("s.textContent=").append(quotedCss).append(";")
             }
             script.append("}catch(e){}})();")
@@ -10009,7 +10009,7 @@ open class MediaHubActivity : AppCompatActivity() {
             urlStr.contains("fundingchoices") -> "(function(){var q=[],f=window.googlefc=window.googlefc||{callbackQueue:q};f.callbackQueue=q;try{q.push=function(){for(var i=0;i<arguments.length;i++){var c=arguments[i];try{if(typeof c==='function')c();else if(c&&typeof c.callback==='function')c.callback();}catch(e){}}return Array.prototype.push.apply(this,arguments);};}catch(e){}f.AD_BLOCK_DATA_READY='AD_BLOCK_DATA_READY';f.CONSENT_DATA_READY='CONSENT_DATA_READY';f.FOUNDATION_READY='FOUNDATION_READY';f.consentDataReady=true;f.adBlockDataReady=true;f.controlledMessagingFunction=function(){};f.getAdBlockerStatus=function(cb){if(typeof cb==='function')setTimeout(function(){cb(0);},5);return 0;};f.getGoogleAdBlockStatus=f.getAdBlockerStatus;f.showRevocationMessage=function(){};f.openConsentDialog=function(){};f.close=function(){};})();"
             urlStr.contains("fncstatic.com") || urlStr.contains("foxnews") -> "(function(){window.canRunAds=true;window.isAdBlockActive=false;window.isAdBlocked=false;window.adBlock=false;window.adblock=false;window.adblockDetected=false;window.FNC=window.FNC||{};})();"
             urlStr.contains("/ads.js") || urlStr.contains("advertisement.js") || urlStr.contains("adframe.js") || urlStr.contains("/advert.js") || urlStr.contains("adserver.js") || urlStr.contains("ad-zone.js") -> "(function(){window.canRunAds=true;window.isAdBlockActive=false;window.isAdBlocked=false;window.adBlock=false;window.adblock=false;window.adblockDetected=false;window.google_ad_client='ca-pub-0000000000000000';})();"
-            isJs -> "/* blocked by fokk brave-shield */"
+            isJs -> "/* blocked by fokk shield */"
             else -> ""
         }
         return WebResourceResponse(
@@ -10044,10 +10044,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     val cssRules = cosmetic.css().replace("\\", "\\\\").replace("`", "\\`")
                     val cosmeticJs = """
                         (function() {
-                            var el = document.getElementById('fokk-brave-cosmetic');
+                            var el = document.getElementById('fokk-shield-cosmetic');
                             if (!el) {
                                 el = document.createElement('style');
-                                el.id = 'fokk-brave-cosmetic';
+                                el.id = 'fokk-shield-cosmetic';
                                 (document.head || document.documentElement).appendChild(el);
                             }
                             el.textContent = `$cssRules`;
@@ -14838,7 +14838,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.badgeSocialShield.alpha = if (newGlobalState) 1.0f else 0.4f
             sheetBinding.badgeAiFilter.alpha = if (newGlobalState) 1.0f else 0.4f
 
-            val msg = if (newGlobalState) "Ad Blocker Enabled (Brave Shield Active)" else "Ad Blocker Paused (All sites allowed)"
+            val msg = if (newGlobalState) "Ad Blocker Enabled (Fokk Shield Active)" else "Ad Blocker Paused (All sites allowed)"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             activeWebView?.reload()
         }
@@ -15480,7 +15480,7 @@ open class MediaHubActivity : AppCompatActivity() {
         b.btnCloseShieldSettings.setOnClickListener { dialog.dismiss() }
 
         val isReady = AdShieldApp.instance.braveEngine.isEngineReady()
-        b.badgeRustStatus.text = if (isReady) "JNI ACTIVE (${AdShieldApp.instance.braveEngine.ruleCountLabel()})" else "INITIALIZING..."
+        b.badgeRustStatus.text = if (isReady) "ACTIVE (${AdShieldApp.instance.braveEngine.ruleCountLabel()})" else "INITIALIZING..."
 
         b.switchThirdPartyCookies.isChecked = prefs.getBoolean(PREF_BLOCK_THIRD_PARTY_COOKIES, true)
         b.switchThirdPartyCookies.setOnCheckedChangeListener { _, checked ->
@@ -15508,7 +15508,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     b.rowFilterListUpdate.isEnabled = true
                     b.textFilterUpdateStatus.text = filterUpdateStatusText()
                     if (isReady || ok) {
-                        b.badgeRustStatus.text = "JNI ACTIVE (${AdShieldApp.instance.braveEngine.ruleCountLabel()})"
+                        b.badgeRustStatus.text = "ACTIVE (${AdShieldApp.instance.braveEngine.ruleCountLabel()})"
                     }
                     Toast.makeText(this@MediaHubActivity, if (ok) "Filter Lists Updated" else "Filter Update Failed. Bundled Lists Stay Active.", Toast.LENGTH_SHORT).show()
                 }

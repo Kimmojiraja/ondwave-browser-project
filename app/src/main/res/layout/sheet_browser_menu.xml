@@ -64,7 +64,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ondwave Privacy Vault · Rust Shield Edition"
+                    android:text="ondwave Privacy Vault · Fokk Shield"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
             </LinearLayout>

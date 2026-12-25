@@ -7254,6 +7254,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun shouldAutoHideChromeOnOpen(url: String?): Boolean {
         if (isYouTubeWatchUrl(url)) return true
+        if (isInstagramReelsUrl(url)) return true
         return isYouTubeShortsUrl(url)
     }
 
@@ -7279,25 +7280,21 @@ open class MediaHubActivity : AppCompatActivity() {
         val dockHeightSpace = barHeight + dockGap
         val navBottom = systemBottomInsetPx
 
-        val isInstagram = isInstagramUrl(activeUrl)
-        val effectiveChromeHidden = if (isInstagram) false else isChromeHidden
-
         val targetTop = when {
             isHome -> 0
-            isTop -> if (!effectiveChromeHidden) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
+            isTop -> if (!isChromeHidden) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
             isFullBleed -> 0
             else -> systemTopInsetPx
         }
         val isFullBleedAsset = isFullBleedAssetUrl(activeUrl)
         val isWebpageImeOpen = !isHome && !isTop && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom
         val webIme = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
-        // Keep every external webpage cleanly above Android's system nav bar at all times
-        // (no fake safe-bottom JS shims, no blank strips, zero bottom-bar jitter on IG/YT/other sites).
-        // On Instagram, keep the WebView frame permanently fixed (Via-browser style) so React/Reels
-        // never suffer live window.innerHeight resizes, bottom gaps, or clipped Reel captions.
+        // Keep every external webpage cleanly above Android's system nav bar at all times.
+        // Because mainContentLayout & WebView now consume system insets (env(safe-area-inset-bottom) == 0),
+        // collapsing the command card on Instagram Home/Reels resizes cleanly with zero blank strip.
         val dockBottom = when {
             isFullBleedAsset -> 0
-            !isTop && !effectiveChromeHidden && !isWebpageImeOpen -> navBottom + dockHeightSpace
+            !isTop && !isChromeHidden && !isWebpageImeOpen -> navBottom + dockHeightSpace
             else -> navBottom
         }
         val targetBottom = maxOf(webIme, dockBottom)
@@ -7645,7 +7642,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun handleUserScrollDirection(direction: Int, currentUrl: String) {
         if (direction == 0 || binding.urlInput.hasFocus()) return
-        if (isInstagramUrl(currentUrl)) return
         val now = System.currentTimeMillis()
         if (now < ignoreScrollUntilMs) {
             if (direction == lastChromeScrollDir) return
@@ -7832,10 +7828,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
             }
         } else {
-            if (isInstagramUrl(currentUrl)) {
-                if (browserChromeHidden) setBrowserChromeVisible(true, animated = false, urlOverride = currentUrl)
-                return
-            }
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
             browserChromeHidden = true
             ignoreScrollUntilMs = System.currentTimeMillis() + 260L
@@ -8584,10 +8576,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     urlStr.contains(".fmp4") ||
                     urlStr.contains(".ts?") ||
                     cleanUrlPath.contains("/hls/") ||
-                    cleanUrlPath.contains("/dash/") ||
-                    cleanUrlPath.contains("/manifest") ||
-                    cleanUrlPath.contains("/playlist") ||
-                    cleanUrlPath.contains("/chunk")
+                    cleanUrlPath.contains("/dash/")
 
                 // HTTPS-Only: block plaintext HTTP subresources on HTTPS pages (mixed content).
                 // Media/streams, localhost and private LAN addresses are kept working.
@@ -8634,35 +8623,36 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
-                val isAdScript = urlStr.contains("/pagead/") ||
-                        urlStr.contains("adsbygoogle.js") ||
-                        urlStr.contains("/adsbygoogle/") ||
-                        urlStr.contains("googletagservices.com") ||
-                        urlStr.contains("googleadservices.com") ||
-                        urlStr.contains("/gpt.js") ||
-                        urlStr.contains("adservice.google.") ||
-                        urlStr.contains("/api/stats/ads") ||
-                        urlStr.contains("/youtubei/v1/player/ad_break") ||
-                        urlStr.contains("taboola.com") ||
-                        urlStr.contains("outbrain.com") ||
-                        urlStr.contains("criteo.") ||
-                        urlStr.contains("amazon-adsystem.com") ||
-                        urlStr.contains("prebid") ||
-                        urlStr.contains("pubmatic.com") ||
-                        urlStr.contains("rubiconproject.com") ||
-                        urlStr.contains("openx.net") ||
-                        urlStr.contains("adnxs.com") ||
-                        urlStr.contains("casalemedia.com") ||
-                        urlStr.contains("smartadserver.com") ||
-                        urlStr.contains("yieldmo.com") ||
-                        urlStr.contains("revcontent.com") ||
-                        urlStr.contains("mgid.com") ||
-                        urlStr.contains("media.net") ||
-                        urlStr.contains("ezoic.net") ||
-                        urlStr.contains("mediavine.com") ||
-                        urlStr.contains("adthrive.com") ||
-                        urlStr.contains("scorecardresearch.com") ||
-                        urlStr.contains("quantserve.com")
+                fun hostMatchesAny(candidate: String, domains: Set<String>): Boolean {
+                    var cur = candidate
+                    while (cur.isNotEmpty()) {
+                        if (domains.contains(cur)) return true
+                        val dot = cur.indexOf('.')
+                        if (dot < 0 || dot == cur.lastIndex) return false
+                        cur = cur.substring(dot + 1)
+                    }
+                    return false
+                }
+
+                // Infer resource type cleanly when WebView sends generic Accept: */* (improves $script/$image/$stylesheet/$media accuracy)
+                val inferredTypeHint = when {
+                    acceptHeader.isNotBlank() && acceptHeader != "*/*" -> acceptHeader
+                    isMediaRequest -> "video/mp4"
+                    cleanUrlPath.endsWith(".js") || cleanUrlPath.endsWith(".mjs") -> "application/javascript"
+                    cleanUrlPath.endsWith(".css") -> "text/css"
+                    cleanUrlPath.endsWith(".woff2") || cleanUrlPath.endsWith(".woff") || cleanUrlPath.endsWith(".ttf") || cleanUrlPath.endsWith(".otf") -> "font/woff2"
+                    cleanUrlPath.endsWith(".png") || cleanUrlPath.endsWith(".jpg") || cleanUrlPath.endsWith(".jpeg") || cleanUrlPath.endsWith(".webp") || cleanUrlPath.endsWith(".gif") || cleanUrlPath.endsWith(".svg") || cleanUrlPath.endsWith(".avif") -> "image/webp"
+                    else -> acceptHeader
+                }
+
+                val isAdScript = hostMatchesAny(hostLower, AD_SCRIPT_HOSTS) ||
+                    hostLower.startsWith("adservice.google.") ||
+                    cleanUrlPath.contains("/pagead/") ||
+                    cleanUrlPath.contains("adsbygoogle") ||
+                    cleanUrlPath.endsWith("/gpt.js") ||
+                    cleanUrlPath.endsWith("/prebid.js") ||
+                    cleanUrlPath.contains("/api/stats/ads") ||
+                    cleanUrlPath.contains("/youtubei/v1/player/ad_break")
 
                 // Dedicated YouTube handler: block known YouTube ad endpoints, but NEVER touch
                 // legitimate video streams (googlevideo.com) or player infrastructure (youtube.com, ytimg.com).
@@ -8706,169 +8696,48 @@ open class MediaHubActivity : AppCompatActivity() {
                     return createBlockedResourceResponse(urlStr)
                 }
 
-                // Dedicated Video Ad Network & VAST/VPAID Interceptor:
-                // Always block known video/banner/popunder ad network hosts (even .mp4/.webm/.gif creatives),
-                // while never letting keyword path matches replace real media streams on streaming CDNs.
-                val isVastAdNetworkHost = hostLower.contains("trafficjunky") ||
-                    hostLower.contains("doubleclick.net") ||
-                    hostLower.contains("2mdn.net") ||
-                    hostLower.contains("googlesyndication.com") ||
-                    hostLower.contains("googleadservices.com") ||
-                    hostLower.contains("imasdk.googleapis.com") ||
-                    hostLower.contains("dai.google.com") ||
-                    hostLower.contains("fwmrm.net") ||
-                    hostLower.contains("innovid.com") ||
-                    hostLower.contains("springserve.com") ||
-                    hostLower.contains("aniview.com") ||
-                    hostLower.contains("connatix.com") ||
-                    hostLower.contains("teads.tv") ||
-                    hostLower.contains("spotxchange.com") ||
-                    hostLower.contains("exoclick") ||
-                    hostLower.contains("exosrv") ||
-                    hostLower.contains("exdynsrv") ||
-                    hostLower.contains("tsyndicate") ||
-                    hostLower.contains("realsrv") ||
-                    hostLower.contains("magsrv") ||
-                    hostLower.contains("pemsrv") ||
-                    hostLower.contains("opoxv") ||
-                    hostLower.contains("onclkds") ||
-                    hostLower.contains("ero-advertising") ||
-                    hostLower.contains("eroadvertising") ||
-                    hostLower.contains("adxadserv") ||
-                    hostLower.contains("adxpansion") ||
-                    hostLower.contains("plugrush") ||
-                    hostLower.contains("adsterra") ||
-                    hostLower.contains("adspyglass") ||
-                    hostLower.contains("adnium") ||
-                    hostLower.contains("adskeeper") ||
-                    hostLower.contains("adtng") ||
-                    hostLower.contains("etahub") ||
-                    hostLower.contains("jads.co") ||
-                    hostLower.contains("kadam") ||
-                    hostLower.contains("mgid.") ||
-                    hostLower.contains("revcontent") ||
-                    hostLower.contains("highperformanceformat") ||
-                    hostLower.contains("effectivegatecpm") ||
-                    hostLower.contains("profitablegatecpm") ||
-                    hostLower.contains("profitabledisplaynetwork") ||
-                    hostLower.contains("topcreativeformat") ||
-                    hostLower.contains("revenuecpmgate") ||
-                    hostLower.contains("alwingulla") ||
-                    hostLower.contains("clickadu") ||
-                    hostLower.contains("clickaine") ||
-                    hostLower.contains("propellerads") ||
-                    hostLower.contains("monetag") ||
-                    hostLower.contains("hilltopads") ||
-                    hostLower.contains("galaksion") ||
-                    hostLower.contains("bidgear") ||
-                    hostLower.contains("mobicow") ||
-                    hostLower.contains("richpush") ||
-                    hostLower.contains("richads") ||
-                    hostLower.contains("evadav") ||
-                    hostLower.contains("mybid") ||
-                    hostLower.contains("rollerads") ||
-                    hostLower.contains("pushground") ||
-                    hostLower.contains("pushhouse") ||
-                    hostLower.contains("admaven") ||
-                    hostLower.contains("juicyads") ||
-                    hostLower.contains("popcash") ||
-                    hostLower.contains("popads") ||
-                    hostLower.contains("popmyads") ||
-                    hostLower.contains("trafficstars") ||
-                    hostLower.contains("traffichaus") ||
-                    hostLower.contains("trafficforce") ||
-                    hostLower.contains("trafficfactory") ||
-                    hostLower.contains("doublepimp") ||
-                    hostLower.contains("twinrdengine") ||
-                    hostLower.contains("twinrdsrv") ||
-                    hostLower.contains("crakrevenue") ||
-                    hostLower.contains("crackrevenue") ||
-                    hostLower.contains("a-ads.com") ||
-                    hostLower.contains("stripchat") ||
-                    hostLower.contains("strpst.com") ||
-                    hostLower.contains("strpjmp") ||
-                    hostLower.contains("xlirdr") ||
-                    hostLower.contains("doppiocdn.") ||
-                    hostLower.contains("mnaspm.com") ||
-                    hostLower.contains("rmhfrtnd.com") ||
-                    hostLower.contains("chaturbate") ||
-                    hostLower.contains("highwebmedia.com") ||
-                    hostLower.contains("mmcdn.com") ||
-                    hostLower.contains("bongacams") ||
-                    hostLower.contains("bngpt.com") ||
-                    hostLower.contains("bongacash") ||
-                    hostLower.contains("livejasmin") ||
-                    hostLower.contains("dditscdn.com") ||
-                    hostLower.contains("awempire.com") ||
-                    hostLower.contains("jerkmate") ||
-                    hostLower.contains("xlovecam") ||
-                    hostLower.contains("flirt4free") ||
-                    hostLower.contains("cam4.com") ||
-                    hostLower.contains("camsoda") ||
-                    hostLower.contains("myfreecams") ||
-                    hostLower.contains("parimatch") ||
-                    hostLower.contains("pm-bet") ||
-                    hostLower.contains("pmaffiliates") ||
-                    hostLower.contains("1xbet") ||
-                    hostLower.contains("1x-bet") ||
-                    hostLower.contains("1xlite") ||
-                    hostLower.contains("melbet") ||
-                    hostLower.contains("mostbet") ||
-                    hostLower.contains("pin-up") ||
-                    hostLower.contains("pinupbet") ||
-                    hostLower.contains("4rabet") ||
-                    hostLower.contains("megapari") ||
-                    hostLower.contains("linebet") ||
-                    hostLower.contains("22bet") ||
-                    hostLower.contains("betwinner") ||
-                    hostLower.contains("betway") ||
-                    hostLower.contains("dafabet") ||
-                    hostLower.contains("10cric") ||
-                    hostLower.contains("bc.game") ||
-                    hostLower.contains("bcgame") ||
-                    hostLower.contains("stake.com") ||
-                    hostLower.contains("rajabets") ||
-                    hostLower.contains("paripesa") ||
-                    hostLower.contains("crickex") ||
-                    hostLower.contains("jeetbuzz") ||
-                    hostLower.contains("baji999") ||
-                    hostLower.contains("lotus365") ||
-                    hostLower.contains("winbuzz")
-                val isKnownVideoCdnHost = hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
-                    hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com") ||
-                    hostLower == "phncdn.com" || hostLower.endsWith(".phncdn.com") ||
-                    hostLower == "xvideos-cdn.com" || hostLower.endsWith(".xvideos-cdn.com") ||
-                    hostLower == "xnxx-cdn.com" || hostLower.endsWith(".xnxx-cdn.com") ||
-                    hostLower == "sb-cd.com" || hostLower.endsWith(".sb-cd.com") ||
-                    hostLower == "vcdn.space" || hostLower.endsWith(".vcdn.space") ||
-                    hostLower == "cdn77.org" || hostLower.endsWith(".cdn77.org") ||
-                    hostLower == "b-cdn.net" || hostLower.endsWith(".b-cdn.net") ||
-                    hostLower == "gcdn.co" || hostLower.endsWith(".gcdn.co") ||
-                    hostLower == "hwcdn.net" || hostLower.endsWith(".hwcdn.net") ||
-                    hostLower == "fastly.net" || hostLower.endsWith(".fastly.net") ||
-                    hostLower == "akamaihd.net" || hostLower.endsWith(".akamaihd.net") ||
-                    hostLower == "cloudfront.net" || hostLower.endsWith(".cloudfront.net") ||
-                    hostLower == "cloudflarestream.com" || hostLower.endsWith(".cloudflarestream.com") ||
-                    hostLower == "videodelivery.net" || hostLower.endsWith(".videodelivery.net")
+                // Dedicated Video Ad Network & VAST/VPAID Interceptor (strict host-boundary matching —
+                // never matches unrelated substrings in query params or legitimate publisher domains).
+                val isVastAdNetworkHost = hostMatchesAny(hostLower, VAST_AND_ADULT_AD_HOSTS)
+                val isKnownVideoCdnHost = hostMatchesAny(hostLower, KNOWN_VIDEO_CDN_HOSTS)
                 val isVideoCdnMedia = isKnownVideoCdnHost &&
                     !cleanUrlPath.endsWith(".gif") &&
-                    !urlStr.contains("/ad/") && !urlStr.contains("/ads/") && !urlStr.contains("pop.js") &&
-                    !urlStr.contains("popup") && !urlStr.contains("popunder") &&
+                    !cleanUrlPath.contains("/ad/") && !cleanUrlPath.contains("/ads/") &&
+                    !cleanUrlPath.endsWith("/pop.js") && !urlStr.contains("popunder") &&
                     !hostLower.startsWith("ip186269007.")
                 val isSameSitePlayerAsset = !isCrossSiteRequest && !isAdScript &&
-                    !urlStr.contains("/ad/") && !urlStr.contains("/ads/") &&
+                    !cleanUrlPath.contains("/ad/") && !cleanUrlPath.contains("/ads/") &&
                     !urlStr.contains("popunder") && !urlStr.contains("popup") &&
-                    !urlStr.contains("banner") && !urlStr.contains("/vast") && !urlStr.contains("/vpaid") &&
-                    (urlStr.contains("/video") || urlStr.contains("/stream") || urlStr.contains("/hls") || urlStr.contains("/dash") || urlStr.contains("/api/") || urlStr.contains("/x-api"))
-                val isVastOrPrerollPath = urlStr.contains("/vast?") ||
-                    urlStr.contains("/vast/") ||
-                    urlStr.endsWith("/vast") ||
-                    urlStr.contains("/ad_break") ||
-                    urlStr.contains("/vpaid") ||
-                    urlStr.contains("preroll") ||
-                    (hostLower.contains("xhamster") && (urlStr.contains("/ad/") || urlStr.contains("/ad_") || urlStr.contains("/ads/")))
+                    !urlStr.contains("banner") && !cleanUrlPath.contains("/vast") && !cleanUrlPath.contains("/vpaid") &&
+                    (cleanUrlPath.contains("/video") || cleanUrlPath.contains("/stream") || cleanUrlPath.contains("/hls") || cleanUrlPath.contains("/dash"))
+                val isVastOrPrerollPath = cleanUrlPath.contains("/vast") && !cleanUrlPath.endsWith(".js") ||
+                    urlStr.contains("/vast?") ||
+                    cleanUrlPath.contains("/ad_break") ||
+                    cleanUrlPath.contains("/vpaid") ||
+                    cleanUrlPath.contains("/preroll") ||
+                    (hostLower.contains("xhamster") && (cleanUrlPath.contains("/ad/") || cleanUrlPath.contains("/ad_") || cleanUrlPath.contains("/ads/")))
 
-                if (isVastAdNetworkHost || (!isMediaRequest && !isVideoCdnMedia && isVastOrPrerollPath)) {
+                // Brave-first decision order: evaluate native adblock-rust FIRST so EasyList/uAssets @@ unbreak
+                // rules always win over fallback heuristics (prevents broken news videos & missing logos).
+                val braveDecision = if (!isMediaRequest && !isVideoCdnMedia) {
+                    AdShieldApp.instance.braveEngine.checkNetworkRequest(
+                        url = requestUrl ?: "",
+                        sourceUrl = pageUrl ?: "",
+                        mimeOrType = inferredTypeHint
+                    )
+                } else null
+                if (braveDecision?.matched == true) {
+                    recordFilteredRequest(view, host)
+                    val redirectUrl = braveDecision.redirect
+                    if (redirectUrl != null) {
+                        val redirectRes = createRedirectResponse(redirectUrl)
+                        if (redirectRes != null) return redirectRes
+                    }
+                    return createBlockedResourceResponse(urlStr)
+                }
+                val isBraveException = braveDecision?.exception == true
+
+                if (!isBraveException && (isVastAdNetworkHost || (!isMediaRequest && !isVideoCdnMedia && isVastOrPrerollPath))) {
                     recordFilteredRequest(view, host)
                     return createBlockedResourceResponse(urlStr)
                 }
@@ -8878,25 +8747,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     return super.shouldInterceptRequest(view, request)
                 }
 
-                // 1. Check native Brave adblock-rust Engine for all non-YouTube websites
-                if (!isMediaRequest) {
-                    val braveDecision = AdShieldApp.instance.braveEngine.checkNetworkRequest(
-                        url = requestUrl ?: "",
-                        sourceUrl = pageUrl ?: "",
-                        mimeOrType = acceptHeader
-                    )
-                    if (braveDecision.matched) {
-                        recordFilteredRequest(view, host)
-                        val redirectUrl = braveDecision.redirect
-                        if (redirectUrl != null) {
-                            val redirectRes = createRedirectResponse(redirectUrl)
-                            if (redirectRes != null) return redirectRes
-                        }
-                        return createBlockedResourceResponse(urlStr)
-                    }
-                }
-
-                if (isAdScript && !isMediaRequest) {
+                if (!isBraveException && isAdScript && !isMediaRequest) {
                     recordFilteredRequest(view, host)
                     return createBlockedResourceResponse(urlStr)
                 }
@@ -8932,14 +8783,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     host.contains("sharethis.com")
                 )
 
-                if (isSocialTracker) {
+                if (isSocialTracker && !isBraveException) {
                     if (!isIsolatedPrivateProfile) AdShieldApp.instance.incrementSocialTrackers(1)
                     recordFilteredRequest(view, host)
                     return createBlockedResourceResponse(urlStr)
                 }
 
-                if (isStrictAdblock && (
-                            isAdScript && !isMediaRequest ||
+                if (isStrictAdblock && !isBraveException && (
+                            (isAdScript && !isMediaRequest) ||
                             (!isMediaRequest && (AdShieldApp.instance.blocklistEngine.isUrlBlocked(requestUrl ?: "") || isEliteBlocked))
                         )) {
                     recordFilteredRequest(view, host)
@@ -9159,7 +9010,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (customView != null || isFullscreenCustomView) return@setOnScrollChangeListener
                 if (isDualDeckMode) return@setOnScrollChangeListener
                 val currentUrl = activeWebView?.url.orEmpty()
-                if (isInstagramUrl(currentUrl)) return@setOnScrollChangeListener
                 val isShorts = isYouTubeShortsUrl(currentUrl) || isInstagramReelsUrl(currentUrl) || currentUrl.contains("tiktok.com")
                 val isGoogleImageSearch = currentUrl.contains("google.") && (currentUrl.contains("tbm=isch") || currentUrl.contains("udm=2") || currentUrl.contains("/imgres"))
                 val dy = scrollY - oldScrollY
@@ -10110,10 +9960,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val cleanPath = urlStr.substringBefore('?').substringBefore('#')
         val expectsJson = urlStr.contains("/youtubei/") || urlStr.contains("/api/stats/ads") ||
             urlStr.contains(".json") || urlStr.contains("format=json") || urlStr.contains("output=json")
-        val isVast = !expectsJson && (
-            urlStr.contains("/vast") || urlStr.contains("vast.xml") || urlStr.contains("vast?") ||
-            urlStr.contains("/vpaid") || urlStr.contains("vpaid.js") ||
-            urlStr.contains("/adtag") || urlStr.contains("/ad_tag") ||
+        val isVast = !expectsJson && !cleanPath.endsWith(".js") && (
+            cleanPath.contains("/vast") || urlStr.contains("vast.xml") || urlStr.contains("vast?") ||
+            cleanPath.contains("/adtag") || cleanPath.contains("/ad_tag") ||
             urlStr.contains("spotxchange") ||
             urlStr.contains("pubads.g.doubleclick.net/gampad/ads")
         )
@@ -10186,9 +10035,9 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isAuthOrChallengeUrl(pageUrl)) return
         val isSocial = isSocialAppHost(pageHost)
 
-        // Inject Brave adblock-rust cosmetic CSS element hiding (all pages except YouTube and fragile SPAs like X / Twitter)
+        // Inject Brave adblock-rust cosmetic CSS & scriptlets if document-start script wasn't already attached
         val isYt = pageUrl?.contains("youtube.com") == true || pageUrl?.contains("youtu.be") == true
-        if (pageUrl != null && !isYt && !isSocial && !pageUrl.startsWith("file:///android_asset/")) {
+        if (pageUrl != null && !isYt && !isSocial && !pageUrl.startsWith("file:///android_asset/") && !docStartPageHandlers.containsKey(webView)) {
             val cosmetic = AdShieldApp.instance.braveEngine.getCosmeticResources(pageUrl)
             if (cosmetic != null) {
                 if (cosmetic.selectors.isNotEmpty()) {
@@ -35407,6 +35256,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         } else {
             val currentUrl = activeWebView?.url?.takeIf { it.isNotBlank() } ?: activeTab?.url.orEmpty()
+            // On Instagram Reels, first Back press reveals our command bar cleanly before leaving.
+            if (isInstagramReelsUrl(currentUrl) && browserChromeHidden) {
+                setBrowserChromeVisible(true, animated = true, urlOverride = currentUrl)
+                return
+            }
             val isPrivateTab = isIsolatedPrivateProfile || activeTab?.isPrivate == true
             val targetHomeUrl = if (isPrivateTab) {
                 "file:///android_asset/fokk_start.html?incognito=true"
@@ -40393,6 +40247,53 @@ open class MediaHubActivity : AppCompatActivity() {
             "instagram.com", "instagr.am",
             "x.com", "twitter.com", "twimg.com", "t.co"
         )
+        private val AD_SCRIPT_HOSTS = setOf(
+            "googletagservices.com", "googleadservices.com", "googlesyndication.com", "doubleclick.net",
+            "taboola.com", "outbrain.com", "criteo.com", "criteo.net", "amazon-adsystem.com",
+            "pubmatic.com", "rubiconproject.com", "openx.net", "adnxs.com", "casalemedia.com",
+            "smartadserver.com", "yieldmo.com", "revcontent.com", "mgid.com", "media.net",
+            "ezoic.net", "mediavine.com", "adthrive.com", "scorecardresearch.com", "quantserve.com"
+        )
+
+        private val VAST_AND_ADULT_AD_HOSTS = setOf(
+            "doubleclick.net", "2mdn.net", "googlesyndication.com", "googleadservices.com",
+            "imasdk.googleapis.com", "dai.google.com", "fwmrm.net", "innovid.com", "springserve.com",
+            "aniview.com", "connatix.com", "teads.tv", "spotxchange.com",
+            "exoclick.com", "exosrv.com", "exdynsrv.com", "tsyndicate.com", "realsrv.com",
+            "magsrv.com", "pemsrv.com", "opoxv.com", "onclkds.com", "ero-advertising.com",
+            "eroadvertising.com", "adxadserv.com", "adxpansion.com", "plugrush.com",
+            "adsterra.com", "adsterratools.com", "adspyglass.com", "adnium.com",
+            "adskeeper.com", "adskeeper.co.uk", "adtng.com", "etahub.com", "jads.co",
+            "kadam.net", "mgid.com", "revcontent.com", "highperformanceformat.com",
+            "effectivegatecpm.com", "profitablegatecpm.com", "profitabledisplaynetwork.com",
+            "topcreativeformat.com", "revenuecpmgate.com", "alwingulla.com", "clickadu.com",
+            "clickaine.com", "propellerads.com", "monetag.com", "hilltopads.net", "hilltopads.com",
+            "galaksion.com", "bidgear.com", "mobicow.com", "richpush.co", "richads.com",
+            "evadav.com", "mybid.io", "rollerads.com", "pushground.com", "pushhouse.com",
+            "admaven.com", "ad-maven.com", "juicyads.com", "popcash.net", "popads.net",
+            "popmyads.com", "trafficjunky.net", "trafficjunky.com", "trafficstars.com",
+            "traffichaus.com", "trafficforce.com", "trafficfactory.biz", "doublepimp.com",
+            "twinrdengine.com", "twinrdsrv.com", "crakrevenue.com", "crackrevenue.com",
+            "a-ads.com", "stripchat.com", "strpst.com", "strpjmp.com", "xlirdr.com",
+            "doppiocdn.com", "doppiocdn.net", "doppiocdn.org", "doppiocdn.live",
+            "mnaspm.com", "rmhfrtnd.com", "chaturbate.com", "highwebmedia.com", "mmcdn.com",
+            "bongacams.com", "bngpt.com", "bongacash.com", "livejasmin.com", "dditscdn.com",
+            "awempire.com", "jerkmate.com", "xlovecam.com", "flirt4free.com", "cam4.com",
+            "camsoda.com", "myfreecams.com", "parimatch.com", "pm-bet.com", "pmaffiliates.com",
+            "1xbet.com", "1x-bet.com", "1xlite.com", "melbet.com", "mostbet.com",
+            "pin-up.bet", "pinupbet.com", "4rabet.com", "megapari.com", "linebet.com",
+            "22bet.com", "betwinner.com", "betway.com", "dafabet.com", "10cric.com",
+            "bc.game", "stake.com", "rajabets.com", "paripesa.com", "crickex.com",
+            "jeetbuzz.com", "baji999.com", "lotus365.com", "winbuzz.com"
+        )
+
+        private val KNOWN_VIDEO_CDN_HOSTS = setOf(
+            "xhcdn.com", "ahcdn.com", "phncdn.com", "xvideos-cdn.com", "xnxx-cdn.com",
+            "sb-cd.com", "vcdn.space", "cdn77.org", "b-cdn.net", "gcdn.co", "hwcdn.net",
+            "fastly.net", "akamaihd.net", "cloudfront.net", "cloudflarestream.com",
+            "videodelivery.net"
+        )
+
         private val STREAMING_MEDIA_DOMAINS = setOf(
             "googlevideo.com", "ytimg.com", "ggpht.com", "mux.com", "bitmovin.com",
             "peer5.com", "streamroot.io", "conviva.com", "nicepeopleatwork.com",

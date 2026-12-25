@@ -7602,6 +7602,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private var contentMarginAnimator: ValueAnimator? = null
     private var lastChromeScrollDir: Int = 0
     private var chromeToggleAtMs: Long = 0L
+    private var lastLayoutChangeAtMs: Long = 0L
 
     private fun prefersInstantChromeLayout(url: String?): Boolean {
         val host = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
@@ -7613,9 +7614,12 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun handleUserScrollDirection(direction: Int, currentUrl: String) {
         if (direction == 0 || binding.urlInput.hasFocus()) return
         val now = System.currentTimeMillis()
+        val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         if (now < ignoreScrollUntilMs) {
             if (direction == lastChromeScrollDir) return
-            if (now - chromeToggleAtMs < 140L) return
+            // Guard against Chromium synthetic opposite-direction bounce after topMargin shifts during scroll-to-top.
+            val flipCooldown = if (isTop) 380L else 140L
+            if (now - chromeToggleAtMs < flipCooldown) return
         }
         val isShorts = isYouTubeShortsUrl(currentUrl) || isInstagramReelsUrl(currentUrl) || currentUrl.contains("tiktok.com")
         if (contentMarginAnimator?.isRunning == true && direction != lastChromeScrollDir && (now - chromeToggleAtMs) < 220L) {
@@ -7663,6 +7667,9 @@ open class MediaHubActivity : AppCompatActivity() {
         previous?.cancel()
 
         if (!animated) {
+            if (lp.topMargin != targetTop || lp.bottomMargin != targetBottom) {
+                lastLayoutChangeAtMs = System.currentTimeMillis()
+            }
             lp.topMargin = targetTop
             lp.bottomMargin = targetBottom
             binding.mainContentLayout.layoutParams = lp
@@ -9043,7 +9050,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 if (dy >= scrollThreshold && scrollY > minScrollToHide) {
-                    handleUserScrollDirection(1, currentUrl)
+                    // Ignore synthetic positive dy emitted when topMargin resizes WebView during scroll-to-top reveal.
+                    if (System.currentTimeMillis() - lastLayoutChangeAtMs >= 280L) {
+                        handleUserScrollDirection(1, currentUrl)
+                    }
                 } else if (dy <= -scrollThreshold || scrollY <= (4 * density).toInt()) {
                     if (!isShorts || scrollY <= (4 * density).toInt()) {
                         handleUserScrollDirection(-1, currentUrl)

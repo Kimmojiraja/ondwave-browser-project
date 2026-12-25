@@ -551,7 +551,7 @@
                     android:layout_height="match_parent"
                     android:layout_weight="1"
                     android:layout_marginHorizontal="3dp"
-                    android:background="@drawable/bg_menu_grid_item"
+                    android:background="@drawable/bg_menu_sports_item"
                     android:clickable="true"
                     android:focusable="true"
                     android:gravity="center_vertical"
@@ -559,19 +559,22 @@
                     android:padding="10dp">
 
                     <ImageView
+                        android:id="@+id/imgMenuSportsIcon"
                         android:layout_width="18dp"
                         android:layout_height="18dp"
                         android:src="@drawable/ic_sports_live"
-                        app:tint="#CBD5E1" />
+                        app:tint="#34D399" />
 
                     <View android:layout_width="0dp" android:layout_height="0dp" android:layout_weight="1" />
 
                     <TextView
+                        android:id="@+id/textMenuSportsLabel"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Live\nSports"
-                        android:textColor="@color/text_primary"
+                        android:textColor="#34D399"
                         android:textSize="11sp"
+                        android:textStyle="bold"
                         android:lineSpacingExtra="-1dp"
                         android:maxLines="2" />
                 </LinearLayout>

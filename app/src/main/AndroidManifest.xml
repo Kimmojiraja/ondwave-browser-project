@@ -24,7 +24,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <application
@@ -38,7 +37,7 @@
         android:fullBackupContent="@xml/backup_rules"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:networkSecurityConfig="@xml/network_security_config"
-        tools:targetApi="34">
+        tools:targetApi="35">
 
         <!-- Main Dashboard Activity (Accessible via menu/tile) -->
         <activity
@@ -120,20 +119,6 @@
             android:name=".service.FokkDownloadService"
             android:foregroundServiceType="dataSync"
             android:exported="false" />
-
-        <!-- Full-Device Fokk Mesh Privacy Service -->
-        <service
-            android:name=".engine.FokkMeshVpnService"
-            android:permission="android.permission.BIND_VPN_SERVICE"
-            android:foregroundServiceType="specialUse"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="android.net.VpnService" />
-            </intent-filter>
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Device-wide encrypted DNS and local privacy VPN tunnel" />
-        </service>
 
 
         <!-- In-App APK FileProvider for 1-Tap Direct Updates -->

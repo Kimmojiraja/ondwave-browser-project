@@ -39,6 +39,10 @@ class BraveAdblockEngine(private val context: Context) {
     var ruleCount: Int = 0
         private set
 
+    @Volatile
+    var rulesRevision: Int = 0
+        private set
+
     fun initialize() {
         if (isReady.get() || isFailed.get()) return
 
@@ -80,6 +84,7 @@ class BraveAdblockEngine(private val context: Context) {
                 }
                 isReady.set(true)
                 isFailed.set(false)
+                rulesRevision++
                 runCatching { previous?.close() }
                 Log.i(TAG, "Brave adblock-rust engine reloaded in ${System.currentTimeMillis() - startTime}ms (rules=$ruleCount)")
             } catch (t: Throwable) {

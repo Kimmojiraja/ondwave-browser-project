@@ -31,7 +31,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.BroadcastReceiver
 import android.content.IntentFilter
-import android.net.VpnService
 import android.content.SharedPreferences
 import android.content.pm.ShortcutManager
 import androidx.core.content.pm.ShortcutInfoCompat
@@ -1326,25 +1325,7 @@ open class MediaHubActivity : AppCompatActivity() {
         return AdShieldApp.instance.dohEngine.isHostBlocked(host)
     }
 
-    private var onVpnPermissionResult: ((Boolean) -> Unit)? = null
-    private val vpnPermissionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val granted = (result.resultCode == Activity.RESULT_OK)
-        onVpnPermissionResult?.invoke(granted)
-        onVpnPermissionResult = null
-    }
-
     private var vpnSheetRefreshCallback: (() -> Unit)? = null
-
-    private val meshStateReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            runOnUiThread {
-                updateVpnIndicatorUi()
-                vpnSheetRefreshCallback?.invoke()
-            }
-        }
-    }
 
     private val wallpaperPickerLauncher = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -3016,17 +2997,6 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         handleOpenAction(intent)
 
-        val meshFilter = IntentFilter(com.adshield.app.engine.FokkMeshVpnService.ACTION_MESH_STATE_CHANGED)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(meshStateReceiver, meshFilter, Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            registerReceiver(meshStateReceiver, meshFilter)
-        }
-
-        if (intent?.getBooleanExtra("open_vpn_sheet", false) == true) {
-            mainHandler.postDelayed({ showVpnModeSelector() }, 500L)
-        }
-
         if (!isIsolatedPrivateProfile) {
             AppUpdateManager.checkForUpdates(this, manualCheck = false)
             mainHandler.postDelayed({
@@ -3043,9 +3013,6 @@ open class MediaHubActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent?.getBooleanExtra("open_vpn_sheet", false) == true) {
-            mainHandler.postDelayed({ showVpnModeSelector() }, 250L)
-        }
         if (intent?.getBooleanExtra("EXTRA_OPEN_AI_SUMMARY", false) == true) {
             val summaryJson = intent.getStringExtra("EXTRA_AI_SUMMARY_JSON") ?: lastGeneratedSummaryJson
             if (!summaryJson.isNullOrBlank()) {
@@ -7893,13 +7860,19 @@ open class MediaHubActivity : AppCompatActivity() {
         syncDocumentStartScripts(webView, null)
         ensureServiceWorkerAdBlocker()
         runCatching {
-            // Keep WebView algorithmic darkening OFF so it never clashes with #__fokk_amoled or
-            // silently darkens body before heading-contrast checks (prevents black text on dark bg).
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
+            // Enable Chromium's native C++ algorithmic darkening from frame 1 (Brave-style) on non-media
+            // external webpages so pages never flash light before turning dark at onPageFinished.
+            val allowAlgoNow = !isAppInLightMode() && !isHomePageUrl(url) && !isAuthOrChallengeUrl(url) &&
+                !isBenchmarkUrl(url) && !isThirdPartyMediaService(url)
+            val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+            if (hasAlgoDark) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, allowAlgoNow)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                WebSettingsCompat.setForceDark(webView.settings, WebSettingsCompat.FORCE_DARK_OFF)
+                WebSettingsCompat.setForceDark(
+                    webView.settings,
+                    if (allowAlgoNow && !hasAlgoDark) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+                )
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
@@ -8040,6 +8013,21 @@ open class MediaHubActivity : AppCompatActivity() {
                         syncYouTubeThemeCookie(!isAppInLightMode())
                     }
                     com.adshield.app.engine.FokkEpochPulse.clearPage(parsedHost)
+                    runCatching {
+                        val allowAlgoStart = !isAppInLightMode() && !isHomePageUrl(pageUrl) &&
+                            !isAuthOrChallengeUrl(pageUrl) && !isBenchmarkUrl(pageUrl) &&
+                            !isThirdPartyMediaService(pageUrl)
+                        val hasAlgoStart = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+                        if (hasAlgoStart) {
+                            WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, allowAlgoStart)
+                        }
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                            WebSettingsCompat.setForceDark(
+                                view.settings,
+                                if (allowAlgoStart && !hasAlgoStart) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+                            )
+                        }
+                    }
                     syncDocumentStartScripts(view, pageUrl)
                 }
                 if (view != null) {
@@ -8548,6 +8536,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val urlStr = request.url.toString().lowercase()
                 val cleanUrlPath = urlStr.substringBefore('?').substringBefore('#')
                 val acceptHeader = request?.requestHeaders?.get("Accept").orEmpty().lowercase()
+                val originHeader = request?.requestHeaders?.get("Origin")
+                    ?: request?.requestHeaders?.get("origin")
                 val hasRangeHeader = request?.requestHeaders?.any { it.key.equals("Range", ignoreCase = true) } == true
                 val mediaExtensions = listOf(
                     ".m3u8", ".mpd", ".mp4", ".webm", ".m4s", ".ts",
@@ -8576,7 +8566,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     urlStr.contains(".fmp4") ||
                     urlStr.contains(".ts?") ||
                     cleanUrlPath.contains("/hls/") ||
-                    cleanUrlPath.contains("/dash/")
+                    cleanUrlPath.contains("/dash/") ||
+                    cleanUrlPath.endsWith("/manifest") ||
+                    cleanUrlPath.contains("/hls/manifest") ||
+                    cleanUrlPath.contains("/dash/manifest") ||
+                    cleanUrlPath.endsWith("/playlist") ||
+                    urlStr.contains("format=m3u8") ||
+                    urlStr.contains("format=mpd")
 
                 // HTTPS-Only: block plaintext HTTP subresources on HTTPS pages (mixed content).
                 // Media/streams, localhost and private LAN addresses are kept working.
@@ -8682,10 +8678,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             recordFilteredRequest(view, host)
                             val redirectUrl = braveDecision.redirect
                             if (redirectUrl != null) {
-                                val redirectRes = createRedirectResponse(redirectUrl)
+                                val redirectRes = createRedirectResponse(redirectUrl, originHeader)
                                 if (redirectRes != null) return redirectRes
                             }
-                            return createBlockedResourceResponse(urlStr)
+                            return createBlockedResourceResponse(urlStr, originHeader)
                         }
                     }
                     return super.shouldInterceptRequest(view, request)
@@ -8719,7 +8715,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 // Brave-first decision order: evaluate native adblock-rust FIRST so EasyList/uAssets @@ unbreak
                 // rules always win over fallback heuristics (prevents broken news videos & missing logos).
-                val braveDecision = if (!isMediaRequest && !isVideoCdnMedia) {
+                val braveDecision = if (!isMediaRequest && !isVideoCdnMedia && !isSameSitePlayerAsset) {
                     AdShieldApp.instance.braveEngine.checkNetworkRequest(
                         url = requestUrl ?: "",
                         sourceUrl = pageUrl ?: "",
@@ -8730,16 +8726,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     recordFilteredRequest(view, host)
                     val redirectUrl = braveDecision.redirect
                     if (redirectUrl != null) {
-                        val redirectRes = createRedirectResponse(redirectUrl)
+                        val redirectRes = createRedirectResponse(redirectUrl, originHeader)
                         if (redirectRes != null) return redirectRes
                     }
-                    return createBlockedResourceResponse(urlStr)
+                    return createBlockedResourceResponse(urlStr, originHeader)
                 }
                 val isBraveException = braveDecision?.exception == true
 
-                if (!isBraveException && (isVastAdNetworkHost || (!isMediaRequest && !isVideoCdnMedia && isVastOrPrerollPath))) {
+                if (!isBraveException && (isVastAdNetworkHost || (!isMediaRequest && !isVideoCdnMedia && !isSameSitePlayerAsset && isVastOrPrerollPath))) {
                     recordFilteredRequest(view, host)
-                    return createBlockedResourceResponse(urlStr)
+                    return createBlockedResourceResponse(urlStr, originHeader)
                 }
 
                 // Streaming media infrastructure & actual video/audio streams bypass:
@@ -8749,7 +8745,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 if (!isBraveException && isAdScript && !isMediaRequest) {
                     recordFilteredRequest(view, host)
-                    return createBlockedResourceResponse(urlStr)
+                    return createBlockedResourceResponse(urlStr, originHeader)
                 }
 
                 if (pageHost != null && !isCrossSiteRequest) {
@@ -8786,7 +8782,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (isSocialTracker && !isBraveException) {
                     if (!isIsolatedPrivateProfile) AdShieldApp.instance.incrementSocialTrackers(1)
                     recordFilteredRequest(view, host)
-                    return createBlockedResourceResponse(urlStr)
+                    return createBlockedResourceResponse(urlStr, originHeader)
                 }
 
                 if (isStrictAdblock && !isBraveException && (
@@ -8794,7 +8790,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             (!isMediaRequest && (AdShieldApp.instance.blocklistEngine.isUrlBlocked(requestUrl ?: "") || isEliteBlocked))
                         )) {
                     recordFilteredRequest(view, host)
-                    return createBlockedResourceResponse(urlStr)
+                    return createBlockedResourceResponse(urlStr, originHeader)
                 }
 
                 return super.shouldInterceptRequest(view, request)
@@ -9567,7 +9563,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
         if (host.isBlank() || isSocialAppHost(host) || host.contains("youtube.com") || host.contains("youtu.be")) return
         val originRule = originRuleForUrl(url) ?: return
-        val stateKey = "$originRule|${!isAppInLightMode()}"
+        val stateKey = "$originRule|${!isAppInLightMode()}|${AdShieldApp.instance.braveEngine.rulesRevision}"
         if (docStartPageState[webView] == stateKey) return
 
         val cosmetic = runCatching { AdShieldApp.instance.braveEngine.getCosmeticResources(url) }.getOrNull()
@@ -9607,7 +9603,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val ghostEnabled = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
         val defuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
         val preferDarkWeb = !isAppInLightMode()
-        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb" else "off:$preferDarkWeb"
+        val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+        val isMediaDocStart = isThirdPartyMediaService(url)
+        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb:$isMediaDocStart" else "off:$preferDarkWeb:$isMediaDocStart"
         if (docStartScriptState[webView] == desiredState) return
         val existing = docStartScriptHandlers.remove(webView)
         existing?.forEach { handler -> runCatching { handler.remove() } }
@@ -9615,8 +9613,6 @@ open class MediaHubActivity : AppCompatActivity() {
         val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
         try {
             val schemeStr = if (preferDarkWeb) "dark" else "light"
-            val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
-            val isMediaDocStart = isThirdPartyMediaService(url)
             val matchMediaShim = """
                 (function(){
                     try {
@@ -9644,8 +9640,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 (document.head || document.documentElement).appendChild(pre);
                             }
                         }
+                        // Let Chromium report prefers-color-scheme natively when C++ algorithmic darkening is
+                        // active on non-media sites (prevents half-native/half-algorithmic header glitches).
                         var origMM = window.matchMedia;
-                        if (typeof origMM === 'function') {
+                        if (!isNativeAlgo && typeof origMM === 'function') {
                             window.matchMedia = function(q) {
                                 var s = String(q || '').toLowerCase();
                                 if (s.indexOf('prefers-color-scheme') !== -1) {
@@ -9929,7 +9927,30 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun isRestorableSessionUrl(url: String): Boolean =
         isWebUrl(url) || url.startsWith("file:///android_asset/")
 
-    private fun createRedirectResponse(dataUri: String): WebResourceResponse? {
+    private fun buildCorsHeaders(originHeader: String?): Map<String, String> {
+        val safeOrigin = originHeader?.trim()?.takeIf {
+            it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+        }
+        return if (safeOrigin != null) {
+            mapOf(
+                "Cache-Control" to "no-store",
+                "Access-Control-Allow-Origin" to safeOrigin,
+                "Access-Control-Allow-Credentials" to "true",
+                "Access-Control-Allow-Methods" to "GET, POST, OPTIONS",
+                "Access-Control-Allow-Headers" to "*",
+                "Vary" to "Origin"
+            )
+        } else {
+            mapOf(
+                "Cache-Control" to "no-store",
+                "Access-Control-Allow-Origin" to "*",
+                "Access-Control-Allow-Methods" to "GET, POST, OPTIONS",
+                "Access-Control-Allow-Headers" to "*"
+            )
+        }
+    }
+
+    private fun createRedirectResponse(dataUri: String, originHeader: String? = null): WebResourceResponse? {
         return try {
             if (!dataUri.startsWith("data:")) return null
             val commaIndex = dataUri.indexOf(',')
@@ -9948,7 +9969,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 "UTF-8",
                 200,
                 "OK",
-                mapOf("Cache-Control" to "no-store", "Access-Control-Allow-Origin" to "*"),
+                buildCorsHeaders(originHeader),
                 ByteArrayInputStream(bytes)
             )
         } catch (_: Exception) {
@@ -9956,47 +9977,48 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    private fun createBlockedResourceResponse(urlStr: String): WebResourceResponse {
+    private fun createBlockedResourceResponse(urlStr: String, originHeader: String? = null): WebResourceResponse {
         val cleanPath = urlStr.substringBefore('?').substringBefore('#')
         val expectsJson = urlStr.contains("/youtubei/") || urlStr.contains("/api/stats/ads") ||
             urlStr.contains(".json") || urlStr.contains("format=json") || urlStr.contains("output=json")
-        val isVast = !expectsJson && !cleanPath.endsWith(".js") && (
+        val isVmap = !expectsJson && !cleanPath.endsWith(".js") && (
+            cleanPath.contains("/vmap") || urlStr.contains("output=xml_vmap") || urlStr.contains("vmap=1")
+        )
+        val isVast = !expectsJson && !isVmap && !cleanPath.endsWith(".js") && (
             cleanPath.contains("/vast") || urlStr.contains("vast.xml") || urlStr.contains("vast?") ||
             cleanPath.contains("/adtag") || cleanPath.contains("/ad_tag") ||
             urlStr.contains("spotxchange") ||
             urlStr.contains("pubads.g.doubleclick.net/gampad/ads")
         )
         val isJson = expectsJson
-        val isPixelImage = !isVast && !isJson && (
+        val isPixelImage = !isVast && !isVmap && !isJson && (
             cleanPath.endsWith(".gif") || cleanPath.endsWith(".png") ||
             cleanPath.endsWith(".jpg") || cleanPath.endsWith(".jpeg") ||
             cleanPath.endsWith(".webp") || urlStr.contains("/pixel") || urlStr.contains("/beacon")
         )
-        val isJs = !isVast && !isJson && !isPixelImage && (cleanPath.endsWith(".js") || urlStr.contains(".js?") || urlStr.contains("ima3"))
+        val isJs = !isVast && !isVmap && !isJson && !isPixelImage && (cleanPath.endsWith(".js") || urlStr.contains(".js?") || urlStr.contains("ima3"))
         if (isPixelImage) {
             return WebResourceResponse(
                 "image/gif",
                 null,
                 200,
                 "OK",
-                mapOf(
-                    "Cache-Control" to "no-store",
-                    "Access-Control-Allow-Origin" to "*"
-                ),
+                buildCorsHeaders(originHeader),
                 ByteArrayInputStream(TRANSPARENT_1X1_GIF)
             )
         }
         val mimeType = when {
-            isVast -> "application/xml"
+            isVmap || isVast -> "application/xml"
             isJson -> "application/json"
             isJs -> "application/javascript"
             else -> "text/plain"
         }
         val emptyPayload = when {
+            isVmap -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?><vmap:VMAP xmlns:vmap=\"http://www.iab.net/videosuite/vmap\" version=\"1.0\"></vmap:VMAP>"
             isVast -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?><VAST version=\"3.0\"></VAST>"
             isJson -> "{}"
             urlStr.contains("imasdk.googleapis.com") || urlStr.contains("ima3") ->
-                "(function(){var n=function(){},g=window.google=window.google||{};if(!g.ima){g.ima={AdDisplayContainer:function(){this.initialize=n;this.destroy=n;},AdsLoader:function(){var l={};this.addEventListener=function(e,cb){(l[e]=l[e]||[]).push(cb);};this.removeEventListener=n;this.contentComplete=n;this.destroy=n;this.getSettings=function(){return{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setNumRedirects:n,setPlayerType:n,setPlayerVersion:n,setAutoPlayAdBreaks:n};};this.requestAds=function(req){var ctx=(req&&req.userRequestContext)||null;var ev={getUserRequestContext:function(){return ctx;},getError:function(){return{getErrorCode:function(){return 1009;},getVastErrorCode:function(){return 303;},getMessage:function(){return 'No ad';},getType:function(){return 'adLoadError';},getInnerError:function(){return null;}};}};var cbs=l.adError||[];if(cbs.length){setTimeout(function(){for(var i=0;i<cbs.length;i++){try{cbs[i](ev);}catch(_){}}},10);}};},AdsRequest:function(){this.userRequestContext=null;this.setAdWillAutoPlay=n;this.setAdWillPlayMuted=n;this.setContinuousPlayback=n;},AdsRenderingSettings:function(){},AdsManagerLoadedEvent:{Type:{ADS_MANAGER_LOADED:'adsManagerLoaded'}},AdErrorEvent:{Type:{AD_ERROR:'adError'}},AdEvent:{Type:{ALL_ADS_COMPLETED:'allAdsCompleted',COMPLETE:'complete',CONTENT_PAUSE_REQUESTED:'contentPauseRequested',CONTENT_RESUME_REQUESTED:'contentResumeRequested',LOADED:'loaded',STARTED:'started',SKIPPED:'skipped'}},ViewMode:{NORMAL:'normal',FULLSCREEN:'fullscreen'},ImaSdkSettings:{VpaidMode:{ENABLED:2,INSECURE:1,DISABLED:0}},settings:{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setPlayerType:n,setPlayerVersion:n,setAutoPlayAdBreaks:n}};}})();"
+                "(function(){var n=function(){},g=window.google=window.google||{};if(!g.ima){g.ima={VERSION:'3.600.0',OmidAccessMode:{FULL:'full',DOMAIN:'domain',LIMITED:'limited'},UiElements:{AD_ATTRIBUTION:'adAttribution',COUNTDOWN:'countdown'},AdDisplayContainer:function(){this.initialize=n;this.destroy=n;},AdsLoader:function(){var l={};this.addEventListener=function(e,cb){(l[e]=l[e]||[]).push(cb);};this.removeEventListener=n;this.contentComplete=n;this.destroy=n;this.getSettings=function(){return{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setNumRedirects:n,setPlayerType:n,setPlayerVersion:n,setAutoPlayAdBreaks:n};};this.requestAds=function(req){var ctx=(req&&req.userRequestContext)||null;var ev={getUserRequestContext:function(){return ctx;},getError:function(){return{getErrorCode:function(){return 1009;},getVastErrorCode:function(){return 303;},getMessage:function(){return 'No ad';},getType:function(){return 'adLoadError';},getInnerError:function(){return null;}};}};var cbs=l.adError||[];if(cbs.length){setTimeout(function(){for(var i=0;i<cbs.length;i++){try{cbs[i](ev);}catch(_){}}},10);}};},AdsRequest:function(){this.adTagUrl='';this.userRequestContext=null;this.setAdWillAutoPlay=n;this.setAdWillPlayMuted=n;this.setContinuousPlayback=n;},AdsRenderingSettings:function(){},AdsManagerLoadedEvent:{Type:{ADS_MANAGER_LOADED:'adsManagerLoaded'}},AdErrorEvent:{Type:{AD_ERROR:'adError'}},AdEvent:{Type:{ALL_ADS_COMPLETED:'allAdsCompleted',COMPLETE:'complete',CONTENT_PAUSE_REQUESTED:'contentPauseRequested',CONTENT_RESUME_REQUESTED:'contentResumeRequested',LOADED:'loaded',STARTED:'started',SKIPPED:'skipped'}},ViewMode:{NORMAL:'normal',FULLSCREEN:'fullscreen'},ImaSdkSettings:{VpaidMode:{ENABLED:2,INSECURE:1,DISABLED:0}},settings:{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setPlayerType:n,setPlayerVersion:n,setAutoPlayAdBreaks:n},dai:{api:{StreamManager:function(){this.addEventListener=n;this.removeEventListener=n;this.requestStream=n;this.reset=n;this.getCuePoints=function(){return[];};this.contentTimeForStreamTime=function(t){return t;};this.streamTimeForContentTime=function(t){return t;};},VODStreamRequest:function(){},LiveStreamRequest:function(){},StreamEvent:{Type:{LOADED:'loaded',STARTED:'started',COMPLETE:'complete',ERROR:'error',CUEPOINTS_CHANGED:'cuepointsChanged'}}}}};}})();"
             urlStr.contains("adsbygoogle") -> "(function(){window.adsbygoogle=window.adsbygoogle||[];window.adsbygoogle.loaded=true;})();"
             urlStr.contains("gpt.js") || urlStr.contains("googletagservices") -> "(function(){var run=function(args){for(var i=0;i<args.length;i++){try{if(typeof args[i]==='function')args[i]();}catch(_){}}return 0;};var g=window.googletag=window.googletag||{apiReady:true,pubadsReady:true};if(!g.cmd||!g.cmd.__fokkLive){var c=[];c.push=function(){return run(arguments);};c.__fokkLive=true;g.cmd=c;}var n=function(){},s={addEventListener:n,removeEventListener:n,clear:n,display:n,enableAsyncRendering:n,enableSingleRequest:n,enableLazyLoad:n,collapseEmptyDivs:n,disableInitialLoad:n,getSlots:function(){return[];},getSlotIdMap:function(){return{};},isInitialLoadDisabled:function(){return false;},refresh:n,setTargeting:n,setCentering:n,setCookieOptions:n,setPrivacySettings:n,setPublisherProvidedId:n,setRequestNonPersonalizedAds:n};var slot={addService:function(){return slot;},defineSizeMapping:function(){return slot;},setTargeting:function(){return slot;},setCollapseEmptyDiv:function(){return slot;},setCategoryExclusion:function(){return slot;}};g.pubads=g.pubads||function(){return s;};g.defineSlot=g.defineSlot||function(){return slot;};g.defineOutOfPageSlot=g.defineOutOfPageSlot||function(){return slot;};g.enableServices=g.enableServices||n;g.destroySlots=g.destroySlots||n;g.display=g.display||n;g.sizeMapping=g.sizeMapping||function(){var sm={addSize:function(){return sm;},build:function(){return[];}};return sm;};g.apiReady=true;g.pubadsReady=true;})();"
             urlStr.contains("prebid") -> "(function(){var run=function(args){for(var i=0;i<args.length;i++){try{if(typeof args[i]==='function')args[i]();}catch(_){}}return 0;};var p=window.pbjs=window.pbjs||{adUnits:[]};['cmd','que'].forEach(function(k){if(!p[k]||!p[k].__fokkLive){var q=[];q.push=function(){return run(arguments);};q.__fokkLive=true;p[k]=q;}});p.adUnits=p.adUnits||[];p.getHighestCpmBids=function(){return[];};p.getAdUnits=function(){return[];};p.addAdUnits=function(){};p.removeAdUnit=function(){};p.setConfig=function(){};p.onEvent=function(){};p.offEvent=function(){};p.setTargetingForGPTAsync=function(){};p.requestBids=function(o){if(o&&typeof o.bidsBackHandler==='function')setTimeout(o.bidsBackHandler,5);};})();"
@@ -10017,12 +10039,7 @@ open class MediaHubActivity : AppCompatActivity() {
             "UTF-8",
             200,
             "OK",
-            mapOf(
-                "Cache-Control" to "no-store",
-                "Access-Control-Allow-Origin" to "*",
-                "Access-Control-Allow-Methods" to "GET, POST, OPTIONS",
-                "Access-Control-Allow-Headers" to "*"
-            ),
+            buildCorsHeaders(originHeader),
             ByteArrayInputStream(emptyPayload.toByteArray(Charsets.UTF_8))
         )
     }
@@ -10640,6 +10657,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     oldGrad[k].style.removeProperty('background-color');
                     if (oldGrad[k].dataset) { delete oldGrad[k].dataset.fokkGradFixed; delete oldGrad[k].dataset.fokkGradFixedPseudo; }
                 }
+                if (!targetDark) {
+                    var oldHdr = document.querySelectorAll('[data-fokk-dark-hdr="1"]');
+                    for (var h = 0; h < oldHdr.length; h++) {
+                        oldHdr[h].style.removeProperty('color');
+                        if (oldHdr[h].dataset) delete oldHdr[h].dataset.fokkDarkHdr;
+                    }
+                    var oldLogo = document.querySelectorAll('[data-fokk-dark-logo="1"]');
+                    for (var l = 0; l < oldLogo.length; l++) {
+                        oldLogo[l].style.removeProperty('filter');
+                        if (oldLogo[l].dataset) delete oldLogo[l].dataset.fokkDarkLogo;
+                    }
+                }
                 if (useNativeAlgo) {
                     // Remove any synthetic color-scheme override so Chromium's compositor darkens light sites naturally.
                     if (document.documentElement.style.colorScheme) {
@@ -10661,6 +10690,101 @@ open class MediaHubActivity : AppCompatActivity() {
                     meta.content = targetScheme;
                     document.documentElement.style.colorScheme = targetScheme;
                     if (!targetDark) document.documentElement.removeAttribute('dark');
+                }
+                if (targetDark) {
+                    // Surgical one-shot guard for invisible monochrome news logos & dark-on-dark header titles
+                    // under native algorithmic darkening. Strictly header/nav/logo scoped (never scans body).
+                    var parseRgb = function(s) {
+                        var m = (s || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?/i);
+                        if (!m) return null;
+                        return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
+                    };
+                    var lum = function(c) { return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b; };
+                    var chroma = function(c) { return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b); };
+                    var effBgLum = function(el) {
+                        var node = el;
+                        for (var step = 0; step < 8 && node && node.nodeType === 1; step++) {
+                            var bg = parseRgb(getComputedStyle(node).backgroundColor);
+                            if (bg && bg.a > 0.45) return lum(bg);
+                            node = node.parentElement;
+                        }
+                        return 18;
+                    };
+                    var fixHeaderAndLogos = function() {
+                        try {
+                            if (!window.__fokkPreferDarkWeb) return;
+                            var hdrNodes = document.querySelectorAll(
+                                'header h1, header h2, header a, nav a, [role="banner"] a, [class*="masthead" i] a, [class*="site-title" i], [class*="brand" i]'
+                            );
+                            var hLim = Math.min(hdrNodes.length, 28);
+                            for (var hi = 0; hi < hLim; hi++) {
+                                var he = hdrNodes[hi];
+                                if (!he || !he.textContent || !he.textContent.trim()) continue;
+                                var fg = parseRgb(getComputedStyle(he).color);
+                                if (!fg || fg.a < 0.4) continue;
+                                if (lum(fg) < 65 && effBgLum(he) < 70) {
+                                    he.style.setProperty('color', '#f1f5f9', 'important');
+                                    if (he.dataset) he.dataset.fokkDarkHdr = '1';
+                                }
+                            }
+                            var svgs = document.querySelectorAll('header svg, nav svg, [role="banner"] svg, [class*="logo" i] svg, [id*="logo" i] svg, [class*="masthead" i] svg');
+                            var sLim = Math.min(svgs.length, 20);
+                            for (var si = 0; si < sLim; si++) {
+                                var sv = svgs[si];
+                                if (sv.dataset && sv.dataset.fokkDarkLogo === '1') continue;
+                                var sr = sv.getBoundingClientRect();
+                                if (sr.width < 18 || sr.height < 12 || sr.width > 360 || sr.height > 140) continue;
+                                if (effBgLum(sv) > 100) continue;
+                                var shapes = sv.querySelectorAll('path, rect, circle, polygon, text, ellipse');
+                                var pLim = Math.min(shapes.length, 16);
+                                var darkCount = 0, colorfulCount = 0;
+                                for (var pi = 0; pi < pLim; pi++) {
+                                    var cs = getComputedStyle(shapes[pi]);
+                                    var fill = cs.fill && cs.fill !== 'none' ? parseRgb(cs.fill) : null;
+                                    if (fill && fill.a > 0.35) {
+                                        if (chroma(fill) > 38) { colorfulCount++; break; }
+                                        if (lum(fill) < 70) darkCount++;
+                                    }
+                                }
+                                if (darkCount > 0 && colorfulCount === 0) {
+                                    sv.style.setProperty('filter', 'brightness(0) invert(1)', 'important');
+                                    if (sv.dataset) sv.dataset.fokkDarkLogo = '1';
+                                }
+                            }
+                            var imgs = document.querySelectorAll('header img, nav img, [role="banner"] img, [class*="logo" i] img, [id*="logo" i] img, [class*="masthead" i] img');
+                            var iLim = Math.min(imgs.length, 12);
+                            for (var ii = 0; ii < iLim; ii++) {
+                                var im = imgs[ii];
+                                if (!im || !im.complete || im.naturalWidth === 0) continue;
+                                if (im.dataset && im.dataset.fokkDarkLogo === '1') continue;
+                                var metaStr = ((im.getAttribute('src') || '') + ' ' + (im.alt || '') + ' ' + (im.className || '') + ' ' + (im.id || '')).toLowerCase();
+                                if (!/(logo|brand|masthead|wordmark|\.svg)/.test(metaStr)) continue;
+                                var ir = im.getBoundingClientRect();
+                                if (ir.width < 20 || ir.height < 12 || ir.width > 360 || ir.height > 140) continue;
+                                if (effBgLum(im) > 100) continue;
+                                try {
+                                    var cv = document.createElement('canvas');
+                                    cv.width = 48; cv.height = 16;
+                                    var ctx = cv.getContext('2d');
+                                    ctx.drawImage(im, 0, 0, 48, 16);
+                                    var data = ctx.getImageData(0, 0, 48, 16).data;
+                                    var trans = 0, opaq = 0, sumL = 0, sumC = 0;
+                                    for (var px = 0; px < data.length; px += 4) {
+                                        var a = data[px + 3];
+                                        if (a < 40) { trans++; continue; }
+                                        var pc = { r: data[px], g: data[px + 1], b: data[px + 2] };
+                                        opaq++; sumL += lum(pc); sumC += chroma(pc);
+                                    }
+                                    if (opaq > 10 && trans > 40 && (sumL / opaq) < 70 && (sumC / opaq) < 35) {
+                                        im.style.setProperty('filter', 'brightness(0) invert(1)', 'important');
+                                        if (im.dataset) im.dataset.fokkDarkLogo = '1';
+                                    }
+                                } catch(_) {}
+                            }
+                        } catch(_) {}
+                    };
+                    fixHeaderAndLogos();
+                    setTimeout(fixHeaderAndLogos, 700);
                 }
             } catch(_) {}
         })();""".trimIndent()
@@ -16293,34 +16417,32 @@ open class MediaHubActivity : AppCompatActivity() {
 
         b.btnVpnInfo.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("How ondwave Veil Works")
+                .setTitle("How Smart-Cloak Works")
                 .setMessage(
-                    "ondwave Veil gives you clear privacy choices.\n\n" +
-                    "• Smart-Cloak (Free): Helps protect DNS and browser connections at full speed. Your public IP stays the same.\n\n" +
-                    "• Veil Auto (Pro): Uses the best available verified private route to help hide your IP from websites.\n\n" +
-                    "• Home-Base (Pro): On trusted home Wi-Fi, use your paired PC as your phone's private route.\n\n" +
-                    "• Device Protection: Blocks tracker DNS requests and helps compatible Android apps use the protected route. Use Verify IP to check your browser route."
+                    "Smart-Cloak protects DNS lookups and browser connections at full speed using encrypted DNS-over-HTTPS (DoH) inside ondwave.\n\n" +
+                    "Device-wide VPN routing is not included in ondwave."
                 )
                 .setPositiveButton("Got it", null)
                 .show()
         }
+
+        b.rowEntireDevice.visibility = View.GONE
 
         lateinit var refreshUi: () -> Unit
 
         fun refreshCircuitTelemetry() {
             val activeModeNow = com.adshield.app.engine.VpnEngine.getActiveMode(this)
             val ksTripped = com.adshield.app.engine.VpnEngine.isKillSwitchTripped(this)
-            val blockedDns = com.adshield.app.engine.FokkMeshVpnService.blockedDnsCount.get()
             if (activeModeNow == com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
-                b.textMeshLatencyPill.text = "Unencrypted"
+                b.textMeshLatencyPill.text = "Standard DNS"
                 b.textMeshLatencyPill.setTextColor(Color.parseColor("#94A3B8"))
                 return
             }
             if (ksTripped) {
-                b.textMeshLatencyPill.text = "Kill Switch · Reconnecting"
+                b.textMeshLatencyPill.text = "Reconnecting..."
                 b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
             } else {
-                b.textMeshLatencyPill.text = if (blockedDns > 0) "$blockedDns blocked · Armed" else "Measuring..."
+                b.textMeshLatencyPill.text = "Protected"
                 b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
             }
             lifecycleScope.launch(Dispatchers.IO) {
@@ -16330,12 +16452,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val modeCheck = com.adshield.app.engine.VpnEngine.getActiveMode(this@MediaHubActivity)
                     if (modeCheck == com.adshield.app.engine.VpnEngine.VpnMode.OFF) return@withContext
                     if (ms > 0) {
-                        val blockedNow = com.adshield.app.engine.FokkMeshVpnService.blockedDnsCount.get()
-                        b.textMeshLatencyPill.text = if (blockedNow > 0) {
-                            "${ms}ms · $blockedNow blocked · Armed"
-                        } else {
-                            "${ms}ms · Kill Switch Armed"
-                        }
+                        b.textMeshLatencyPill.text = "${ms}ms · Protected"
                         b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
                     } else if (com.adshield.app.engine.FokkTunnelEngine.isTunnelRunning() &&
                         com.adshield.app.engine.FokkTunnelEngine.lastRouteError.isNotBlank()
@@ -16343,7 +16460,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         b.textMeshLatencyPill.text = com.adshield.app.engine.FokkTunnelEngine.lastRouteError.take(36)
                         b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
                     } else if (!com.adshield.app.engine.FokkTunnelEngine.isTunnelRunning()) {
-                        b.textMeshLatencyPill.text = "Kill Switch · Reconnecting"
+                        b.textMeshLatencyPill.text = "Reconnecting..."
                         b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
                         val savedCustom = com.adshield.app.engine.VpnEngine.getCustomProxy(this@MediaHubActivity)
                         com.adshield.app.engine.VpnEngine.applyVpnMode(
@@ -16368,90 +16485,32 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         fun setupEntireDeviceSwitch() {
-            b.switchEntireDevice.setOnCheckedChangeListener { _, isChecked ->
-                if (isChecked) {
-                    val proceedWithVpnPrepare: () -> Unit = {
-                        val prepareIntent = VpnService.prepare(this)
-                        if (prepareIntent != null) {
-                            onVpnPermissionResult = { granted ->
-                                if (granted) {
-                                    com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
-                                    refreshUi()
-                                } else {
-                                    b.switchEntireDevice.setOnCheckedChangeListener(null)
-                                    b.switchEntireDevice.isChecked = false
-                                    setupEntireDeviceSwitch()
-                                    Toast.makeText(this, "VPN permission is required for device protection", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                            vpnPermissionLauncher.launch(prepareIntent)
-                        } else {
-                            com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, true)
-                            refreshUi()
-                        }
-                    }
-
-                    if (!prefs.getBoolean("fokk_vpn_disclosure_accepted", false)) {
-                        AlertDialog.Builder(this)
-                            .setTitle("ondwave Veil Device Protection")
-                            .setMessage(
-                                "ondwave uses Android's VPN permission for DNS tracker blocking and a protected proxy for apps that support Android's system proxy.\n\n" +
-                                "You can turn this off anytime. It does not guarantee that every app's traffic is routed through Veil."
-                            )
-                            .setCancelable(false)
-                            .setNegativeButton("Cancel") { _, _ ->
-                                b.switchEntireDevice.setOnCheckedChangeListener(null)
-                                b.switchEntireDevice.isChecked = false
-                                setupEntireDeviceSwitch()
-                            }
-                            .setPositiveButton("Agree & Continue") { _, _ ->
-                                prefs.edit().putBoolean("fokk_vpn_disclosure_accepted", true).apply()
-                                proceedWithVpnPrepare()
-                            }
-                            .show()
-                    } else {
-                        proceedWithVpnPrepare()
-                    }
-                } else {
-                    com.adshield.app.engine.VpnEngine.setEntireDeviceEnabled(this, false)
-                    refreshUi()
-                }
-            }
+            b.switchEntireDevice.isChecked = false
+            b.switchEntireDevice.isEnabled = false
+            b.rowEntireDevice.visibility = View.GONE
         }
 
         refreshUi = {
             val activeMode = com.adshield.app.engine.VpnEngine.getActiveMode(this)
             val isConnected = activeMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF
             val customSaved = com.adshield.app.engine.VpnEngine.getCustomProxy(this)
-            val entireDeviceActive = com.adshield.app.engine.VpnEngine.isEntireDeviceEnabled(this)
+            val entireDeviceActive = false
 
             if (isConnected) {
                 val isSmartCloak = activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
                 val latMs = com.adshield.app.engine.FokkTunnelEngine.activeLatencyMs.takeIf { it > 0 }
                     ?: com.adshield.app.engine.FokkNodeProber.bestLatencyMs
-                b.textVpnPowerLabel.text = if (isSmartCloak) "Smart-Cloak Active" else "Veil Route Active"
+                b.textVpnPowerLabel.text = "Smart-Cloak Active"
                 b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor("#10B981"))
-                b.textVpnPowerSub.text = if (isSmartCloak) "Fast connection privacy · IP unchanged" else "Use Verify IP to confirm IP protection"
+                b.textVpnPowerSub.text = "Encrypted DNS & connection privacy · IP unchanged"
                 b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
                 b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
                 b.textVpnStatusPill.text = "ACTIVE"
                 b.textVpnStatusPill.setTextColor(android.graphics.Color.parseColor("#10B981"))
                 b.textVpnExitIp.visibility = View.GONE
-                b.textMeshHopTelemetry.text = if (isSmartCloak) {
-                    "Device → Shield → Web"
-                } else {
-                    val inHost = com.adshield.app.engine.FokkTunnelEngine.activeIngressNode?.country ?: "Hop 1"
-                    val outHost = com.adshield.app.engine.FokkTunnelEngine.activeEgressNode?.country ?: "Exit"
-                    "Device → $inHost → $outHost → Web"
-                }
+                b.textMeshHopTelemetry.text = "Browser → Encrypted DNS → Web"
                 b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor("#10B981"))
-                val blockedDns = com.adshield.app.engine.FokkMeshVpnService.blockedDnsCount.get()
-                b.textMeshLatencyPill.text = when {
-                    blockedDns > 0 && latMs > 0 -> "${latMs}ms · $blockedDns blocked"
-                    blockedDns > 0 -> "$blockedDns trackers blocked"
-                    latMs > 0 -> "${latMs}ms · Encrypted"
-                    else -> "Encrypted"
-                }
+                b.textMeshLatencyPill.text = if (latMs > 0) "${latMs}ms · Encrypted" else "Encrypted"
                 val isLight = isAppInLightMode()
                 val quickBg = android.graphics.Color.parseColor(if (isLight) "#FFFFFF" else "#131D31")
                 val quickFg = android.graphics.Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0")
@@ -16709,9 +16768,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 .show()
         }
 
-        b.rowEntireDevice.setOnClickListener {
-            b.switchEntireDevice.isChecked = !b.switchEntireDevice.isChecked
-        }
+        b.rowEntireDevice.visibility = View.GONE
 
         b.rowStealthShield.setOnClickListener {
             b.switchStealthShield.isChecked = !b.switchStealthShield.isChecked
@@ -35323,7 +35380,6 @@ open class MediaHubActivity : AppCompatActivity() {
         haloSampleBitmap = null
         contentMarginAnimator?.cancel()
         contentMarginAnimator = null
-        runCatching { unregisterReceiver(meshStateReceiver) }
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(shieldPrefListener) }
         backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
         backgroundMediaKeepAlive = null
@@ -40257,8 +40313,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
         private val VAST_AND_ADULT_AD_HOSTS = setOf(
             "doubleclick.net", "2mdn.net", "googlesyndication.com", "googleadservices.com",
-            "imasdk.googleapis.com", "dai.google.com", "fwmrm.net", "innovid.com", "springserve.com",
-            "aniview.com", "connatix.com", "teads.tv", "spotxchange.com",
+            "fwmrm.net", "innovid.com", "springserve.com",
+            "teads.tv", "spotxchange.com",
             "exoclick.com", "exosrv.com", "exdynsrv.com", "tsyndicate.com", "realsrv.com",
             "magsrv.com", "pemsrv.com", "opoxv.com", "onclkds.com", "ero-advertising.com",
             "eroadvertising.com", "adxadserv.com", "adxpansion.com", "plugrush.com",
@@ -40315,7 +40371,11 @@ open class MediaHubActivity : AppCompatActivity() {
             "turner.com", "turner.io", "warnermediacdn.com", "warnermedia.com", "cdn.turner.com",
             "cnn.com", "cnn.io", "bleacherreport.net",
             "cnevids.com", "anvato.net", "kaltura.com",
-            "sendtonews.com", "ex.co", "brid.tv", "videoelephant.com"
+            "sendtonews.com", "ex.co", "brid.tv", "videoelephant.com",
+            "dai.google.com", "connatix.com", "aniview.com", "jwpsrv.com",
+            "theplatform.com", "theplatform.eu", "uplynk.com",
+            "edgesuite.net", "edgekey.net", "llnwd.net",
+            "vidyard.com", "flowplayer.com", "springboardplatform.com"
         )
         private val IPV4_ADDRESS_REGEX = Regex("\\d{1,3}(\\.\\d{1,3}){3}")
         // Includes India suffixes from the Mozilla Public Suffix List snapshot dated 2026-10-28

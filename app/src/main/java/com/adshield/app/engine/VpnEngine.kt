@@ -63,26 +63,11 @@ object VpnEngine {
             .apply()
     }
 
-    fun isEntireDeviceEnabled(context: Context): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
-        return prefs.getBoolean(KEY_ENTIRE_DEVICE, false)
-    }
+    fun isEntireDeviceEnabled(context: Context): Boolean = false
 
     fun setEntireDeviceEnabled(context: Context, enabled: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_VPN, Context.MODE_PRIVATE)
-        prefs.edit().putBoolean(KEY_ENTIRE_DEVICE, enabled).apply()
-        if (enabled) {
-            val activeMode = getActiveMode(context)
-            val custom = getCustomProxy(context)
-            val region = when (activeMode) {
-                VpnMode.SMART_CLOAK -> "SMART_CLOAK"
-                VpnMode.CUSTOM -> if (custom in FokkTunnelEngine.REGION_NODES.keys) custom else "AUTO"
-                else -> "AUTO"
-            }
-            FokkMeshVpnService.start(context, region)
-        } else {
-            runCatching { FokkMeshVpnService.stop(context) }
-        }
+        prefs.edit().putBoolean(KEY_ENTIRE_DEVICE, false).apply()
     }
 
     fun onDeviceMeshStopped(context: Context) {
@@ -655,7 +640,6 @@ object VpnEngine {
 
         if (mode == VpnMode.OFF) {
             runCatching { FokkTunnelEngine.stop() }
-            runCatching { FokkMeshVpnService.stop(context) }
             try {
                 ProxyController.getInstance().clearProxyOverride(executor) {
                     runCatching {
@@ -793,14 +777,6 @@ object VpnEngine {
                         }
                         editor.apply()
 
-                        if (isEntireDeviceEnabled(context)) {
-                            val activeRegion = if (mode == VpnMode.CUSTOM) {
-                                val saved = customProxy ?: getCustomProxy(context)
-                                if (saved in FokkTunnelEngine.REGION_NODES.keys) saved else "AM"
-                            } else "AUTO"
-                            FokkMeshVpnService.start(context, activeRegion)
-                        }
-
                         onComplete?.invoke(true, routeDesc)
                     }
                 } catch (e: Throwable) {
@@ -826,8 +802,6 @@ object VpnEngine {
             } else if (mode == VpnMode.CUSTOM) {
                 val savedProxy = getCustomProxy(context)
                 applyVpnMode(context, mode, savedProxy.ifBlank { "AUTO" })
-            } else {
-                FokkMeshVpnService.stop(context)
             }
         } catch (t: Throwable) {
             Log.e("VpnEngine", "Error restoring saved VPN state", t)

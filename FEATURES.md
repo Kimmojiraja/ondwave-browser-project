@@ -9,12 +9,10 @@
 * **Vision and memory (Pro):** Understand images and scenes, and recall your saved pages.
 * **Source audits:** Fact-check claims with citation trust badges and 3-layer source audits.
 
-## ondwave Veil
+## Smart-Cloak (Private DNS)
 
-* **Smart-Cloak (free):** Encrypts DNS with DoH and protects TLS handshakes at full speed.
-* **ondwave Veil:** Private routing with Veil Auto, signed routes, dual-hop, and Home-Base desktop relay.
-* **Site and tab rules:** Bypass Veil for trusted sites, pin a country per site, and bypass Veil on one tab.
-* **Diagnostics:** Rotate routes, see latency, and check the exit IP.
+* **Smart-Cloak (free):** Encrypts DNS with DoH and protects TLS handshakes inside the browser at full speed.
+* **Site and tab rules:** Bypass Smart-Cloak for trusted sites or on an individual tab.
 
 ## ondwave Epoch and Pulse
 
@@ -32,7 +30,7 @@
 
 ## Privacy, Vault, and Media
 
-* **AdShield:** Blocks ads, trackers, pop-ups, and banners on your device with adblock-rust.
+* **Fokk Shield:** Blocks ads, trackers, pop-ups, and banners locally on your device.
 * **Private tabs:** Separate process and folder. Fingerprint and WebRTC leak protection.
 * **Privacy Vault:** Logins and TOTP 2FA codes encrypted on your device with biometric unlock.
 * **Media Hub:** Background audio and video, lock-screen controls, WebTorrent, and Offline Stream and Audio Vault.

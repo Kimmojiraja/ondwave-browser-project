@@ -128,6 +128,16 @@
                 android:contentDescription="Go Home" />
 
             <ImageButton
+                android:id="@+id/btnMenuFavorite"
+                android:layout_width="0dp"
+                android:layout_height="40dp"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_star"
+                app:tint="#FFFFFF"
+                android:contentDescription="Save or view favorites" />
+
+            <ImageButton
                 android:id="@+id/btnMenuHistory"
                 android:layout_width="0dp"
                 android:layout_height="40dp"

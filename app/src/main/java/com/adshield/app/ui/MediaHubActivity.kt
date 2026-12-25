@@ -3243,8 +3243,8 @@ open class MediaHubActivity : AppCompatActivity() {
         binding.btnNavFavorite.imageTintList = ColorStateList.valueOf(secondary)
         val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
         binding.btnNavAi.setBackgroundResource(if (isLight) R.drawable.bg_nav_ai_pill_light else R.drawable.bg_nav_ai_pill)
-        binding.imgNavAiIcon.setImageResource(if (isLight) R.drawable.ic_nav_ai_wave_light else R.drawable.ic_nav_ai_wave)
-        binding.imgNavAiIcon.imageTintList = null
+        binding.imgNavAiIcon.setImageResource(R.drawable.ic_nav_ai_wave_light)
+        binding.imgNavAiIcon.imageTintList = if (isLight) null else ColorStateList.valueOf(Color.parseColor("#F1F5F9"))
         binding.btnAiSummary.setImageResource(aiLogoRes)
         binding.btnAiSummary.imageTintList = null
         binding.btnPictureInPicture.imageTintList = ColorStateList.valueOf(foreground)
@@ -14270,7 +14270,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Navigation bar
         b.layoutMenuQuickNav.setBackgroundResource(R.drawable.bg_menu_nav_bar_light)
-        listOf(b.btnMenuBack, b.btnMenuForward, b.btnMenuRefresh, b.btnMenuHome, b.btnMenuHistory, b.btnMenuDownloads)
+        listOf(b.btnMenuBack, b.btnMenuForward, b.btnMenuRefresh, b.btnMenuHome, b.btnMenuFavorite, b.btnMenuHistory, b.btnMenuDownloads)
             .forEach { it.imageTintList = iconTint }
 
         // Ask AI Hero Card (keep purple gradient & crisp white text in light mode)
@@ -14713,7 +14713,30 @@ open class MediaHubActivity : AppCompatActivity() {
             dialog.dismiss()
         }
 
-        // 4. History belongs beside navigation; saving remains available from the page star.
+        // 3b. Favorite / Save Page button inside the top quick-nav strip
+        val favUrl = activeWebView?.url.orEmpty()
+        val isFavWeb = !isStartPage && isWebUrl(favUrl)
+        val isFavSaved = isFavWeb && !isPrivateProfile && offlinePageStore.list().any { it.url == favUrl }
+        sheetBinding.btnMenuFavorite.alpha = if (isFavWeb) 1.0f else 0.45f
+        sheetBinding.btnMenuFavorite.imageTintList = ColorStateList.valueOf(
+            when {
+                isFavSaved -> Color.parseColor("#FBBF24")
+                isAppInLightMode() -> Color.parseColor("#0F172A")
+                else -> Color.parseColor("#FFFFFF")
+            }
+        )
+        sheetBinding.btnMenuFavorite.setOnClickListener {
+            dialog.dismiss()
+            val targetUrl = activeWebView?.url.orEmpty()
+            if (isWebUrl(targetUrl)) {
+                val alreadySaved = offlinePageStore.list().any { it.url == targetUrl }
+                if (alreadySaved) showSavedPagesDialog() else saveCurrentPage()
+            } else {
+                showSavedPagesDialog()
+            }
+        }
+
+        // 4. History belongs beside navigation
         sheetBinding.btnMenuHistory.isEnabled = !isPrivateProfile
         sheetBinding.btnMenuHistory.alpha = if (isPrivateProfile) 0.35f else 1.0f
         sheetBinding.btnMenuHistory.setOnClickListener {
@@ -14736,6 +14759,7 @@ open class MediaHubActivity : AppCompatActivity() {
         // These views expose app-wide history, saved files, or DownloadManager records.
         // The private process has a separate WebView profile, but these stores are shared.
         if (isPrivateProfile) {
+            sheetBinding.btnMenuFavorite.visibility = View.GONE
             sheetBinding.btnMenuDownloads.visibility = View.GONE
             sheetBinding.btnMenuHistory.visibility = View.GONE
             sheetBinding.rowSavedPages.visibility = View.GONE

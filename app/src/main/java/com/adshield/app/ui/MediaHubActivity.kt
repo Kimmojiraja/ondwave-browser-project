@@ -268,7 +268,8 @@ open class MediaHubActivity : AppCompatActivity() {
         var thumbnail: Bitmap? = null,
         var statusBarColor: Int? = null,
         var isLightStatusBar: Boolean? = null,
-        var isLightNavBar: Boolean? = null
+        var isLightNavBar: Boolean? = null,
+        var pageBodyColor: Int? = null
     )
 
     private data class PendingWebPermission(
@@ -3169,6 +3170,7 @@ open class MediaHubActivity : AppCompatActivity() {
         applyCommandBarThemeAndSurface(isLight, isPrivateActive)
 
         val webBg = if (isLight) Color.parseColor("#FAF9F6") else Color.parseColor("#090D14")
+        currentPageBackingColor = webBg
         binding.root.setBackgroundColor(webBg)
         binding.mainContentLayout.setBackgroundColor(webBg)
         binding.dualDeckContainer.setBackgroundColor(webBg)
@@ -7068,6 +7070,30 @@ open class MediaHubActivity : AppCompatActivity() {
 
     override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
         if (ev != null) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> isUserTouchingScreen = true
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isUserTouchingScreen = false
+                    if (pendingTopBarExpandAfterTouch) {
+                        pendingTopBarExpandAfterTouch = false
+                        val curUrl = activeWebView?.url
+                        val isTopNow = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
+                        if (isTopNow && !browserChromeHidden && !isHomePageUrl(curUrl) && customView == null && !isFullscreenCustomView) {
+                            val (tTop, tBottom) = computeContentMargins(curUrl, isTop = true, isChromeHidden = false)
+                            val d = resources.displayMetrics.density
+                            val bH = if (binding.topBar.height > 0) binding.topBar.height.toFloat() else 48 * d
+                            val hideY = -(bH + (6 * d) + systemTopInsetPx)
+                            performTopBarMarginTransition(
+                                targetTop = tTop,
+                                targetBottom = tBottom,
+                                hiding = false,
+                                targetBarY = hideY,
+                                animateBar = false
+                            )
+                        }
+                    }
+                }
+            }
             val h = window.decorView.height.coerceAtLeast(1)
             val inFullscreenSeekZone = isFullscreenCustomView && ev.y > h * 0.78f
             if (isFullscreenCustomView && !inFullscreenSeekZone) {
@@ -7310,6 +7336,19 @@ open class MediaHubActivity : AppCompatActivity() {
         ViewCompat.requestApplyInsets(binding.root)
     }
 
+    private var currentPageBackingColor: Int? = null
+
+    private fun applyWebBackingColor(color: Int, targetWebView: WebView? = activeWebView) {
+        if (currentPageBackingColor != color) {
+            currentPageBackingColor = color
+            binding.root.setBackgroundColor(color)
+            binding.mainContentLayout.setBackgroundColor(color)
+            binding.dualDeckContainer.setBackgroundColor(color)
+            binding.tabContainer.setBackgroundColor(color)
+        }
+        targetWebView?.setBackgroundColor(color)
+    }
+
     private fun applyStatusBarAppearance(
         color: Int,
         lightStatusIcons: Boolean,
@@ -7376,12 +7415,14 @@ open class MediaHubActivity : AppCompatActivity() {
         val defaultLight = isAppInLightMode() && activeTab?.isPrivate != true
         if (webView == null || isFullBleedAssetUrl(pageUrl)) {
             val fallbackColor = Color.parseColor(if (defaultLight) "#FAF9F6" else "#090D14")
+            applyWebBackingColor(fallbackColor, webView)
             applyStatusBarAppearance(fallbackColor, defaultLight, translucentFade = false, lightNavIcons = defaultLight)
             return
         }
         val useTranslucentEdge = isEdgeToEdgeMediaSite(pageUrl)
         val tab = tabs.firstOrNull { it.webView === webView }
         if (tab?.statusBarColor != null && tab.isLightStatusBar != null) {
+            tab.pageBodyColor?.let { if (webView === activeWebView) applyWebBackingColor(it, webView) }
             applyStatusBarAppearance(
                 tab.statusBarColor!!,
                 tab.isLightStatusBar!!,
@@ -7464,7 +7505,11 @@ open class MediaHubActivity : AppCompatActivity() {
             tab?.statusBarColor = topColor
             tab?.isLightStatusBar = isLightTop
             tab?.isLightNavBar = isLightBody
+            tab?.pageBodyColor = bodyColor
             if (webView === activeWebView && !isFullBleedAssetUrl(webView.url)) {
+                // Keep WebView and container backing matched to the real page background so scrolling or
+                // resizing a light page (e.g. news sites) never flashes black in Dark Mode.
+                applyWebBackingColor(bodyColor, webView)
                 applyStatusBarAppearance(
                     topColor,
                     isLightTop,
@@ -7510,10 +7555,12 @@ open class MediaHubActivity : AppCompatActivity() {
             val tintColor = activeTab?.statusBarColor ?: fallbackColor
             val lightIcons = activeTab?.isLightStatusBar ?: (isAppInLightMode() && activeTab?.isPrivate != true)
             val lightNav = activeTab?.isLightNavBar ?: lightIcons
+            activeTab?.pageBodyColor?.let { applyWebBackingColor(it, activeWebView) }
             applyStatusBarAppearance(tintColor, lightIcons, translucentFade = isEdgeMedia, lightNavIcons = lightNav)
         } else {
             binding.statusBarScrim.visibility = View.GONE
             val lightBars = isAppInLightMode() && activeTab?.isPrivate != true
+            applyWebBackingColor(Color.parseColor(if (lightBars) "#FAF9F6" else "#090D14"), activeWebView)
             currentLightStatusBar = lightBars
             currentLightNavBar = lightBars
             val ctrl = WindowCompat.getInsetsController(window, window.decorView)
@@ -7603,12 +7650,15 @@ open class MediaHubActivity : AppCompatActivity() {
     private var lastChromeScrollDir: Int = 0
     private var chromeToggleAtMs: Long = 0L
     private var lastLayoutChangeAtMs: Long = 0L
+    private var isUserTouchingScreen: Boolean = false
+    private var pendingTopBarExpandAfterTouch: Boolean = false
     private var topBarTransitionGen: Int = 0
     private var pendingTopBarHoldWebView: WebView? = null
     private var pendingTopBarHoldDelta: Float = 0f
     private var topBarHoldFallbackRunnable: Runnable? = null
 
     private fun clearTopBarHold() {
+        pendingTopBarExpandAfterTouch = false
         topBarTransitionGen++
         topBarHoldFallbackRunnable?.let(mainHandler::removeCallbacks)
         topBarHoldFallbackRunnable = null
@@ -7666,7 +7716,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     binding.topBar.animate()
                         .alpha(0f)
                         .translationY(targetBarY)
-                        .setDuration(140)
+                        .setDuration(90)
                         .setInterpolator(android.view.animation.AccelerateInterpolator())
                         .withLayer()
                         .withEndAction {
@@ -7707,7 +7757,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val fallback = Runnable { release() }
         topBarHoldFallbackRunnable = fallback
-        mainHandler.postDelayed(fallback, 110L)
+        mainHandler.postDelayed(fallback, 48L)
 
         binding.mainContentLayout.post {
             if (released || myGen != topBarTransitionGen || isFinishing || isDestroyed) return@post
@@ -7897,7 +7947,6 @@ open class MediaHubActivity : AppCompatActivity() {
             val hideOffsetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
             if (isTop) {
-                val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop = true, isChromeHidden = false)
                 if (wasGone && animated) {
                     binding.topBar.alpha = 1f
                     binding.topBar.translationY = hideOffsetY
@@ -7907,7 +7956,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     binding.topBar.animate()
                         .alpha(1f)
                         .translationY(0f)
-                        .setDuration(160)
+                        .setDuration(110)
                         .setInterpolator(android.view.animation.DecelerateInterpolator())
                         .withLayer()
                         .start()
@@ -7915,6 +7964,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     binding.topBar.alpha = 1f
                     binding.topBar.translationY = 0f
                 }
+                // Defer topMargin expansion until ACTION_UP while a finger is dragging so touch
+                // coordinates never jump by -dockHeight mid-swipe (which caused small upward pulls
+                // to suddenly scroll downward) and fixed bottom bars never flash during the drag.
+                if (isUserTouchingScreen) {
+                    pendingTopBarExpandAfterTouch = true
+                    return
+                }
+                pendingTopBarExpandAfterTouch = false
+                val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop = true, isChromeHidden = false)
                 performTopBarMarginTransition(
                     targetTop = targetTop,
                     targetBottom = targetBottom,
@@ -7960,6 +8018,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val targetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             if (isTop) {
+                pendingTopBarExpandAfterTouch = false
                 val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop = true, isChromeHidden = true)
                 performTopBarMarginTransition(
                     targetTop = targetTop,
@@ -8242,6 +8301,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 loadingTab?.thirdPartyRequestHosts?.clear()
                 loadingTab?.statusBarColor = null
                 loadingTab?.isLightStatusBar = null
+                loadingTab?.pageBodyColor = null
                 if (pageUrl != autoHiddenMediaUrl) autoHiddenMediaUrl = null
                 if (view == activeWebView) {
                     cachedAiSummaryUrl = null
@@ -8380,6 +8440,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             tab.statusBarColor = null
                             tab.isLightStatusBar = null
                             tab.isLightNavBar = null
+                            tab.pageBodyColor = null
                         }
                     }
                 }

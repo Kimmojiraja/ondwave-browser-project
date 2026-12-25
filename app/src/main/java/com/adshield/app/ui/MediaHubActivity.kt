@@ -3108,23 +3108,32 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val toolbarPos = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom"
         val isTop = toolbarPos.equals("top", ignoreCase = true)
+        binding.topBar.background = null
         if (isPrivateActive && isLight) {
-            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_private_light else R.drawable.bg_docked_command_bar_bottom_private_light)
+            val podRes = if (isTop) R.drawable.bg_docked_command_bar_top_private_light else R.drawable.bg_docked_command_bar_bottom_private_light
+            binding.layoutUrlInput.setBackgroundResource(podRes)
+            binding.layoutBarActions.setBackgroundResource(podRes)
             binding.bottomNav.setBackgroundColor(Color.parseColor("#F3EEFF"))
             binding.urlInput.setTextColor(Color.parseColor("#1E1B4B"))
             binding.urlInput.setHintTextColor(Color.parseColor("#6D678E"))
         } else if (isPrivateActive) {
-            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_private else R.drawable.bg_docked_command_bar_bottom_private)
+            val podRes = if (isTop) R.drawable.bg_docked_command_bar_top_private else R.drawable.bg_docked_command_bar_bottom_private
+            binding.layoutUrlInput.setBackgroundResource(podRes)
+            binding.layoutBarActions.setBackgroundResource(podRes)
             binding.bottomNav.setBackgroundColor(Color.parseColor("#120A1C"))
             binding.urlInput.setTextColor(Color.parseColor("#FFFFFF"))
             binding.urlInput.setHintTextColor(Color.parseColor("#94A3B8"))
         } else if (isLight) {
-            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top_light else R.drawable.bg_docked_command_bar_bottom_light)
+            val podRes = if (isTop) R.drawable.bg_docked_command_bar_top_light else R.drawable.bg_docked_command_bar_bottom_light
+            binding.layoutUrlInput.setBackgroundResource(podRes)
+            binding.layoutBarActions.setBackgroundResource(podRes)
             binding.bottomNav.setBackgroundColor(Color.parseColor("#FFFFFF"))
             binding.urlInput.setTextColor(Color.parseColor("#0F172A"))
             binding.urlInput.setHintTextColor(Color.parseColor("#64748B"))
         } else {
-            binding.topBar.setBackgroundResource(if (isTop) R.drawable.bg_docked_command_bar_top else R.drawable.bg_docked_command_bar_bottom)
+            val podRes = if (isTop) R.drawable.bg_docked_command_bar_top else R.drawable.bg_docked_command_bar_bottom
+            binding.layoutUrlInput.setBackgroundResource(podRes)
+            binding.layoutBarActions.setBackgroundResource(podRes)
             binding.bottomNav.setBackgroundColor(Color.parseColor("#07080D"))
             binding.urlInput.setTextColor(Color.parseColor("#FFFFFF"))
             binding.urlInput.setHintTextColor(Color.parseColor("#94A3B8"))
@@ -7081,8 +7090,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (isTopNow && !browserChromeHidden && !isHomePageUrl(curUrl) && customView == null && !isFullscreenCustomView) {
                             val (tTop, tBottom) = computeContentMargins(curUrl, isTop = true, isChromeHidden = false)
                             val d = resources.displayMetrics.density
-                            val bH = if (binding.topBar.height > 0) binding.topBar.height.toFloat() else 48 * d
-                            val hideY = -(bH + (6 * d) + systemTopInsetPx)
+                            val bH = if (binding.topBar.height > 0) binding.topBar.height.toFloat() else 42 * d
+                            val hideY = -(bH + (4 * d) + systemTopInsetPx)
                             performTopBarMarginTransition(
                                 targetTop = tTop,
                                 targetBottom = tBottom,
@@ -7271,8 +7280,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val isHome = isHomePageUrl(activeUrl)
         val isFullBleed = isFullBleedContentUrl(activeUrl)
         val density = resources.displayMetrics.density
-        val dockGap = (6 * density).toInt()
-        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (48 * density).toInt()
+        val dockGap = (4 * density).toInt()
+        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (42 * density).toInt()
         val dockHeightSpace = barHeight + dockGap
         val navBottom = systemBottomInsetPx
 
@@ -7531,9 +7540,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val isFullBleed = isFullBleedAsset || isEdgeMedia
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         val density = resources.displayMetrics.density
-        val dockMarginH = (10 * density).toInt()
-        val dockGap = (6 * density).toInt()
-        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (48 * density).toInt()
+        val dockMarginH = (8 * density).toInt()
+        val dockGap = (4 * density).toInt()
+        val barHeight = if (binding.topBar.height > 0) binding.topBar.height else (42 * density).toInt()
         val navBottom = systemBottomInsetPx
         val bottomClearance = maxOf(navBottom, imeBottomInsetPx)
         val isWebpageImeOpen = !isHome && !isTop && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom
@@ -7921,8 +7930,8 @@ open class MediaHubActivity : AppCompatActivity() {
         if (customView != null || isFullscreenCustomView) return
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         val density = resources.displayMetrics.density
-        val barHeight = if (binding.topBar.height > 0) binding.topBar.height.toFloat() else 48 * density
-        val slideDistance = barHeight + (6 * density)
+        val barHeight = if (binding.topBar.height > 0) binding.topBar.height.toFloat() else 42 * density
+        val slideDistance = barHeight + (4 * density)
 
         binding.layoutCollapsedBar.visibility = View.GONE
 
@@ -11738,7 +11747,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         val isHome = isHomePageUrl(url)
         val isWeb = url != null && isWebUrl(url)
-        binding.btnNavFavorite.visibility = if (isHome) View.GONE else View.VISIBLE
+        binding.btnNavFavorite.visibility = View.GONE
         binding.btnAiSummary.visibility = View.GONE
         binding.btnNavAi.visibility = View.VISIBLE
         binding.btnReaderMode.visibility = View.GONE
@@ -11852,7 +11861,9 @@ open class MediaHubActivity : AppCompatActivity() {
             isLight -> if (isTop) R.drawable.bg_docked_command_bar_top_light else R.drawable.bg_docked_command_bar_bottom_light
             else -> if (isTop) R.drawable.bg_docked_command_bar_top else R.drawable.bg_docked_command_bar_bottom
         }
-        binding.topBar.setBackgroundResource(bgRes)
+        binding.topBar.background = null
+        binding.layoutUrlInput.setBackgroundResource(bgRes)
+        binding.layoutBarActions.setBackgroundResource(bgRes)
         applyCommandBarControlTheme(isLight)
 
         contentMarginAnimator?.cancel()

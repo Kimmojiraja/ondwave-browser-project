@@ -3480,7 +3480,7 @@
             var touchDir = 0;
             var touchAccum = 0;
             var touchHorizontal = false;
-            var MIN_DIRECTION_STEP = 20;
+            var MIN_DIRECTION_STEP = 44;
             function findScrollParentTop(target) {
                 var node = target;
                 while (node && node !== document && node !== document.body && node !== document.documentElement) {

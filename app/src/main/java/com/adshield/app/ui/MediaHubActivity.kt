@@ -6899,7 +6899,8 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun syncWebViewportInsets(
         webView: WebView?,
         overrideTopMargin: Int? = null,
-        overrideBottomMargin: Int? = null
+        overrideBottomMargin: Int? = null,
+        overrideChromeHidden: Boolean? = null
     ) {
         if (webView == null || isFinishing || isDestroyed) return
         val density = resources.displayMetrics.density.coerceAtLeast(1f)
@@ -6907,12 +6908,18 @@ open class MediaHubActivity : AppCompatActivity() {
         val rawBottomDp = (systemBottomInsetPx / density + 0.5f).toInt()
         val imeDp = (imeBottomInsetPx / density + 0.5f).toInt()
         val url = webView.url
-        val (computedTop, computedBottom) = computeContentMargins(url)
+        val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
+        val isBarBottom = !isTop
+        val effectiveChromeHidden = overrideChromeHidden ?: browserChromeHidden
+        val hostLower = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
+        val hideIgBottomNav = isBarBottom && effectiveChromeHidden && (hostLower == "instagram.com" || hostLower.endsWith(".instagram.com"))
+        val (computedTop, computedBottom) = computeContentMargins(url, isTop, effectiveChromeHidden)
         val webTop = overrideTopMargin ?: computedTop
         val webBottom = overrideBottomMargin ?: computedBottom
         val topDp = if (webTop >= systemTopInsetPx && systemTopInsetPx > 0) 0 else rawTopDp
         val bottomDp = if (webBottom >= systemBottomInsetPx && systemBottomInsetPx > 0) 0 else rawBottomDp
-        val js = "(function(){var r=document.documentElement;if(r&&r.style){r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');}if(r&&r.classList){r.classList.toggle('fokk-env-inset',${bottomDp > 0});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkSyncNavClearance==='function')window.__fokkSyncNavClearance();})();"
+        val sig = "$topDp|$bottomDp|$imeDp|${if (isBarBottom) 1 else 0}|${if (hideIgBottomNav) 1 else 0}"
+        val js = "(function(){var r=document.documentElement;if(!r||!r.style)return;if(r.dataset&&r.dataset.fokkSafeSig==='${sig}')return;if(r.dataset)r.dataset.fokkSafeSig='${sig}';r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');if(r.classList){r.classList.toggle('fokk-env-inset',${bottomDp > 0});r.classList.toggle('fokk-bar-bottom',${isBarBottom});r.classList.toggle('fokk-ig-chrome-hidden',${hideIgBottomNav});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSetIgChromeHidden==='function')window.__fokkSetIgChromeHidden(${hideIgBottomNav});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkSyncNavClearance==='function')window.__fokkSyncNavClearance();})();"
         webView.evaluateJavascript(js, null)
     }
 
@@ -7334,18 +7341,14 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
             val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
-            // Immediately sync safe-bottom to 0px so fixed webpage bars don't double-lift during animation
-            syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+            // Only pre-sync safe-bottom when animating margins; on instant-layout sites (YouTube/Instagram)
+            // syncing before layoutParams commits drops fixed bottom bars behind Android system buttons on pull-to-top.
+            if (animateLayout) {
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
+            }
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
-                syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
                 if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = true)
-                // Re-sync after Chromium commits the resized WebView height so fixed bars snap flush
-                activeWebView?.postOnAnimation {
-                    if (!isFinishing && !isDestroyed && !browserChromeHidden) {
-                        syncWebViewportInsets(activeWebView, targetTop, targetBottom)
-                        if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = true)
-                    }
-                }
             }
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
@@ -7374,14 +7377,8 @@ open class MediaHubActivity : AppCompatActivity() {
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = true)
             val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
-                syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = true)
                 if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = false)
-                activeWebView?.postOnAnimation {
-                    if (!isFinishing && !isDestroyed && browserChromeHidden) {
-                        syncWebViewportInsets(activeWebView, targetTop, targetBottom)
-                        if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = false)
-                    }
-                }
             }
         }
     }
@@ -24163,6 +24160,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (citedSource != null && urlSpan in firstCiteSpans) {
                                 val badgeChar = numStr.ifBlank { "1" }
                                 ssb.replace(start, end, badgeChar)
+                                if (start > 0 && ssb[start - 1] == ' ') {
+                                    ssb.replace(start - 1, start, "\u00A0")
+                                }
                                 val newEnd = start + badgeChar.length
                                 val pillBg = Color.parseColor(if (isLight) "#EEF2FF" else "#172133")
                                 val pillStroke = Color.parseColor(if (isLight) "#CBD5E1" else "#2B3A55")
@@ -26359,8 +26359,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         val merged = if (mergedBullets.isNotEmpty()) mergedBullets else proseDatedTitles
 
-                        // C. Single-entity fallback (e.g., asking about 1 specific movie, series, song, album, or book)
-                        if (merged.isEmpty() && (isMovieListQuery || isSongListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery)) {
+                        // C. Single-entity fallback (only for genuine single-work questions, never plural recommendation lists
+                        //    where falling back to a prompt example like "like X or Y" pairs the wrong poster with paragraph 1).
+                        val isPluralRecommendationPrompt = Regex(
+                            """\b(?:[2-9]|\d{2}|several|some|other|more|top\s+\d*|best\s+\d*|list\s+of|recommend(?:ations?)?)\s+(?:[a-z\-]+\s+){0,3}(?:movies?|films?|series|shows?|songs?|tracks?|books?|novels?|podcasts?|apps?|games?)\b|\b(?:movies?|films?|series|shows?|songs?|tracks?|books?|novels?|podcasts?|apps?|games?)\s+like\b""",
+                            RegexOption.IGNORE_CASE
+                        ).containsMatchIn(qMetaLower)
+                        if (merged.isEmpty() && !isPluralRecommendationPrompt && (isMovieListQuery || isSongListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery)) {
                             val verifiedCandidate = verifiedFactSources.firstOrNull { src ->
                                 val st = src.title.lowercase(Locale.ROOT)
                                 !st.contains("list of") && !st.contains("franchise")
@@ -26401,7 +26406,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                     s.length >= 24 && !Regex("""^(?:if\s+you\s+want|start\s+with|here\s+(?:are|is)|below\s+are)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s)
                                 }
                                 .orEmpty()
-                            val firstSentence = if (firstSentenceRaw.length > 150) {
+                            val titleMatchToks = singleTitle.replace(Regex("""\([^)]*\)"""), "")
+                                .lowercase(Locale.ROOT)
+                                .split(Regex("""[^a-z0-9]+"""))
+                                .filter { it.length >= 3 }
+                            val sentenceMatchesTitle = titleMatchToks.isNotEmpty() && titleMatchToks.any { firstSentenceRaw.lowercase(Locale.ROOT).contains(it) }
+                            val firstSentence = if (!sentenceMatchesTitle) "" else if (firstSentenceRaw.length > 150) {
                                 firstSentenceRaw.take(150).substringBeforeLast(' ').trimEnd(',', ';', ':') + "…"
                             } else firstSentenceRaw
                             if (singleTitle.length in 2..72) {
@@ -26961,6 +26971,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             for (vh in verifiedHits) {
                                                                 if (seenRawScoreVals.size >= 3 || outParts.size >= 6) break
                                                                 val dom = vh.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
+                                                                val isTrustedRatingDomain = FokkSearchAggregator.isReputableDomain(dom) ||
+                                                                    Regex("""(?:^|\.)(?:imdb|rottentomatoes|metacritic|letterboxd|themoviedb|tmdb|myanimelist|ign|gamespot|goodreads|commonsensemedia|rogerebert|trakt)\.""").containsMatchIn(dom)
+                                                                if (!isTrustedRatingDomain) continue
                                                                 val pubName = FokkSearchAggregator.cleanPublisherName(dom)
                                                                 val pubLow = pubName.lowercase(Locale.ROOT)
                                                                 val txt = "${vh.title}. ${vh.snippet}"
@@ -31231,6 +31244,7 @@ open class MediaHubActivity : AppCompatActivity() {
         var activeCalloutGroupCard: LinearLayout? = null
         val seenBulletKeys = mutableSetOf<String>()
         var orderedListCounter = 0
+        var lastSectionNum = 0
 
         fun addToTarget(v: View, isCalloutGroup: Boolean = false) {
             if (!isCalloutGroup) activeCalloutGroupCard = null
@@ -31941,7 +31955,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val rawHead = (if (trimmed.startsWith("#")) headingMatch.groupValues[2] else headingMatch.groupValues[1])
                     .replace(Regex("""\*\*"""), "")
                     .trim()
-                // Never render empty headings (e.g. missing Chorus/Bridge or any section with no content below it)
+                // Never render empty # headings (e.g. missing Chorus/Bridge), while never letting a
+                // standalone **Bold** subtitle cause a valid ### heading above it to be discarded.
                 var lookIdx = idx + 1
                 var hasBodyUnderHeading = false
                 while (lookIdx < lines.size) {
@@ -31950,11 +31965,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         lookIdx++
                         continue
                     }
-                    val nextHead = Regex("""^(#{1,6})\s+(.+)$""").find(peek)
-                        ?: Regex("""^\*\*([^*\n]{2,72})\*\*$""").find(peek)
-                    if (nextHead != null) {
-                        val nextLvl = if (peek.startsWith("#")) nextHead.groupValues[1].length else 3
-                        if (nextLvl <= level) {
+                    if (trimmed.startsWith("#") && peek.startsWith("#")) {
+                        val nextHead = Regex("""^(#{1,6})\s+(.+)$""").find(peek)
+                        if (nextHead != null && nextHead.groupValues[1].length <= level) {
                             hasBodyUnderHeading = false
                             break
                         }
@@ -31966,6 +31979,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     idx++
                     continue
                 }
+                lastSectionNum = 0
                 val rawHeadLow = rawHead.lowercase(Locale.ROOT)
                 pendingSpecialSection = when {
                     Regex("""^(?:editor'?s?\s+picks|top\s+picks|key\s+entries|featured(?:\s+picks)?|ranked\s+picks|highlights|rankings?|the\s+ranking|final\s+ranking|leaderboard|top\s+\d+|standouts|our\s+picks|recommended\s+picks?)$""").containsMatchIn(rawHeadLow) -> "RANKED_CARDS"
@@ -33023,11 +33037,27 @@ open class MediaHubActivity : AppCompatActivity() {
                     ).apply { bottomMargin = (12 * density).toInt() }
                 }
                 if (isNumbered) {
-                    orderedListCounter++
-                    row.tag = "oryn_ordered_item"
-                    // Minimalist circular index badge for ordered sequences (always contiguous 1..N)
+                    val isNumberedSectionLead = Regex("""^\*\*[^*]{2,90}\*\*$""").matches(contentRaw)
+                    val parsedNum = numPrefix.toIntOrNull()
+                    val displayNum = if (isNumberedSectionLead) {
+                        lastSectionNum = when {
+                            parsedNum == 1 -> 1
+                            lastSectionNum > 0 && parsedNum != null && parsedNum > lastSectionNum -> parsedNum
+                            parsedNum != null && parsedNum > 0 -> parsedNum
+                            else -> lastSectionNum + 1
+                        }
+                        orderedListCounter = 0
+                        row.tag = "oryn_ordered_section"
+                        lastSectionNum
+                    } else {
+                        orderedListCounter++
+                        row.tag = "oryn_ordered_item"
+                        orderedListCounter
+                    }
+                    // Minimalist circular index badge (preserves sequential numbered sections across prose blocks,
+                    // while re-indexing contiguous ordered lists cleanly 1..N)
                     val badge = TextView(this@MediaHubActivity).apply {
-                        text = orderedListCounter.toString()
+                        text = displayNum.toString()
                         textSize = 11.4f
                         typeface = orynTypeface(semibold = true, mono = true)
                         setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))

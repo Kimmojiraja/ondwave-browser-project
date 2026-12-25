@@ -2352,48 +2352,92 @@
             if (document.getElementById('fokk-ig-reels-style')) return;
             var st = document.createElement('style');
             st.id = 'fokk-ig-reels-style';
-            // Keep Instagram's bottom tab bar cleanly pinned at bottom:0 without hiding it into a blank strip,
-            // zero extra padding/margins when browser command bar is visible, pad cleanly for system nav when
-            // collapsed, and lift Reels bio/caption/author overlays cleanly above Instagram's bottom nav bar.
+            // Bottom command bar mode (html.fokk-bar-bottom):
+            //  - Visible: IG bottom bar sits strictly flush (46-48px, zero env/spacer gap) on top of the command card.
+            //  - Hidden (scrolling down on Home OR Reels): single outermost bar host slides offscreen out of flow (zero black strip).
+            // Top command bar mode (html:not(.fokk-bar-bottom)):
+            //  - IG bottom bar stays visible and pads cleanly above Android system navigation when fokk-env-inset is active.
             st.textContent = [
+                '[data-fokk-ig-bottom-host="1"],',
                 '[data-fokk-ig-bottom-bar="1"],',
                 '[data-fokk-ig-bottom-bar-wrap="1"] {',
                 '  box-sizing: border-box !important;',
                 '}',
-                '/* Browser command bar VISIBLE: WebView already stops right above the pill — zero extra bottom gap */',
-                'html:not(.fokk-env-inset) [data-fokk-ig-bottom-bar-wrap="1"],',
-                'html:not(.fokk-env-inset) [data-fokk-ig-bottom-bar="1"] {',
+                'html.fokk-bar-bottom [data-fokk-ig-bottom-host="1"] {',
+                '  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease !important;',
+                '  will-change: transform, opacity !important;',
+                '}',
+                '/* Bottom command card VISIBLE (Home & Reels): exact 48px bar flush on top of pill — zero black gap */',
+                'html.fokk-bar-bottom:not(.fokk-ig-chrome-hidden) [data-fokk-ig-bottom-host="1"],',
+                'html.fokk-bar-bottom:not(.fokk-ig-chrome-hidden) [data-fokk-ig-bottom-bar-wrap="1"] {',
                 '  bottom: 0 !important;',
-                '  padding-bottom: 0 !important;',
-                '  margin-bottom: 0 !important;',
-                '}',
-                'html:not(.fokk-env-inset) [data-fokk-ig-bottom-bar="1"] * {',
-                '  padding-bottom: 0 !important;',
-                '  margin-bottom: 0 !important;',
-                '}',
-                'html:not(.fokk-env-inset) [data-fokk-ig-bottom-bar="1"] {',
                 '  height: auto !important;',
                 '  min-height: 46px !important;',
+                '  max-height: 52px !important;',
+                '  padding-bottom: 0 !important;',
+                '  margin-bottom: 0 !important;',
+                '  overflow: hidden !important;',
+                '  transform: translate3d(0, 0, 0) !important;',
+                '  opacity: 1 !important;',
+                '  pointer-events: auto !important;',
                 '}',
-                '/* Browser command bar COLLAPSED: sit flush above Android system nav bar */',
-                'html.fokk-env-inset [data-fokk-ig-bottom-bar-wrap="1"] {',
+                'html.fokk-bar-bottom:not(.fokk-ig-chrome-hidden) [data-fokk-ig-bottom-bar="1"] {',
+                '  bottom: 0 !important;',
+                '  height: 48px !important;',
+                '  min-height: 46px !important;',
+                '  max-height: 48px !important;',
+                '  padding-bottom: 0 !important;',
+                '  margin-bottom: 0 !important;',
+                '  opacity: 1 !important;',
+                '}',
+                'html.fokk-bar-bottom:not(.fokk-ig-chrome-hidden) [data-fokk-ig-bottom-bar="1"] * {',
+                '  padding-bottom: 0 !important;',
+                '  margin-bottom: 0 !important;',
+                '}',
+                '/* Bottom command card HIDDEN (scrolling down on Home OR Reels): take out of flow and slide offscreen — zero black strip */',
+                'html.fokk-bar-bottom.fokk-ig-chrome-hidden [data-fokk-ig-bottom-host="1"] {',
+                '  position: fixed !important;',
+                '  left: 0 !important;',
+                '  right: 0 !important;',
+                '  bottom: 0 !important;',
+                '  margin: 0 !important;',
+                '  padding: 0 !important;',
+                '  background: transparent !important;',
+                '  transform: translate3d(0, 110%, 0) !important;',
+                '  opacity: 0 !important;',
+                '  pointer-events: none !important;',
+                '}',
+                '/* Fallback for top-bar mode without fokk-env-inset */',
+                'html:not(.fokk-bar-bottom):not(.fokk-env-inset) [data-fokk-ig-bottom-bar-wrap="1"],',
+                'html:not(.fokk-bar-bottom):not(.fokk-env-inset) [data-fokk-ig-bottom-bar="1"] {',
+                '  bottom: 0 !important;',
+                '  padding-bottom: 0 !important;',
+                '  margin-bottom: 0 !important;',
+                '}',
+                '/* Top command card mode: sit flush above Android system nav bar */',
+                'html:not(.fokk-bar-bottom).fokk-env-inset [data-fokk-ig-bottom-bar-wrap="1"] {',
                 '  bottom: 0 !important;',
                 '  margin-bottom: 0 !important;',
                 '  padding-bottom: 0 !important;',
                 '}',
-                'html.fokk-env-inset [data-fokk-ig-bottom-bar="1"] {',
+                'html:not(.fokk-bar-bottom).fokk-env-inset [data-fokk-ig-bottom-bar="1"] {',
                 '  bottom: 0 !important;',
                 '  margin-bottom: 0 !important;',
                 '  padding-bottom: var(--fokk-safe-bottom, 0px) !important;',
                 '  box-sizing: border-box !important;',
                 '}',
-                '/* Keep Reels bio, caption, handle & Follow button cleanly above IG bottom nav bar without stacking */',
-                'html.fokk-ig-reels-path.fokk-ig-nav-visible [data-fokk-ig-reel-meta="1"] {',
+                '/* Keep Reels bio, caption, handle & Follow button cleanly above IG bottom nav bar when visible */',
+                'html.fokk-ig-reels-path.fokk-ig-nav-visible:not(.fokk-ig-chrome-hidden) [data-fokk-ig-reel-meta="1"] {',
                 '  padding-bottom: calc(var(--fokk-ig-reel-pad, var(--fokk-ig-nav-clearance, 56px)) + 8px) !important;',
                 '  box-sizing: border-box !important;',
                 '}',
-                'html.fokk-ig-reels-path.fokk-ig-nav-visible main video ~ div[style*="bottom"]:not([data-fokk-ig-reel-meta="1"]):not(:has([data-fokk-ig-reel-meta="1"])) {',
+                'html.fokk-ig-reels-path.fokk-ig-nav-visible:not(.fokk-ig-chrome-hidden) main video ~ div[style*="bottom"]:not([data-fokk-ig-reel-meta="1"]):not(:has([data-fokk-ig-reel-meta="1"])) {',
                 '  padding-bottom: calc(var(--fokk-ig-nav-clearance, 56px) + 8px) !important;',
+                '  box-sizing: border-box !important;',
+                '}',
+                '/* Reels when both command card & IG nav bar are hidden: clear Android system nav bar cleanly */',
+                'html.fokk-ig-reels-path.fokk-bar-bottom.fokk-ig-chrome-hidden [data-fokk-ig-reel-meta="1"] {',
+                '  padding-bottom: calc(var(--fokk-safe-bottom, 0px) + 12px) !important;',
                 '  box-sizing: border-box !important;',
                 '}'
             ].join('\n');
@@ -2428,10 +2472,12 @@
                     prev.style.removeProperty('--fokk-ig-reel-pad');
                 });
 
+                var igChromeHidden = document.documentElement.classList.contains('fokk-bar-bottom') &&
+                    document.documentElement.classList.contains('fokk-ig-chrome-hidden');
                 var navEl = document.querySelector('[data-fokk-ig-bottom-bar="1"]');
                 var navVisible = false;
                 var navClearance = 0;
-                if (navEl) {
+                if (!igChromeHidden && navEl) {
                     var ncs = getComputedStyle(navEl);
                     var nr = navEl.getBoundingClientRect();
                     navVisible = ncs.display !== 'none' &&
@@ -2444,12 +2490,17 @@
                     }
                 }
                 if (navClearance === 0) {
-                    var fallbackH = 52;
-                    try {
-                        fallbackH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fokk-ig-nav-h') || '0') || 52;
-                    } catch (_) {}
-                    navClearance = Math.round(fallbackH + getIgSafeBottomPx());
-                    navVisible = true;
+                    if (igChromeHidden) {
+                        navClearance = Math.round(getIgSafeBottomPx());
+                        navVisible = false;
+                    } else {
+                        var fallbackH = 52;
+                        try {
+                            fallbackH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fokk-ig-nav-h') || '0') || 52;
+                        } catch (_) {}
+                        navClearance = Math.round(fallbackH + getIgSafeBottomPx());
+                        navVisible = true;
+                    }
                 }
                 document.documentElement.classList.toggle('fokk-ig-nav-visible', navVisible);
                 document.documentElement.style.setProperty('--fokk-ig-nav-clearance', navClearance + 'px');
@@ -2559,23 +2610,37 @@
                     document.querySelectorAll('[data-fokk-ig-bottom-bar-wrap="1"]').forEach(function(prev) {
                         prev.removeAttribute('data-fokk-ig-bottom-bar-wrap');
                     });
+                    // Tag immediate footer wrapper ancestors and mark the SINGLE outermost host element
+                    // so hiding slides one element cleanly out of flow without double-translating.
+                    document.querySelectorAll('[data-fokk-ig-bottom-bar-wrap="1"]').forEach(function(prev) {
+                        prev.removeAttribute('data-fokk-ig-bottom-bar-wrap');
+                    });
+                    document.querySelectorAll('[data-fokk-ig-bottom-host="1"]').forEach(function(prev) {
+                        prev.removeAttribute('data-fokk-ig-bottom-host');
+                    });
+                    var outermostHost = bestBar;
                     var wrap = bestBar.parentElement;
                     for (var wd = 0; wrap && wd < 4; wd++) {
                         if (wrap === document.body || wrap === document.documentElement) break;
                         var wr = wrap.getBoundingClientRect();
                         if (wr.height <= 220 && wr.top >= vh * 0.65 && wr.bottom >= vh - bottomTolerance && !wrap.querySelector('video, article')) {
                             wrap.setAttribute('data-fokk-ig-bottom-bar-wrap', '1');
+                            outermostHost = wrap;
                         } else {
                             break;
                         }
                         wrap = wrap.parentElement;
                     }
+                    outermostHost.setAttribute('data-fokk-ig-bottom-host', '1');
 
                     var barRect = bestBar.getBoundingClientRect();
                     var navH = Math.max(44, Math.min(84, Math.round(barRect.height)));
                     document.documentElement.style.setProperty('--fokk-ig-nav-h', navH + 'px');
+                    var igHiddenNow = document.documentElement.classList.contains('fokk-bar-bottom') &&
+                        document.documentElement.classList.contains('fokk-ig-chrome-hidden');
                     var barCs = getComputedStyle(bestBar);
-                    var isVis = barCs.display !== 'none' &&
+                    var isVis = !igHiddenNow &&
+                        barCs.display !== 'none' &&
                         barCs.visibility !== 'hidden' &&
                         parseFloat(barCs.opacity || '1') > 0.1 &&
                         barRect.top < vh - 8;
@@ -2591,6 +2656,9 @@
                     document.querySelectorAll('[data-fokk-ig-bottom-bar-wrap="1"]').forEach(function(prev) {
                         prev.removeAttribute('data-fokk-ig-bottom-bar-wrap');
                     });
+                    document.querySelectorAll('[data-fokk-ig-bottom-host="1"]').forEach(function(prev) {
+                        prev.removeAttribute('data-fokk-ig-bottom-host');
+                    });
                     if (!isIgReelsPath()) {
                         document.documentElement.classList.remove('fokk-ig-nav-visible');
                     }
@@ -2598,6 +2666,19 @@
             } catch (e) {}
         }
         window.__fokkMarkIgBottomNav = markIgBottomNavBar;
+
+        window.__fokkSetIgChromeHidden = function(hidden) {
+            try {
+                ensureIgReelsStyle();
+                document.documentElement.classList.toggle('fokk-ig-chrome-hidden', !!hidden);
+                markIgBottomNavBar();
+                var onReels = isIgReelsPath();
+                document.documentElement.classList.toggle('fokk-ig-reels-path', onReels);
+                if (onReels) {
+                    markIgReelMetaClearance();
+                }
+            } catch (e) {}
+        };
 
         window.__fokkSetIgReelsImmersive = function(showChrome) {
             try {

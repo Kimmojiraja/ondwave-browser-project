@@ -42,6 +42,13 @@ object FilterListUpdater {
         Source("uBlock filters - Cookie notices", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt"),
         Source("uBlock filters - Mobile", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-mobile.txt"),
         Source("Brave Specific", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt"),
+        Source("Brave Android Specific", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt"),
+        Source("Brave Cookie Specific", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-specific.txt"),
+        Source("Brave Consent-RR", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-elc-resources.txt"),
+        Source("Brave First-Party", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt"),
+        Source("Brave First-Party CNAME", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-cname.txt"),
+        Source("Brave Social", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-social.txt"),
+        Source("Brave SugarCoat", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-sugarcoat.txt"),
         Source(ADMIRAL_SOURCE_NAME, "https://raw.githubusercontent.com/jkrejcha/AdmiraList/master/AdmiraList.txt", 2 * 1024 * 1024)
     )
 

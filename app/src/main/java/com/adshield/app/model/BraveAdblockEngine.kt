@@ -213,8 +213,12 @@ class BraveAdblockEngine(private val context: Context) {
         try {
             context.assets.open("adblock/resources.json").use { input ->
                 val resourcesJson = input.bufferedReader(Charsets.UTF_8).use { it.readText() }
-                instance.loadResources(resourcesJson)
-                Log.d(TAG, "Loaded Brave scriptlet & redirect resources")
+                val loaded = instance.loadResources(resourcesJson)
+                if (loaded) {
+                    Log.i(TAG, "Loaded Brave/uBO scriptlet & redirect resources (${resourcesJson.length} chars)")
+                } else {
+                    Log.w(TAG, "adblock-rust rejected bundled adblock/resources.json")
+                }
             }
         } catch (e: Exception) {
             Log.w(TAG, "Bundled adblock/resources.json not loaded: ${e.message}")

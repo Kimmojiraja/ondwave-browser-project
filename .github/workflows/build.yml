@@ -22,6 +22,7 @@ on:
       - '.github/workflows/build.yml'
       - 'desktop/**'
       - 'tools/test_shield_js.js'
+      - 'tools/merge_adblock_resources.js'
   workflow_dispatch:
 
 jobs:
@@ -48,6 +49,9 @@ jobs:
 
       - name: Verify shield JS assets & defusers
         run: node tools/test_shield_js.js
+
+      - name: Merge official Brave & wrapper adblock resources
+        run: node tools/merge_adblock_resources.js
 
       - name: Build Release APK (R8 Obfuscated)
         env:

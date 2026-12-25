@@ -79,7 +79,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Native High-Speed Adblock Engine"
+                    android:text="Fokk Shield Engine"
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
@@ -354,7 +354,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Refreshes EasyList, EasyPrivacy, uBlock and Brave rules from their maintainers every 7 days."
+                    android:text="Refreshes Fokk Shield filter lists from their maintainers every 7 days."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>

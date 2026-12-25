@@ -25,5 +25,8 @@ __pycache__/
 tor_data/
 
 
+# Generated CI adblock resource bundle (falls back to AAR resources.json when absent)
+app/src/main/assets/adblock/resources.json
+
 # Wrangler local cache
 .wrangler/

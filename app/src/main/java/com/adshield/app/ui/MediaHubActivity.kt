@@ -7343,8 +7343,10 @@ open class MediaHubActivity : AppCompatActivity() {
             currentPageBackingColor = color
             binding.root.setBackgroundColor(color)
             binding.mainContentLayout.setBackgroundColor(color)
+            binding.swipeRefreshLayout.setBackgroundColor(color)
             binding.dualDeckContainer.setBackgroundColor(color)
             binding.tabContainer.setBackgroundColor(color)
+            window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(color))
         }
         targetWebView?.setBackgroundColor(color)
     }
@@ -7716,7 +7718,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     binding.topBar.animate()
                         .alpha(0f)
                         .translationY(targetBarY)
-                        .setDuration(90)
+                        .setDuration(75)
                         .setInterpolator(android.view.animation.AccelerateInterpolator())
                         .withLayer()
                         .withEndAction {
@@ -8299,9 +8301,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 loadingTab?.filteredRequestHosts?.clear()
                 loadingTab?.thirdPartyRequests = 0
                 loadingTab?.thirdPartyRequestHosts?.clear()
-                loadingTab?.statusBarColor = null
-                loadingTab?.isLightStatusBar = null
-                loadingTab?.pageBodyColor = null
+                val prevPageHost = loadingTab?.url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
+                val nextPageHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
+                val sameHostPageNav = !prevPageHost.isNullOrBlank() && !nextPageHost.isNullOrBlank() &&
+                    registrableDomain(prevPageHost) == registrableDomain(nextPageHost)
+                if (!sameHostPageNav) {
+                    loadingTab?.statusBarColor = null
+                    loadingTab?.isLightStatusBar = null
+                    loadingTab?.isLightNavBar = null
+                    loadingTab?.pageBodyColor = null
+                }
                 if (pageUrl != autoHiddenMediaUrl) autoHiddenMediaUrl = null
                 if (view == activeWebView) {
                     cachedAiSummaryUrl = null
@@ -8433,14 +8442,25 @@ open class MediaHubActivity : AppCompatActivity() {
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                var prevTabUrl = ""
+                var wasSameHost = false
                 if (!url.isNullOrBlank()) {
                     tabs.firstOrNull { it.webView === view }?.let { tab ->
+                        prevTabUrl = tab.url
+                        val prevHost = runCatching { Uri.parse(prevTabUrl).host?.lowercase(Locale.ROOT) }.getOrNull()
+                        val nextHost = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
+                        wasSameHost = !prevHost.isNullOrBlank() && !nextHost.isNullOrBlank() &&
+                            registrableDomain(prevHost) == registrableDomain(nextHost)
                         if (tab.url != url && !tab.isOfflineReader) {
                             tab.url = url
-                            tab.statusBarColor = null
-                            tab.isLightStatusBar = null
-                            tab.isLightNavBar = null
-                            tab.pageBodyColor = null
+                            // Keep probed bar/backing colors across same-host SPA & infinite-scroll URL
+                            // changes (e.g. news "Next Story", social feeds) to avoid black Dark-Mode flashes.
+                            if (!wasSameHost) {
+                                tab.statusBarColor = null
+                                tab.isLightStatusBar = null
+                                tab.isLightNavBar = null
+                                tab.pageBodyColor = null
+                            }
                         }
                     }
                 }
@@ -8467,7 +8487,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 setBrowserChromeVisible(false, animated = false, urlOverride = url)
                                 chromeUpdated = true
                             }
-                        } else if (browserChromeHidden) {
+                        } else if (browserChromeHidden && (!wasSameHost || shouldAutoHideChromeOnOpen(prevTabUrl))) {
                             setBrowserChromeVisible(true, animated = false, urlOverride = url)
                             chromeUpdated = true
                         }
@@ -9232,8 +9252,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 binding.topBar.removeCallbacks(showChromeOnIdleRunnable)
 
                 val density = resources.displayMetrics.density
-                val scrollThreshold = (6 * density).toInt().coerceAtLeast(12)
-                val minScrollToHide = (18 * density).toInt()
+                val scrollThreshold = (10 * density).toInt().coerceAtLeast(20)
+                val minScrollToHide = (28 * density).toInt()
 
                 // On Google Images, keep the bottom bar docked to avoid flickering while tapping or inspecting thumbnails
                 if (isGoogleImageSearch) {

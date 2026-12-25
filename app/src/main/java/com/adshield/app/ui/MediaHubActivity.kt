@@ -6779,16 +6779,26 @@ open class MediaHubActivity : AppCompatActivity() {
         return path.startsWith("/reels") || path.startsWith("/reel/") || path == "/reel"
     }
 
+    private fun isYouTubeUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+    }
+
+    private fun isInstagramUrl(url: String?): Boolean {
+        if (url.isNullOrBlank()) return false
+        val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+        return host == "instagram.com" || host.endsWith(".instagram.com")
+    }
+
     private fun shouldAutoHideChromeOnOpen(url: String?): Boolean {
         if (isYouTubeWatchUrl(url)) return true
-        if (isInstagramReelsUrl(url)) return true
         return isYouTubeShortsUrl(url)
     }
 
     private fun isEdgeToEdgeMediaSite(url: String?): Boolean {
         if (isYouTubeWatchUrl(url) || isYouTubeShortsUrl(url)) return false
-        val host = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
-        return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+        return isYouTubeUrl(url)
     }
 
     private fun isFullBleedContentUrl(url: String?): Boolean =
@@ -6808,9 +6818,12 @@ open class MediaHubActivity : AppCompatActivity() {
         val dockHeightSpace = barHeight + dockGap
         val navBottom = systemBottomInsetPx
 
+        val isInstagram = isInstagramUrl(activeUrl)
+        val effectiveChromeHidden = if (isInstagram) false else isChromeHidden
+
         val targetTop = when {
             isHome -> 0
-            isTop -> if (!isChromeHidden) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
+            isTop -> if (!effectiveChromeHidden) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
             isFullBleed -> 0
             else -> systemTopInsetPx
         }
@@ -6819,9 +6832,11 @@ open class MediaHubActivity : AppCompatActivity() {
         val webIme = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
         // Keep every external webpage cleanly above Android's system nav bar at all times
         // (no fake safe-bottom JS shims, no blank strips, zero bottom-bar jitter on IG/YT/other sites).
+        // On Instagram, keep the WebView frame permanently fixed (Via-browser style) so React/Reels
+        // never suffer live window.innerHeight resizes, bottom gaps, or clipped Reel captions.
         val dockBottom = when {
             isFullBleedAsset -> 0
-            !isTop && !isChromeHidden && !isWebpageImeOpen -> navBottom + dockHeightSpace
+            !isTop && !effectiveChromeHidden && !isWebpageImeOpen -> navBottom + dockHeightSpace
             else -> navBottom
         }
         val targetBottom = maxOf(webIme, dockBottom)
@@ -6905,6 +6920,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val rawBottomDp = (systemBottomInsetPx / density + 0.5f).toInt()
         val imeDp = (imeBottomInsetPx / density + 0.5f).toInt()
         val url = webView.url
+        // Keep non-YouTube pages 100% pure (no injected safe-area CSS vars or DOM hooks).
+        // Their WebView box already sits cleanly inside system bars & above our docked command bar.
+        if (!isYouTubeUrl(url)) return
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         val effectiveChromeHidden = overrideChromeHidden ?: browserChromeHidden
         val (computedTop, computedBottom) = computeContentMargins(url, isTop, effectiveChromeHidden)
@@ -7158,6 +7176,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun handleUserScrollDirection(direction: Int, currentUrl: String) {
         if (direction == 0 || binding.urlInput.hasFocus()) return
+        if (isInstagramUrl(currentUrl)) return
         val now = System.currentTimeMillis()
         if (now < ignoreScrollUntilMs) {
             if (direction == lastChromeScrollDir) return
@@ -7344,6 +7363,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
             }
         } else {
+            if (isInstagramUrl(currentUrl)) {
+                if (browserChromeHidden) setBrowserChromeVisible(true, animated = false, urlOverride = currentUrl)
+                return
+            }
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
             browserChromeHidden = true
             ignoreScrollUntilMs = System.currentTimeMillis() + 260L
@@ -8661,6 +8684,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (customView != null || isFullscreenCustomView) return@setOnScrollChangeListener
                 if (isDualDeckMode) return@setOnScrollChangeListener
                 val currentUrl = activeWebView?.url.orEmpty()
+                if (isInstagramUrl(currentUrl)) return@setOnScrollChangeListener
                 val isShorts = isYouTubeShortsUrl(currentUrl) || isInstagramReelsUrl(currentUrl) || currentUrl.contains("tiktok.com")
                 val isGoogleImageSearch = currentUrl.contains("google.") && (currentUrl.contains("tbm=isch") || currentUrl.contains("udm=2") || currentUrl.contains("/imgres"))
                 val dy = scrollY - oldScrollY
@@ -34908,12 +34932,6 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         } else {
             val currentUrl = activeWebView?.url?.takeIf { it.isNotBlank() } ?: activeTab?.url.orEmpty()
-            // On Instagram Reels immersive view, first Back press reveals both our command bar
-            // and Instagram's bottom navigation bar cleanly before leaving the page.
-            if (isInstagramReelsUrl(currentUrl) && browserChromeHidden) {
-                setBrowserChromeVisible(true, animated = true, urlOverride = currentUrl)
-                return
-            }
             val isPrivateTab = isIsolatedPrivateProfile || activeTab?.isPrivate == true
             val targetHomeUrl = if (isPrivateTab) {
                 "file:///android_asset/fokk_start.html?incognito=true"

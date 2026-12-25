@@ -7333,7 +7333,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
-            val animateLayout = animated && (isTop || !prefersInstantChromeLayout(currentUrl))
+            val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
             // Immediately sync safe-bottom to 0px so fixed webpage bars don't double-lift during animation
             syncWebViewportInsets(activeWebView, targetTop, targetBottom)
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
@@ -7372,7 +7372,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = true)
-            val animateLayout = animated && (isTop || !prefersInstantChromeLayout(currentUrl))
+            val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom)
                 if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = false)
@@ -8223,6 +8223,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Always block known video/banner/popunder ad network hosts (even .mp4/.webm/.gif creatives),
                 // while never letting keyword path matches replace real media streams on streaming CDNs.
                 val isVastAdNetworkHost = hostLower.contains("trafficjunky") ||
+                    hostLower.contains("doubleclick.net") ||
+                    hostLower.contains("2mdn.net") ||
+                    hostLower.contains("googlesyndication.com") ||
+                    hostLower.contains("googleadservices.com") ||
+                    hostLower.contains("imasdk.googleapis.com") ||
+                    hostLower.contains("dai.google.com") ||
+                    hostLower.contains("fwmrm.net") ||
+                    hostLower.contains("innovid.com") ||
+                    hostLower.contains("springserve.com") ||
+                    hostLower.contains("aniview.com") ||
+                    hostLower.contains("connatix.com") ||
+                    hostLower.contains("teads.tv") ||
+                    hostLower.contains("spotxchange.com") ||
                     hostLower.contains("exoclick") ||
                     hostLower.contains("exosrv") ||
                     hostLower.contains("exdynsrv") ||
@@ -22789,13 +22802,23 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                val cleanAnswerText = FokkAiEngine.cleanDropCaps(
-                    stripEmojis(answer)
+                val protectedCardCode = mutableListOf<String>()
+                val answerWithCodeShield = Regex("""(?s)```[^\n]*\n.*?```""").replace(answer) { m ->
+                    val idxCode = protectedCardCode.size
+                    protectedCardCode.add(m.value)
+                    "\n__FOKK_UI_CODE_${idxCode}__\n"
+                }
+                var cleanAnswerTextPre = FokkAiEngine.cleanDropCaps(
+                    stripEmojis(answerWithCodeShield)
                         .replace(Regex("""(?is)\n*SUGGESTED_FOLLOWUPS\s*:?.*$"""), "")
                         .replace(Regex("""(?is)###\s*CORROBORATING SOURCES.*?(?=###|$)"""), "")
-                        .replace(Regex("""(?m)^\d+\.\s*\*\*.*?\*\*\s*\(.*?\)\s*\[.*?\]\s*$"""), "")
+                        .replace(Regex("""(?m)^\d+\.\s*\*\*.*?\*\*\s*\([^)]*\)\s*\[https?://[^\]]*\]\s*$"""), "")
                         .trim()
                 )
+                protectedCardCode.forEachIndexed { idxCode, codeBlock ->
+                    cleanAnswerTextPre = cleanAnswerTextPre.replace("__FOKK_UI_CODE_${idxCode}__", codeBlock)
+                }
+                val cleanAnswerText = cleanAnswerTextPre.trim()
 
                 val cleanCopyAndSpeechText = cleanAnswerText
                     .replace(Regex("""\\([*_\[\]#~`])"""), "$1")
@@ -23240,7 +23263,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             lowerImgUrl.contains("badge") ||
                                             lowerImgUrl.contains("pixel") ||
                                             lowerImgUrl.contains("site-icon") ||
-                                            lowerImgUrl.endsWith(".svg")
+                                            !FokkSearchAggregator.isReliableVisualImageUrl(imgUrl)
                                         if (imgUrl.startsWith("http") && !isLowQualityOrBrandAsset) {
                                             aiResolvedImageUrlCache[src.url] = imgUrl
                                             val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
@@ -24125,46 +24148,51 @@ open class MediaHubActivity : AppCompatActivity() {
                             val numStr = href.removePrefix("fokkcite://")
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
                             val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
-                            // Compact circular source-link badge (keeps reading flow airy; tap opens full source preview)
+                            // Compact circular numbered source badge (keeps reading flow airy; tap opens full source preview)
                             if (citedSource != null && urlSpan in firstCiteSpans) {
-                                val badgeChar = "\u2197"
+                                val badgeChar = numStr.ifBlank { "1" }
                                 ssb.replace(start, end, badgeChar)
                                 val newEnd = start + badgeChar.length
-                                val pillBg = Color.parseColor(if (isLight) "#F1F5F9" else "#172133")
+                                val pillBg = Color.parseColor(if (isLight) "#EEF2FF" else "#172133")
                                 val pillStroke = Color.parseColor(if (isLight) "#CBD5E1" else "#2B3A55")
-                                val pillFg = Color.parseColor(if (isLight) "#475569" else "#CBD5E1")
+                                val pillFg = Color.parseColor(if (isLight) "#334155" else "#E2E8F0")
                                 val pillSpan = object : android.text.style.ReplacementSpan() {
                                     override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
-                                        return (21f * density).toInt()
+                                        val extraW = if (badgeChar.length >= 2) 5f * density else 0f
+                                        return (21f * density + extraW).toInt()
                                     }
                                     override fun draw(canvas: Canvas, t: CharSequence, s: Int, e: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
                                         val r = 8.4f * density
-                                        val cx = x + 10.5f * density
+                                        val w = getSize(paint, t, s, e, null).toFloat()
+                                        val cx = x + w * 0.5f
                                         val cy = y + (paint.ascent() + paint.descent()) * 0.48f
                                         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBg }
-                                        canvas.drawCircle(cx, cy, r, bgPaint)
+                                        if (badgeChar.length >= 2) {
+                                            val rect = android.graphics.RectF(cx - w * 0.46f, cy - r, cx + w * 0.46f, cy + r)
+                                            canvas.drawRoundRect(rect, r, r, bgPaint)
+                                        } else {
+                                            canvas.drawCircle(cx, cy, r, bgPaint)
+                                        }
                                         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                             color = pillStroke
                                             style = Paint.Style.STROKE
                                             strokeWidth = 0.85f * density
                                         }
-                                        canvas.drawCircle(cx, cy, r, borderPaint)
-                                        // Crisp mini diagonal chain-link mark
-                                        val linkPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                            color = pillFg
-                                            style = Paint.Style.STROKE
-                                            strokeWidth = 1.25f * density
-                                            strokeCap = Paint.Cap.ROUND
+                                        if (badgeChar.length >= 2) {
+                                            val rect = android.graphics.RectF(cx - w * 0.46f, cy - r, cx + w * 0.46f, cy + r)
+                                            canvas.drawRoundRect(rect, r, r, borderPaint)
+                                        } else {
+                                            canvas.drawCircle(cx, cy, r, borderPaint)
                                         }
-                                        canvas.save()
-                                        canvas.rotate(-45f, cx, cy)
-                                        val rx = 3.2f * density
-                                        val ry = 1.7f * density
-                                        val off = 1.7f * density
-                                        canvas.drawRoundRect(cx - off - rx, cy - ry, cx - off + 0.6f * density, cy + ry, ry, ry, linkPaint)
-                                        canvas.drawRoundRect(cx + off - 0.6f * density, cy - ry, cx + off + rx, cy + ry, ry, ry, linkPaint)
-                                        canvas.drawLine(cx - 1.2f * density, cy, cx + 1.2f * density, cy, linkPaint)
-                                        canvas.restore()
+                                        val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                            color = pillFg
+                                            textSize = 10.2f * density
+                                            typeface = orynTypeface(semibold = true, mono = true)
+                                            textAlign = Paint.Align.CENTER
+                                        }
+                                        val nFm = numPaint.fontMetrics
+                                        val textBaseY = cy - (nFm.ascent + nFm.descent()) * 0.5f
+                                        canvas.drawText(badgeChar, cx, textBaseY, numPaint)
                                     }
                                 }
                                 val claimPos = start.coerceIn(0, ssb.length)
@@ -25166,7 +25194,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             .replace(Regex("""^(?:American|British|Indian|South Korean|Japanese)\s+""", RegexOption.IGNORE_CASE), "")
                         val wikiDirectorMatch = Regex("""(?i)\b(?:film|movie|series|show)\s+by\s+([A-Z][A-Za-z.\s'-]{2,28})$""").find(rawNonYearMeta)
                         val cleanGenre = rawNonYearMeta
-                            .replace(Regex("""(?i)\s+by\s+[A-Z][A-Za-z.\s'-]+$"""), "")
+                            .replace(Regex("""(?i)\b(film|movie|series|show|book|novel|song|album|game)\s+by\s+[A-Z][A-Za-z.\s'-]+$"""), "$1")
                             .replaceFirstChar { it.uppercase() }
                             .trim()
                         val metaLineClean = stripCardMarkup(stripOrynRatingMeta(item.metaLine))
@@ -26983,6 +27011,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val rawDisplayRows = when {
                                     isComparisonDisplay -> uniqueRows
                                     rowsWithImages.size >= 2 -> rowsWithImages
+                                    isMovieListQuery && uniqueRows.size >= 2 && rowsWithImages.isNotEmpty() -> uniqueRows.take(6)
                                     rowsWithImages.size == 1 && uniqueRows.size == 1 -> rowsWithImages
                                     uniqueRows.any { it.bmp != null } -> rowsWithImages
                                     else -> emptyList()
@@ -27003,7 +27032,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     withContext(Dispatchers.Main) {
                                         if (sheetDialog.isShowing) {
-                                            renderMediaDiscoveryStrip(stageTitle, displayRows, isSquareArt, isComparisonDisplay, modalType)
+                                            renderMediaDiscoveryStrip(
+                                                stageTitle = stageTitle,
+                                                displayRows = displayRows,
+                                                isSquareArt = isSquareArt,
+                                                isComparisonCards = isComparisonDisplay,
+                                                modalKind = modalType,
+                                                hideCollageIfCovered = !isComparisonDisplay
+                                            )
                                         }
                                     }
                                     return@launch
@@ -29341,7 +29377,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         RegexOption.IGNORE_CASE
                     ).containsMatchIn(cleanQuery) ||
                     Regex(
-                        """\b(?:what(?:'s|\s+is)\s+(?:shown|in\s+(?:this|the)|happening)|narrate|describe\s+the\s+scene|looks?\s+like|wearing|holding|in\s+the\s+background|on\s+screen)\b""",
+                        """\b(?:what(?:'s|\s+is)\s+(?:shown|in\s+(?:this|the)|happening)|shown\s+here|on\s+(?:this\s+page|screen)|visual|infographic|chart|graph|diagram|slide|bulletin|narrate|describe\s+the\s+scene|looks?\s+like|wearing|holding|in\s+the\s+background)\b""",
                         RegexOption.IGNORE_CASE
                     ).containsMatchIn(cleanQuery) ||
                     (isSparseSocialPost && !Regex("""\b(?:lyrics?|discography|filmography|release\s+date|birthday|age|net\s+worth)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery))
@@ -31488,7 +31524,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 })
                 val codeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                    isHorizontalScrollBarEnabled = false
+                    isHorizontalScrollBarEnabled = true
+                    isScrollbarFadingEnabled = false
                 }.also { attachHorizontalTouchGuard(it) }
                 codeScroll.addView(TextView(this@MediaHubActivity).apply {
                     text = codeText

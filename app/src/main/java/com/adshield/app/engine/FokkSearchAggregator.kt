@@ -2995,7 +2995,7 @@ object FokkSearchAggregator {
         if (!u.startsWith("http://") && !u.startsWith("https://")) return false
         val pathOnly = u.substringBefore('?').substringBefore('#')
         if (pathOnly.endsWith(".svg") || pathOnly.endsWith(".ico") || pathOnly.endsWith(".gif")) return false
-        val badTokenRx = Regex("""(?:^|[/_.\-])(?:logo|favicon|apple-touch-icon|avatar|profile[_-]?pic|placeholder|default[_-]?(?:og|image|thumb|banner)?|sprite|blank|spacer|pixel|1x1|watermark|badge|icon[_-]?\d+|social[_-]?share|og[_-]?default)(?:$|[/_.\-])""")
+        val badTokenRx = Regex("""(?:^|[/_.\-])(?:logo|favicon|apple-touch-icon|avatar|profile[_-]?pic|placeholder|default[_-]?(?:og|image|thumb|banner)?|sprite|blank|spacer|pixel|1x1|watermark|badge|icon[_-]?\d+|social[_-]?share|og[_-]?default|diagram|chart|flowchart|timeline|graph|comparison_of|browser_wars|infographic|schema)(?:$|[/_.\-])""")
         if (badTokenRx.containsMatchIn(pathOnly)) return false
         if (u.contains("s2/favicons") || u.contains("gravatar.com/avatar") || u.contains("doubleclick.net")) return false
         return true

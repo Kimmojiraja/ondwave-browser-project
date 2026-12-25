@@ -1,13 +1,60 @@
 <resources>
     <!-- Base application theme -->
     <style name="Theme.AdShield" parent="Theme.Material3.Dark.NoActionBar">
-        <item name="colorPrimary">@color/secondary</item>
-        <item name="colorSecondary">@color/accent_green</item>
+        <item name="colorPrimary">#38BDF8</item>
+        <item name="colorOnPrimary">#071018</item>
+        <item name="colorSecondary">#94A3B8</item>
+        <item name="colorOnSecondary">#0B0E14</item>
+        <item name="colorSurface">#111318</item>
+        <item name="colorSurfaceContainer">#13161D</item>
+        <item name="colorSurfaceContainerHigh">#171B24</item>
+        <item name="colorSurfaceContainerHighest">#1D222E</item>
+        <item name="android:colorBackground">@color/background_dark</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowBackground">@color/background_dark</item>
         <item name="android:fontFamily">@font/geist</item>
         <item name="fontFamily">@font/geist</item>
+        <item name="alertDialogTheme">@style/Theme.AdShield.Dialog</item>
+        <item name="materialAlertDialogTheme">@style/Theme.AdShield.MaterialDialog</item>
+    </style>
+
+    <!-- Matte obsidian dialog theme (replaces default green Material3 alert cards across the app) -->
+    <style name="Theme.AdShield.Dialog" parent="ThemeOverlay.AppCompat.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/bg_dialog_obsidian</item>
+        <item name="colorAccent">#38BDF8</item>
+        <item name="colorPrimary">#38BDF8</item>
+        <item name="android:textColorPrimary">#F8FAFC</item>
+        <item name="android:textColorSecondary">#CBD5E1</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.AdShield.DialogButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.AdShield.DialogButton.Neutral</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.AdShield.DialogButton.Neutral</item>
+    </style>
+
+    <style name="Theme.AdShield.MaterialDialog" parent="ThemeOverlay.Material3.MaterialAlertDialog">
+        <item name="colorSurface">#111318</item>
+        <item name="colorSurfaceContainerHigh">#111318</item>
+        <item name="colorPrimary">#38BDF8</item>
+        <item name="colorSecondary">#94A3B8</item>
+        <item name="shapeAppearanceOverlay">@style/ShapeAppearance.AdShield.Dialog</item>
+        <item name="buttonBarPositiveButtonStyle">@style/Widget.AdShield.DialogButton.Positive</item>
+        <item name="buttonBarNegativeButtonStyle">@style/Widget.AdShield.DialogButton.Neutral</item>
+        <item name="buttonBarNeutralButtonStyle">@style/Widget.AdShield.DialogButton.Neutral</item>
+    </style>
+
+    <style name="ShapeAppearance.AdShield.Dialog" parent="">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">22dp</item>
+    </style>
+
+    <style name="Widget.AdShield.DialogButton.Positive" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="android:textColor">#38BDF8</item>
+        <item name="android:textAllCaps">false</item>
+    </style>
+
+    <style name="Widget.AdShield.DialogButton.Neutral" parent="Widget.Material3.Button.TextButton.Dialog">
+        <item name="android:textColor">#94A3B8</item>
+        <item name="android:textAllCaps">false</item>
     </style>
 
     <!-- Circular Shape Appearance for Profile Avatars -->

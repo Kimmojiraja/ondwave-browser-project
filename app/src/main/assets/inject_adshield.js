@@ -80,6 +80,9 @@
         };
         const applyCanvas = function() {
             if (window.self !== window.top) return;
+            if (currentHost.includes('instagram.com') || currentHost.includes('facebook.com') ||
+                currentHost.includes('threads.net') || currentHost.includes('x.com') ||
+                currentHost.includes('twitter.com') || currentHost.includes('reddit.com')) return;
             const doc = document.documentElement;
             const body = document.body;
             if (!doc || !body) return;
@@ -286,43 +289,6 @@
             xObs.observe(document.documentElement, { childList: true, subtree: true });
         } catch (_) {}
         return;
-    }
-
-    // Instagram SPA: Hide Sponsored feed posts safely via display:none without breaking React scroller
-    if (hostIs('instagram.com')) {
-        try {
-            const hideIgSponsored = function() {
-                const articles = document.querySelectorAll('article, div[role="article"]');
-                for (let i = 0; i < articles.length; i++) {
-                    const art = articles[i];
-                    if (art.dataset.fokkIgAdChecked) continue;
-                    const spans = art.querySelectorAll('span, a');
-                    let isSponsored = false;
-                    for (let j = 0; j < spans.length; j++) {
-                        const txt = (spans[j].textContent || '').trim();
-                        if (txt === 'Sponsored' || (spans[j].getAttribute('href') || '').includes('/about/ads')) {
-                            isSponsored = true;
-                            break;
-                        }
-                    }
-                    if (isSponsored) {
-                        art.style.setProperty('display', 'none', 'important');
-                        art.dataset.fokkIgAdChecked = '1';
-                    }
-                }
-            };
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', hideIgSponsored, { once: true });
-            } else {
-                hideIgSponsored();
-            }
-            let igTimer = null;
-            const igObs = new MutationObserver(function() {
-                if (igTimer) return;
-                igTimer = setTimeout(function() { igTimer = null; hideIgSponsored(); }, 250);
-            });
-            igObs.observe(document.documentElement, { childList: true, subtree: true });
-        } catch (_) {}
     }
 
     // =========================================================================
@@ -1658,15 +1624,13 @@
         .promoted-account,
         .promotion,
 
-        /* Instagram Sponsored & App Promo Hiding */
-        a[href*="/about/ads"],
-        div:has(> a[href*="/about/ads"]),
+        /* Instagram Sponsored & App Promo Hiding (article-scoped so layout wrappers are never collapsed) */
         article:has(a[href*="/about/ads"]),
         div[role="article"]:has(a[href*="/about/ads"]),
-        div:has(> [aria-label*="Sponsored"]),
-        article:has([aria-label*="Sponsored"]),
-        div[role="article"]:has([aria-label*="Sponsored"]),
-        div[data-testid="banner-mobile-app"]:has(a[href*="play.google.com"]),
+        article:has([aria-label="Sponsored" i]),
+        div[role="article"]:has([aria-label="Sponsored" i]),
+        article:has([aria-label="Paid partnership" i]),
+        div[role="article"]:has([aria-label="Paid partnership" i]),
         div[data-testid="banner-mobile-app"],
 
         /* YouTube Mobile Banner/Text Ad Overlays (keep player skip/controls accessible if an ad renders) */
@@ -2245,58 +2209,31 @@
     // =========================================================================
     function scrubInstagramAds() {
         if (!window.location.hostname.includes('instagram.com')) return;
+        if (isInstagramAuthSurface()) return;
 
-        // Fast path: CSS structural markers Instagram uses for sponsored posts
+        // Only hide self-contained ad units & sponsored feed articles — never touch atomic Meta wrapper classes
+        // (x9f619/x1lliihq/x1i10hfl) or parent containers via closest('div[style*="padding"]'), which break React layout.
         const directAdSelectors = [
-            'article:has(span._a9zs)',
-            'article:has(a[href*="/about/ads"])',
-            'div[role="article"]:has(a[href*="/about/ads"])',
-            'article:has([aria-label="Sponsored" i])',
-            'article:has([aria-label="Paid partnership" i])',
-            'div[class*="x1lliihq"]:has(a[href*="/about/ads"])',
-            // 2024/2025 Instagram Bloks ad markers
             'div[data-bloks-name*="ads_manager"]',
             'div[data-bloks-name*="ig_ad"]',
             'div[data-bloks-name*="ad_unit"]',
             'div[data-ad-id]',
             'div[data-is-sponsored="true"]',
             'div[data-is-ad="true"]',
-            // Stories ad overlay
-            'div[class*="x1i10hfl"]:has([aria-label*="Sponsored" i])',
-            // Reels ads
-            'div[class*="x9f619"]:has([aria-label*="Sponsored" i])',
-            // Shop/product ads in feed
-            'article:has(div[data-bloks-name*="product"])',
+            'div[data-testid="banner-mobile-app"]',
+            'div[class*="MobileAppBanner"]'
         ];
         directAdSelectors.forEach(function(sel) {
             try {
                 document.querySelectorAll(sel).forEach(function(el) {
                     try {
-                        const container = el.closest('div[style*="padding"]') || el.parentElement || el;
-                        container.style.setProperty('display', 'none', 'important');
+                        if (el.querySelector('form, input[type="password"], input[name="username"]')) return;
                         el.style.setProperty('display', 'none', 'important');
                     } catch (e) {}
                 });
             } catch (e) {}
         });
 
-        if (isInstagramAuthSurface()) return;
-        // Universal leaf-node text walker for Instagram (scoped to feed articles only — never login forms!)
-        document.querySelectorAll('article span, article a, div[role="article"] span, div[role="article"] a').forEach(function(el) {
-            try {
-                if (el.children.length === 0) {
-                    const txt = (el.textContent || '').trim().toLowerCase();
-                    if (txt === 'sponsored' || txt === 'paid partnership') {
-                        const post = el.closest('article, div[role="article"]');
-                        if (post) {
-                            post.style.setProperty('display', 'none', 'important');
-                        }
-                    }
-                }
-            } catch (e) {}
-        });
-
-        // Comprehensive text-based scrubber for article feed items only
         const posts = document.querySelectorAll('article, div[role="article"]');
         posts.forEach(function(post) {
             try {
@@ -2307,22 +2244,31 @@
                 let isSponsored = false;
                 if (post.querySelector('a[href*="/about/ads"], a[href*="about/ads"]')) isSponsored = true;
                 if (!isSponsored && post.querySelector(
-                    '[aria-label*="Sponsored" i], [aria-label*="Paid partnership" i], ' +
-                    '[aria-label*="Gesponsert" i], [aria-label*="Publicidad" i], ' +
-                    '[aria-label*="Patrocinado" i], [aria-label*="Sponsorisé" i]'
+                    '[aria-label="Sponsored" i], [aria-label="Paid partnership" i], ' +
+                    '[aria-label="Gesponsert" i], [aria-label="Publicidad" i], ' +
+                    '[aria-label="Patrocinado" i], [aria-label="Sponsorisé" i], ' +
+                    'svg[aria-label*="Sponsored" i]'
                 )) isSponsored = true;
 
                 if (!isSponsored) {
                     const header = post.querySelector('header');
                     if (header) {
-                        const headerText = header.textContent || '';
-                        if (/\b(Sponsored|Paid partnership|Gesponsert|Publicidad|Patrocinado|Sponsorisé|Commandité)\b/i.test(headerText)) {
-                            isSponsored = true;
+                        const headerLeaves = header.querySelectorAll('span, div');
+                        for (let i = 0; i < headerLeaves.length; i++) {
+                            const node = headerLeaves[i];
+                            if (node.children.length > 0) continue;
+                            if (node.closest('a[href]')) continue;
+                            const txt = (node.textContent || '').trim().toLowerCase();
+                            if (txt === 'sponsored' || txt === 'paid partnership' ||
+                                txt === 'gesponsert' || txt === 'publicidad' ||
+                                txt === 'patrocinado' || txt === 'sponsorisé' ||
+                                txt === 'commandité' || txt === 'ad') {
+                                isSponsored = true;
+                                break;
+                            }
                         }
                     }
                 }
-
-                if (!isSponsored && post.querySelector('svg[aria-label*="Sponsored" i]')) isSponsored = true;
 
                 if (isSponsored) {
                     post.style.setProperty('display', 'none', 'important');
@@ -2330,16 +2276,13 @@
             } catch (e) {}
         });
 
-        // Hide (never .remove() React-managed nodes on Instagram) web app banner overlays when logged into feed
-        document.querySelectorAll(
-            'div[data-testid="banner-mobile-app"], div[class*="MobileAppBanner"], div[role="dialog"]:has(a[href*="/about/ads"])'
-        ).forEach(function(el) {
-            try {
+        try {
+            document.querySelectorAll('div[role="dialog"]:has(a[href*="/about/ads"])').forEach(function(el) {
                 if (!el.querySelector('form, input[type="password"], input[name="username"]')) {
                     el.style.setProperty('display', 'none', 'important');
                 }
-            } catch (e) {}
-        });
+            });
+        } catch (e) {}
     }
 
     // Leave Instagram Home & Reels layout, bottom bar, and scrolling 100% native (zero DOM/CSS bar hacks).
@@ -2576,25 +2519,14 @@
             });
         } else if (host.includes('instagram.com')) {
             if (!isInstagramAuthSurface()) {
-                // Hide Instagram app banners safely without breaking React reconciler or login forms
+                // Hide Instagram app banners safely without breaking React reconciler or login forms;
+                // feed ad scrubbing runs strictly inside scrubInstagramAds() (never broad innerText regexes).
                 document.querySelectorAll('div[data-testid="banner-mobile-app"], div[class*="MobileAppBanner"]').forEach(function(el) {
                     try {
                         if (!el.querySelector('form, input[type="password"], input[name="username"]')) {
                             el.style.setProperty('display', 'none', 'important');
                         }
                     } catch (e) {}
-                });
-                // Scrub sponsored feed posts cleanly (strictly <article> / role="article" with Sponsored/ad marker)
-                const igCandidates = document.querySelectorAll('article, div[role="article"]');
-                igCandidates.forEach(function(item) {
-                    if (item.tagName === 'MAIN' || item.tagName === 'BODY') return;
-                    if (item.querySelector('form, input[type="password"], input[name="username"]')) return;
-                    const text = (item.innerText || item.textContent || '');
-                    const hasSponsoredKeyword = /\b(Sponsored|Paid partnership|Gesponsert|Publicidad|Patrocinado|Commandité)\b/i.test(text);
-                    const hasAdLinks = !!item.querySelector('a[href*="/about/ads"], a[href*="instagram.com/about/ads"], svg[aria-label*="Sponsored"], [aria-label="Sponsored" i]');
-                    if (hasSponsoredKeyword || hasAdLinks) {
-                        item.style.setProperty('display', 'none', 'important');
-                    }
                 });
             }
         } else if (host.includes('spotify.com')) {
@@ -3368,6 +3300,7 @@
             var safeEnvProbe = null;
 
             function injectDockGuardStyles() {
+                if (!isYouTube) return;
                 if (document.getElementById(dockStyleId)) return;
                 var style = document.createElement('style');
                 style.id = dockStyleId;
@@ -3419,21 +3352,11 @@
 
             function scanAndLiftBottomControls() {
                 try {
+                    if (!isYouTube) return;
                     injectDockGuardStyles();
                     var html = document.documentElement;
                     var body = document.body;
                     if (!html || !body) return;
-
-                    // Instagram renders natively inside the WebView bounds above Android's system nav bar.
-                    if (window.location.hostname.includes('instagram.com')) {
-                        html.classList.remove('fokk-needs-nav-clear');
-                        html.classList.remove('fokk-locked-viewport-shell');
-                        document.querySelectorAll('[data-fokk-nav-clear="1"], [data-fokk-lifted="1"]').forEach(function(el) {
-                            el.removeAttribute('data-fokk-nav-clear');
-                            el.removeAttribute('data-fokk-lifted');
-                        });
-                        return;
-                    }
 
                     var safeBottomPx = readSafeBottomPx();
                     var envBottomPx = probeEnvSafeBottom();
@@ -3572,6 +3495,7 @@
             }
 
             window.__fokkScanBottomControls = function(force) {
+                if (!isYouTube) return;
                 var sb = readSafeBottomPx();
                 if (!force && scanHasRun && Math.abs(sb - lastScannedSafeBottom) < 0.5) return;
                 lastScannedSafeBottom = sb;
@@ -3579,37 +3503,40 @@
                 runBottomControlScan();
             };
             window.__fokkSyncNavClearance = function() {
+                if (!isYouTube) return;
                 window.__fokkScanBottomControls(false);
             };
 
-            if (document.readyState === 'loading') {
-                document.addEventListener('DOMContentLoaded', function() { window.__fokkScanBottomControls(true); }, { once: true });
-            } else {
-                window.__fokkScanBottomControls(true);
-            }
-            var dockResizeTimer = null;
-            window.addEventListener('resize', function() {
-                if (dockResizeTimer) clearTimeout(dockResizeTimer);
-                dockResizeTimer = setTimeout(function() {
-                    dockResizeTimer = null;
+            if (isYouTube) {
+                if (document.readyState === 'loading') {
+                    document.addEventListener('DOMContentLoaded', function() { window.__fokkScanBottomControls(true); }, { once: true });
+                } else {
                     window.__fokkScanBottomControls(true);
-                }, 140);
-            }, { passive: true });
-            setTimeout(function() { window.__fokkScanBottomControls(true); }, 500);
-            setTimeout(function() { window.__fokkScanBottomControls(true); }, 1400);
+                }
+                var dockResizeTimer = null;
+                window.addEventListener('resize', function() {
+                    if (dockResizeTimer) clearTimeout(dockResizeTimer);
+                    dockResizeTimer = setTimeout(function() {
+                        dockResizeTimer = null;
+                        window.__fokkScanBottomControls(true);
+                    }, 140);
+                }, { passive: true });
+                setTimeout(function() { window.__fokkScanBottomControls(true); }, 500);
+                setTimeout(function() { window.__fokkScanBottomControls(true); }, 1400);
 
-            var dockObsTimer = null;
-            var dockObserver = new MutationObserver(function() {
-                if (readSafeBottomPx() <= 1) return;
-                if (dockObsTimer) return;
-                dockObsTimer = setTimeout(function() {
-                    dockObsTimer = null;
-                    if (Date.now() - lastTouchMoveAt < 220) return;
-                    if (dockResizeTimer) return;
-                    window.__fokkScanBottomControls(true);
-                }, 420);
-            });
-            dockObserver.observe(document.documentElement, { childList: true, subtree: true });
+                var dockObsTimer = null;
+                var dockObserver = new MutationObserver(function() {
+                    if (readSafeBottomPx() <= 1) return;
+                    if (dockObsTimer) return;
+                    dockObsTimer = setTimeout(function() {
+                        dockObsTimer = null;
+                        if (Date.now() - lastTouchMoveAt < 220) return;
+                        if (dockResizeTimer) return;
+                        window.__fokkScanBottomControls(true);
+                    }, 420);
+                });
+                dockObserver.observe(document.documentElement, { childList: true, subtree: true });
+            }
 
             // Sync inner container & touch scroll gestures with native command pill hide/show.
             // One signal per direction change, so the bar can hide and reveal in the same swipe.
@@ -3636,61 +3563,63 @@
                 }
                 try { window.FokkShieldBridge.onPageScrollGesture(direction); } catch (_) {}
             }
-            document.addEventListener('touchstart', function(e) {
-                if (!e.touches || e.touches.length !== 1) return;
-                touchStartX = e.touches[0].clientX;
-                touchStartY = e.touches[0].clientY;
-                lastTouchY = touchStartY;
-                touchDir = 0;
-                touchAccum = 0;
-                touchHorizontal = false;
-            }, { capture: true, passive: true });
-
-            document.addEventListener('touchmove', function(e) {
-                if (!e.touches || e.touches.length !== 1) return;
-                if (touchHorizontal) return;
-                if (e.target && e.target.closest && e.target.closest(
-                    'ytm-feed-filter-chip-bar-renderer, ytm-chip-cloud-renderer, .chip-bar-container, [role="tablist"], [role="slider"], input[type="range"]'
-                )) return;
-                if (window.location.pathname.includes('/shorts') && e.target && e.target.closest && e.target.closest(
-                    'ytm-engagement-panel-section-list-renderer, .engagement-panel-container, .engagement-panel-content, ytm-comment-section-renderer, ytm-bottom-sheet-renderer, [role="dialog"]'
-                )) return;
-                var x = e.touches[0].clientX;
-                var y = e.touches[0].clientY;
-                var totalDx = Math.abs(x - touchStartX);
-                var totalDy = Math.abs(y - touchStartY);
-                if (totalDx > 14 && totalDx > totalDy * 1.25) {
-                    touchHorizontal = true;
+            if (!hostIs('instagram.com')) {
+                document.addEventListener('touchstart', function(e) {
+                    if (!e.touches || e.touches.length !== 1) return;
+                    touchStartX = e.touches[0].clientX;
+                    touchStartY = e.touches[0].clientY;
+                    lastTouchY = touchStartY;
                     touchDir = 0;
                     touchAccum = 0;
-                    return;
-                }
-                var step = lastTouchY - y; // positive = finger moves up = page scrolls down
-                lastTouchY = y;
-                if (Math.abs(step) > 64) step = step > 0 ? 64 : -64;
-                var dir = step > 0 ? 1 : (step < 0 ? -1 : 0);
-                if (dir === 0) return;
-                if (touchDir === 0) {
-                    touchAccum += step;
-                    if (Math.abs(touchAccum) < MIN_DIRECTION_STEP) return;
-                    touchDir = touchAccum > 0 ? 1 : -1;
-                    touchAccum = 0;
-                    sendChromeScrollGesture(touchDir, e.target);
-                } else if (dir === touchDir) {
-                    touchAccum = 0;
-                } else {
-                    touchAccum += step;
-                    if (touchAccum <= -MIN_DIRECTION_STEP && touchDir === 1) {
-                        touchDir = -1;
+                    touchHorizontal = false;
+                }, { capture: true, passive: true });
+
+                document.addEventListener('touchmove', function(e) {
+                    if (!e.touches || e.touches.length !== 1) return;
+                    if (touchHorizontal) return;
+                    if (e.target && e.target.closest && e.target.closest(
+                        'ytm-feed-filter-chip-bar-renderer, ytm-chip-cloud-renderer, .chip-bar-container, [role="tablist"], [role="slider"], input[type="range"]'
+                    )) return;
+                    if (window.location.pathname.includes('/shorts') && e.target && e.target.closest && e.target.closest(
+                        'ytm-engagement-panel-section-list-renderer, .engagement-panel-container, .engagement-panel-content, ytm-comment-section-renderer, ytm-bottom-sheet-renderer, [role="dialog"]'
+                    )) return;
+                    var x = e.touches[0].clientX;
+                    var y = e.touches[0].clientY;
+                    var totalDx = Math.abs(x - touchStartX);
+                    var totalDy = Math.abs(y - touchStartY);
+                    if (totalDx > 14 && totalDx > totalDy * 1.25) {
+                        touchHorizontal = true;
+                        touchDir = 0;
                         touchAccum = 0;
-                        sendChromeScrollGesture(-1, e.target);
-                    } else if (touchAccum >= MIN_DIRECTION_STEP && touchDir === -1) {
-                        touchDir = 1;
-                        touchAccum = 0;
-                        sendChromeScrollGesture(1, e.target);
+                        return;
                     }
-                }
-            }, { capture: true, passive: true });
+                    var step = lastTouchY - y; // positive = finger moves up = page scrolls down
+                    lastTouchY = y;
+                    if (Math.abs(step) > 64) step = step > 0 ? 64 : -64;
+                    var dir = step > 0 ? 1 : (step < 0 ? -1 : 0);
+                    if (dir === 0) return;
+                    if (touchDir === 0) {
+                        touchAccum += step;
+                        if (Math.abs(touchAccum) < MIN_DIRECTION_STEP) return;
+                        touchDir = touchAccum > 0 ? 1 : -1;
+                        touchAccum = 0;
+                        sendChromeScrollGesture(touchDir, e.target);
+                    } else if (dir === touchDir) {
+                        touchAccum = 0;
+                    } else {
+                        touchAccum += step;
+                        if (touchAccum <= -MIN_DIRECTION_STEP && touchDir === 1) {
+                            touchDir = -1;
+                            touchAccum = 0;
+                            sendChromeScrollGesture(-1, e.target);
+                        } else if (touchAccum >= MIN_DIRECTION_STEP && touchDir === -1) {
+                            touchDir = 1;
+                            touchAccum = 0;
+                            sendChromeScrollGesture(1, e.target);
+                        }
+                    }
+                }, { capture: true, passive: true });
+            }
 
             if (!isYouTube) return;
 

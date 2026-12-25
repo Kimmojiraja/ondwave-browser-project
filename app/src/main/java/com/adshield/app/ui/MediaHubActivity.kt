@@ -7252,9 +7252,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val targetTop = when {
             isHome -> 0
-            // Keep top-docked WebView topMargin permanently stable on external sites (except auto-hide media)
-            // so restarting scroll never shifts Chromium's frame vertically and glitches fixed bottom nav bars.
-            isTop -> if (!isChromeHidden || !shouldAutoHideChromeOnOpen(activeUrl)) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
+            isTop -> if (!isChromeHidden) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
             isFullBleed -> 0
             else -> systemTopInsetPx
         }
@@ -7605,6 +7603,125 @@ open class MediaHubActivity : AppCompatActivity() {
     private var lastChromeScrollDir: Int = 0
     private var chromeToggleAtMs: Long = 0L
     private var lastLayoutChangeAtMs: Long = 0L
+    private var topBarTransitionGen: Int = 0
+    private var pendingTopBarHoldWebView: WebView? = null
+    private var pendingTopBarHoldDelta: Float = 0f
+    private var topBarHoldFallbackRunnable: Runnable? = null
+
+    private fun clearTopBarHold() {
+        topBarTransitionGen++
+        topBarHoldFallbackRunnable?.let(mainHandler::removeCallbacks)
+        topBarHoldFallbackRunnable = null
+        pendingTopBarHoldWebView?.translationY = 0f
+        pendingTopBarHoldWebView = null
+        pendingTopBarHoldDelta = 0f
+    }
+
+    private fun performTopBarMarginTransition(
+        targetTop: Int,
+        targetBottom: Int,
+        hiding: Boolean,
+        targetBarY: Float,
+        animateBar: Boolean
+    ) {
+        val lp = binding.mainContentLayout.layoutParams as? RelativeLayout.LayoutParams
+        val wv = activeWebView
+        val currentTop = lp?.topMargin ?: targetTop
+        val marginDelta = currentTop - targetTop
+
+        topBarTransitionGen++
+        val myGen = topBarTransitionGen
+        topBarHoldFallbackRunnable?.let(mainHandler::removeCallbacks)
+        topBarHoldFallbackRunnable = null
+
+        if (wv != null && pendingTopBarHoldWebView !== wv) {
+            pendingTopBarHoldWebView?.translationY = 0f
+            pendingTopBarHoldWebView = null
+            pendingTopBarHoldDelta = 0f
+        }
+
+        // Hold the stale Chromium texture pinned to the bottom edge via translationY until the new
+        // viewport frame commits, preventing fixed bottom nav bars from blinking/jumping on top-bar collapse.
+        val shouldHold = wv != null && marginDelta != 0 && !isDualDeckMode
+        if (shouldHold && wv != null) {
+            val newHold = if (pendingTopBarHoldWebView === wv) {
+                pendingTopBarHoldDelta + marginDelta.toFloat()
+            } else {
+                marginDelta.toFloat()
+            }
+            pendingTopBarHoldWebView = wv
+            pendingTopBarHoldDelta = newHold
+            wv.translationY = newHold
+        }
+
+        // Single atomic resize (never animate topMargin frame-by-frame with ValueAnimator,
+        // which triggers repeated Chromium viewport resizes and shakes fixed bottom nav bars).
+        updateContentMargins(targetTop, targetBottom, animated = false)
+
+        var released = false
+        val hideTopBarNow: () -> Unit = {
+            if (hiding && browserChromeHidden) {
+                binding.topBar.animate().cancel()
+                if (animateBar) {
+                    binding.topBar.animate()
+                        .alpha(0f)
+                        .translationY(targetBarY)
+                        .setDuration(140)
+                        .setInterpolator(android.view.animation.AccelerateInterpolator())
+                        .withLayer()
+                        .withEndAction {
+                            if (browserChromeHidden) binding.topBar.visibility = View.GONE
+                        }
+                        .start()
+                } else {
+                    binding.topBar.alpha = 0f
+                    binding.topBar.translationY = targetBarY
+                    binding.topBar.visibility = View.GONE
+                }
+            }
+        }
+        val release: () -> Unit = {
+            if (!released && myGen == topBarTransitionGen && !isFinishing && !isDestroyed) {
+                released = true
+                topBarHoldFallbackRunnable?.let(mainHandler::removeCallbacks)
+                topBarHoldFallbackRunnable = null
+                if (pendingTopBarHoldWebView === wv) {
+                    wv?.translationY = 0f
+                    pendingTopBarHoldWebView = null
+                    pendingTopBarHoldDelta = 0f
+                } else {
+                    wv?.translationY = 0f
+                }
+                hideTopBarNow()
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = hiding)
+            }
+        }
+
+        if (!shouldHold || wv == null) {
+            hideTopBarNow()
+            binding.mainContentLayout.post {
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = hiding)
+            }
+            return
+        }
+
+        val fallback = Runnable { release() }
+        topBarHoldFallbackRunnable = fallback
+        mainHandler.postDelayed(fallback, 110L)
+
+        binding.mainContentLayout.post {
+            if (released || myGen != topBarTransitionGen || isFinishing || isDestroyed) return@post
+            runCatching {
+                wv.postVisualStateCallback(myGen.toLong(), object : WebView.VisualStateCallback() {
+                    override fun onComplete(requestId: Long) {
+                        release()
+                    }
+                })
+            }.onFailure {
+                release()
+            }
+        }
+    }
 
     private fun prefersInstantChromeLayout(url: String?): Boolean {
         val host = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
@@ -7616,9 +7733,6 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun handleUserScrollDirection(direction: Int, currentUrl: String) {
         if (direction == 0 || binding.urlInput.hasFocus()) return
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
-        // Android WebView cannot shift top BrowserControls without resizing the viewport; keep top command
-        // card stably docked on scroll restart so fixed bottom nav bars on YouTube/IG/news never blink.
-        if (isTop && !shouldAutoHideChromeOnOpen(currentUrl)) return
         val now = System.currentTimeMillis()
         if (now < ignoreScrollUntilMs) {
             if (direction == lastChromeScrollDir) return
@@ -7763,6 +7877,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val currentUrl = urlOverride ?: activeWebView?.url
         val isHome = isHomePageUrl(currentUrl)
         if (isHome) {
+            clearTopBarHold()
             binding.topBar.animate().cancel()
             binding.topBar.alpha = 1f
             binding.topBar.translationY = 0f
@@ -7776,19 +7891,46 @@ open class MediaHubActivity : AppCompatActivity() {
         if (visible) {
             if (!browserChromeHidden) return
             browserChromeHidden = false
-            val instantTopBar = isTop && prefersInstantChromeLayout(currentUrl)
-            ignoreScrollUntilMs = System.currentTimeMillis() + if (instantTopBar) 380L else 260L
+            ignoreScrollUntilMs = System.currentTimeMillis() + if (isTop) 380L else 260L
 
             val wasGone = binding.topBar.visibility != View.VISIBLE
             val hideOffsetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
-            val runBarAnim = animated && !instantTopBar
-            if (wasGone && runBarAnim) {
+            if (isTop) {
+                val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop = true, isChromeHidden = false)
+                if (wasGone && animated) {
+                    binding.topBar.alpha = 1f
+                    binding.topBar.translationY = hideOffsetY
+                }
+                binding.topBar.visibility = View.VISIBLE
+                if (animated) {
+                    binding.topBar.animate()
+                        .alpha(1f)
+                        .translationY(0f)
+                        .setDuration(160)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .withLayer()
+                        .start()
+                } else {
+                    binding.topBar.alpha = 1f
+                    binding.topBar.translationY = 0f
+                }
+                performTopBarMarginTransition(
+                    targetTop = targetTop,
+                    targetBottom = targetBottom,
+                    hiding = false,
+                    targetBarY = hideOffsetY,
+                    animateBar = animated
+                )
+                return
+            }
+
+            if (wasGone && animated) {
                 binding.topBar.alpha = 0f
                 binding.topBar.translationY = hideOffsetY
             }
             binding.topBar.visibility = View.VISIBLE
-            if (runBarAnim) {
+            if (animated) {
                 binding.topBar.animate()
                     .alpha(1f)
                     .translationY(0f)
@@ -7801,7 +7943,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 binding.topBar.translationY = 0f
             }
 
-            val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
+            val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop = false, isChromeHidden = false)
             val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
             // Only pre-sync safe-bottom when animating margins; on instant-layout sites (YouTube/Instagram)
             // syncing before layoutParams commits drops fixed bottom bars behind Android system buttons on pull-to-top.
@@ -7809,24 +7951,28 @@ open class MediaHubActivity : AppCompatActivity() {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
             }
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
-                if (instantTopBar) {
-                    binding.mainContentLayout.post {
-                        syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
-                    }
-                } else {
-                    syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
-                }
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
             }
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
             browserChromeHidden = true
-            val instantTopBar = isTop && prefersInstantChromeLayout(currentUrl)
-            ignoreScrollUntilMs = System.currentTimeMillis() + if (instantTopBar) 380L else 260L
+            ignoreScrollUntilMs = System.currentTimeMillis() + if (isTop) 380L else 260L
 
             val targetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
+            if (isTop) {
+                val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop = true, isChromeHidden = true)
+                performTopBarMarginTransition(
+                    targetTop = targetTop,
+                    targetBottom = targetBottom,
+                    hiding = true,
+                    targetBarY = targetY,
+                    animateBar = animated
+                )
+                return
+            }
+
             binding.topBar.animate().cancel()
-            val runBarAnim = animated && !instantTopBar
-            if (runBarAnim) {
+            if (animated) {
                 binding.topBar.animate()
                     .alpha(0f)
                     .translationY(targetY)
@@ -7843,16 +7989,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 binding.topBar.visibility = View.GONE
             }
 
-            val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = true)
+            val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop = false, isChromeHidden = true)
             val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
-                if (instantTopBar) {
-                    binding.mainContentLayout.post {
-                        syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = true)
-                    }
-                } else {
-                    syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = true)
-                }
+                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = true)
             }
         }
     }
@@ -7891,19 +8031,14 @@ open class MediaHubActivity : AppCompatActivity() {
         syncDocumentStartScripts(webView, null)
         ensureServiceWorkerAdBlocker()
         runCatching {
-            // Enable Chromium's native C++ algorithmic darkening from frame 1 (Brave-style) on non-media
-            // external webpages so pages never flash light before turning dark at onPageFinished.
-            val allowAlgoNow = !isAppInLightMode() && !isHomePageUrl(url) && !isAuthOrChallengeUrl(url) &&
-                !isBenchmarkUrl(url) && !isThirdPartyMediaService(url)
-            val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
-            if (hasAlgoDark) {
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, allowAlgoNow)
+            // Brave-style default: never force algorithmic darkening onto light-only websites.
+            // Native dark-capable sites (YouTube, social apps, modern news/docs) still honor
+            // prefers-color-scheme via WebDark/WebLight context theme + matchMedia shim.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                WebSettingsCompat.setForceDark(
-                    webView.settings,
-                    if (allowAlgoNow && !hasAlgoDark) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
-                )
+                WebSettingsCompat.setForceDark(webView.settings, WebSettingsCompat.FORCE_DARK_OFF)
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
@@ -8045,18 +8180,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     com.adshield.app.engine.FokkEpochPulse.clearPage(parsedHost)
                     runCatching {
-                        val allowAlgoStart = !isAppInLightMode() && !isHomePageUrl(pageUrl) &&
-                            !isAuthOrChallengeUrl(pageUrl) && !isBenchmarkUrl(pageUrl) &&
-                            !isThirdPartyMediaService(pageUrl)
-                        val hasAlgoStart = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
-                        if (hasAlgoStart) {
-                            WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, allowAlgoStart)
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                            WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, false)
                         }
                         if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                            WebSettingsCompat.setForceDark(
-                                view.settings,
-                                if (allowAlgoStart && !hasAlgoStart) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
-                            )
+                            WebSettingsCompat.setForceDark(view.settings, WebSettingsCompat.FORCE_DARK_OFF)
                         }
                     }
                     syncDocumentStartScripts(view, pageUrl)
@@ -8395,7 +8523,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         injectDarkModeScript(view, true, allowYtReload = false)
                     } else if (!wantDark && !isHomePageUrl(pageUrl) && !isAuthPage) {
                         injectDarkModeScript(view, false, allowYtReload = false)
-                        if (!isMediaPage) {
+                        if (!isMediaPage && !isSocialAppHost(fokkoHost)) {
                             injectContrastGuardScript(view)
                         }
                     }
@@ -9346,6 +9474,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun switchToTab(index: Int) {
         if (index !in tabs.indices) return
+        clearTopBarHold()
         val current = tabs[index]
         if (!isHomePageUrl(current.url)) {
             setBrowserChromeVisible(true)
@@ -9637,9 +9766,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val ghostEnabled = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
         val defuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
         val preferDarkWeb = !isAppInLightMode()
-        val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
-        val isMediaDocStart = isThirdPartyMediaService(url)
-        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb:$isMediaDocStart" else "off:$preferDarkWeb:$isMediaDocStart"
+        val isMediaOrSocialDocStart = isThirdPartyMediaService(url) || isSocialAppHost(host)
+        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb:$isMediaOrSocialDocStart" else "off:$preferDarkWeb:$isMediaOrSocialDocStart"
         if (docStartScriptState[webView] == desiredState) return
         val existing = docStartScriptHandlers.remove(webView)
         existing?.forEach { handler -> runCatching { handler.remove() } }
@@ -9651,33 +9779,21 @@ open class MediaHubActivity : AppCompatActivity() {
                 (function(){
                     try {
                         var wantDark = ${if (preferDarkWeb) "true" else "false"};
+                        var isMediaOrSocial = ${if (isMediaOrSocialDocStart) "true" else "false"};
                         window.__fokkPreferDarkWeb = wantDark;
-                        // CRITICAL: On non-media sites when Chromium native ALGORITHMIC_DARKENING is active,
-                        // do NOT set document.documentElement.style.colorScheme = 'dark'! Doing so tells Chromium
-                        // the site natively supports dark mode, which DISABLES algorithmic darkening and produces
-                        // black text on a dark canvas across BBC, News18, RPSC, and other light sites.
-                        var isNativeAlgo = ${if (hasAlgoDark && !isMediaDocStart) "true" else "false"};
+                        // Brave-style default: only force root color-scheme on media/social platforms
+                        // that ship dedicated native Dark & Light themes (YouTube, IG, X, Reddit, Threads, FB).
+                        // Light-only news/article sites decide via prefers-color-scheme and stay glitch-free.
                         var root = document.documentElement;
-                        if (root && !isNativeAlgo) {
+                        if (root && isMediaOrSocial) {
                             root.style.colorScheme = '$schemeStr';
                             if (!wantDark) {
                                 root.removeAttribute('dark');
                                 root.removeAttribute('darker-dark-theme');
                             }
                         }
-                        if (wantDark && !isNativeAlgo && ${if (!hasAlgoDark) "true" else "false"}) {
-                            var pre = document.getElementById('__fokk_prepaint_dark');
-                            if (!pre) {
-                                pre = document.createElement('style');
-                                pre.id = '__fokk_prepaint_dark';
-                                pre.textContent = 'html { background-color: #12141a; color-scheme: dark; }';
-                                (document.head || document.documentElement).appendChild(pre);
-                            }
-                        }
-                        // Let Chromium report prefers-color-scheme natively when C++ algorithmic darkening is
-                        // active on non-media sites (prevents half-native/half-algorithmic header glitches).
                         var origMM = window.matchMedia;
-                        if (!isNativeAlgo && typeof origMM === 'function') {
+                        if (typeof origMM === 'function') {
                             window.matchMedia = function(q) {
                                 var s = String(q || '').toLowerCase();
                                 if (s.indexOf('prefers-color-scheme') !== -1) {
@@ -10568,33 +10684,25 @@ open class MediaHubActivity : AppCompatActivity() {
         if (webView == null) return
         val curUrl = webView.url.orEmpty()
         if (isBenchmarkUrl(curUrl)) return
-        val isMediaSite = isThirdPartyMediaService(curUrl)
-        val hasAlgoDarkening = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+        val hostLow = runCatching { Uri.parse(curUrl).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+        val isMediaOrSocial = isThirdPartyMediaService(curUrl) || isSocialAppHost(hostLow)
         try {
-            // Use Chromium's native C++ compositor darkening directly on non-media sites (like Via/Bromite/Chrome).
-            // Never mix it with custom #__fokk_amoled CSS or JS DOM loops (mixing both breaks drawers/text and lags).
-            if (hasAlgoDarkening) {
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, enable && !isMediaSite)
+            // Brave-style default: never force algorithmic darkening onto light-only websites.
+            // Native dark-capable sites (YouTube, Instagram, X, Reddit, Threads, Facebook, modern news/docs)
+            // still switch cleanly between Dark and Light using prefers-color-scheme & native preferences.
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                WebSettingsCompat.setForceDark(
-                    webView.settings,
-                    if (enable && !isMediaSite && !hasAlgoDarkening) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
-                )
-            }
-            if (enable && !isMediaSite && !hasAlgoDarkening && WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
-                WebSettingsCompat.setForceDarkStrategy(
-                    webView.settings,
-                    WebSettingsCompat.DARK_STRATEGY_USER_AGENT_DARKENING_ONLY
-                )
+                WebSettingsCompat.setForceDark(webView.settings, WebSettingsCompat.FORCE_DARK_OFF)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Native Dark Mode setup error", e)
+            Log.e(TAG, "Native theme setup error", e)
         }
 
-        // For YouTube & native-theme media sites: sync cookie + color-scheme + clean reload without corrupting live DOM attributes.
-        if (isMediaSite) {
-            val hostLow = runCatching { Uri.parse(curUrl).host.orEmpty().lowercase(Locale.ROOT) }.getOrDefault("")
+        // For YouTube & social platforms with native Dark/Light modes: sync color-scheme cleanly
+        // (plus YouTube PREF cookie & single clean reload when theme flips).
+        if (isMediaOrSocial) {
             val isYt = hostLow.contains("youtube.com") || hostLow.contains("youtu.be")
             if (isYt) {
                 syncYouTubeThemeCookie(enable)
@@ -10605,7 +10713,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     window.__fokkPreferDarkWeb = targetDark;
                     var targetScheme = targetDark ? 'dark' : 'light';
                     var meta = document.querySelector('meta[name="color-scheme"]');
-                    if (!meta) { meta = document.createElement('meta'); meta.name = 'color-scheme'; (document.head || document.documentElement).appendChild(meta); }
+                    if (!meta) {
+                        meta = document.createElement('meta');
+                        meta.name = 'color-scheme';
+                        if (meta.dataset) meta.dataset.fokkInjected = '1';
+                        (document.head || document.documentElement).appendChild(meta);
+                    }
                     meta.content = targetScheme;
                     document.documentElement.style.colorScheme = targetScheme;
                     var ls = document.getElementById('__fokk_theme_scheme');
@@ -10657,16 +10770,12 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
 
-        // For all non-media sites: let Chromium's native C++ darkening handle colors, drawers, dropdowns,
-        // and iframes cleanly at 60fps (just like Via/Bromite/Chrome). CRITICAL: do NOT inject
-        // meta[name="color-scheme"]=dark or html{color-scheme:dark}, because that signals "site already
-        // supports dark mode" to Chromium and DISABLES ALGORITHMIC_DARKENING (causing black text on dark bg!).
-        val cleanupAndSchemeJs = """javascript:(function(){
+        // For all other websites: clean up any previously injected dark-mode overrides and let the
+        // site render in its authentic native theme (Brave-style — zero broken logos, nav labels, or pills).
+        val cleanupOnlyJs = """javascript:(function(){
             try {
-                var targetDark = ${if (enable) "true" else "false"};
-                var useNativeAlgo = ${if (hasAlgoDarkening) "true" else "false"};
-                window.__fokkPreferDarkWeb = targetDark;
-                window.__fokkContrastGuardDisabledForDark = targetDark;
+                window.__fokkPreferDarkWeb = ${if (enable) "true" else "false"};
+                window.__fokkContrastGuardDisabledForDark = false;
                 window.__fokkDarkFullScanRunning = false;
                 if (window.__fokkDarkObserver) {
                     try { window.__fokkDarkObserver.disconnect(); } catch(_) {}
@@ -10676,10 +10785,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     var n = document.getElementById(id);
                     if (n) n.remove();
                 });
-                var old = document.querySelectorAll('[data-fokk-cg="1"], [data-fokk-dark-txt="1"]');
+                var old = document.querySelectorAll('[data-fokk-cg="1"], [data-fokk-dark-txt="1"], [data-fokk-dark-hdr="1"]');
                 for (var i = 0; i < old.length; i++) {
                     old[i].style.removeProperty('color');
-                    if (old[i].dataset) { delete old[i].dataset.fokkCg; delete old[i].dataset.fokkDarkTxt; }
+                    if (old[i].dataset) {
+                        delete old[i].dataset.fokkCg;
+                        delete old[i].dataset.fokkDarkTxt;
+                        delete old[i].dataset.fokkDarkHdr;
+                    }
                 }
                 var oldBg = document.querySelectorAll('[data-fokk-dark-bg="1"]');
                 for (var j = 0; j < oldBg.length; j++) {
@@ -10693,138 +10806,26 @@ open class MediaHubActivity : AppCompatActivity() {
                     oldGrad[k].style.removeProperty('background-color');
                     if (oldGrad[k].dataset) { delete oldGrad[k].dataset.fokkGradFixed; delete oldGrad[k].dataset.fokkGradFixedPseudo; }
                 }
-                if (!targetDark) {
-                    var oldHdr = document.querySelectorAll('[data-fokk-dark-hdr="1"]');
-                    for (var h = 0; h < oldHdr.length; h++) {
-                        oldHdr[h].style.removeProperty('color');
-                        if (oldHdr[h].dataset) delete oldHdr[h].dataset.fokkDarkHdr;
-                    }
-                    var oldLogo = document.querySelectorAll('[data-fokk-dark-logo="1"]');
-                    for (var l = 0; l < oldLogo.length; l++) {
-                        oldLogo[l].style.removeProperty('filter');
-                        if (oldLogo[l].dataset) delete oldLogo[l].dataset.fokkDarkLogo;
-                    }
+                var oldLogo = document.querySelectorAll('[data-fokk-dark-logo="1"]');
+                for (var l = 0; l < oldLogo.length; l++) {
+                    oldLogo[l].style.removeProperty('filter');
+                    if (oldLogo[l].dataset) delete oldLogo[l].dataset.fokkDarkLogo;
                 }
-                if (useNativeAlgo) {
-                    // Remove any synthetic color-scheme override so Chromium's compositor darkens light sites naturally.
-                    if (document.documentElement.style.colorScheme) {
-                        document.documentElement.style.colorScheme = '';
-                    }
-                    var existingMeta = document.querySelector('meta[name="color-scheme"]');
-                    if (existingMeta && existingMeta.dataset && existingMeta.dataset.fokkInjected === '1') {
-                        existingMeta.remove();
-                    }
-                } else {
-                    var targetScheme = targetDark ? 'dark' : 'light';
-                    var meta = document.querySelector('meta[name="color-scheme"]');
-                    if (!meta) {
-                        meta = document.createElement('meta');
-                        meta.name = 'color-scheme';
-                        if (meta.dataset) meta.dataset.fokkInjected = '1';
-                        (document.head || document.documentElement).appendChild(meta);
-                    }
-                    meta.content = targetScheme;
-                    document.documentElement.style.colorScheme = targetScheme;
-                    if (!targetDark) document.documentElement.removeAttribute('dark');
+                var oldShapes = document.querySelectorAll('[data-fokk-dark-shape="1"]');
+                for (var sh = 0; sh < oldShapes.length; sh++) {
+                    oldShapes[sh].style.removeProperty('fill');
+                    if (oldShapes[sh].dataset) delete oldShapes[sh].dataset.fokkDarkShape;
                 }
-                if (targetDark) {
-                    // Surgical one-shot guard for invisible monochrome news logos & dark-on-dark header titles
-                    // under native algorithmic darkening. Strictly header/nav/logo scoped (never scans body).
-                    var parseRgb = function(s) {
-                        var m = (s || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([0-9.]+))?/i);
-                        if (!m) return null;
-                        return { r: +m[1], g: +m[2], b: +m[3], a: m[4] === undefined ? 1 : +m[4] };
-                    };
-                    var lum = function(c) { return 0.299 * c.r + 0.587 * c.g + 0.114 * c.b; };
-                    var chroma = function(c) { return Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b); };
-                    var effBgLum = function(el) {
-                        var node = el;
-                        for (var step = 0; step < 8 && node && node.nodeType === 1; step++) {
-                            var bg = parseRgb(getComputedStyle(node).backgroundColor);
-                            if (bg && bg.a > 0.45) return lum(bg);
-                            node = node.parentElement;
-                        }
-                        return 18;
-                    };
-                    var fixHeaderAndLogos = function() {
-                        try {
-                            if (!window.__fokkPreferDarkWeb) return;
-                            var hdrNodes = document.querySelectorAll(
-                                'header h1, header h2, header a, nav a, [role="banner"] a, [class*="masthead" i] a, [class*="site-title" i], [class*="brand" i]'
-                            );
-                            var hLim = Math.min(hdrNodes.length, 28);
-                            for (var hi = 0; hi < hLim; hi++) {
-                                var he = hdrNodes[hi];
-                                if (!he || !he.textContent || !he.textContent.trim()) continue;
-                                var fg = parseRgb(getComputedStyle(he).color);
-                                if (!fg || fg.a < 0.4) continue;
-                                if (lum(fg) < 65 && effBgLum(he) < 70) {
-                                    he.style.setProperty('color', '#f1f5f9', 'important');
-                                    if (he.dataset) he.dataset.fokkDarkHdr = '1';
-                                }
-                            }
-                            var svgs = document.querySelectorAll('header svg, nav svg, [role="banner"] svg, [class*="logo" i] svg, [id*="logo" i] svg, [class*="masthead" i] svg');
-                            var sLim = Math.min(svgs.length, 20);
-                            for (var si = 0; si < sLim; si++) {
-                                var sv = svgs[si];
-                                if (sv.dataset && sv.dataset.fokkDarkLogo === '1') continue;
-                                var sr = sv.getBoundingClientRect();
-                                if (sr.width < 18 || sr.height < 12 || sr.width > 360 || sr.height > 140) continue;
-                                if (effBgLum(sv) > 100) continue;
-                                var shapes = sv.querySelectorAll('path, rect, circle, polygon, text, ellipse');
-                                var pLim = Math.min(shapes.length, 16);
-                                var darkCount = 0, colorfulCount = 0;
-                                for (var pi = 0; pi < pLim; pi++) {
-                                    var cs = getComputedStyle(shapes[pi]);
-                                    var fill = cs.fill && cs.fill !== 'none' ? parseRgb(cs.fill) : null;
-                                    if (fill && fill.a > 0.35) {
-                                        if (chroma(fill) > 38) { colorfulCount++; break; }
-                                        if (lum(fill) < 70) darkCount++;
-                                    }
-                                }
-                                if (darkCount > 0 && colorfulCount === 0) {
-                                    sv.style.setProperty('filter', 'brightness(0) invert(1)', 'important');
-                                    if (sv.dataset) sv.dataset.fokkDarkLogo = '1';
-                                }
-                            }
-                            var imgs = document.querySelectorAll('header img, nav img, [role="banner"] img, [class*="logo" i] img, [id*="logo" i] img, [class*="masthead" i] img');
-                            var iLim = Math.min(imgs.length, 12);
-                            for (var ii = 0; ii < iLim; ii++) {
-                                var im = imgs[ii];
-                                if (!im || !im.complete || im.naturalWidth === 0) continue;
-                                if (im.dataset && im.dataset.fokkDarkLogo === '1') continue;
-                                var metaStr = ((im.getAttribute('src') || '') + ' ' + (im.alt || '') + ' ' + (im.className || '') + ' ' + (im.id || '')).toLowerCase();
-                                if (!/(logo|brand|masthead|wordmark|\.svg)/.test(metaStr)) continue;
-                                var ir = im.getBoundingClientRect();
-                                if (ir.width < 20 || ir.height < 12 || ir.width > 360 || ir.height > 140) continue;
-                                if (effBgLum(im) > 100) continue;
-                                try {
-                                    var cv = document.createElement('canvas');
-                                    cv.width = 48; cv.height = 16;
-                                    var ctx = cv.getContext('2d');
-                                    ctx.drawImage(im, 0, 0, 48, 16);
-                                    var data = ctx.getImageData(0, 0, 48, 16).data;
-                                    var trans = 0, opaq = 0, sumL = 0, sumC = 0;
-                                    for (var px = 0; px < data.length; px += 4) {
-                                        var a = data[px + 3];
-                                        if (a < 40) { trans++; continue; }
-                                        var pc = { r: data[px], g: data[px + 1], b: data[px + 2] };
-                                        opaq++; sumL += lum(pc); sumC += chroma(pc);
-                                    }
-                                    if (opaq > 10 && trans > 40 && (sumL / opaq) < 70 && (sumC / opaq) < 35) {
-                                        im.style.setProperty('filter', 'brightness(0) invert(1)', 'important');
-                                        if (im.dataset) im.dataset.fokkDarkLogo = '1';
-                                    }
-                                } catch(_) {}
-                            }
-                        } catch(_) {}
-                    };
-                    fixHeaderAndLogos();
-                    setTimeout(fixHeaderAndLogos, 700);
+                if (document.documentElement.style.colorScheme) {
+                    document.documentElement.style.colorScheme = '';
+                }
+                var existingMeta = document.querySelector('meta[name="color-scheme"]');
+                if (existingMeta && existingMeta.dataset && existingMeta.dataset.fokkInjected === '1') {
+                    existingMeta.remove();
                 }
             } catch(_) {}
         })();""".trimIndent()
-        webView.evaluateJavascript(cleanupAndSchemeJs, null)
+        webView.evaluateJavascript(cleanupOnlyJs, null)
     }
 
     private fun isStreamingHost(host: String): Boolean {
@@ -15063,7 +15064,7 @@ open class MediaHubActivity : AppCompatActivity() {
         sheetBinding.btnMenuNightInfo.setOnClickListener {
             AlertDialog.Builder(this)
                 .setTitle("About Night Mode")
-                .setMessage("Night mode forces dark color schemes on any webpage, reducing eye strain and saving battery in low-light environments.")
+                .setMessage("Night mode switches the browser interface to dark and asks compatible sites (like YouTube and social apps) for their native dark theme, while light-only sites stay in their original readable colors.")
                 .setPositiveButton("Got it", null)
                 .show()
         }
@@ -35419,6 +35420,7 @@ open class MediaHubActivity : AppCompatActivity() {
         haloSampleBitmap = null
         contentMarginAnimator?.cancel()
         contentMarginAnimator = null
+        clearTopBarHold()
         runCatching { prefs.unregisterOnSharedPreferenceChangeListener(shieldPrefListener) }
         backgroundMediaKeepAlive?.let(mainHandler::removeCallbacks)
         backgroundMediaKeepAlive = null

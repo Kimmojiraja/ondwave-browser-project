@@ -4401,18 +4401,36 @@ open class MediaHubActivity : AppCompatActivity() {
                     targetHost.startsWith("id.") ||
                     AUTH_URL_NAVIGATION_HINT_REGEX.containsMatchIn(rawUrl)
                 val isKnownAdPopunderHost = targetHost.contains("exoclick") || targetHost.contains("exosrv") ||
-                    targetHost.contains("realsrv") || targetHost.contains("magsrv") || targetHost.contains("pemsrv") ||
-                    targetHost.contains("trafficjunky") || targetHost.contains("tsyndicate") || targetHost.contains("juicyads") ||
-                    targetHost.contains("popads") || targetHost.contains("popcash") || targetHost.contains("popunder") ||
-                    targetHost.contains("propellerads") || targetHost.contains("adsterra") || targetHost.contains("clickadu") ||
-                    targetHost.contains("clickaine") || targetHost.contains("hilltopads") || targetHost.contains("monetag") ||
-                    targetHost.contains("admaven") || targetHost.contains("twinred") || targetHost.contains("trafficstars") ||
-                    targetHost.contains("trafficfactory") || targetHost.contains("traffichaus") || targetHost.contains("plugrush") ||
-                    targetHost.contains("ero-advertising") || targetHost.contains("eroadvertising") || targetHost.contains("adxadserv") ||
-                    targetHost.contains("adcash") || targetHost.contains("stripchat") || targetHost.contains("chaturbate") ||
-                    targetHost.contains("bongacams") || targetHost.contains("livejasmin") || targetHost.contains("camsoda") ||
+                    targetHost.contains("exdynsrv") || targetHost.contains("realsrv") || targetHost.contains("magsrv") ||
+                    targetHost.contains("pemsrv") || targetHost.contains("trafficjunky") || targetHost.contains("tsyndicate") ||
+                    targetHost.contains("juicyads") || targetHost.contains("jads.co") || targetHost.contains("adtng") ||
+                    targetHost.contains("etahub") || targetHost.contains("popads") || targetHost.contains("popcash") ||
+                    targetHost.contains("popunder") || targetHost.contains("popmyads") || targetHost.contains("propellerads") ||
+                    targetHost.contains("adsterra") || targetHost.contains("clickadu") || targetHost.contains("clickaine") ||
+                    targetHost.contains("hilltopads") || targetHost.contains("monetag") || targetHost.contains("admaven") ||
+                    targetHost.contains("twinred") || targetHost.contains("trafficstars") || targetHost.contains("trafficfactory") ||
+                    targetHost.contains("traffichaus") || targetHost.contains("plugrush") || targetHost.contains("ero-advertising") ||
+                    targetHost.contains("eroadvertising") || targetHost.contains("adxadserv") || targetHost.contains("adcash") ||
+                    targetHost.contains("adspyglass") || targetHost.contains("kadam") || targetHost.contains("adnium") ||
+                    targetHost.contains("stripchat") || targetHost.contains("strpst") || targetHost.contains("strpjmp") ||
+                    targetHost.contains("mnaspm") || targetHost.contains("rmhfrtnd") || targetHost.contains("doppiocdn") ||
+                    targetHost.contains("xlirdr") || targetHost.contains("chaturbate") || targetHost.contains("bongacams") ||
+                    targetHost.contains("bngpt") || targetHost.contains("livejasmin") || targetHost.contains("camsoda") ||
                     targetHost.contains("cam4") || targetHost.contains("mybid") || targetHost.contains("galaksion") ||
-                    targetHost.contains("richads") || targetHost.contains("evadav") || targetHost.contains("crakrevenue")
+                    targetHost.contains("richads") || targetHost.contains("evadav") || targetHost.contains("crakrevenue") ||
+                    targetHost.contains("crackrevenue") || targetHost.contains("highperformanceformat") ||
+                    targetHost.contains("effectivegatecpm") || targetHost.contains("profitablegatecpm") ||
+                    targetHost.contains("topcreativeformat") || targetHost.contains("revenuecpmgate") ||
+                    targetHost.contains("parimatch") || targetHost.contains("pm-bet") || targetHost.contains("pmaffiliates") ||
+                    targetHost.contains("1xbet") || targetHost.contains("1x-bet") || targetHost.contains("1xlite") ||
+                    targetHost.contains("melbet") || targetHost.contains("mostbet") || targetHost.contains("pin-up") ||
+                    targetHost.contains("pinupbet") || targetHost.contains("4rabet") || targetHost.contains("megapari") ||
+                    targetHost.contains("linebet") || targetHost.contains("22bet") || targetHost.contains("betwinner") ||
+                    targetHost.contains("betway") || targetHost.contains("dafabet") || targetHost.contains("10cric") ||
+                    targetHost.contains("bc.game") || targetHost.contains("bcgame") || targetHost.contains("stake.com") ||
+                    targetHost.contains("rajabets") || targetHost.contains("paripesa") || targetHost.contains("crickex") ||
+                    targetHost.contains("jeetbuzz") || targetHost.contains("baji999") || targetHost.contains("lotus365") ||
+                    targetHost.contains("winbuzz")
                 // Block known popunder/ad-network redirects even when triggered during a user tap on an adult/video page
                 val isBlankPopupToAd = isKnownAdPopunderHost && !isSocialNavigation && !isAuthOrVerifyNav &&
                     (webView?.url.isNullOrBlank() || webView?.url == "about:blank" || !currentHost.contains(targetHost.substringBeforeLast('.')))
@@ -7144,7 +7162,10 @@ open class MediaHubActivity : AppCompatActivity() {
             if (direction == lastChromeScrollDir) return
             if (now - chromeToggleAtMs < 140L) return
         }
-        val isShorts = currentUrl.contains("/shorts/") || currentUrl.contains("tiktok.com") || currentUrl.contains("instagram.com/reels")
+        val isShorts = isYouTubeShortsUrl(currentUrl) || isInstagramReelsUrl(currentUrl) || currentUrl.contains("tiktok.com")
+        if (contentMarginAnimator?.isRunning == true && direction != lastChromeScrollDir && (now - chromeToggleAtMs) < 220L) {
+            return
+        }
         if (direction > 0) {
             if (!browserChromeHidden) {
                 lastChromeScrollDir = 1
@@ -7290,7 +7311,13 @@ open class MediaHubActivity : AppCompatActivity() {
             browserChromeHidden = false
             ignoreScrollUntilMs = System.currentTimeMillis() + 260L
 
+            val wasGone = binding.topBar.visibility != View.VISIBLE
+            val hideOffsetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
+            if (wasGone) {
+                binding.topBar.alpha = 0f
+                binding.topBar.translationY = hideOffsetY
+            }
             binding.topBar.visibility = View.VISIBLE
             if (animated) {
                 binding.topBar.animate()
@@ -7307,15 +7334,23 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = false)
             val animateLayout = animated && (isTop || !prefersInstantChromeLayout(currentUrl))
+            // Immediately sync safe-bottom to 0px so fixed webpage bars don't double-lift during animation
+            syncWebViewportInsets(activeWebView, targetTop, targetBottom)
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+                if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = true)
+                // Re-sync after Chromium commits the resized WebView height so fixed bars snap flush
+                activeWebView?.postOnAnimation {
+                    if (!isFinishing && !isDestroyed && !browserChromeHidden) {
+                        syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+                        if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = true)
+                    }
+                }
             }
-            if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = true)
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
             browserChromeHidden = true
             ignoreScrollUntilMs = System.currentTimeMillis() + 260L
-            if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = false)
 
             val targetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
@@ -7340,6 +7375,13 @@ open class MediaHubActivity : AppCompatActivity() {
             val animateLayout = animated && (isTop || !prefersInstantChromeLayout(currentUrl))
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+                if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = false)
+                activeWebView?.postOnAnimation {
+                    if (!isFinishing && !isDestroyed && browserChromeHidden) {
+                        syncWebViewportInsets(activeWebView, targetTop, targetBottom)
+                        if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = false)
+                    }
+                }
             }
         }
     }
@@ -8183,6 +8225,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isVastAdNetworkHost = hostLower.contains("trafficjunky") ||
                     hostLower.contains("exoclick") ||
                     hostLower.contains("exosrv") ||
+                    hostLower.contains("exdynsrv") ||
                     hostLower.contains("tsyndicate") ||
                     hostLower.contains("realsrv") ||
                     hostLower.contains("magsrv") ||
@@ -8195,10 +8238,22 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("adxpansion") ||
                     hostLower.contains("plugrush") ||
                     hostLower.contains("adsterra") ||
+                    hostLower.contains("adspyglass") ||
+                    hostLower.contains("adnium") ||
+                    hostLower.contains("adskeeper") ||
+                    hostLower.contains("adtng") ||
+                    hostLower.contains("etahub") ||
+                    hostLower.contains("jads.co") ||
+                    hostLower.contains("kadam") ||
+                    hostLower.contains("mgid.") ||
+                    hostLower.contains("revcontent") ||
                     hostLower.contains("highperformanceformat") ||
                     hostLower.contains("effectivegatecpm") ||
                     hostLower.contains("profitablegatecpm") ||
                     hostLower.contains("profitabledisplaynetwork") ||
+                    hostLower.contains("topcreativeformat") ||
+                    hostLower.contains("revenuecpmgate") ||
+                    hostLower.contains("alwingulla") ||
                     hostLower.contains("clickadu") ||
                     hostLower.contains("clickaine") ||
                     hostLower.contains("propellerads") ||
@@ -8208,10 +8263,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("bidgear") ||
                     hostLower.contains("mobicow") ||
                     hostLower.contains("richpush") ||
+                    hostLower.contains("richads") ||
+                    hostLower.contains("evadav") ||
+                    hostLower.contains("mybid") ||
+                    hostLower.contains("rollerads") ||
+                    hostLower.contains("pushground") ||
+                    hostLower.contains("pushhouse") ||
                     hostLower.contains("admaven") ||
                     hostLower.contains("juicyads") ||
                     hostLower.contains("popcash") ||
                     hostLower.contains("popads") ||
+                    hostLower.contains("popmyads") ||
                     hostLower.contains("trafficstars") ||
                     hostLower.contains("traffichaus") ||
                     hostLower.contains("trafficforce") ||
@@ -8219,10 +8281,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("doublepimp") ||
                     hostLower.contains("twinrdengine") ||
                     hostLower.contains("twinrdsrv") ||
+                    hostLower.contains("crakrevenue") ||
                     hostLower.contains("crackrevenue") ||
                     hostLower.contains("a-ads.com") ||
                     hostLower.contains("stripchat") ||
                     hostLower.contains("strpst.com") ||
+                    hostLower.contains("strpjmp") ||
+                    hostLower.contains("xlirdr") ||
                     hostLower.contains("doppiocdn.") ||
                     hostLower.contains("mnaspm.com") ||
                     hostLower.contains("rmhfrtnd.com") ||
@@ -8240,7 +8305,35 @@ open class MediaHubActivity : AppCompatActivity() {
                     hostLower.contains("flirt4free") ||
                     hostLower.contains("cam4.com") ||
                     hostLower.contains("camsoda") ||
-                    hostLower.contains("myfreecams")
+                    hostLower.contains("myfreecams") ||
+                    hostLower.contains("parimatch") ||
+                    hostLower.contains("pm-bet") ||
+                    hostLower.contains("pmaffiliates") ||
+                    hostLower.contains("1xbet") ||
+                    hostLower.contains("1x-bet") ||
+                    hostLower.contains("1xlite") ||
+                    hostLower.contains("melbet") ||
+                    hostLower.contains("mostbet") ||
+                    hostLower.contains("pin-up") ||
+                    hostLower.contains("pinupbet") ||
+                    hostLower.contains("4rabet") ||
+                    hostLower.contains("megapari") ||
+                    hostLower.contains("linebet") ||
+                    hostLower.contains("22bet") ||
+                    hostLower.contains("betwinner") ||
+                    hostLower.contains("betway") ||
+                    hostLower.contains("dafabet") ||
+                    hostLower.contains("10cric") ||
+                    hostLower.contains("bc.game") ||
+                    hostLower.contains("bcgame") ||
+                    hostLower.contains("stake.com") ||
+                    hostLower.contains("rajabets") ||
+                    hostLower.contains("paripesa") ||
+                    hostLower.contains("crickex") ||
+                    hostLower.contains("jeetbuzz") ||
+                    hostLower.contains("baji999") ||
+                    hostLower.contains("lotus365") ||
+                    hostLower.contains("winbuzz")
                 val isKnownVideoCdnHost = hostLower == "xhcdn.com" || hostLower.endsWith(".xhcdn.com") ||
                     hostLower == "ahcdn.com" || hostLower.endsWith(".ahcdn.com") ||
                     hostLower == "phncdn.com" || hostLower.endsWith(".phncdn.com") ||
@@ -8563,7 +8656,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (customView != null || isFullscreenCustomView) return@setOnScrollChangeListener
                 if (isDualDeckMode) return@setOnScrollChangeListener
                 val currentUrl = activeWebView?.url.orEmpty()
-                val isShorts = currentUrl.contains("/shorts/") || currentUrl.contains("tiktok.com") || currentUrl.contains("instagram.com/reels")
+                val isShorts = isYouTubeShortsUrl(currentUrl) || isInstagramReelsUrl(currentUrl) || currentUrl.contains("tiktok.com")
                 val isGoogleImageSearch = currentUrl.contains("google.") && (currentUrl.contains("tbm=isch") || currentUrl.contains("udm=2") || currentUrl.contains("/imgres"))
                 val dy = scrollY - oldScrollY
                 binding.topBar.removeCallbacks(showChromeOnIdleRunnable)
@@ -10730,6 +10823,191 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             sitesScroll.addView(sitesRow)
             binding.layoutSuggestionsList.addView(sitesScroll)
+        }
+
+        // 3.5 Intent-Driven Routing: Matching Open Tabs & Saved Epoch Memory (normal profile only)
+        if (currentQuery.length >= 2 && activeTab?.isPrivate != true && !isIsolatedPrivateProfile) {
+            val matchingTabs = tabs.mapIndexedNotNull { idx, tab ->
+                if (idx == activeTabIndex || tab.isPrivate) return@mapIndexedNotNull null
+                val tabUrl = tab.url.orEmpty()
+                val tabTitle = tab.title.orEmpty()
+                if (tabUrl.isBlank() || isHomePageUrl(tabUrl)) return@mapIndexedNotNull null
+                if (tabTitle.contains(currentQuery, ignoreCase = true) ||
+                    tabUrl.contains(currentQuery, ignoreCase = true)) {
+                    idx to tab
+                } else null
+            }.take(3)
+
+            val matchingMemory = runCatching {
+                com.adshield.app.engine.FokkEpochStore.getInstance(this)
+                    .searchSnapshots(currentQuery, limit = 3)
+            }.getOrDefault(emptyList())
+
+            if (matchingTabs.isNotEmpty() || matchingMemory.isNotEmpty()) {
+                val intentCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { bottomMargin = (12 * density).toInt() }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        setColor(cardBg)
+                        cornerRadius = 16f * density
+                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
+                    }
+                    setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
+                }
+
+                val rippleColor = if (isLight) Color.parseColor("#1A0284C7") else Color.parseColor("#1F38BDF8")
+                val emeraldColor = Color.parseColor(if (isLight) "#047857" else "#34D399")
+                var addedRows = 0
+
+                for ((tabIdx, tab) in matchingTabs) {
+                    if (addedRows > 0) {
+                        intentCard.addView(View(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                (1 * density).toInt().coerceAtLeast(1)
+                            ).apply { marginStart = (44 * density).toInt() }
+                            setBackgroundColor(cardStroke)
+                        })
+                    }
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+                        background = android.graphics.drawable.RippleDrawable(
+                            ColorStateList.valueOf(rippleColor),
+                            null,
+                            android.graphics.drawable.ColorDrawable(Color.WHITE)
+                        )
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            binding.cardSuggestions.visibility = View.GONE
+                            binding.urlInput.clearFocus()
+                            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                            imm?.hideSoftInputFromWindow(binding.urlInput.windowToken, 0)
+                            switchToTab(tabIdx)
+                        }
+                    }
+                    row.addView(ImageView(this).apply {
+                        layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
+                        setImageResource(R.drawable.ic_tab_windows)
+                        imageTintList = ColorStateList.valueOf(accentColor)
+                    })
+                    val col = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginStart = (12 * density).toInt()
+                            marginEnd = (8 * density).toInt()
+                        }
+                    }
+                    col.addView(TextView(this).apply {
+                        text = tab.title?.takeIf { it.isNotBlank() } ?: tab.url.orEmpty()
+                        setTextColor(primaryTextColor)
+                        textSize = 13.5f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    col.addView(TextView(this).apply {
+                        text = tab.url.orEmpty()
+                        setTextColor(secondaryTextColor)
+                        textSize = 11f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    row.addView(col)
+                    row.addView(TextView(this).apply {
+                        text = "Switch"
+                        setTextColor(accentColor)
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(if (isLight) Color.parseColor("#E0F2FE") else Color.parseColor("#0F2438"))
+                            cornerRadius = 10f * density
+                        }
+                    })
+                    intentCard.addView(row)
+                    addedRows++
+                }
+
+                val openUrls = matchingTabs.map { it.second.url.orEmpty() }.toSet()
+                for (snap in matchingMemory) {
+                    if (snap.url in openUrls) continue
+                    if (addedRows > 0) {
+                        intentCard.addView(View(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                (1 * density).toInt().coerceAtLeast(1)
+                            ).apply { marginStart = (44 * density).toInt() }
+                            setBackgroundColor(cardStroke)
+                        })
+                    }
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+                        background = android.graphics.drawable.RippleDrawable(
+                            ColorStateList.valueOf(rippleColor),
+                            null,
+                            android.graphics.drawable.ColorDrawable(Color.WHITE)
+                        )
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            binding.cardSuggestions.visibility = View.GONE
+                            binding.urlInput.clearFocus()
+                            loadUrlInActiveWebView(snap.url)
+                        }
+                    }
+                    row.addView(ImageView(this).apply {
+                        layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
+                        setImageResource(R.drawable.ic_globe)
+                        imageTintList = ColorStateList.valueOf(emeraldColor)
+                    })
+                    val col = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginStart = (12 * density).toInt()
+                            marginEnd = (8 * density).toInt()
+                        }
+                    }
+                    col.addView(TextView(this).apply {
+                        text = snap.title.ifBlank { snap.domain }
+                        setTextColor(primaryTextColor)
+                        textSize = 13.5f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    col.addView(TextView(this).apply {
+                        text = snap.domain.ifBlank { snap.url }
+                        setTextColor(secondaryTextColor)
+                        textSize = 11f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    row.addView(col)
+                    row.addView(TextView(this).apply {
+                        text = "Memory"
+                        setTextColor(emeraldColor)
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
+                        setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            setColor(if (isLight) Color.parseColor("#E6F7F2") else Color.parseColor("#102420"))
+                            cornerRadius = 10f * density
+                        }
+                    })
+                    intentCard.addView(row)
+                    addedRows++
+                }
+
+                if (addedRows > 0) {
+                    binding.layoutSuggestionsList.addView(intentCard)
+                }
+            }
         }
 
         // 4. Suggestions & Recent History Card

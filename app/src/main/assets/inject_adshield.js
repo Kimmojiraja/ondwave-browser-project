@@ -2387,13 +2387,13 @@
                 '  padding-bottom: var(--fokk-safe-bottom, 0px) !important;',
                 '  box-sizing: border-box !important;',
                 '}',
-                '/* Keep Reels bio, caption, handle & Follow button cleanly above IG bottom nav bar */',
+                '/* Keep Reels bio, caption, handle & Follow button cleanly above IG bottom nav bar without stacking */',
                 'html.fokk-ig-reels-path.fokk-ig-nav-visible [data-fokk-ig-reel-meta="1"] {',
-                '  padding-bottom: calc(var(--fokk-ig-nav-clearance, 56px) + 10px) !important;',
+                '  padding-bottom: calc(var(--fokk-ig-reel-pad, var(--fokk-ig-nav-clearance, 56px)) + 8px) !important;',
                 '  box-sizing: border-box !important;',
                 '}',
-                'html.fokk-ig-reels-path.fokk-ig-nav-visible main video ~ div[style*="bottom"] {',
-                '  padding-bottom: calc(var(--fokk-ig-nav-clearance, 56px) + 10px) !important;',
+                'html.fokk-ig-reels-path.fokk-ig-nav-visible main video ~ div[style*="bottom"]:not([data-fokk-ig-reel-meta="1"]):not(:has([data-fokk-ig-reel-meta="1"])) {',
+                '  padding-bottom: calc(var(--fokk-ig-nav-clearance, 56px) + 8px) !important;',
                 '  box-sizing: border-box !important;',
                 '}'
             ].join('\n');
@@ -2410,11 +2410,23 @@
 
         function markIgReelMetaClearance() {
             try {
-                if (!isIgReelsPath()) return;
+                if (!isIgReelsPath()) {
+                    document.querySelectorAll('[data-fokk-ig-reel-meta="1"]').forEach(function(prev) {
+                        prev.removeAttribute('data-fokk-ig-reel-meta');
+                        prev.style.removeProperty('--fokk-ig-reel-pad');
+                    });
+                    return;
+                }
                 var videos = document.querySelectorAll('video');
                 var vh = window.innerHeight || 0;
                 var vw = window.innerWidth || 360;
                 if (vh < 300) return;
+
+                // Clear previous marks first so recycled/scrolled reel DOM never stacks or retains stale padding.
+                document.querySelectorAll('[data-fokk-ig-reel-meta="1"]').forEach(function(prev) {
+                    prev.removeAttribute('data-fokk-ig-reel-meta');
+                    prev.style.removeProperty('--fokk-ig-reel-pad');
+                });
 
                 var navEl = document.querySelector('[data-fokk-ig-bottom-bar="1"]');
                 var navVisible = false;
@@ -2442,7 +2454,17 @@
                 document.documentElement.classList.toggle('fokk-ig-nav-visible', navVisible);
                 document.documentElement.style.setProperty('--fokk-ig-nav-clearance', navClearance + 'px');
 
-                var metaSafeBottom = vh - Math.max(96, navClearance + 28);
+                var navTop = vh - navClearance;
+                var metaSafeBottom = navTop - 10;
+                var taggedNodes = [];
+                function isNestedWithTagged(node) {
+                    for (var ti = 0; ti < taggedNodes.length; ti++) {
+                        var existing = taggedNodes[ti];
+                        if (existing === node || existing.contains(node) || node.contains(existing)) return true;
+                    }
+                    return false;
+                }
+
                 for (var i = 0; i < videos.length && i < 6; i++) {
                     var vr = videos[i].getBoundingClientRect();
                     if (vr.height < vh * 0.45 || vr.bottom < 0 || vr.top > vh) continue;
@@ -2455,19 +2477,31 @@
                         var r = el.getBoundingClientRect();
                         if (r.height > 8 && r.bottom >= metaSafeBottom && r.top >= vh * 0.50 && r.bottom <= vh + 24) {
                             var row = el.parentElement;
+                            var bestContainer = null;
+                            var bestOverlap = 0;
                             for (var d = 0; row && d < 5; d++) {
                                 if (row === host || row === document.body) break;
                                 if (row.querySelector('video')) break;
                                 var rr = row.getBoundingClientRect();
                                 var rcs = getComputedStyle(row);
                                 if (rr.width >= vw * 0.40 && rr.bottom >= metaSafeBottom && rr.height <= vh * 0.45) {
-                                    // Prefer the positioned overlay container holding avatar + handle + Follow + bio
-                                    if (rcs.position === 'absolute' || rcs.position === 'fixed' || d >= 2) {
-                                        row.setAttribute('data-fokk-ig-reel-meta', '1');
-                                        if (rcs.position === 'absolute' || rcs.position === 'fixed') break;
+                                    var overlap = Math.max(0, Math.round(rr.bottom - navTop));
+                                    if (rcs.position === 'absolute' || rcs.position === 'fixed') {
+                                        bestContainer = row;
+                                        bestOverlap = overlap;
+                                        break;
+                                    }
+                                    if (!bestContainer && d >= 2) {
+                                        bestContainer = row;
+                                        bestOverlap = overlap;
                                     }
                                 }
                                 row = row.parentElement;
+                            }
+                            if (bestContainer && bestOverlap > 2 && !isNestedWithTagged(bestContainer)) {
+                                bestContainer.setAttribute('data-fokk-ig-reel-meta', '1');
+                                bestContainer.style.setProperty('--fokk-ig-reel-pad', bestOverlap + 'px');
+                                taggedNodes.push(bestContainer);
                             }
                         }
                     }
@@ -2529,7 +2563,7 @@
                     for (var wd = 0; wrap && wd < 4; wd++) {
                         if (wrap === document.body || wrap === document.documentElement) break;
                         var wr = wrap.getBoundingClientRect();
-                        if (wr.height <= 185 && wr.top >= vh * 0.65 && !wrap.querySelector('video, article')) {
+                        if (wr.height <= 220 && wr.top >= vh * 0.65 && wr.bottom >= vh - bottomTolerance && !wrap.querySelector('video, article')) {
                             wrap.setAttribute('data-fokk-ig-bottom-bar-wrap', '1');
                         } else {
                             break;
@@ -2549,6 +2583,16 @@
                     if (isVis) {
                         var clearance = Math.max(48, Math.min(180, Math.round(vh - barRect.top)));
                         document.documentElement.style.setProperty('--fokk-ig-nav-clearance', clearance + 'px');
+                    }
+                } else {
+                    document.querySelectorAll('[data-fokk-ig-bottom-bar="1"]').forEach(function(prev) {
+                        prev.removeAttribute('data-fokk-ig-bottom-bar');
+                    });
+                    document.querySelectorAll('[data-fokk-ig-bottom-bar-wrap="1"]').forEach(function(prev) {
+                        prev.removeAttribute('data-fokk-ig-bottom-bar-wrap');
+                    });
+                    if (!isIgReelsPath()) {
+                        document.documentElement.classList.remove('fokk-ig-nav-visible');
                     }
                 }
             } catch (e) {}
@@ -2648,7 +2692,8 @@
                     }, 900);
                 }
             });
-            const feedRoot = document.querySelector('main') || document.body;
+            // Observe document.body so bottom nav bar React replacements outside <main> are always caught immediately.
+            const feedRoot = document.body || document.documentElement;
             if (feedRoot) igObserver.observe(feedRoot, { childList: true, subtree: true });
         } catch (e) {}
     }
@@ -2685,7 +2730,7 @@
                     'a[href*="highperformanceformat" i], a[href*="effectivegatecpm" i], a[href*="profitablegatecpm" i], a[href*="topcreativeformat" i],',
                     'a[href*="adxpansion" i], a[href*="eroadvertising" i], a[href*="plugrush" i], a[href*="clickadu" i], a[href*="richads" i], a[href*="evadav" i],',
                     'a[rel~="sponsored"]:has(img), a[href*="/out/"]:has(img[width]), a[href*="/go/"]:has(img[width]),',
-                    'a[href*="/promo/"]:has(img), a[href*="/banner"]:has(img), a[href*="aff_id="]:has(img), a[href*="btag="]:has(img),',
+                    'a[href*="aff_id="]:has(img), a[href*="btag="]:has(img),',
                     'img[src*="strpst.com" i], img[src*="doppiocdn" i], img[src*="mnaspm.com" i], img[src*="rmhfrtnd.com" i], img[src*="mmcdn.com" i],',
                     'img[src*="bngpt.com" i], img[src*="dditscdn" i], img[src*="trafficjunky" i], img[src*="exosrv" i], img[src*="exdynsrv" i],',
                     'img[src*="realsrv" i], img[src*="magsrv" i], img[src*="pemsrv" i], img[src*="juicyads" i], img[src*="jads.co" i],',
@@ -2709,8 +2754,8 @@
                     '[class*="bottom-banner-ad" i], [id*="bottom-banner-ad" i], [class*="mobile-footer-ad" i],',
                     '[class*="betting-banner" i], [class*="casino-banner" i], [class*="ad-strip" i], [class*="sticky-banner-ad" i],',
                     'ins.adsbygoogle, [data-ad-slot], [data-ad-unit], [class*="promo-banner" i], [id*="promo-banner" i],',
-                    '[class*="banner-wrap" i], [class*="ad-wrapper" i], [class*="ad-wrap" i], [id*="ad-wrap" i],',
-                    '[class*="under-video" i], [class*="under-player" i], [class*="spot-banner" i], [class*="ad-box" i] {',
+                    '[class~="ad-wrap" i], [class~="ad-wrapper" i], [id~="ad-wrap" i], [class*="ad-box-" i], [class*="_ad_box" i], [class~="ad-box" i],',
+                    '[class*="spot-banner" i] {',
                     '  display: none !important;',
                     '  height: 0 !important;',
                     '  min-height: 0 !important;',
@@ -3723,7 +3768,7 @@
                                 window.__fokkMarkIgBottomNav();
                                 if ((window.location.pathname || '').toLowerCase().indexOf('/reel') === 0 &&
                                     typeof window.__fokkSetIgReelsImmersive === 'function') {
-                                    window.__fokkSetIgReelsImmersive(!html.classList.contains('fokk-ig-reels-immersive'));
+                                    window.__fokkSetIgReelsImmersive(true);
                                 }
                             }, 0);
                         }
@@ -4471,6 +4516,7 @@
             var lastYtPlayerBottom = '';
             var lastYtChipWatchTop = '';
             var lastYtChipTop = '';
+            var lastYtChipBaseTop = '';
 
             function setRootCssIfChanged(html, prop, val, prevRef) {
                 if (prevRef === val) return prevRef;
@@ -4732,11 +4778,14 @@
                     }
                     clearShortsAdjustedNodes();
 
-                    // Home & Search Results: keep topbar & sticky chip category bar locked cleanly frame-by-frame.
+                    // Home & Search Results: keep chip bar glued to header bottom via GPU transform (zero layout thrash).
                     var hdr = document.querySelector('.mobile-topbar-header, ytm-mobile-topbar-renderer');
                     var hdrRect = hdr ? hdr.getBoundingClientRect() : null;
-                    var hdrBottom = hdrRect ? Math.max(safeTopPx, Math.round(hdrRect.bottom)) : safeTopPx;
-                    lastYtChipTop = setRootCssIfChanged(html, '--fokk-yt-chip-top', hdrBottom + 'px', lastYtChipTop);
+                    var hdrBaseH = hdr ? Math.max(48 + safeTopPx, Math.round(hdr.offsetHeight || (hdrRect ? hdrRect.height : 48))) : (48 + safeTopPx);
+                    var hdrBottom = hdrRect ? Math.max(safeTopPx, Math.round(hdrRect.bottom)) : hdrBaseH;
+                    var chipShift = Math.min(0, Math.max(-(hdrBaseH - safeTopPx), hdrBottom - hdrBaseH));
+                    lastYtChipBaseTop = setRootCssIfChanged(html, '--fokk-yt-chip-base-top', hdrBaseH + 'px', lastYtChipBaseTop);
+                    lastYtChipTop = setRootCssIfChanged(html, '--fokk-yt-chip-shift', chipShift + 'px', lastYtChipTop);
 
                     var topbarWrapper = document.querySelector('ytm-mobile-topbar-renderer');
                     var isFixedHdr = !!(hdr && getComputedStyle(hdr).position === 'fixed');
@@ -4880,8 +4929,13 @@
                     '}' +
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-feed-filter-chip-bar-renderer,' +
                     'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) .chip-bar-container {' +
-                    '  top: var(--fokk-yt-chip-top, calc(48px + var(--fokk-safe-top, 0px))) !important;' +
-                    '  will-change: top, transform !important;' +
+                    '  top: var(--fokk-yt-chip-base-top, calc(48px + var(--fokk-safe-top, 0px))) !important;' +
+                    '  transform: translate3d(0, var(--fokk-yt-chip-shift, 0px), 0) !important;' +
+                    '  will-change: transform !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts):not(.fokk-yt-watch) ytm-feed-filter-chip-bar-renderer .chip-bar-container {' +
+                    '  transform: none !important;' +
+                    '  will-change: auto !important;' +
                     '}' +
                     'html.fokk-yt-watch {' +
                     '  --ytm-header-height: 0px !important;' +
@@ -5161,15 +5215,18 @@
                 var hdr = document.querySelector('.mobile-topbar-header, ytm-mobile-topbar-renderer');
                 if (hdr) {
                     var safeTopPx = readSafeTopPx();
+                    var hdrBaseH = Math.max(48 + safeTopPx, Math.round(hdr.offsetHeight || 48));
                     var hdrBottom = Math.max(safeTopPx, Math.round(hdr.getBoundingClientRect().bottom));
-                    lastYtChipTop = setRootCssIfChanged(html, '--fokk-yt-chip-top', hdrBottom + 'px', lastYtChipTop);
+                    var chipShift = Math.min(0, Math.max(-(hdrBaseH - safeTopPx), hdrBottom - hdrBaseH));
+                    lastYtChipBaseTop = setRootCssIfChanged(html, '--fokk-yt-chip-base-top', hdrBaseH + 'px', lastYtChipBaseTop);
+                    lastYtChipTop = setRootCssIfChanged(html, '--fokk-yt-chip-shift', chipShift + 'px', lastYtChipTop);
                 }
                 if (Date.now() < ytChipFollowUntil) {
                     ytChipFollowRaf = requestAnimationFrame(syncYtHeaderChipFrame);
                 }
             }
             function bumpYtHeaderChipTracker() {
-                ytChipFollowUntil = Date.now() + 320;
+                ytChipFollowUntil = Date.now() + 550;
                 if (!ytChipFollowRaf) {
                     ytChipFollowRaf = requestAnimationFrame(syncYtHeaderChipFrame);
                 }
@@ -5179,6 +5236,16 @@
                 scheduleYtLayoutSync(false);
             }, { passive: true });
             document.addEventListener('touchmove', bumpYtHeaderChipTracker, { capture: true, passive: true });
+            document.addEventListener('transitionstart', function(ev) {
+                if (ev.target && ev.target.matches && ev.target.matches('.mobile-topbar-header, ytm-mobile-topbar-renderer')) {
+                    bumpYtHeaderChipTracker();
+                }
+            }, { capture: true, passive: true });
+            document.addEventListener('transitionend', function(ev) {
+                if (ev.target && ev.target.matches && ev.target.matches('.mobile-topbar-header, ytm-mobile-topbar-renderer')) {
+                    syncYtHeaderChipFrame();
+                }
+            }, { capture: true, passive: true });
             var ytResizeTimer = null;
             window.addEventListener('resize', function() {
                 if (ytResizeTimer) clearTimeout(ytResizeTimer);

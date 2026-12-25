@@ -79,23 +79,32 @@
             window.DA_ready = true;
         } catch(_) {}
 
+        // Real Array-backed command queue so sites calling .unshift(), .shift(), .splice(), .forEach(),
+        // .length, etc. (React/Next.js/Vue news apps) never crash with TypeError.
+        var makeCmdQueue = function(allowCallbackObject) {
+            var q = [];
+            var runEntry = function(entry) {
+                try {
+                    if (typeof entry === 'function') entry();
+                    else if (allowCallbackObject && entry && typeof entry.callback === 'function') entry.callback();
+                } catch(_) {}
+            };
+            q.push = function() {
+                for (var qi = 0; qi < arguments.length; qi++) runEntry(arguments[qi]);
+                return Array.prototype.push.apply(this, arguments);
+            };
+            q.unshift = function() {
+                for (var qi = 0; qi < arguments.length; qi++) runEntry(arguments[qi]);
+                return Array.prototype.unshift.apply(this, arguments);
+            };
+            return q;
+        };
+
         // Google Funding Choices (googlefc) anti-adblock message trap installed before page scripts run.
         try {
-            var fcQueue = [];
+            var fcQueue = makeCmdQueue(true);
             var fcStub = window.googlefc = window.googlefc || {};
             fcStub.callbackQueue = fcQueue;
-            try {
-                fcQueue.push = function() {
-                    for (var fi = 0; fi < arguments.length; fi++) {
-                        var cb = arguments[fi];
-                        try {
-                            if (typeof cb === 'function') cb();
-                            else if (cb && typeof cb.callback === 'function') cb.callback();
-                        } catch(_) {}
-                    }
-                    return Array.prototype.push.apply(this, arguments);
-                };
-            } catch(_) {}
             fcStub.AD_BLOCK_DATA_READY = 'AD_BLOCK_DATA_READY';
             fcStub.CONSENT_DATA_READY = 'CONSENT_DATA_READY';
             fcStub.FOUNDATION_READY = 'FOUNDATION_READY';
@@ -148,84 +157,119 @@
     // 2. Google Publisher Tags (googletag / GPT) Stub
     try {
         var dummyService = {
-            addEventListener: noop,
-            clear: noop,
-            clearCategoryExclusions: noop,
-            clearTargeting: noop,
-            collapseEmptyDivs: noop,
+            addEventListener: function() { return dummyService; },
+            removeEventListener: function() { return true; },
+            clear: function() { return true; },
+            clearCategoryExclusions: function() { return dummyService; },
+            clearTargeting: function() { return dummyService; },
+            collapseEmptyDivs: function() { return true; },
             disableInitialLoad: noop,
             display: noop,
-            enableAsyncRendering: noop,
+            enableAsyncRendering: function() { return true; },
             enableLazyLoad: noop,
-            enableSingleRequest: noop,
-            enableSyncRendering: noop,
+            enableSingleRequest: function() { return true; },
+            enableSyncRendering: function() { return true; },
             enableVideoAds: noop,
             get: function() { return null; },
             getAttributeKeys: function() { return []; },
+            getCorrelator: function() { return '0'; },
+            getName: function() { return 'publisher_ads'; },
             getSlots: function() { return [dummySlot]; },
             getSlotIdMap: function() { return {}; },
             getTargeting: function() { return []; },
             getTargetingKeys: function() { return []; },
+            getVersion: function() { return 'fokk-gpt-stub-1.0'; },
+            isAdRequestFinished: function() { return true; },
             isInitialLoadDisabled: function() { return false; },
+            isSRA: function() { return false; },
             refresh: noop,
-            set: noop,
-            setCategoryExclusion: noop,
+            set: function() { return dummyService; },
+            setCategoryExclusion: function() { return dummyService; },
             setCentering: noop,
-            setCookieOptions: noop,
-            setForceSafeFrame: noop,
-            setLocation: noop,
-            setPublisherProvidedId: noop,
-            setRequestNonPersonalizedAds: noop,
-            setSafeFrameConfig: noop,
-            setTargeting: noop,
-            setVideoContent: noop
+            setCookieOptions: function() { return dummyService; },
+            setForceSafeFrame: function() { return dummyService; },
+            setLocation: function() { return dummyService; },
+            setPrivacySettings: function() { return dummyService; },
+            setPublisherProvidedId: function() { return dummyService; },
+            setRequestNonPersonalizedAds: function() { return dummyService; },
+            setSafeFrameConfig: function() { return dummyService; },
+            setTargeting: function() { return dummyService; },
+            setVideoContent: noop,
+            updateCorrelator: function() { return dummyService; }
+        };
+
+        var dummySlotId = {
+            getAdUnitPath: function() { return '/0/dummy'; },
+            getDomId: function() { return 'dummy-slot'; },
+            getId: function() { return 'dummy-slot'; },
+            toString: function() { return 'dummy-slot'; }
         };
 
         var dummySlot = {
             addService: function() { return dummySlot; },
             clearCategoryExclusions: function() { return dummySlot; },
             clearTargeting: function() { return dummySlot; },
+            copyServiceSpecificTargetingTo: function() { return dummySlot; },
             defineSizeMapping: function() { return dummySlot; },
             get: function() { return null; },
             getAdUnitPath: function() { return '/0/dummy'; },
             getAttributeKeys: function() { return []; },
             getCategoryExclusions: function() { return []; },
+            getConfig: function() { return {}; },
+            getContentUrl: function() { return ''; },
+            getEscapedQemQueryId: function() { return ''; },
+            getHtml: function() { return ''; },
+            getOutOfPage: function() { return false; },
             getResponseInformation: function() { return null; },
+            getServices: function() { return [dummyService]; },
+            getSizes: function() { return []; },
             getSlotElementId: function() { return 'dummy-slot'; },
+            getSlotId: function() { return dummySlotId; },
             getTargeting: function() { return []; },
             getTargetingKeys: function() { return []; },
             set: function() { return dummySlot; },
             setCategoryExclusion: function() { return dummySlot; },
             setClickUrl: function() { return dummySlot; },
             setCollapseEmptyDiv: function() { return dummySlot; },
+            setConfig: function() { return dummySlot; },
             setForceSafeFrame: function() { return dummySlot; },
             setSafeFrameConfig: function() { return dummySlot; },
-            setTargeting: function() { return dummySlot; }
+            setTargeting: function() { return dummySlot; },
+            updateTargetingFromMap: function() { return dummySlot; }
         };
 
         var googletagObj = {
             apiReady: true,
-            cmd: {
-                push: function(fn) {
-                    if (typeof fn === 'function') {
-                        try { fn(); } catch(err) {}
-                    }
-                    return 1;
+            isReady: true,
+            cmd: makeCmdQueue(false),
+            encryptedSignalProviders: [],
+            secureSignalProviders: [],
+            enums: {
+                OutOfPageFormat: {
+                    INTERSTITIAL: 1,
+                    TOP_ANCHOR: 2,
+                    BOTTOM_ANCHOR: 3,
+                    REWARDED: 4,
+                    GAME_MANUAL_INTERSTITIAL: 5,
+                    LEFT_SIDE_RAIL: 6,
+                    RIGHT_SIDE_RAIL: 7
                 }
             },
             companionAds: function() { return dummyService; },
             content: function() { return dummyService; },
             defineOutOfPageSlot: function() { return dummySlot; },
             defineSlot: function() { return dummySlot; },
-            destroySlots: noop,
+            destroySlots: function() { return true; },
             disablePublisherConsole: noop,
             display: noop,
             enableServices: noop,
+            getConfig: function() { return {}; },
             getVersion: function() { return 'fokk-gpt-stub-1.0'; },
             openConsole: noop,
             pubads: function() { return dummyService; },
             pubadsReady: true,
             setAdIframeTitle: noop,
+            setConfig: noop,
             sizeMapping: function() {
                 return {
                     addSize: function() { return this; },
@@ -246,21 +290,41 @@
     try {
         var pbjsObj = {
             adUnits: [],
-            cmd: {
-                push: function(fn) {
-                    if (typeof fn === 'function') {
-                        try { fn(); } catch(err) {}
-                    }
-                    return 1;
-                }
-            },
+            bidderSettings: {},
+            libLoaded: true,
+            version: 'v8.0.0',
+            cmd: makeCmdQueue(false),
+            que: makeCmdQueue(false),
             addAdUnits: noop,
+            removeAdUnit: noop,
+            aliasBidder: noop,
+            registerBidAdapter: noop,
+            renderAd: noop,
+            setConfig: noop,
+            mergeConfig: noop,
+            getConfig: function() { return {}; },
+            onEvent: noop,
+            offEvent: noop,
+            getEvents: function() { return []; },
+            getBidResponses: function() { return {}; },
+            getBidResponsesForAdUnitCode: function() { return { bids: [] }; },
+            getAllWinningBids: function() { return []; },
+            getAllPrebidWinningBids: function() { return []; },
+            getHighestCpmBids: function() { return []; },
+            getAdserverTargeting: function() { return {}; },
+            getAdserverTargetingForAdUnitCode: function() { return {}; },
+            getUserIds: function() { return {}; },
+            getUserIdsAsEids: function() { return []; },
+            refreshUserIds: noop,
             requestBids: function(cfg) {
                 if (cfg && typeof cfg.bidsBackHandler === 'function') {
-                    setTimeout(cfg.bidsBackHandler, 10);
+                    setTimeout(function() {
+                        try { cfg.bidsBackHandler({}); } catch(_) {}
+                    }, 10);
                 }
             },
             setTargetingForGPTAsync: noop,
+            setTargetingForAdServer: noop,
             enableAnalytics: noop
         };
         Object.defineProperty(window, 'pbjs', {
@@ -276,7 +340,11 @@
         var apstagObj = {
             init: noop,
             fetchBids: function(cfg, callback) {
-                if (typeof callback === 'function') setTimeout(callback, 10);
+                if (typeof callback === 'function') {
+                    setTimeout(function() {
+                        try { callback([]); } catch(_) {}
+                    }, 10);
+                }
             },
             setDisplayBids: noop,
             targetingKeys: function() { return []; }
@@ -981,8 +1049,8 @@
                     if (hideNagNode(pfTarget, pf)) nagHit = true;
                 }
 
-                // Google Funding Choices container elements even when their class/id is obfuscated.
-                var fcNodes = document.querySelectorAll('[id*="googlefc"], [class*="googlefc"], [id^="fc-"], [class*="fc-ab"], [class*="fc-dialog"], [class*="fc-whitelist"], [class*="fc-message"]');
+                // Google Funding Choices container elements (narrowed to avoid hiding unrelated fc-* site widgets).
+                var fcNodes = document.querySelectorAll('[id*="googlefc"], [class*="googlefc"], [id^="fc-ab"], [id^="fc-dialog"], [id^="fc-whitelist"], [id^="fc-message"], [class*="fc-ab"], [class*="fc-dialog"], [class*="fc-whitelist"], [class*="fc-message"]');
                 for (var fci = 0; fci < fcNodes.length; fci++) {
                     var fcn = fcNodes[fci];
                     if (!fcn || (fcn.dataset && fcn.dataset.fokkNagHidden === '1')) continue;

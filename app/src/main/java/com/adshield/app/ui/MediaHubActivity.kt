@@ -4573,7 +4573,10 @@ open class MediaHubActivity : AppCompatActivity() {
         fun isExternalAudioPlaying(): Boolean {
             if (System.currentTimeMillis() - activity.lastManualBgPlayMs < 6_000L) return false
             val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-            return am.mode != AudioManager.MODE_NORMAL || am.isMusicActive
+            if (am.mode != AudioManager.MODE_NORMAL) return true
+            // Do not mistake our own draining WebView audio track for another app during Home/lock transitions.
+            val ownAudioRecentlyActive = activity.isMediaPlaying || (System.currentTimeMillis() - activity.lastMediaPlayingTime < 1_500L)
+            return am.isMusicActive && !ownAudioRecentlyActive
         }
 
         @JavascriptInterface
@@ -7761,17 +7764,19 @@ open class MediaHubActivity : AppCompatActivity() {
         if (visible) {
             if (!browserChromeHidden) return
             browserChromeHidden = false
-            ignoreScrollUntilMs = System.currentTimeMillis() + 260L
+            val instantTopBar = isTop && prefersInstantChromeLayout(currentUrl)
+            ignoreScrollUntilMs = System.currentTimeMillis() + if (instantTopBar) 380L else 260L
 
             val wasGone = binding.topBar.visibility != View.VISIBLE
             val hideOffsetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
-            if (wasGone) {
+            val runBarAnim = animated && !instantTopBar
+            if (wasGone && runBarAnim) {
                 binding.topBar.alpha = 0f
                 binding.topBar.translationY = hideOffsetY
             }
             binding.topBar.visibility = View.VISIBLE
-            if (animated) {
+            if (runBarAnim) {
                 binding.topBar.animate()
                     .alpha(1f)
                     .translationY(0f)
@@ -7792,16 +7797,24 @@ open class MediaHubActivity : AppCompatActivity() {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
             }
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
-                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
+                if (instantTopBar) {
+                    binding.mainContentLayout.post {
+                        syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
+                    }
+                } else {
+                    syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
+                }
             }
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
             browserChromeHidden = true
-            ignoreScrollUntilMs = System.currentTimeMillis() + 260L
+            val instantTopBar = isTop && prefersInstantChromeLayout(currentUrl)
+            ignoreScrollUntilMs = System.currentTimeMillis() + if (instantTopBar) 380L else 260L
 
             val targetY = if (isTop) -(slideDistance + systemTopInsetPx) else (slideDistance + maxOf(systemBottomInsetPx, imeBottomInsetPx) + (16 * density))
             binding.topBar.animate().cancel()
-            if (animated) {
+            val runBarAnim = animated && !instantTopBar
+            if (runBarAnim) {
                 binding.topBar.animate()
                     .alpha(0f)
                     .translationY(targetY)
@@ -7821,7 +7834,13 @@ open class MediaHubActivity : AppCompatActivity() {
             val (targetTop, targetBottom) = computeContentMargins(currentUrl, isTop, isChromeHidden = true)
             val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
-                syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = true)
+                if (instantTopBar) {
+                    binding.mainContentLayout.post {
+                        syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = true)
+                    }
+                } else {
+                    syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = true)
+                }
             }
         }
     }
@@ -14192,7 +14211,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Essentials 4-column tiles
         listOf(
-            b.rowNewTab, b.rowPrivateTab, b.btnToolLiveSports, b.rowShare,
+            b.rowNewTab, b.rowPrivateTab, b.rowShare,
             b.rowAddToHomeScreen, b.rowAddToStartpageShortcuts, b.rowTranslate,
             b.rowSavePdf, b.rowFindInPage, b.rowCopyLink, b.btnToolSavedSummaries
         ).forEach { row ->
@@ -14203,6 +14222,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (child is TextView) child.setTextColor(textPrimary)
             }
         }
+        b.btnToolLiveSports.setBackgroundResource(R.drawable.bg_menu_sports_item_light)
+        b.imgMenuSportsIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#047857"))
+        b.textMenuSportsLabel.setTextColor(Color.parseColor("#047857"))
         b.rowBurnSession.setBackgroundResource(R.drawable.bg_menu_burn_item_light)
 
         // Halo & More accent/chevron tints
@@ -35009,7 +35031,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             backgroundMediaKeepAlive = heartbeat
-            mainHandler.postDelayed(heartbeat, 5_000L)
+            // Kick first recovery check quickly (600ms) instead of waiting 5s past grace window.
+            mainHandler.postDelayed(heartbeat, 600L)
         }
     }
 
@@ -35809,7 +35832,7 @@ open class MediaHubActivity : AppCompatActivity() {
             currentMediaArtist = artist.trim()
         }
         val bgAudio = prefs.getBoolean("fokk_background_audio", true)
-        val leavingWithRecentMedia = !isActivityResumed && bgAudio && (System.currentTimeMillis() - lastMediaPlayingTime < 5_000L)
+        val leavingWithRecentMedia = !isActivityResumed && bgAudio && (System.currentTimeMillis() - lastMediaPlayingTime < 10_000L)
         if (!isPlaying && (backgroundPlaybackArmed || leavingWithRecentMedia) && !pausedByAudioFocusLoss) {
             // A number of sites report a transient pause as soon as Android hides
             // their page. Keep the foreground media service alive while the

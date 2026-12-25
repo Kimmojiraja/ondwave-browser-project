@@ -1298,7 +1298,7 @@
             }
             hasLiveMedia = true;
             if (media.paused && !media._fokkFocusPaused) {
-                const inGrace = (Date.now() - (window.__fokk_bg_started_at || 0)) < 2500;
+                const inGrace = (Date.now() - (window.__fokk_bg_started_at || 0)) < 8000;
                 let otherAudio = false;
                 try {
                     otherAudio = !!(window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function' && window.FokkMediaBridge.isExternalAudioPlaying());
@@ -1311,7 +1311,7 @@
                             window.FokkMediaBridge.notifyFocusLossPaused();
                         }
                     } catch (e) {}
-                } else if (inGrace) {
+                } else if (inGrace || window.__fokk_is_background) {
                     try {
                         const p = media.play();
                         if (p && typeof p.catch === 'function') p.catch(function() {});

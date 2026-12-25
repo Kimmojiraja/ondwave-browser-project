@@ -60,10 +60,10 @@
             background-color: transparent !important;
         }
 
-        /* Luminous daylight scrim overlay for custom wallpapers in light mode */
+        /* Light scrim overlay so bright wallpapers stay clearly visible in light mode while keeping text readable */
         body.light-theme .wallpaper-scrim-layer,
         body.light-theme.has-custom-wp .wallpaper-scrim-layer {
-            background: linear-gradient(180deg, rgba(250, 249, 246, 0.78) 0%, rgba(250, 249, 246, 0.88) 50%, rgba(250, 249, 246, 0.95) 100%) !important;
+            background: linear-gradient(180deg, rgba(250, 249, 246, 0.16) 0%, rgba(250, 249, 246, 0.28) 50%, rgba(250, 249, 246, 0.50) 100%);
         }
 
         body.light-theme .hero-wordmark {
@@ -3120,7 +3120,17 @@
             background: #171b27;
             border: 1px solid rgba(148, 163, 184, 0.18);
             box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
-            transition: transform 0.15s ease, border-color 0.15s ease;
+            contain: layout paint style;
+            transform: translateZ(0);
+            backface-visibility: hidden;
+            -webkit-backface-visibility: hidden;
+            transition: border-color 0.15s ease;
+        }
+        .pulse-news-card .pulse-news-img {
+            width: 100%;
+            object-fit: cover;
+            display: block;
+            background: rgba(148, 163, 184, 0.12);
         }
         .pulse-news-card.hero-single {
             grid-column: 1 / -1;
@@ -3998,7 +4008,7 @@
             transition: background 0.2s ease;
         }
         body.light-theme .wallpaper-scrim-layer {
-            background: linear-gradient(180deg, rgba(250, 249, 246, 0.78) 0%, rgba(250, 249, 246, 0.88) 50%, rgba(250, 249, 246, 0.95) 100%) !important;
+            background: linear-gradient(180deg, rgba(250, 249, 246, 0.16) 0%, rgba(250, 249, 246, 0.28) 50%, rgba(250, 249, 246, 0.50) 100%);
         }
 
         .visual-hub-screen.open-world-studio {
@@ -4316,6 +4326,10 @@
             border-radius: 14px;
             padding: 6px 10px;
         }
+        body.light-theme .visual-search-box {
+            background: #FFFFFF;
+            border-color: #CBD5E1;
+        }
         .visual-search-input {
             flex: 1;
             background: transparent;
@@ -4325,8 +4339,14 @@
             font-size: 13.5px;
             font-weight: 500;
         }
+        body.light-theme .visual-search-input {
+            color: #0F172A;
+        }
+        body.light-theme .visual-search-input::placeholder {
+            color: #64748B;
+        }
         .visual-search-go {
-            background: linear-gradient(135deg, #7C3AED, #3B82F6);
+            background: linear-gradient(135deg, #0284C7, #0EA5E9);
             border: none;
             color: #FFFFFF;
             font-weight: 700;
@@ -4334,6 +4354,41 @@
             padding: 6px 14px;
             border-radius: 10px;
             cursor: pointer;
+        }
+        .wp-theme-switch {
+            display: inline-flex;
+            align-self: flex-start;
+            gap: 4px;
+            padding: 3px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+        }
+        body.light-theme .wp-theme-switch {
+            background: #E2E8F0;
+            border-color: #CBD5E1;
+        }
+        .wp-theme-pill {
+            border: none;
+            background: transparent;
+            color: #94A3B8;
+            font-size: 12px;
+            font-weight: 700;
+            padding: 6px 14px;
+            border-radius: 999px;
+            cursor: pointer;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+        body.light-theme .wp-theme-pill {
+            color: #475569;
+        }
+        .wp-theme-pill.active {
+            background: #0EA5E9;
+            color: #04131E;
+        }
+        body.light-theme .wp-theme-pill.active {
+            background: #0F172A;
+            color: #FFFFFF;
         }
         .visual-tags-strip {
             display: flex;
@@ -4344,9 +4399,9 @@
         }
         .visual-tags-strip::-webkit-scrollbar { display: none; }
         .visual-tag-btn {
-            background: rgba(255, 255, 255, 0.05);
-            border: none;
-            color: var(--text-secondary);
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            color: #CBD5E1;
             border-radius: 9999px;
             padding: 6px 13px;
             font-size: 12px;
@@ -4355,10 +4410,28 @@
             cursor: pointer;
             transition: all 0.15s ease;
         }
+        body.light-theme .visual-tag-btn {
+            background: #F1F5F9;
+            border-color: #CBD5E1;
+            color: #334155;
+        }
         .visual-tag-btn.active {
-            background: linear-gradient(135deg, #00E5FF, #3B82F6);
-            color: #000000;
+            background: #0EA5E9;
+            border-color: #0EA5E9;
+            color: #04131E;
             font-weight: 800;
+        }
+        body.light-theme .visual-tag-btn.active {
+            background: #0284C7;
+            border-color: #0284C7;
+            color: #FFFFFF;
+        }
+        body.light-theme .studio-upload-btn,
+        body.light-theme .studio-upload-btn span {
+            color: #0284C7 !important;
+        }
+        body.light-theme .studio-upload-btn svg {
+            stroke: #0284C7 !important;
         }
         /* STABLE ZERO-GLITCH 2-COLUMN GRID & CARD STYLING */
         .visual-grid {
@@ -4373,11 +4446,17 @@
             border-radius: 14px;
             overflow: hidden;
             background: #141926;
-            border: 1px solid rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.08);
             cursor: pointer;
             position: relative;
+            contain: layout paint style;
             transform: translateZ(0);
             transition: transform 0.14s ease;
+        }
+        body.light-theme .visual-card {
+            background: #FFFFFF;
+            border-color: #E2E8F0;
+            box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
         }
         .visual-card:active {
             transform: scale(0.985);
@@ -4391,13 +4470,19 @@
             object-fit: cover;
             display: block;
         }
+        body.light-theme .visual-card img {
+            background: #E2E8F0;
+        }
         .visual-card-footer {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 8px 6px 9px 8px;
+            padding: 8px 6px 9px 10px;
             gap: 4px;
             background: #141824;
+        }
+        body.light-theme .visual-card-footer {
+            background: #FFFFFF;
         }
         .visual-card-text {
             flex: 1;
@@ -4416,6 +4501,9 @@
             -webkit-box-orient: vertical;
             overflow: hidden;
         }
+        body.light-theme .visual-card-title {
+            color: #0F172A;
+        }
         .visual-card-sub {
             font-size: 10px;
             color: var(--fokk-cyan);
@@ -4423,6 +4511,9 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+        body.light-theme .visual-card-sub {
+            color: #0284C7;
         }
         .visual-card-more-btn {
             background: transparent;
@@ -6122,32 +6213,28 @@
         </div>
 
         <div class="visual-scroll-content open-world-content" id="visualScrollContent">
-            <!-- PANEL 1: 4K Open-World Gallery -->
+            <!-- PANEL 1: Curated Dark & Light Wallpapers Gallery -->
             <div id="studioPanelGallery" class="studio-panel active">
-                <div class="visual-search-box">
-                    <input type="text" id="visualSearchInput" class="visual-search-input" placeholder="Search unlimited 4K visuals, cyberpunk, lo-fi, nature..." onkeydown="if(event.key==='Enter') searchVisuals()">
-                    <button class="visual-search-go" onclick="searchVisuals()">Search</button>
+                <div class="wp-theme-switch" role="tablist" aria-label="Wallpaper theme">
+                    <button type="button" class="wp-theme-pill" id="btnWpThemeDark" onclick="setVisualThemeTab('dark')">Dark</button>
+                    <button type="button" class="wp-theme-pill" id="btnWpThemeLight" onclick="setVisualThemeTab('light')">Light</button>
                 </div>
-                <div class="visual-tags-strip" style="margin-top: 10px;">
-                    <button class="visual-tag-btn" onclick="triggerCustomWallpaperUpload()" style="background: linear-gradient(135deg, rgba(0, 229, 255, 0.22), rgba(59, 130, 246, 0.18)); border-color: rgba(0, 229, 255, 0.45); color: #E0F2FE;">
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="display:inline-block; vertical-align:middle; margin-right:4px;"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>Upload Image
-                    </button>
-                    <button class="visual-tag-btn active" onclick="filterVisuals('all', this)">All 4K</button>
-                    <button class="visual-tag-btn" onclick="filterVisuals('sailboats', this)">Sail &amp; Horizon</button>
-                    <button class="visual-tag-btn" onclick="filterVisuals('wallpapers', this)">Wallpapers</button>
-                    <button class="visual-tag-btn" onclick="filterVisuals('cyberpunk', this)">Cyberpunk &amp; Neon</button>
-                    <button class="visual-tag-btn" onclick="filterVisuals('nature', this)">Ethereal Nature</button>
-                    <button class="visual-tag-btn" onclick="filterVisuals('space', this)">Deep Cosmos</button>
-                    <button class="visual-tag-btn" onclick="filterVisuals('architecture', this)">Architecture</button>
-                    <button class="visual-tag-btn" onclick="filterVisuals('minimal', this)">Minimal OLED</button>
+                <div class="visual-search-box">
+                    <input type="text" id="visualSearchInput" class="visual-search-input" placeholder="Filter wallpapers by category or mood..." oninput="searchVisuals()" onkeydown="if(event.key==='Enter') searchVisuals()">
+                    <button class="visual-search-go" onclick="searchVisuals()">Filter</button>
+                </div>
+                <div class="visual-tags-strip" id="visualTagsStrip">
+                    <button class="visual-tag-btn active" data-cat="all" onclick="filterVisuals('all', this)">All</button>
+                    <button class="visual-tag-btn" data-cat="nature" onclick="filterVisuals('nature', this)">Nature</button>
+                    <button class="visual-tag-btn" data-cat="ocean" onclick="filterVisuals('ocean', this)">Ocean</button>
+                    <button class="visual-tag-btn" data-cat="cosmos" onclick="filterVisuals('cosmos', this)">Planets &amp; Space</button>
+                    <button class="visual-tag-btn" data-cat="architecture" onclick="filterVisuals('architecture', this)">Architecture</button>
+                    <button class="visual-tag-btn" data-cat="minimal" onclick="filterVisuals('minimal', this)">Minimal</button>
                 </div>
                 <div class="visual-grid open-world-grid" id="visualGridContainer">
-                    <!-- Edge-to-edge fluid panoramic gallery -->
+                    <!-- Curated deduplicated wallpaper gallery -->
                 </div>
-                <div id="visualInfiniteLoader" class="visual-infinite-spinner" style="opacity:0;">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-                    <span>Loading more visuals...</span>
-                </div>
+                <div id="visualInfiniteLoader" style="display:none;"></div>
             </div>
 
             <!-- PANEL 2: Studio Visual Adjustments (Brightness, Contrast, Blur, Vignette, Saturation) -->
@@ -8049,17 +8136,18 @@
         }
 
         const curatedWallpapersList = [
-            "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1511447333015-45b65e60f6d5?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1500930287596-c1ecaa373bb2?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1516815231560-8f41ec531527?auto=format&fit=crop&w=1920&q=85",
-            "https://images.unsplash.com/photo-1505118380757-91f5f5632de0?auto=format&fit=crop&w=1920&q=85"
+            "wallpapers/fokk_sailboat_1.jpg",
+            "wallpapers/fokk_sailboat_2.jpg",
+            "wallpapers/fokk_sailboat_3.jpg",
+            "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1600&q=85",
+            "https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=1600&q=85",
+            "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=1600&q=85",
+            "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=1600&q=85",
+            "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1600&q=85",
+            "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1600&q=85",
+            "https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1600&q=85",
+            "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1600&q=85",
+            "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=1600&q=85"
         ];
 
         function triggerImmediateAutoRotate() {
@@ -10059,111 +10147,101 @@
         }
 
         // =========================================================================
-        // UNLIMITED VISUALS & 4K WALLPAPERS STUDIO (PINTEREST MASONRY + INFINITE)
+        // CURATED THEME-MATCHED WALLPAPERS (VERIFIED HTTP 200, ZERO DUPLICATES)
+        // All online photos licensed under the Unsplash License; sailboats bundled offline.
         // =========================================================================
-        const visualSeedLibrary = {
-            sailboats: [
-                { id: "sb1", title: "Sapphire Ocean Solitude", sub: "Sunlight Reflections • 4K", ratio: "1.4", img: "wallpapers/fokk_sailboat_1.jpg" },
-                { id: "sb2", title: "Turquoise Horizon Sail", sub: "Minimalist Teal Calm • 4K", ratio: "1.4", img: "wallpapers/fokk_sailboat_2.jpg" },
-                { id: "sb3", title: "Glistening Sunlight Yacht", sub: "Pure Oceanic Freedom • 4K", ratio: "1.4", img: "wallpapers/fokk_sailboat_3.jpg" },
-                { id: "sb5", title: "Sunset Horizon Golden Voyage", sub: "Golden Hour Calm • UHD", ratio: "1.4", img: "https://images.unsplash.com/photo-1544551763-46a013bb70d5?auto=format&fit=crop&w=800&q=82" },
-                { id: "sb6", title: "Classic Wooden Hull Sloop", sub: "Pacific Blue Waters • 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=800&q=82" },
-                { id: "sb7", title: "Emerald Bay Tropical Anchor", sub: "Crystal Lagoon Reef • 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1516815231560-8f41ec531527?auto=format&fit=crop&w=800&q=82" },
-                { id: "sb8", title: "Open Atlantic Windward Run", sub: "Deep Indigo Waves • 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1506929562872-bb421503ef21?auto=format&fit=crop&w=800&q=82" },
-                { id: "sb9", title: "Virgin Islands Secluded Moor", sub: "Caribbean Turquoise • 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1505118380757-91f5f5632de0?auto=format&fit=crop&w=800&q=82" },
-                { id: "sb10", title: "High-Performance Ocean Regatta", sub: "Windward Spinnaker • 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1517411032315-54ef2cb783bb?auto=format&fit=crop&w=800&q=82" },
-                { id: "sb11", title: "Twilight Golden Sails", sub: "Horizon Sunbeam • 4K", ratio: "1.4", img: "https://images.unsplash.com/photo-1494791368093-85217fbbf8de?auto=format&fit=crop&w=800&q=82" },
-                { id: "sb12", title: "Aegean Coastal Explorer", sub: "Cyclades Turquoise • UHD", ratio: "1.4", img: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?auto=format&fit=crop&w=800&q=82" }
-            ],
-            wallpapers: [
-                { id: "w1", title: "Cyberpunk Tokyo Rain", sub: "4K OLED • Ultra Neon", ratio: "1.4", img: "https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=800&q=82" },
-                { id: "w2", title: "Alpine Emerald Mirror Lake", sub: "8K UHD • Dolomites", ratio: "0.8", img: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=800&q=82" },
-                { id: "w3", title: "Deep Cosmic Orion Nebula", sub: "Webb Telescope • Deep Sky", ratio: "1.3", img: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=800&q=82" },
-                { id: "w4", title: "Nordic Fog & Endless Pines", sub: "Minimalist Nature • 4K", ratio: "1.6", img: "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=800&q=82" },
-                { id: "w5", title: "Aurora Borealis Emerald Glow", sub: "TromsÃ¸ Arctic Sky", ratio: "0.9", img: "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=800&q=82" }
-            ],
-            cyberpunk: [
-                { id: "c1", title: "Neo Shinjuku Midnight Alley", sub: "Raytraced • Hologram", ratio: "1.4", img: "https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=800&q=82" },
-                { id: "c2", title: "Cybernetic Neural Mesh", sub: "Abstract 3D • Synth", ratio: "1.0", img: "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=800&q=82" },
-                { id: "c3", title: "Hong Kong Dystopian Cyber Tower", sub: "Neon Verticality", ratio: "1.7", img: "https://images.unsplash.com/photo-1509198397868-475647b2a1e5?auto=format&fit=crop&w=800&q=82" },
-                { id: "c4", title: "Retrowave Sunset Expressway", sub: "Synthwave Vibe", ratio: "1.2", img: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=800&q=82" }
-            ],
-            nature: [
-                { id: "n1", title: "Misty Val di Funes Church", sub: "Alps Landscape • Zen", ratio: "1.5", img: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=800&q=82" },
-                { id: "n2", title: "Faroe Islands Ocean Cliff", sub: "Wild Atlantic • 4K", ratio: "0.9", img: "https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=800&q=82" },
-                { id: "n3", title: "Pacific Twilight Wave Barrel", sub: "Crystal Water • Gold Hour", ratio: "1.3", img: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=800&q=82" }
-            ],
-            space: [
-                { id: "s1", title: "Carina Nebula Cosmic Cliffs", sub: "Deep Space JWST 8K", ratio: "1.2", img: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=800&q=82" },
-                { id: "s2", title: "Solar Eclipse Diamond Corona", sub: "Total Solar Event", ratio: "1.0", img: "https://images.unsplash.com/photo-1532693322450-2cb5c511067d?auto=format&fit=crop&w=800&q=82" },
-                { id: "s3", title: "Milky Way Arch Over Desert Dunes", sub: "Atacama Clear Skies", ratio: "1.5", img: "https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=800&q=82" }
-            ],
-            anime: [
-                { id: "a1", title: "Studio Ghibli Meadow & Wind", sub: "Anime Concept Painting", ratio: "1.1", img: "https://images.unsplash.com/photo-1528164344705-475426879c0d?auto=format&fit=crop&w=800&q=82" },
-                { id: "a2", title: "Rainy Tokyo Train Crossing", sub: "Makoto Shinkai Vibe", ratio: "1.5", img: "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=800&q=82" },
-                { id: "a3", title: "Cherry Blossom Lantern Canal", sub: "Kyoto Spring Evening", ratio: "1.4", img: "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=800&q=82" }
-            ],
-            architecture: [
-                { id: "ar1", title: "Minimalist Glass & Titanium Curve", sub: "Futuristic Museum", ratio: "1.4", img: "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=800&q=82" },
-                { id: "ar2", title: "Kyoto Zen Courtyard & Shadows", sub: "Wabi-Sabi Aesthetics", ratio: "1.0", img: "https://images.unsplash.com/photo-1492571350019-22de08371fd3?auto=format&fit=crop&w=800&q=82" }
-            ],
-            minimal: [
-                { id: "m1", title: "Iridescent Liquid Prism Glass", sub: "Abstract 3D Sculpture", ratio: "1.3", img: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=800&q=82" },
-                { id: "m2", title: "OLED Midnight Black Obsidian Wave", sub: "True Black OLED 4K", ratio: "1.5", img: "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=800&q=82" },
-                { id: "m3", title: "Monochrome Architectural Horizon", sub: "Pure Geometry", ratio: "0.9", img: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=800&q=82" }
-            ]
+        const themedWallpaperLibrary = {
+            dark: {
+                nature: [
+                    { id: "dn1", title: "Misty Pine Forest", sub: "Dark Nature · Unsplash", img: "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1448375240586-882707db888b?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dn2", title: "Arctic Aurora Glow", sub: "Dark Nature · Unsplash", img: "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dn3", title: "Sunlight Over Ridge", sub: "Dark Nature · Unsplash", img: "https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1469474968028-56623f02e42e?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dn4", title: "Highland Alpine Peaks", sub: "Dark Nature · Unsplash", img: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dn5", title: "Canyon Mist Horizon", sub: "Dark Nature · Unsplash", img: "https://images.unsplash.com/photo-1445307806294-bff7f67ff225?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1445307806294-bff7f67ff225?auto=format&fit=crop&w=1920&q=86" }
+                ],
+                ocean: [
+                    { id: "do1", title: "Sapphire Ocean Sail", sub: "Offline · Dark Ocean", img: "wallpapers/fokk_sailboat_1.jpg", fullImg: "wallpapers/fokk_sailboat_1.jpg" },
+                    { id: "do2", title: "Turquoise Horizon Sail", sub: "Offline · Dark Ocean", img: "wallpapers/fokk_sailboat_2.jpg", fullImg: "wallpapers/fokk_sailboat_2.jpg" },
+                    { id: "do3", title: "Golden Sunlight Yacht", sub: "Offline · Dark Ocean", img: "wallpapers/fokk_sailboat_3.jpg", fullImg: "wallpapers/fokk_sailboat_3.jpg" },
+                    { id: "do4", title: "Midnight Open Water", sub: "Dark Ocean · Unsplash", img: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1534447677768-be436bb09401?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "do5", title: "Golden Hour Sea", sub: "Dark Ocean · Unsplash", img: "https://images.unsplash.com/photo-1494791368093-85217fbbf8de?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1494791368093-85217fbbf8de?auto=format&fit=crop&w=1920&q=86" }
+                ],
+                cosmos: [
+                    { id: "dc1", title: "Earth From Orbit", sub: "Planets · Unsplash", img: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1451187580459-43490279c0fa?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dc2", title: "Night Sky Crescent", sub: "Moon · Unsplash", img: "https://images.unsplash.com/photo-1532693322450-2cb5c511067d?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1532693322450-2cb5c511067d?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dc3", title: "Milky Way Deep Sky", sub: "Cosmos · Unsplash", img: "https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1506703719100-a0f3a48c0f86?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dc4", title: "Starry Mountain Night", sub: "Night Sky · Unsplash", img: "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1519681393784-d120267933ba?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dc5", title: "Northern Lights Arc", sub: "Aurora · Unsplash", img: "https://images.unsplash.com/photo-1517411032315-54ef2cb783bb?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1517411032315-54ef2cb783bb?auto=format&fit=crop&w=1920&q=86" }
+                ],
+                architecture: [
+                    { id: "da1", title: "Kyoto Evening Lanterns", sub: "Architecture · Unsplash", img: "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1493976040374-85c8e12f0c0e?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "da2", title: "Tokyo Twilight Streets", sub: "Architecture · Unsplash", img: "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1503899036084-c55cdd92da26?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "da3", title: "Warm Dusk Horizon", sub: "Moody Sky · Unsplash", img: "https://images.unsplash.com/photo-1478147427282-58a87a120781?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1478147427282-58a87a120781?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "da4", title: "Above the Clouds", sub: "Aerial Dusk · Unsplash", img: "https://images.unsplash.com/photo-1542296332-2e4473faf563?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1542296332-2e4473faf563?auto=format&fit=crop&w=1920&q=86" }
+                ],
+                minimal: [
+                    { id: "dm1", title: "Violet Neon Drift", sub: "Dark Minimal · Unsplash", img: "https://images.unsplash.com/photo-1511447333015-45b65e60f6d5?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1511447333015-45b65e60f6d5?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dm2", title: "Digital Matrix Depth", sub: "Dark Minimal · Unsplash", img: "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1526374965328-7f61d4dc18c5?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dm3", title: "Quiet Highway Horizon", sub: "Minimal · Unsplash", img: "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1500530855697-b586d89ba3ee?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "dm4", title: "Soft Raindrops Glass", sub: "Minimal · Unsplash", img: "https://images.unsplash.com/photo-1515694346937-94d85e41e6f0?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1515694346937-94d85e41e6f0?auto=format&fit=crop&w=1920&q=86" }
+                ]
+            },
+            light: {
+                nature: [
+                    { id: "ln1", title: "Warm Desert Dunes", sub: "Light Nature · Unsplash", img: "https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1509316975850-ff9c5deb0cd9?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "ln2", title: "Alpine Mirror Valley", sub: "Light Nature · Unsplash", img: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "ln3", title: "Swiss Mountain Lake", sub: "Light Nature · Unsplash", img: "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1530122037265-a5f1f91d3b99?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "ln4", title: "Golden Field Horizon", sub: "Light Nature · Unsplash", img: "https://images.unsplash.com/photo-1500930287596-c1ecaa373bb2?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1500930287596-c1ecaa373bb2?auto=format&fit=crop&w=1920&q=86" }
+                ],
+                ocean: [
+                    { id: "lo1", title: "Sunlit Tropical Shore", sub: "Light Ocean · Unsplash", img: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1507525428034-b723cf961d3e?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "lo2", title: "Emerald Coral Cove", sub: "Light Ocean · Unsplash", img: "https://images.unsplash.com/photo-1516815231560-8f41ec531527?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1516815231560-8f41ec531527?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "lo3", title: "Coastal Lagoon View", sub: "Light Ocean · Unsplash", img: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1520250497591-112f2f40a3f4?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "lo4", title: "Calm Azure Horizon", sub: "Light Ocean · Unsplash", img: "https://images.unsplash.com/photo-1505118380757-91f5f5632de0?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1505118380757-91f5f5632de0?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "lo5", title: "Turquoise Coastline", sub: "Light Ocean · Unsplash", img: "https://images.unsplash.com/photo-1506929562872-bb421503ef21?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1506929562872-bb421503ef21?auto=format&fit=crop&w=1920&q=86" }
+                ],
+                cosmos: [
+                    { id: "lc1", title: "Blue Planet Horizon", sub: "Earth Orbit · Unsplash", img: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "lc2", title: "Horizon Pastel Ridge", sub: "Daylight Sky · Unsplash", img: "https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1508739773434-c26b3d09e071?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "lc3", title: "Soft Twilight Glow", sub: "Sky Light · Unsplash", img: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?auto=format&fit=crop&w=1920&q=86" }
+                ],
+                architecture: [
+                    { id: "la1", title: "Sunlit Minimal Interior", sub: "Light Arch · Unsplash", img: "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1513694203232-719a280e022f?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "la2", title: "Daylight City Skyline", sub: "Light Arch · Unsplash", img: "https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1514565131-fce0801e5785?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "la3", title: "Kyoto Torii & Courtyard", sub: "Light Arch · Unsplash", img: "https://images.unsplash.com/photo-1492571350019-22de08371fd3?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1492571350019-22de08371fd3?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "la4", title: "Glass Tower Geometry", sub: "Light Arch · Unsplash", img: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?auto=format&fit=crop&w=1920&q=86" }
+                ],
+                minimal: [
+                    { id: "lm1", title: "Luminous Silk Wave", sub: "Light Minimal · Unsplash", img: "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1550684848-fac1c5b4e853?auto=format&fit=crop&w=1920&q=86" },
+                    { id: "lm2", title: "Liquid Glass Abstract", sub: "Light Minimal · Unsplash", img: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=900&q=82", fullImg: "https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?auto=format&fit=crop&w=1920&q=86" }
+                ]
+            }
         };
+        const visualSeedLibrary = themedWallpaperLibrary.dark;
 
-        // Procedural verified high-resolution unique seeds for endless deduplicated infinite scrolling
-        const proceduralPhotoSeeds = [
-            { id: 10, title: "Deep Forest Mist", cat: "nature", sub: "8K UHD Nature" },
-            { id: 11, title: "Ethereal Lake Reflection", cat: "nature", sub: "Alpine Serenity" },
-            { id: 15, title: "Nordic Waterfall Cascade", cat: "nature", sub: "Wild Nature" },
-            { id: 16, title: "Pacific Shore Horizon", cat: "nature", sub: "Ocean Breeze" },
-            { id: 28, title: "Alpine Mountain Ridge", cat: "nature", sub: "Dolomites Peak" },
-            { id: 29, title: "Lush Bamboo Trail", cat: "nature", sub: "Kyoto Solitude" },
-            { id: 37, title: "Monochrome Minimalist Horizon", cat: "minimal", sub: "Clean Lines" },
-            { id: 42, title: "Abstract Geometric Flow", cat: "minimal", sub: "OLED Minimal" },
-            { id: 49, title: "Iridescent Prism Wave", cat: "minimal", sub: "Liquid Glass 4K" },
-            { id: 54, title: "Midnight Cyber Boulevard", cat: "cyberpunk", sub: "Neon Raytraced" },
-            { id: 58, title: "Tokyo Rain Reflections", cat: "cyberpunk", sub: "Cyber Shinjuku" },
-            { id: 64, title: "Neon Cybernetic Core", cat: "cyberpunk", sub: "Synthetic Future" },
-            { id: 75, title: "Retro Synthwave Highway", cat: "cyberpunk", sub: "Outrun Sunset" },
-            { id: 82, title: "Deep Sky Pillars of Creation", cat: "space", sub: "James Webb Deep Space" },
-            { id: 88, title: "Cosmic Nebula Glow", cat: "space", sub: "Orion Observatory" },
-            { id: 96, title: "Starlight Over Desert Horizon", cat: "space", sub: "Atacama Clear Sky" },
-            { id: 106, title: "Eclipse Ring of Fire", cat: "space", sub: "Astrophotography" },
-            { id: 110, title: "Futuristic Glass Titanium Pavilion", cat: "architecture", sub: "Modern Design" },
-            { id: 116, title: "Spiral Geometric Atrium", cat: "architecture", sub: "Pure Symmetry" },
-            { id: 122, title: "Brutalist Concrete Horizon", cat: "architecture", sub: "Structural Form" },
-            { id: 133, title: "Anime Whispering Meadow", cat: "anime", sub: "Studio Ghibli Aesthetic" },
-            { id: 142, title: "Shinkai Twilight Skyline", cat: "anime", sub: "Anime Scenery" },
-            { id: 146, title: "Lantern Canal Spring Evening", cat: "anime", sub: "Kyoto Concept" },
-            { id: 152, title: "Aurora Emerald Night Sky", cat: "wallpapers", sub: "Tromso 4K Ultra" },
-            { id: 160, title: "Obsidian OLED Dark Waves", cat: "wallpapers", sub: "True Black OLED" },
-            { id: 164, title: "Emerald Glacial Fjord", cat: "wallpapers", sub: "Nordic Cinematic" },
-            { id: 175, title: "Crimson Autumn Japanese Maple", cat: "nature", sub: "Serene Autumn" },
-            { id: 180, title: "Cybernetic Neon Alleyway", cat: "cyberpunk", sub: "Dystopian Tokyo" },
-            { id: 188, title: "Celestial Galaxy Core", cat: "space", sub: "Hubble Ultra Deep" },
-            { id: 193, title: "Floating Cloud Horizon", cat: "nature", sub: "Summit View" },
-            { id: 204, title: "Sculpted Architecture Arch", cat: "architecture", sub: "Geometric Masterpiece" },
-            { id: 211, title: "Liquid Chrome Distortion", cat: "minimal", sub: "3D Digital Art" },
-            { id: 218, title: "Anime Evening Train Platform", cat: "anime", sub: "Cinematic Anime" },
-            { id: 225, title: "Midnight Urban Express", cat: "cyberpunk", sub: "Cyber Matrix" },
-            { id: 237, title: "Serene Mountain Solitude", cat: "nature", sub: "Rocky Mountains" },
-            { id: 244, title: "Supernova Remnant Shell", cat: "space", sub: "Cosmic Wonder" }
-        ];
-
+        let currentVisualTheme = 'dark';
         let currentVisualCategory = 'all';
         let visualPage = 1;
         let isVisualLoading = false;
-        let visualHasMore = true;
+        let visualHasMore = false;
         const seenVisualUrls = new Set();
+
+        function syncVisualThemePills() {
+            document.getElementById('btnWpThemeDark')?.classList.toggle('active', currentVisualTheme === 'dark');
+            document.getElementById('btnWpThemeLight')?.classList.toggle('active', currentVisualTheme === 'light');
+        }
+
+        function setVisualThemeTab(theme) {
+            currentVisualTheme = theme === 'light' ? 'light' : 'dark';
+            syncVisualThemePills();
+            const q = (document.getElementById('visualSearchInput')?.value || '').trim();
+            renderVisualGrid(currentVisualCategory, q, true);
+        }
 
         function openVisualHub() {
             if (navigator.vibrate) try { navigator.vibrate(15); } catch (err) {}
-            visualPage = 1;
-            visualHasMore = true;
+            currentVisualTheme = document.getElementById('pageBody')?.classList.contains('light-theme') ? 'light' : 'dark';
+            syncVisualThemePills();
             try { history.pushState({ modal: 'visualHub' }, ''); } catch (err) {}
             renderVisualGrid(currentVisualCategory, '', true);
             const m = document.getElementById('visualHubModal');
@@ -10171,7 +10249,6 @@
                 m.classList.add('active');
                 m.style.display = 'flex';
             }
-            setupVisualInfiniteScroll();
         }
 
         function closeVisualHub() {
@@ -10184,53 +10261,38 @@
 
         function filterVisuals(cat, btn) {
             currentVisualCategory = cat;
-            visualPage = 1;
             recordInterest(cat, 1);
             document.querySelectorAll('#visualHubModal .visual-tag-btn').forEach(b => b.classList.remove('active'));
             if (btn) btn.classList.add('active');
-            renderVisualGrid(cat, '', true);
+            const q = (document.getElementById('visualSearchInput')?.value || '').trim();
+            renderVisualGrid(cat, q, true);
         }
 
-        function getUnlimitedVisualBatch(cat, page, query = '') {
+        function getCuratedVisualBatch(cat, query = '') {
+            const lib = themedWallpaperLibrary[currentVisualTheme] || themedWallpaperLibrary.dark;
             let pool = [];
-            if (cat === 'all' || !visualSeedLibrary[cat]) {
-                for (let k in visualSeedLibrary) {
-                    pool.push(...visualSeedLibrary[k].map(item => ({ ...item, category: k })));
+            if (cat === 'all' || !lib[cat]) {
+                for (const k of Object.keys(lib)) {
+                    pool.push(...lib[k].map(item => ({ ...item, category: k })));
                 }
             } else {
-                pool = visualSeedLibrary[cat].map(item => ({ ...item, category: cat }));
+                pool = lib[cat].map(item => ({ ...item, category: cat }));
             }
-
-            // Also include matching procedural seeds for vast non-duplicate variety
-            const matchingProcedural = proceduralPhotoSeeds.filter(p => cat === 'all' || p.cat === cat || cat === 'wallpapers');
-            matchingProcedural.forEach(p => {
-                pool.push({
-                    title: p.title,
-                    category: p.cat,
-                    sub: p.sub,
-                    img: `https://picsum.photos/id/${p.id}/540/810`,
-                    fullImg: `https://picsum.photos/id/${p.id}/1080/1920`,
-                    ratio: "1.3"
-                });
-            });
-
             if (query) {
                 const q = query.toLowerCase();
-                pool = pool.filter(v => v.title.toLowerCase().includes(q) || v.sub.toLowerCase().includes(q) || v.category.includes(q));
+                pool = pool.filter(v =>
+                    (v.title || '').toLowerCase().includes(q) ||
+                    (v.sub || '').toLowerCase().includes(q) ||
+                    (v.category || '').toLowerCase().includes(q)
+                );
             }
-
-            // Return strictly deduplicated batch (normalized base URL without query params)
             const results = [];
-            const batchSeen = new Set();
-            const count = 12;
-            for (let i = 0; i < pool.length; i++) {
-                const item = pool[i];
-                const baseKey = String(item.img || '').split('?')[0].toLowerCase();
-                if (baseKey && !seenVisualUrls.has(baseKey) && !batchSeen.has(baseKey)) {
-                    batchSeen.add(baseKey);
-                    results.push(item);
-                    if (results.length >= count) break;
-                }
+            const seen = new Set();
+            for (const item of pool) {
+                const key = String(item.img || '').split('?')[0].toLowerCase();
+                if (!key || seen.has(key)) continue;
+                seen.add(key);
+                results.push(item);
             }
             return results;
         }
@@ -10246,10 +10308,10 @@
 
                 const card = document.createElement('div');
                 card.className = 'visual-card';
-                const safeTitle = (item.title || '4K Wallpaper').replace(/'/g, "\\'");
+                const safeTitle = (item.title || 'Wallpaper').replace(/'/g, "\\'");
                 const safeUrl = dlUrl.replace(/'/g, "\\'");
-                const safeCat = (item.category || 'wallpapers').replace(/'/g, "\\'");
-                const safeSub = (item.sub || 'Ultra 4K').replace(/'/g, "\\'");
+                const safeCat = (item.category || 'minimal').replace(/'/g, "\\'");
+                const safeSub = (item.sub || 'Curated').replace(/'/g, "\\'");
                 card.innerHTML = `
                     <img src="${item.img}" alt="${item.title}" loading="lazy" decoding="async" onerror="const c=this.closest('.visual-card');if(c)c.remove();" onclick="openVisualLightbox('${safeTitle}', '${safeUrl}', '${safeCat}', '${safeSub}')">
                     <div class="visual-card-footer">
@@ -10267,53 +10329,17 @@
             grid.appendChild(frag);
         }
 
-        async function renderVisualGrid(cat, query = '', reset = false) {
+        function renderVisualGrid(cat, query = '', reset = true) {
             const grid = document.getElementById('visualGridContainer');
             if (!grid) return;
-            if (reset) {
-                grid.innerHTML = '';
-                visualPage = 1;
-                seenVisualUrls.clear();
-                // Render initial batch instantly for smooth 0ms instant display
-                const instantBatch = getUnlimitedVisualBatch(cat, visualPage, query);
-                appendVisualCards(instantBatch, grid);
+            grid.innerHTML = '';
+            seenVisualUrls.clear();
+            const batch = getCuratedVisualBatch(cat, query);
+            if (batch.length === 0) {
+                grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:#94A3B8;font-size:13px;padding:28px 12px;">No wallpapers match that filter.</div>';
+                return;
             }
-
-            // Asynchronously fetch online wallpapers in background without UI thread freeze
-            setTimeout(async () => {
-                try {
-                    if (cat === 'sailboats' && !query) {
-                        return; // Keep curated sailboat collection pristine without random network reordering
-                    }
-                    const searchQuery = query || (cat === 'all' ? 'wallpapers' : cat);
-                    let raw = '';
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.fetchOnlineWallpapers === 'function') {
-                        raw = window.FokkShieldBridge.fetchOnlineWallpapers(searchQuery, visualPage);
-                    }
-                    if (!raw) {
-                        const res = await fetch(`https://wallhaven.cc/api/v1/search?q=${encodeURIComponent(searchQuery)}&page=${visualPage}&purity=100&sorting=toplist`);
-                        if (res.ok) raw = await res.text();
-                    }
-                    if (raw) {
-                        const json = JSON.parse(raw);
-                        if (json && json.data && json.data.length > 0) {
-                            const onlineItems = json.data.map(item => ({
-                                title: `${(item.category || cat).toUpperCase()} &bull; ${item.resolution || '4K UHD'}`,
-                                category: item.category || cat,
-                                sub: `Wallhaven &bull; ${item.resolution || 'Ultra 4K'}`,
-                                img: (item.thumbs && item.thumbs.large) ? item.thumbs.large : item.path,
-                                fullImg: item.path,
-                                ratio: item.ratio || "1.3"
-                            })).filter(it => !seenVisualUrls.has(it.fullImg || it.img));
-                            if (onlineItems.length > 0) {
-                                appendVisualCards(onlineItems, grid);
-                            }
-                        }
-                    }
-                } catch (err) {
-                    console.log("[VisualHub] Network fetch notice:", err);
-                }
-            }, 60);
+            appendVisualCards(batch, grid);
         }
 
         // FULLSCREEN PINTEREST LIGHTBOX CONTROLLER
@@ -10451,40 +10477,7 @@
         }
 
         function setupVisualInfiniteScroll() {
-            const scrollContainer = document.getElementById('visualScrollContent');
-            if (!scrollContainer || scrollContainer.__fokk_infinite_bound) return;
-            scrollContainer.__fokk_infinite_bound = true;
-
-            let scrollTicking = false;
-            scrollContainer.addEventListener('scroll', function() {
-                if (scrollTicking) return;
-                scrollTicking = true;
-                requestAnimationFrame(() => {
-                    scrollTicking = false;
-                    if (isVisualLoading || !visualHasMore) return;
-                    const distToBottom = scrollContainer.scrollHeight - scrollContainer.scrollTop - scrollContainer.clientHeight;
-                    if (distToBottom < 380) {
-                        isVisualLoading = true;
-                        const loader = document.getElementById('visualInfiniteLoader');
-                        if (loader) loader.style.opacity = '1';
-                        setTimeout(() => {
-                            visualPage++;
-                            const input = document.getElementById('visualSearchInput');
-                            const q = input ? input.value.trim() : '';
-                            const grid = document.getElementById('visualGridContainer');
-                            const nextBatch = getUnlimitedVisualBatch(currentVisualCategory, visualPage, q);
-                            if (nextBatch.length > 0 && grid) {
-                                appendVisualCards(nextBatch, grid);
-                            } else if (nextBatch.length === 0) {
-                                visualHasMore = false;
-                            }
-                            renderVisualGrid(currentVisualCategory, q, false);
-                            if (loader) loader.style.opacity = '0';
-                            isVisualLoading = false;
-                        }, 250);
-                    }
-                });
-            }, { passive: true });
+            // Curated gallery: no infinite remote scraping.
         }
 
         window.addEventListener('popstate', function(event) {

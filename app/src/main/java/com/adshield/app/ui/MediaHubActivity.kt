@@ -1715,44 +1715,50 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports"),
                             NewsFeedSource("NDTV Sports", "https://feeds.feedburner.com/ndtvsports-latest", "sports"),
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/sport/feeder/default.rss", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
-                            NewsFeedSource("BBC Cricket", "https://feeds.bbci.co.uk/sport/cricket/rss.xml", "sports"),
-                            NewsFeedSource("Sky Sports", "https://www.skysports.com/rss/12040", "sports"),
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports")
+                            NewsFeedSource("Times of India", "https://timesofindia.indiatimes.com/rssfeeds/4719148.cms", "sports"),
+                            NewsFeedSource("Indian Express", "https://indianexpress.com/section/sports/feed/", "sports"),
+                            NewsFeedSource("Sportstar", "https://sportstar.thehindu.com/feeder/default.rss", "sports")
                         )
                         "lifestyle" -> listOf(
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/life-and-style/feeder/default.rss", "lifestyle"),
-                            NewsFeedSource("The Guardian", "https://www.theguardian.com/lifeandstyle/rss", "lifestyle"),
-                            NewsFeedSource("Times of India", "https://timesofindia.indiatimes.com/rssfeeds/2886704.cms", "lifestyle")
+                            NewsFeedSource("Times of India", "https://timesofindia.indiatimes.com/rssfeeds/2886704.cms", "lifestyle"),
+                            NewsFeedSource("Indian Express", "https://indianexpress.com/section/lifestyle/feed/", "lifestyle"),
+                            NewsFeedSource("Hindustan Times", "https://www.hindustantimes.com/feeds/rss/lifestyle/rssfeed.xml", "lifestyle")
                         )
                         "gaming" -> listOf(
-                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
+                            NewsFeedSource("IGN India", "https://in.ign.com/feed.xml", "gaming"),
                             NewsFeedSource("NDTV Gadgets", "https://feeds.feedburner.com/gadgets360-latest", "gaming"),
                             NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
                         )
                         "trending" -> listOf(
                             NewsFeedSource("NDTV News", "https://feeds.feedburner.com/ndtvnews-trending-news", "trending"),
                             NewsFeedSource("Times of India", "https://timesofindia.indiatimes.com/rssfeeds/-2128936835.cms", "trending"),
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/rss.xml", "trending")
+                            NewsFeedSource("Firstpost", "https://www.firstpost.com/commonfeeds/v1/mfp/rss/india.xml", "trending"),
+                            NewsFeedSource("The Print", "https://theprint.in/feed/", "trending")
                         )
                         "tech" -> listOf(
                             NewsFeedSource("NDTV Gadgets", "https://feeds.feedburner.com/gadgets360-latest", "tech"),
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/sci-tech/technology/feeder/default.rss", "tech"),
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/technology/rss.xml", "tech")
+                            NewsFeedSource("Inc42", "https://inc42.com/feed/", "tech"),
+                            NewsFeedSource("Indian Express", "https://indianexpress.com/section/technology/feed/", "tech")
                         )
                         "business", "markets" -> listOf(
                             NewsFeedSource("Livemint", "https://www.livemint.com/rss/news", "business"),
+                            NewsFeedSource("Economic Times", "https://economictimes.indiatimes.com/rssfeedstopstories.cms", "business"),
+                            NewsFeedSource("Moneycontrol", "https://www.moneycontrol.com/rss/latestnews.xml", "business"),
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/business/feeder/default.rss", "business"),
                             NewsFeedSource("NDTV Profit", "https://feeds.feedburner.com/ndtvprofit-latest", "business")
                         )
                         "culture", "entertainment" -> listOf(
                             NewsFeedSource("NDTV Movies", "https://feeds.feedburner.com/ndtvmovies-latest", "culture"),
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/entertainment/feeder/default.rss", "culture"),
-                            NewsFeedSource("India Today", "https://www.indiatoday.in/rss/1206577", "culture")
+                            NewsFeedSource("India Today", "https://www.indiatoday.in/rss/1206577", "culture"),
+                            NewsFeedSource("Indian Express", "https://indianexpress.com/section/entertainment/feed/", "culture")
                         )
                         "science" -> listOf(
                             NewsFeedSource("The Hindu", "https://www.thehindu.com/sci-tech/science/feeder/default.rss", "science"),
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/science_and_environment/rss.xml", "science")
+                            NewsFeedSource("Scroll.in", "https://feeds.feedburner.com/ScrollinArticles.rss", "science"),
+                            NewsFeedSource("The Wire", "https://thewire.in/rss", "science")
                         )
                         else -> listOf(
                             NewsFeedSource("NDTV News", "https://feeds.feedburner.com/ndtvnews-top-stories", "news"),
@@ -1761,9 +1767,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("Indian Express", "https://indianexpress.com/feed/", "news"),
                             NewsFeedSource("Hindustan Times", "https://www.hindustantimes.com/feeds/rss/india-news/rssfeed.xml", "news"),
                             NewsFeedSource("India Today", "https://www.indiatoday.in/rss/1206584", "news"),
+                            NewsFeedSource("Deccan Herald", "https://www.deccanherald.com/rss/national.rss", "news"),
                             NewsFeedSource("Livemint", "https://www.livemint.com/rss/news", "business"),
                             NewsFeedSource("Economic Times", "https://economictimes.indiatimes.com/rssfeedstopstories.cms", "business"),
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/asia/india/rss.xml", "news")
+                            NewsFeedSource("Scroll.in", "https://feeds.feedburner.com/ScrollinArticles.rss", "news")
                         )
                     }
                     "ca" -> when (normCat) {
@@ -1814,38 +1821,48 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     "de" -> when (normCat) {
                         "sports" -> listOf(
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports")
+                            NewsFeedSource("kicker", "https://newsfeed.kicker.de/news/aktuell", "sports"),
+                            NewsFeedSource("Sportschau", "https://www.sportschau.de/index~rss2.xml", "sports"),
+                            NewsFeedSource("Der Spiegel", "https://www.spiegel.de/sport/index.rss", "sports"),
+                            NewsFeedSource("FAZ", "https://www.faz.net/rss/aktuell/sport/", "sports")
                         )
                         "lifestyle" -> listOf(
-                            NewsFeedSource("The Guardian", "https://www.theguardian.com/lifeandstyle/rss", "lifestyle"),
-                            NewsFeedSource("DW News", "https://rss.dw.com/xml/rss-en-cul", "lifestyle")
+                            NewsFeedSource("Der Spiegel", "https://www.spiegel.de/stil/index.rss", "lifestyle"),
+                            NewsFeedSource("DW News", "https://rss.dw.com/xml/rss-en-cul", "lifestyle"),
+                            NewsFeedSource("Zeit Online", "https://newsfeed.zeit.de/entdecken/index", "lifestyle")
                         )
                         "gaming" -> listOf(
-                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
-                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
+                            NewsFeedSource("GameStar", "https://www.gamestar.de/rss/gamestar.rss", "gaming"),
+                            NewsFeedSource("heise online", "https://www.heise.de/rss/heise-atom.xml", "gaming"),
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming")
                         )
                         "trending" -> listOf(
                             NewsFeedSource("Deutsche Welle", "https://rss.dw.com/xml/rss-en-top", "trending"),
-                            NewsFeedSource("Der Spiegel", "https://www.spiegel.de/international/index.rss", "trending")
+                            NewsFeedSource("Tagesschau", "https://www.tagesschau.de/infoservices/alle-meldungen-100~rss2.xml", "trending"),
+                            NewsFeedSource("Der Spiegel", "https://www.spiegel.de/schlagzeilen/tops/index.rss", "trending"),
+                            NewsFeedSource("Zeit Online", "https://newsfeed.zeit.de/index", "trending")
                         )
                         "tech" -> listOf(
-                            NewsFeedSource("Spiegel Netzwelt", "https://www.spiegel.de/netzwelt/index.rss", "tech"),
-                            NewsFeedSource("Tagesschau", "https://www.tagesschau.de/inland/regional/wirtschaft-und-finanzen-100~rss2.xml", "tech"),
-                            NewsFeedSource("Wired", "https://www.wired.com/feed/rss", "tech")
+                            NewsFeedSource("heise online", "https://www.heise.de/rss/heise-atom.xml", "tech"),
+                            NewsFeedSource("Golem.de", "https://rss.golem.de/rss.php?feed=RSS2.0", "tech"),
+                            NewsFeedSource("t3n", "https://t3n.de/rss.xml", "tech"),
+                            NewsFeedSource("Spiegel Netzwelt", "https://www.spiegel.de/netzwelt/index.rss", "tech")
                         )
                         "business", "markets" -> listOf(
                             NewsFeedSource("Spiegel Wirtschaft", "https://www.spiegel.de/wirtschaft/index.rss", "business"),
                             NewsFeedSource("Tagesschau", "https://www.tagesschau.de/wirtschaft/index~rss2.xml", "business"),
+                            NewsFeedSource("FAZ", "https://www.faz.net/rss/aktuell/wirtschaft/", "business"),
                             NewsFeedSource("DW News", "https://rss.dw.com/xml/rss-de-eco", "business")
                         )
                         "culture", "entertainment" -> listOf(
                             NewsFeedSource("Spiegel Kultur", "https://www.spiegel.de/kultur/index.rss", "culture"),
+                            NewsFeedSource("FAZ", "https://www.faz.net/rss/aktuell/feuilleton/", "culture"),
                             NewsFeedSource("DW Kultur", "https://rss.dw.com/xml/rss-de-cul", "culture")
                         )
                         "science" -> listOf(
                             NewsFeedSource("Spiegel Wissenschaft", "https://www.spiegel.de/wissenschaft/index.rss", "science"),
-                            NewsFeedSource("Tagesschau", "https://www.tagesschau.de/wissen/index~rss2.xml", "science")
+                            NewsFeedSource("Tagesschau", "https://www.tagesschau.de/wissen/index~rss2.xml", "science"),
+                            NewsFeedSource("Zeit Online", "https://newsfeed.zeit.de/wissen/index", "science")
                         )
                         else -> listOf(
                             NewsFeedSource("Deutsche Welle", "https://rss.dw.com/xml/rss-en-all", "news"),
@@ -1854,7 +1871,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             NewsFeedSource("Zeit Online", "https://newsfeed.zeit.de/index", "news"),
                             NewsFeedSource("FAZ", "https://www.faz.net/rss/aktuell/", "news"),
                             NewsFeedSource("Süddeutsche Zeitung", "https://rss.sueddeutsche.de/rss/Topthemen", "news"),
-                            NewsFeedSource("Spiegel Schlagzeilen", "https://www.spiegel.de/schlagzeilen/tops/index.rss", "news")
+                            NewsFeedSource("Spiegel Schlagzeilen", "https://www.spiegel.de/schlagzeilen/tops/index.rss", "news"),
+                            NewsFeedSource("heise online", "https://www.heise.de/rss/heise-atom.xml", "tech")
                         )
                     }
                     "au" -> when (normCat) {
@@ -1904,140 +1922,565 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     "fr" -> when (normCat) {
                         "sports" -> listOf(
+                            NewsFeedSource("L'Équipe", "https://dwh.lequipe.fr/api/editions/v2/rss/all", "sports"),
                             NewsFeedSource("France 24", "https://www.france24.com/en/sport/rss", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports")
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/sport/rss_full.xml", "sports"),
+                            NewsFeedSource("Franceinfo", "https://www.francetvinfo.fr/sports.rss", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/m-le-mag/rss_full.xml", "lifestyle"),
+                            NewsFeedSource("Le Figaro", "https://www.lefigaro.fr/rss/figaro_lifestyle.xml", "lifestyle"),
+                            NewsFeedSource("France 24", "https://www.france24.com/en/culture/rss", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("Jeuxvideo.com", "https://www.jeuxvideo.com/rss/rss.xml", "gaming"),
+                            NewsFeedSource("Numerama", "https://www.numerama.com/feed/", "gaming"),
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/pixels/rss_full.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/rss/une.xml", "trending"),
+                            NewsFeedSource("Franceinfo", "https://www.francetvinfo.fr/titres.rss", "trending"),
+                            NewsFeedSource("France 24", "https://www.france24.com/en/rss", "trending"),
+                            NewsFeedSource("Libération", "https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml", "trending")
                         )
                         "tech" -> listOf(
-                            NewsFeedSource("France 24", "https://www.france24.com/en/tech/rss", "tech"),
-                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/index.xml", "tech")
+                            NewsFeedSource("Numerama", "https://www.numerama.com/feed/", "tech"),
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/technologies/rss_full.xml", "tech"),
+                            NewsFeedSource("Franceinfo", "https://www.francetvinfo.fr/internet.rss", "tech"),
+                            NewsFeedSource("France 24", "https://www.france24.com/en/tech/rss", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("Les Échos", "https://www.lesechos.fr/rss/rss_une.xml", "business"),
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/economie/rss_full.xml", "business"),
+                            NewsFeedSource("Le Figaro", "https://www.lefigaro.fr/rss/figaro_economie.xml", "business"),
+                            NewsFeedSource("France 24", "https://www.france24.com/en/business-tech/rss", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/culture/rss_full.xml", "culture"),
+                            NewsFeedSource("Le Figaro", "https://www.lefigaro.fr/rss/figaro_culture.xml", "culture"),
+                            NewsFeedSource("Franceinfo", "https://www.francetvinfo.fr/culture.rss", "culture"),
+                            NewsFeedSource("France 24", "https://www.france24.com/en/culture/rss", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("Sciences et Avenir", "https://www.sciencesetavenir.fr/rss.xml", "science"),
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/sciences/rss_full.xml", "science"),
+                            NewsFeedSource("Franceinfo", "https://www.francetvinfo.fr/sciences.rss", "science")
                         )
                         else -> listOf(
+                            NewsFeedSource("Le Monde", "https://www.lemonde.fr/rss/une.xml", "news"),
+                            NewsFeedSource("Le Figaro", "https://www.lefigaro.fr/rss/figaro_actualites.xml", "news"),
+                            NewsFeedSource("Franceinfo", "https://www.francetvinfo.fr/titres.rss", "news"),
+                            NewsFeedSource("Libération", "https://www.liberation.fr/arc/outboundfeeds/rss-all/?outputType=xml", "news"),
+                            NewsFeedSource("Les Échos", "https://www.lesechos.fr/rss/rss_une.xml", "business"),
                             NewsFeedSource("France 24", "https://www.france24.com/en/rss", "news"),
-                            NewsFeedSource("RFI", "https://www.rfi.fr/en/rss", "news"),
-                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/france/rss", "news"),
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/europe/rss.xml", "world")
+                            NewsFeedSource("RFI", "https://www.rfi.fr/en/rss", "world")
                         )
                     }
                     "jp" -> when (normCat) {
                         "sports" -> listOf(
-                            NewsFeedSource("NHK World", "https://www3.nhk.or.jp/rss/news/cat0.xml", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports")
+                            NewsFeedSource("NHK News", "https://www3.nhk.or.jp/rss/news/cat7.xml", "sports"),
+                            NewsFeedSource("The Japan Times", "https://www.japantimes.co.jp/feed/", "sports"),
+                            NewsFeedSource("Japan Today", "https://japantoday.com/feed/atom", "sports"),
+                            NewsFeedSource("Mainichi", "https://mainichi.jp/rss/etc/mainichi-flash.rss", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("SoraNews24", "https://soranews24.com/feed/", "lifestyle"),
+                            NewsFeedSource("NHK News", "https://www3.nhk.or.jp/rss/news/cat2.xml", "lifestyle"),
+                            NewsFeedSource("Japan Today", "https://japantoday.com/category/features/feed/atom", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("4Gamer", "https://www.4gamer.net/rss/index.xml", "gaming"),
+                            NewsFeedSource("IGN Japan", "https://jp.ign.com/feed.xml", "gaming"),
+                            NewsFeedSource("ITmedia", "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("NHK News", "https://www3.nhk.or.jp/rss/news/cat0.xml", "trending"),
+                            NewsFeedSource("Mainichi", "https://mainichi.jp/rss/etc/mainichi-flash.rss", "trending"),
+                            NewsFeedSource("Nikkei Asia", "https://asia.nikkei.com/rss/feed/nar", "trending"),
+                            NewsFeedSource("Japan Today", "https://japantoday.com/feed/atom", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("ITmedia", "https://rss.itmedia.co.jp/rss/2.0/news_bursts.xml", "tech"),
+                            NewsFeedSource("NHK News", "https://www3.nhk.or.jp/rss/news/cat3.xml", "tech"),
+                            NewsFeedSource("Gigazine", "https://gigazine.net/news/rss_2.0/", "tech"),
+                            NewsFeedSource("Nikkei Asia", "https://asia.nikkei.com/rss/feed/nar", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("Nikkei Asia", "https://asia.nikkei.com/rss/feed/nar", "business"),
+                            NewsFeedSource("NHK News", "https://www3.nhk.or.jp/rss/news/cat5.xml", "business"),
+                            NewsFeedSource("The Japan Times", "https://www.japantimes.co.jp/feed/", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("NHK News", "https://www3.nhk.or.jp/rss/news/cat2.xml", "culture"),
+                            NewsFeedSource("SoraNews24", "https://soranews24.com/feed/", "culture"),
+                            NewsFeedSource("Japan Today", "https://japantoday.com/category/entertainment/feed/atom", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("NHK News", "https://www3.nhk.or.jp/rss/news/cat3.xml", "science"),
+                            NewsFeedSource("Gigazine", "https://gigazine.net/news/rss_2.0/", "science"),
+                            NewsFeedSource("Asahi Shimbun", "https://www.asahi.com/rss/asahi/newsheadlines.rdf", "science")
                         )
                         else -> listOf(
-                            NewsFeedSource("NHK World", "https://www3.nhk.or.jp/rss/news/cat0.xml", "news"),
+                            NewsFeedSource("NHK News", "https://www3.nhk.or.jp/rss/news/cat0.xml", "news"),
+                            NewsFeedSource("Asahi Shimbun", "https://www.asahi.com/rss/asahi/newsheadlines.rdf", "news"),
+                            NewsFeedSource("Mainichi", "https://mainichi.jp/rss/etc/mainichi-flash.rss", "news"),
                             NewsFeedSource("The Japan Times", "https://www.japantimes.co.jp/feed/", "news"),
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", "world")
+                            NewsFeedSource("Nikkei Asia", "https://asia.nikkei.com/rss/feed/nar", "business"),
+                            NewsFeedSource("Japan Today", "https://japantoday.com/feed/atom", "news"),
+                            NewsFeedSource("NHK World", "https://www3.nhk.or.jp/rss/news/cat6.xml", "world")
                         )
                     }
                     "sg" -> when (normCat) {
                         "sports" -> listOf(
                             NewsFeedSource("CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6936", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports")
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/sport/rss.xml", "sports"),
+                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/life/rss.xml", "lifestyle"),
+                            NewsFeedSource("Mothership", "https://mothership.sg/feed/", "lifestyle"),
+                            NewsFeedSource("AsiaOne", "https://www.asiaone.com/rss-feed/2", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN Southeast Asia", "https://sea.ign.com/feed.xml", "gaming"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml", "trending"),
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/singapore/rss.xml", "trending"),
+                            NewsFeedSource("Mothership", "https://mothership.sg/feed/", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/tech/rss.xml", "tech"),
+                            NewsFeedSource("Tech in Asia", "https://www.techinasia.com/feed", "tech"),
+                            NewsFeedSource("Vulcan Post", "https://vulcanpost.com/feed/", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("The Business Times", "https://www.businesstimes.com.sg/rss/top-stories", "business"),
+                            NewsFeedSource("CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6959", "business"),
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/business/rss.xml", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/life/rss.xml", "culture"),
+                            NewsFeedSource("Mothership", "https://mothership.sg/feed/", "culture"),
+                            NewsFeedSource("AsiaOne", "https://www.asiaone.com/rss-feed/2", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml&category=6511", "science"),
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/world/rss.xml", "science")
                         )
                         else -> listOf(
                             NewsFeedSource("CNA", "https://www.channelnewsasia.com/api/v1/rss-outbound-feed?_format=xml", "news"),
                             NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/singapore/rss.xml", "news"),
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", "world")
+                            NewsFeedSource("The Business Times", "https://www.businesstimes.com.sg/rss/top-stories", "business"),
+                            NewsFeedSource("Mothership", "https://mothership.sg/feed/", "news"),
+                            NewsFeedSource("AsiaOne", "https://www.asiaone.com/rss-feed/2", "news"),
+                            NewsFeedSource("The Straits Times", "https://www.straitstimes.com/news/asia/rss.xml", "world")
                         )
                     }
                     "ae" -> when (normCat) {
                         "sports" -> listOf(
-                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
+                            NewsFeedSource("Khaleej Times", "https://www.khaleejtimes.com/rss/sport", "sports"),
+                            NewsFeedSource("Gulf News", "https://gulfnews.com/rss/sport", "sports"),
+                            NewsFeedSource("The National", "https://www.thenationalnews.com/arc/outboundfeeds/rss/category/sport/?outputType=xml", "sports"),
                             NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports")
                         )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("Gulf News", "https://gulfnews.com/rss/lifestyle", "lifestyle"),
+                            NewsFeedSource("The National", "https://www.thenationalnews.com/arc/outboundfeeds/rss/category/lifestyle/?outputType=xml", "lifestyle"),
+                            NewsFeedSource("Khaleej Times", "https://www.khaleejtimes.com/rss/lifestyle", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN Middle East", "https://me.ign.com/en/feed.xml", "gaming"),
+                            NewsFeedSource("The Verge", "https://www.theverge.com/rss/games/index.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("The National", "https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml", "trending"),
+                            NewsFeedSource("Khaleej Times", "https://www.khaleejtimes.com/rss/uae", "trending"),
+                            NewsFeedSource("Gulf News", "https://gulfnews.com/rss/uae", "trending"),
+                            NewsFeedSource("Al Arabiya", "https://english.alarabiya.net/tools/rss", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("Arabian Business", "https://www.arabianbusiness.com/feed", "tech"),
+                            NewsFeedSource("The National", "https://www.thenationalnews.com/arc/outboundfeeds/rss/category/future/?outputType=xml", "tech"),
+                            NewsFeedSource("Gulf News", "https://gulfnews.com/rss/technology", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("Arabian Business", "https://www.arabianbusiness.com/feed", "business"),
+                            NewsFeedSource("The National", "https://www.thenationalnews.com/arc/outboundfeeds/rss/category/business/?outputType=xml", "business"),
+                            NewsFeedSource("Khaleej Times", "https://www.khaleejtimes.com/rss/business", "business"),
+                            NewsFeedSource("Gulf News", "https://gulfnews.com/rss/business", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("The National", "https://www.thenationalnews.com/arc/outboundfeeds/rss/category/arts-culture/?outputType=xml", "culture"),
+                            NewsFeedSource("Gulf News", "https://gulfnews.com/rss/entertainment", "culture"),
+                            NewsFeedSource("Khaleej Times", "https://www.khaleejtimes.com/rss/entertainment", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("The National", "https://www.thenationalnews.com/arc/outboundfeeds/rss/category/future/?outputType=xml", "science"),
+                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "science")
+                        )
                         else -> listOf(
-                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "news"),
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/middle_east/rss.xml", "world"),
-                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/middleeast/rss", "news")
+                            NewsFeedSource("The National", "https://www.thenationalnews.com/arc/outboundfeeds/rss/?outputType=xml", "news"),
+                            NewsFeedSource("Gulf News", "https://gulfnews.com/rss/uae", "news"),
+                            NewsFeedSource("Khaleej Times", "https://www.khaleejtimes.com/rss/uae", "news"),
+                            NewsFeedSource("Arabian Business", "https://www.arabianbusiness.com/feed", "business"),
+                            NewsFeedSource("Al Arabiya", "https://english.alarabiya.net/tools/rss", "world"),
+                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "world")
                         )
                     }
                     "br" -> when (normCat) {
                         "sports" -> listOf(
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml", "sports")
+                            NewsFeedSource("ge (Globo Esporte)", "https://ge.globo.com/rss/ge/", "sports"),
+                            NewsFeedSource("Folha de S.Paulo", "https://feeds.folha.uol.com.br/esporte/rss091.xml", "sports"),
+                            NewsFeedSource("UOL Esporte", "https://rss.uol.com.br/feed/esporte.xml", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("Folha de S.Paulo", "https://feeds.folha.uol.com.br/equilibrioesaude/rss091.xml", "lifestyle"),
+                            NewsFeedSource("G1", "https://g1.globo.com/rss/g1/bemestar/", "lifestyle"),
+                            NewsFeedSource("UOL", "https://rss.uol.com.br/feed/noticias.xml", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("Omelete", "https://www.omelete.com.br/rss/games", "gaming"),
+                            NewsFeedSource("Canaltech", "https://canaltech.com.br/rss/", "gaming"),
+                            NewsFeedSource("IGN Brasil", "https://br.ign.com/feed.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("G1", "https://g1.globo.com/rss/g1/", "trending"),
+                            NewsFeedSource("Folha de S.Paulo", "https://feeds.folha.uol.com.br/emcimadahora/rss091.xml", "trending"),
+                            NewsFeedSource("UOL", "https://rss.uol.com.br/feed/noticias.xml", "trending"),
+                            NewsFeedSource("Agência Brasil", "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("Canaltech", "https://canaltech.com.br/rss/", "tech"),
+                            NewsFeedSource("Tecnoblog", "https://tecnoblog.net/feed/", "tech"),
+                            NewsFeedSource("G1", "https://g1.globo.com/rss/g1/tecnologia/", "tech"),
+                            NewsFeedSource("Folha de S.Paulo", "https://feeds.folha.uol.com.br/tec/rss091.xml", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("Valor Econômico", "https://pox.globo.com/rss/valor/", "business"),
+                            NewsFeedSource("G1", "https://g1.globo.com/rss/g1/economia/", "business"),
+                            NewsFeedSource("Folha de S.Paulo", "https://feeds.folha.uol.com.br/mercado/rss091.xml", "business"),
+                            NewsFeedSource("Estadão", "https://www.estadao.com.br/arc/outboundfeeds/feeds/rss/sections/economia/", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("Omelete", "https://www.omelete.com.br/rss/cinema", "culture"),
+                            NewsFeedSource("Folha de S.Paulo", "https://feeds.folha.uol.com.br/ilustrada/rss091.xml", "culture"),
+                            NewsFeedSource("G1", "https://g1.globo.com/rss/g1/pop-arte/", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("G1", "https://g1.globo.com/rss/g1/ciencia-e-saude/", "science"),
+                            NewsFeedSource("Folha de S.Paulo", "https://feeds.folha.uol.com.br/ciencia/rss091.xml", "science"),
+                            NewsFeedSource("Agência Brasil", "https://agenciabrasil.ebc.com.br/rss/geral/feed.xml", "science")
                         )
                         else -> listOf(
-                            NewsFeedSource("BBC News", "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", "news"),
-                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/brazil/rss", "news"),
-                            NewsFeedSource("Reuters", "https://news.yahoo.com/rss/", "world"),
-                            NewsFeedSource("France 24", "https://www.france24.com/en/americas/rss", "world")
+                            NewsFeedSource("G1", "https://g1.globo.com/rss/g1/", "news"),
+                            NewsFeedSource("Folha de S.Paulo", "https://feeds.folha.uol.com.br/emcimadahora/rss091.xml", "news"),
+                            NewsFeedSource("Estadão", "https://www.estadao.com.br/arc/outboundfeeds/feeds/rss/sections/brasil/", "news"),
+                            NewsFeedSource("UOL", "https://rss.uol.com.br/feed/noticias.xml", "news"),
+                            NewsFeedSource("Agência Brasil", "https://agenciabrasil.ebc.com.br/rss/ultimasnoticias/feed.xml", "news"),
+                            NewsFeedSource("Valor Econômico", "https://pox.globo.com/rss/valor/", "business"),
+                            NewsFeedSource("Canaltech", "https://canaltech.com.br/rss/", "tech")
                         )
                     }
                     "za" -> when (normCat) {
                         "sports" -> listOf(
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
-                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports"),
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports")
+                            NewsFeedSource("News24", "https://feeds.news24.com/articles/sport/featured/topstories/rss", "sports"),
+                            NewsFeedSource("TimesLIVE", "https://www.timeslive.co.za/rss/?section=sport", "sports"),
+                            NewsFeedSource("EWN", "https://www.ewn.co.za/rss/sport", "sports"),
+                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("TimesLIVE", "https://www.timeslive.co.za/rss/?section=sunday-times/lifestyle", "lifestyle"),
+                            NewsFeedSource("News24", "https://feeds.news24.com/articles/life/topstories/rss", "lifestyle"),
+                            NewsFeedSource("Daily Maverick", "https://www.dailymaverick.co.za/dmrss/", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("MyBroadband", "https://mybroadband.co.za/news/feed", "gaming"),
+                            NewsFeedSource("IGN Africa", "https://za.ign.com/feed.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("News24", "https://feeds.news24.com/articles/news24/TopStories/rss", "trending"),
+                            NewsFeedSource("Daily Maverick", "https://www.dailymaverick.co.za/dmrss/", "trending"),
+                            NewsFeedSource("EWN", "https://www.ewn.co.za/rss/latest", "trending"),
+                            NewsFeedSource("Mail & Guardian", "https://mg.co.za/feed/", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("MyBroadband", "https://mybroadband.co.za/news/feed", "tech"),
+                            NewsFeedSource("BusinessTech", "https://businesstech.co.za/news/feed/", "tech"),
+                            NewsFeedSource("TechCentral", "https://techcentral.co.za/feed/", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("BusinessTech", "https://businesstech.co.za/news/feed/", "business"),
+                            NewsFeedSource("News24", "https://feeds.news24.com/articles/fin24/news/rss", "business"),
+                            NewsFeedSource("Daily Maverick", "https://www.dailymaverick.co.za/section/business-maverick/feed/", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("TimesLIVE", "https://www.timeslive.co.za/rss/?section=tshisa-live", "culture"),
+                            NewsFeedSource("News24", "https://feeds.news24.com/articles/channel/topstories/rss", "culture"),
+                            NewsFeedSource("Mail & Guardian", "https://mg.co.za/section/arts-and-culture/feed/", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("Daily Maverick", "https://www.dailymaverick.co.za/dmrss/", "science"),
+                            NewsFeedSource("MyBroadband", "https://mybroadband.co.za/news/feed", "science")
                         )
                         else -> listOf(
+                            NewsFeedSource("News24", "https://feeds.news24.com/articles/news24/TopStories/rss", "news"),
                             NewsFeedSource("Daily Maverick", "https://www.dailymaverick.co.za/dmrss/", "news"),
                             NewsFeedSource("Mail & Guardian", "https://mg.co.za/feed/", "news"),
-                            NewsFeedSource("BBC Africa", "https://feeds.bbci.co.uk/news/world/africa/rss.xml", "world"),
-                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "world")
+                            NewsFeedSource("TimesLIVE", "https://www.timeslive.co.za/rss/", "news"),
+                            NewsFeedSource("EWN", "https://www.ewn.co.za/rss/latest", "news"),
+                            NewsFeedSource("BusinessTech", "https://businesstech.co.za/news/feed/", "business"),
+                            NewsFeedSource("MyBroadband", "https://mybroadband.co.za/news/feed", "tech")
                         )
                     }
                     "nz" -> when (normCat) {
                         "sports" -> listOf(
                             NewsFeedSource("RNZ Sport", "https://www.rnz.co.nz/rss/sport.xml", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
-                            NewsFeedSource("ESPNcricinfo", "https://www.espncricinfo.com/rss/content/story/feeds/0.xml", "sports")
+                            NewsFeedSource("NZ Herald", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/sport/?outputType=xml", "sports"),
+                            NewsFeedSource("Stuff", "https://www.stuff.co.nz/rss/sport", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("NZ Herald", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/lifestyle/?outputType=xml", "lifestyle"),
+                            NewsFeedSource("RNZ News", "https://www.rnz.co.nz/rss/country.xml", "lifestyle"),
+                            NewsFeedSource("Stuff", "https://www.stuff.co.nz/rss/life-style", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming"),
+                            NewsFeedSource("NZ Herald", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/technology/?outputType=xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("RNZ News", "https://www.rnz.co.nz/rss/national.xml", "trending"),
+                            NewsFeedSource("NZ Herald", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/nz/?outputType=xml", "trending"),
+                            NewsFeedSource("Stuff", "https://www.stuff.co.nz/rss", "trending"),
+                            NewsFeedSource("Newsroom NZ", "https://newsroom.co.nz/feed/", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("NZ Herald", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/technology/?outputType=xml", "tech"),
+                            NewsFeedSource("RNZ News", "https://www.rnz.co.nz/rss/media-technology.xml", "tech"),
+                            NewsFeedSource("The Spinoff", "https://thespinoff.co.nz/feed", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("RNZ News", "https://www.rnz.co.nz/rss/business.xml", "business"),
+                            NewsFeedSource("NZ Herald", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/business/?outputType=xml", "business"),
+                            NewsFeedSource("Newsroom NZ", "https://newsroom.co.nz/category/business/feed/", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("NZ Herald", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/entertainment/?outputType=xml", "culture"),
+                            NewsFeedSource("The Spinoff", "https://thespinoff.co.nz/feed", "culture"),
+                            NewsFeedSource("Stuff", "https://www.stuff.co.nz/rss/entertainment", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("RNZ News", "https://www.rnz.co.nz/rss/national.xml", "science"),
+                            NewsFeedSource("Newsroom NZ", "https://newsroom.co.nz/feed/", "science")
                         )
                         else -> listOf(
                             NewsFeedSource("RNZ News", "https://www.rnz.co.nz/rss/national.xml", "news"),
-                            NewsFeedSource("RNZ World", "https://www.rnz.co.nz/rss/world.xml", "world"),
-                            NewsFeedSource("The Guardian", "https://www.theguardian.com/world/newzealand/rss", "news"),
-                            NewsFeedSource("BBC Asia", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", "world")
+                            NewsFeedSource("NZ Herald", "https://www.nzherald.co.nz/arc/outboundfeeds/rss/section/nz/?outputType=xml", "news"),
+                            NewsFeedSource("Stuff", "https://www.stuff.co.nz/rss", "news"),
+                            NewsFeedSource("Newsroom NZ", "https://newsroom.co.nz/feed/", "news"),
+                            NewsFeedSource("The Spinoff", "https://thespinoff.co.nz/feed", "culture"),
+                            NewsFeedSource("RNZ World", "https://www.rnz.co.nz/rss/world.xml", "world")
                         )
                     }
                     "ie" -> when (normCat) {
                         "sports" -> listOf(
                             NewsFeedSource("RTÉ Sport", "https://www.rte.ie/feeds/rss/?index=/sport/", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports")
+                            NewsFeedSource("The42", "https://www.the42.ie/feed/", "sports"),
+                            NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/the-irish-times-sport-1.1319194", "sports"),
+                            NewsFeedSource("Irish Independent", "https://www.independent.ie/sport/rss", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("RTÉ Lifestyle", "https://www.rte.ie/feeds/rss/?index=/lifestyle/", "lifestyle"),
+                            NewsFeedSource("Irish Independent", "https://www.independent.ie/life/rss", "lifestyle"),
+                            NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/the-irish-times-life-style-1.1319195", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("Silicon Republic", "https://www.siliconrepublic.com/feed", "gaming"),
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("RTÉ News", "https://www.rte.ie/feeds/rss/?index=/news/", "trending"),
+                            NewsFeedSource("The Journal", "https://www.thejournal.ie/feed/", "trending"),
+                            NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/news-1.1319192", "trending"),
+                            NewsFeedSource("Irish Independent", "https://www.independent.ie/irish-news/rss", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("Silicon Republic", "https://www.siliconrepublic.com/feed", "tech"),
+                            NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/the-irish-times-technology-1.1319198", "tech"),
+                            NewsFeedSource("RTÉ News", "https://www.rte.ie/feeds/rss/?index=/news/technology/", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("RTÉ Business", "https://www.rte.ie/feeds/rss/?index=/news/business/", "business"),
+                            NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/the-irish-times-business-1.1319196", "business"),
+                            NewsFeedSource("Irish Independent", "https://www.independent.ie/business/rss", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("RTÉ Culture", "https://www.rte.ie/feeds/rss/?index=/entertainment/", "culture"),
+                            NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/the-irish-times-culture-1.1319197", "culture"),
+                            NewsFeedSource("Irish Independent", "https://www.independent.ie/entertainment/rss", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("Silicon Republic", "https://www.siliconrepublic.com/feed", "science"),
+                            NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/news-1.1319192", "science")
                         )
                         else -> listOf(
                             NewsFeedSource("RTÉ News", "https://www.rte.ie/feeds/rss/?index=/news/", "news"),
                             NewsFeedSource("The Irish Times", "https://www.irishtimes.com/cmlink/news-1.1319192", "news"),
+                            NewsFeedSource("Irish Independent", "https://www.independent.ie/irish-news/rss", "news"),
                             NewsFeedSource("The Journal", "https://www.thejournal.ie/feed/", "news"),
-                            NewsFeedSource("BBC Europe", "https://feeds.bbci.co.uk/news/world/europe/rss.xml", "world")
+                            NewsFeedSource("Silicon Republic", "https://www.siliconrepublic.com/feed", "tech"),
+                            NewsFeedSource("The42", "https://www.the42.ie/feed/", "sports")
                         )
                     }
                     "nl" -> when (normCat) {
                         "sports" -> listOf(
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml", "sports")
+                            NewsFeedSource("NOS Sport", "https://feeds.nos.nl/nossportalgemeen", "sports"),
+                            NewsFeedSource("NU.nl", "https://www.nu.nl/rss/Sport", "sports"),
+                            NewsFeedSource("De Volkskrant", "https://www.volkskrant.nl/sport/rss.xml", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("NU.nl", "https://www.nu.nl/rss/Gezondheid", "lifestyle"),
+                            NewsFeedSource("DutchNews", "https://www.dutchnews.nl/feed/", "lifestyle"),
+                            NewsFeedSource("NL Times", "https://nltimes.nl/rssfeed2", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("Tweakers", "https://feeds.feedburner.com/tweakers/mixed", "gaming"),
+                            NewsFeedSource("Gamer.nl", "https://gamer.nl/rss/", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("NOS Nieuws", "https://feeds.nos.nl/nosnieuwsalgemeen", "trending"),
+                            NewsFeedSource("NU.nl", "https://www.nu.nl/rss/Algemeen", "trending"),
+                            NewsFeedSource("NL Times", "https://nltimes.nl/rssfeed2", "trending"),
+                            NewsFeedSource("DutchNews", "https://www.dutchnews.nl/feed/", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("Tweakers", "https://feeds.feedburner.com/tweakers/mixed", "tech"),
+                            NewsFeedSource("NU.nl", "https://www.nu.nl/rss/Tech", "tech"),
+                            NewsFeedSource("NOS Nieuws", "https://feeds.nos.nl/nosnieuwstech", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("NU.nl", "https://www.nu.nl/rss/Economie", "business"),
+                            NewsFeedSource("NOS Nieuws", "https://feeds.nos.nl/nosnieuwseconomie", "business"),
+                            NewsFeedSource("NRC", "https://www.nrc.nl/rss/", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("NU.nl", "https://www.nu.nl/rss/Achterklap", "culture"),
+                            NewsFeedSource("NOS Nieuws", "https://feeds.nos.nl/nosnieuwscultuurenmedia", "culture"),
+                            NewsFeedSource("De Volkskrant", "https://www.volkskrant.nl/cultuur-media/rss.xml", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("NU.nl", "https://www.nu.nl/rss/Wetenschap", "science"),
+                            NewsFeedSource("NOS Nieuws", "https://feeds.nos.nl/nosnieuwswetenschap", "science")
                         )
                         else -> listOf(
+                            NewsFeedSource("NOS Nieuws", "https://feeds.nos.nl/nosnieuwsalgemeen", "news"),
+                            NewsFeedSource("NU.nl", "https://www.nu.nl/rss/Algemeen", "news"),
+                            NewsFeedSource("NRC", "https://www.nrc.nl/rss/", "news"),
+                            NewsFeedSource("De Volkskrant", "https://www.volkskrant.nl/voorpagina/rss.xml", "news"),
                             NewsFeedSource("NL Times", "https://nltimes.nl/rssfeed2", "news"),
                             NewsFeedSource("DutchNews", "https://www.dutchnews.nl/feed/", "news"),
-                            NewsFeedSource("Euronews", "https://www.euronews.com/rss?format=mrss&level=theme&name=news", "world"),
-                            NewsFeedSource("BBC Europe", "https://feeds.bbci.co.uk/news/world/europe/rss.xml", "world")
+                            NewsFeedSource("Tweakers", "https://feeds.feedburner.com/tweakers/mixed", "tech")
                         )
                     }
                     "kr" -> when (normCat) {
                         "sports" -> listOf(
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/rss.xml", "sports"),
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/news", "sports")
+                            NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/sports.xml", "sports"),
+                            NewsFeedSource("The Korea Times", "https://www.koreatimes.co.kr/www/rss/sports.xml", "sports"),
+                            NewsFeedSource("The Korea Herald", "https://www.koreaherald.com/common/rss_xml.php?ct=105", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("The Korea Herald", "https://www.koreaherald.com/common/rss_xml.php?ct=104", "lifestyle"),
+                            NewsFeedSource("The Korea Times", "https://www.koreatimes.co.kr/www/rss/arts.xml", "lifestyle"),
+                            NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/culture.xml", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("ZDNet Korea", "https://zdnet.co.kr/news_rss.xml", "gaming"),
+                            NewsFeedSource("IGN", "https://feeds.feedburner.com/ign/games-all", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/news.xml", "trending"),
+                            NewsFeedSource("The Korea Herald", "https://www.koreaherald.com/common/rss_xml.php?ct=102", "trending"),
+                            NewsFeedSource("Korea JoongAng Daily", "https://koreajoongangdaily.joins.com/xmls/joins", "trending"),
+                            NewsFeedSource("Chosun Ilbo", "https://www.chosun.com/arc/outboundfeeds/rss/?outputType=xml", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("ZDNet Korea", "https://zdnet.co.kr/news_rss.xml", "tech"),
+                            NewsFeedSource("The Korea Times", "https://www.koreatimes.co.kr/www/rss/tech.xml", "tech"),
+                            NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/economy.xml", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/economy.xml", "business"),
+                            NewsFeedSource("The Korea Times", "https://www.koreatimes.co.kr/www/rss/biz.xml", "business"),
+                            NewsFeedSource("The Korea Herald", "https://www.koreaherald.com/common/rss_xml.php?ct=103", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/culture.xml", "culture"),
+                            NewsFeedSource("The Korea Herald", "https://www.koreaherald.com/common/rss_xml.php?ct=104", "culture"),
+                            NewsFeedSource("The Korea Times", "https://www.koreatimes.co.kr/www/rss/entertainment.xml", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/news.xml", "science"),
+                            NewsFeedSource("The Korea Times", "https://www.koreatimes.co.kr/www/rss/tech.xml", "science")
                         )
                         else -> listOf(
-                            NewsFeedSource("The Korea Herald", "https://www.koreaherald.com/common/rss_xml.php?ct=102", "news"),
                             NewsFeedSource("Yonhap News", "https://en.yna.co.kr/RSS/news.xml", "news"),
+                            NewsFeedSource("The Korea Herald", "https://www.koreaherald.com/common/rss_xml.php?ct=102", "news"),
                             NewsFeedSource("The Korea Times", "https://www.koreatimes.co.kr/www/rss/nation.xml", "news"),
-                            NewsFeedSource("BBC Asia", "https://feeds.bbci.co.uk/news/world/asia/rss.xml", "world")
+                            NewsFeedSource("Korea JoongAng Daily", "https://koreajoongangdaily.joins.com/xmls/joins", "news"),
+                            NewsFeedSource("Chosun Ilbo", "https://www.chosun.com/arc/outboundfeeds/rss/?outputType=xml", "news"),
+                            NewsFeedSource("Hankyoreh", "https://english.hani.co.kr/rss/", "news"),
+                            NewsFeedSource("ZDNet Korea", "https://zdnet.co.kr/news_rss.xml", "tech")
                         )
                     }
                     "mx" -> when (normCat) {
                         "sports" -> listOf(
-                            NewsFeedSource("ESPN", "https://www.espn.com/espn/rss/soccer/news", "sports"),
-                            NewsFeedSource("BBC Sport", "https://feeds.bbci.co.uk/sport/football/rss.xml", "sports")
+                            NewsFeedSource("El Universal", "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/category/deportes/?outputType=xml", "sports"),
+                            NewsFeedSource("Milenio", "https://www.milenio.com/rss/deportes", "sports"),
+                            NewsFeedSource("MedioTiempo", "https://www.mediotiempo.com/rss/feed.xml", "sports")
+                        )
+                        "lifestyle" -> listOf(
+                            NewsFeedSource("Mexico News Daily", "https://mexiconewsdaily.com/category/lifestyle/feed/", "lifestyle"),
+                            NewsFeedSource("El Universal", "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/category/menu/?outputType=xml", "lifestyle"),
+                            NewsFeedSource("Milenio", "https://www.milenio.com/rss/estilo", "lifestyle")
+                        )
+                        "gaming" -> listOf(
+                            NewsFeedSource("Xataka México", "https://www.xataka.com.mx/feedburner.xml", "gaming"),
+                            NewsFeedSource("IGN", "https://latam.ign.com/feed.xml", "gaming")
+                        )
+                        "trending" -> listOf(
+                            NewsFeedSource("El Universal", "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/?outputType=xml", "trending"),
+                            NewsFeedSource("Milenio", "https://www.milenio.com/rss/ultima-hora", "trending"),
+                            NewsFeedSource("Animal Político", "https://www.animalpolitico.com/feed", "trending"),
+                            NewsFeedSource("Mexico News Daily", "https://mexiconewsdaily.com/feed/", "trending")
+                        )
+                        "tech" -> listOf(
+                            NewsFeedSource("Xataka México", "https://www.xataka.com.mx/feedburner.xml", "tech"),
+                            NewsFeedSource("El Universal", "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/category/techbit/?outputType=xml", "tech"),
+                            NewsFeedSource("Milenio", "https://www.milenio.com/rss/tecnologia", "tech")
+                        )
+                        "business", "markets" -> listOf(
+                            NewsFeedSource("El Financiero", "https://www.elfinanciero.com.mx/arc/outboundfeeds/rss/?outputType=xml", "business"),
+                            NewsFeedSource("El Universal", "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/category/cartera/?outputType=xml", "business"),
+                            NewsFeedSource("Milenio", "https://www.milenio.com/rss/negocios", "business")
+                        )
+                        "culture", "entertainment" -> listOf(
+                            NewsFeedSource("El Universal", "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/category/cultura/?outputType=xml", "culture"),
+                            NewsFeedSource("Milenio", "https://www.milenio.com/rss/espectaculos", "culture"),
+                            NewsFeedSource("Proceso", "https://www.proceso.com.mx/rss/feed.html?r=4", "culture")
+                        )
+                        "science" -> listOf(
+                            NewsFeedSource("El Universal", "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/category/ciencia-y-salud/?outputType=xml", "science"),
+                            NewsFeedSource("Xataka México", "https://www.xataka.com.mx/feedburner.xml", "science")
                         )
                         else -> listOf(
+                            NewsFeedSource("El Universal", "https://www.eluniversal.com.mx/arc/outboundfeeds/rss/?outputType=xml", "news"),
+                            NewsFeedSource("Milenio", "https://www.milenio.com/rss/ultima-hora", "news"),
+                            NewsFeedSource("Animal Político", "https://www.animalpolitico.com/feed", "news"),
+                            NewsFeedSource("La Jornada", "https://www.jornada.com.mx/rss/edicion.xml", "news"),
+                            NewsFeedSource("El Financiero", "https://www.elfinanciero.com.mx/arc/outboundfeeds/rss/?outputType=xml", "business"),
                             NewsFeedSource("Mexico News Daily", "https://mexiconewsdaily.com/feed/", "news"),
-                            NewsFeedSource("BBC Latin America", "https://feeds.bbci.co.uk/news/world/latin_america/rss.xml", "world"),
-                            NewsFeedSource("France 24", "https://www.france24.com/en/americas/rss", "world"),
-                            NewsFeedSource("Al Jazeera", "https://www.aljazeera.com/xml/rss/all.xml", "world")
+                            NewsFeedSource("Xataka México", "https://www.xataka.com.mx/feedburner.xml", "tech")
                         )
                     }
                     else -> when (normCat) {
@@ -2136,7 +2579,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                             if (code == 200) {
-                                return conn.inputStream.bufferedReader().use { it.readText() }
+                                return conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
                             }
                             break
                         } finally {
@@ -2146,12 +2589,42 @@ open class MediaHubActivity : AppCompatActivity() {
                     return null
                 }
 
-                val itemRegex = Regex("<item>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
-                val titleRegex = Regex("<title><!\\[CDATA\\[(.*?)\\]\\]></title>|<title>(.*?)</title>")
+                val itemRegex = Regex("<item\\b[^>]*>(.*?)</item>", RegexOption.DOT_MATCHES_ALL)
+                val entryRegex = Regex("<entry\\b[^>]*>(.*?)</entry>", RegexOption.DOT_MATCHES_ALL)
+                val titleRegex = Regex("<title[^>]*><!\\[CDATA\\[(.*?)\\]\\]></title>|<title[^>]*>(.*?)</title>", RegexOption.DOT_MATCHES_ALL)
                 val sourceRegex = Regex("<source[^>]*>(.*?)</source>")
-                val linkRegex = Regex("<link>(.*?)</link>")
-                val pubDateRegex = Regex("<pubDate>(.*?)</pubDate>", RegexOption.DOT_MATCHES_ALL)
+                val linkRegex = Regex("<link[^>]*><!\\[CDATA\\[(.*?)\\]\\]></link>|<link[^>]*>(https?://[^<]+)</link>|<link[^>]*href=[\"'](https?://[^\"']+)[\"']", RegexOption.DOT_MATCHES_ALL)
+                val pubDateRegex = Regex("<(?:pubDate|published|updated|dc:date)[^>]*>(.*?)</(?:pubDate|published|updated|dc:date)>", RegexOption.DOT_MATCHES_ALL)
                 val mediaRegex = Regex("""<media:thumbnail[^>]+url=["']([^"']+)["']|<media:content[^>]+url=["']([^"']+)["']|<enclosure[^>]+url=["']([^"']+)["']|<img[^>]+src=["']([^"']+)["']""")
+
+                fun decodeXmlEntities(raw: String): String {
+                    var out = raw
+                        .replace("<![CDATA[", "")
+                        .replace("]]>", "")
+                        .replace("&amp;", "&")
+                        .replace("&quot;", "\"")
+                        .replace("&#39;", "'")
+                        .replace("&#x27;", "'")
+                        .replace("&apos;", "'")
+                        .replace("&ndash;", "–")
+                        .replace("&#8211;", "–")
+                        .replace("&mdash;", "—")
+                        .replace("&#8212;", "—")
+                        .replace("&#8216;", "‘")
+                        .replace("&#8217;", "’")
+                        .replace("&#8220;", "“")
+                        .replace("&#8221;", "”")
+                        .replace("&nbsp;", " ")
+                    out = Regex("&#(\\d+);").replace(out) { m ->
+                        val cp = m.groupValues[1].toIntOrNull()
+                        if (cp != null && cp in 32..0x10FFFF) String(Character.toChars(cp)) else m.value
+                    }
+                    out = Regex("&#x([0-9a-fA-F]+);").replace(out) { m ->
+                        val cp = m.groupValues[1].toIntOrNull(16)
+                        if (cp != null && cp in 32..0x10FFFF) String(Character.toChars(cp)) else m.value
+                    }
+                    return out.trim()
+                }
 
                 fun formatRelativePubTime(rawPubDate: String): String {
                     if (rawPubDate.isBlank()) return "Live"
@@ -2177,46 +2650,34 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 fun parseSourceItems(src: NewsFeedSource, xml: String): List<JSONObject> {
                     val itemsForSource = mutableListOf<JSONObject>()
-                    itemRegex.findAll(xml).take(10).forEach { itemMatch ->
+                    val rssMatches = itemRegex.findAll(xml).take(10).toList()
+                    val itemMatches = if (rssMatches.isNotEmpty()) rssMatches else entryRegex.findAll(xml).take(10).toList()
+                    itemMatches.forEach { itemMatch ->
                         val content = itemMatch.groupValues[1]
                         val rawTitle = titleRegex.find(content)?.let { it.groupValues[1].ifEmpty { it.groupValues[2] } } ?: return@forEach
                         if (rawTitle.contains("Google News", ignoreCase = true) || rawTitle.equals("BBC News", ignoreCase = true)) return@forEach
 
-                        val titleClean = rawTitle
-                            .replace("&amp;", "&")
-                            .replace("&quot;", "\"")
-                            .replace("&#39;", "'")
-                            .replace("&apos;", "'")
-                            .replace("&ndash;", "–")
-                            .replace("&mdash;", "—")
-                            .replace("&nbsp;", " ")
-                            .replace("<![CDATA[", "")
-                            .replace("]]>", "")
-                            .trim()
+                        val titleClean = decodeXmlEntities(rawTitle)
 
-                        // Quality filter 1: Length check
-                        if (titleClean.length < 15) return@forEach
+                        // Quality filter 1: Length check (Unicode/CJK headlines can be compact)
+                        if (titleClean.length < 10) return@forEach
 
                         // Quality filter 2: Suppress promo stubs
                         val lowerTitle = titleClean.lowercase(Locale.ROOT)
                         if (lowerTitle.startsWith("watch live:") || lowerTitle.startsWith("subscribe to") || lowerTitle.startsWith("listen now:")) return@forEach
 
-                        var detectedSource = sourceRegex.find(content)?.groupValues?.get(1)?.replace("&amp;", "&") ?: src.name
+                        var detectedSource = sourceRegex.find(content)?.groupValues?.get(1)?.replace("&amp;", "&")?.trim()
+                            ?.takeIf { it.isNotBlank() } ?: src.name
                         if (detectedSource.contains("BBC", ignoreCase = true)) detectedSource = "BBC News"
                         else if (detectedSource.contains("ABC News", ignoreCase = true) || (detectedSource.contains("ABC", ignoreCase = true) && normRegion != "au")) detectedSource = "ABC News"
                         else if (detectedSource.contains("CNN", ignoreCase = true)) detectedSource = "CNN"
-                        else if (detectedSource.contains("NDTV", ignoreCase = true)) detectedSource = "NDTV"
-                        else if (detectedSource.contains("Hindu", ignoreCase = true)) detectedSource = "The Hindu"
-                        else if (detectedSource.contains("Times of India", ignoreCase = true) || detectedSource.equals("TOI", ignoreCase = true)) detectedSource = "Times of India"
-                        else if (detectedSource.contains("CBC", ignoreCase = true)) detectedSource = "CBC News"
-                        else if (detectedSource.contains("Spiegel", ignoreCase = true)) detectedSource = "Der Spiegel"
+                        else if (detectedSource.contains("NDTV", ignoreCase = true) && !detectedSource.contains("Gadgets", true) && !detectedSource.contains("Profit", true) && !detectedSource.contains("Sports", true) && !detectedSource.contains("Movies", true)) detectedSource = "NDTV"
+                        else if (detectedSource.contains("Guardian", ignoreCase = true) && !detectedSource.contains("Mail", true)) detectedSource = "The Guardian"
                         else if (detectedSource.contains("Deutsche Welle", ignoreCase = true) || detectedSource.equals("DW", ignoreCase = true)) detectedSource = "DW News"
-                        else if (detectedSource.contains("Guardian", ignoreCase = true)) detectedSource = "The Guardian"
-                        else if (detectedSource.contains("Sydney Morning Herald", ignoreCase = true) || detectedSource.equals("SMH", ignoreCase = true)) detectedSource = "Sydney Morning Herald"
-                        else if (detectedSource.contains("Verge", ignoreCase = true)) detectedSource = "The Verge"
-                        else if (detectedSource.contains("Wired", ignoreCase = true)) detectedSource = "Wired"
 
-                        val link = linkRegex.find(content)?.groupValues?.get(1)?.trim() ?: ""
+                        val link = linkRegex.find(content)?.let {
+                            it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
+                        }?.trim().orEmpty()
                         val rawPubDate = pubDateRegex.find(content)?.groupValues?.get(1).orEmpty()
                         val relativeTime = formatRelativePubTime(rawPubDate)
                         var mediaUrl = mediaRegex.find(content)?.let {

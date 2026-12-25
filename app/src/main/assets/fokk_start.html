@@ -2234,35 +2234,219 @@
         .pulse-country-wrapper {
             display: inline-flex;
             align-items: center;
-            gap: 2px;
+            gap: 5px;
             position: relative;
             cursor: pointer;
             flex-shrink: 0;
+            background: rgba(255, 255, 255, 0.06);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            border-radius: 999px;
+            padding: 5px 10px 5px 8px;
+            transition: background 0.15s ease, border-color 0.15s ease;
+        }
+
+        .pulse-country-wrapper:active {
+            background: rgba(56, 189, 248, 0.12);
+            border-color: rgba(56, 189, 248, 0.35);
+        }
+
+        body.light-theme .pulse-country-wrapper {
+            background: #F1F5F9 !important;
+            border-color: #CBD5E1 !important;
+        }
+
+        .pulse-country-trigger-label {
+            color: #F8FAFC;
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+            line-height: 1;
+        }
+
+        body.light-theme .pulse-country-trigger-label {
+            color: #0F172A !important;
         }
 
         .pulse-country-select {
-            -webkit-appearance: none;
-            -moz-appearance: none;
-            appearance: none;
-            background: transparent !important;
-            border: none !important;
-            box-shadow: none !important;
-            color: var(--fokk-cyan) !important;
-            font-size: 12.5px;
-            font-weight: 700;
-            padding: 4px 1px 4px 4px;
-            margin: 0;
-            outline: none;
-            cursor: pointer;
-            width: auto;
+            display: none !important;
         }
 
         .pulse-country-arrow {
-            color: var(--fokk-cyan);
+            color: #94A3B8;
             flex-shrink: 0;
             pointer-events: none;
-            margin-left: 1px;
             opacity: 0.9;
+        }
+
+        body.light-theme .pulse-country-arrow {
+            color: #475569 !important;
+        }
+
+        /* Custom obsidian/light Country & Language Picker sheet (replaces native OS green dropdown) */
+        .country-picker-card {
+            background: #111318 !important;
+            border: 1px solid #262C38 !important;
+            border-radius: 22px !important;
+            padding: 18px !important;
+            gap: 12px !important;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65) !important;
+        }
+
+        body.light-theme .country-picker-card {
+            background: #FFFFFF !important;
+            border: 1px solid #E2E8F0 !important;
+            box-shadow: 0 20px 50px rgba(15, 23, 42, 0.14) !important;
+        }
+
+        .country-search-input {
+            width: 100%;
+            box-sizing: border-box;
+            background: #0A0C10;
+            border: 1px solid #232A38;
+            border-radius: 12px;
+            padding: 10px 12px;
+            color: #F8FAFC;
+            font-size: 13.5px;
+            outline: none;
+        }
+
+        .country-search-input:focus {
+            border-color: #38BDF8;
+        }
+
+        body.light-theme .country-search-input {
+            background: #F8FAFC !important;
+            border-color: #CBD5E1 !important;
+            color: #0F172A !important;
+        }
+
+        .country-picker-list {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            max-height: 54vh;
+            overflow-y: auto;
+            padding-right: 2px;
+        }
+
+        .country-picker-item {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            width: 100%;
+            text-align: left;
+            background: #161922;
+            border: 1px solid #232936;
+            border-radius: 14px;
+            padding: 10px 12px;
+            cursor: pointer;
+            box-sizing: border-box;
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+
+        .country-picker-item.active {
+            background: rgba(56, 189, 248, 0.10);
+            border-color: rgba(56, 189, 248, 0.55);
+        }
+
+        body.light-theme .country-picker-item {
+            background: #F8FAFC !important;
+            border-color: #E2E8F0 !important;
+        }
+
+        body.light-theme .country-picker-item.active {
+            background: #E0F2FE !important;
+            border-color: #0284C7 !important;
+        }
+
+        .country-code-pill {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 16px;
+            background: #1E2430;
+            flex-shrink: 0;
+        }
+
+        body.light-theme .country-code-pill {
+            background: #E2E8F0 !important;
+        }
+
+        .country-item-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+            min-width: 0;
+            flex: 1;
+        }
+
+        .country-item-name {
+            font-size: 13.5px;
+            font-weight: 700;
+            color: #F8FAFC;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        body.light-theme .country-item-name {
+            color: #0F172A !important;
+        }
+
+        .country-lang-tag {
+            font-size: 10px;
+            font-weight: 700;
+            color: #94A3B8;
+            background: #232A38;
+            padding: 1.5px 6px;
+            border-radius: 999px;
+            letter-spacing: 0.02em;
+        }
+
+        body.light-theme .country-lang-tag {
+            color: #475569 !important;
+            background: #E2E8F0 !important;
+        }
+
+        .country-item-sources {
+            font-size: 11px;
+            color: #94A3B8;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        body.light-theme .country-item-sources {
+            color: #64748B !important;
+        }
+
+        .country-item-check {
+            width: 18px;
+            height: 18px;
+            border-radius: 999px;
+            border: 1.5px solid #334155;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            color: transparent;
+            font-size: 11px;
+            font-weight: 800;
+        }
+
+        .country-picker-item.active .country-item-check {
+            background: #38BDF8;
+            border-color: #38BDF8;
+            color: #071018;
+        }
+
+        body.light-theme .country-picker-item.active .country-item-check {
+            background: #0284C7 !important;
+            border-color: #0284C7 !important;
+            color: #FFFFFF !important;
         }
 
         .pulse-scroll-content {
@@ -6228,8 +6412,9 @@
                 <span>Back</span>
             </button>
             <div class="pulse-context" aria-label="Live briefing status">Live briefing</div>
-            <div class="pulse-country-wrapper" onclick="document.getElementById('pulseCountrySelect').click()">
-                <select id="pulseCountrySelect" class="pulse-country-select" aria-label="Choose region" onchange="onCountryChanged(this.value)">
+            <button type="button" class="pulse-country-wrapper" id="btnPulseCountryPicker" onclick="openCountryPickerModal()" aria-label="Choose region">
+                <span class="pulse-country-trigger-label" id="pulseCountryLabel">🌐 Global</span>
+                <select id="pulseCountrySelect" class="pulse-country-select" aria-hidden="true" tabindex="-1" onchange="onCountryChanged(this.value)">
                     <option value="global">Global (US)</option>
                     <option value="us">United States</option>
                     <option value="uk">United Kingdom</option>
@@ -6250,7 +6435,7 @@
                     <option value="mx">Mexico</option>
                 </select>
                 <svg class="pulse-country-arrow" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
-            </div>
+            </button>
             <button class="pulse-home-toggle-btn active" id="btnToggleHomeTrending" onclick="toggleHomeTrendingFeed(event)" title="Toggle trending articles on Home Screen">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
                 <span id="labelToggleHomeTrending" style="display:none;">Home Feed: ON</span>
@@ -6286,6 +6471,18 @@
                     About Fokk Shield Browser &bull; Privacy Guarantee &bull; Support
                 </a>
             </div>
+        </div>
+    </div>
+
+    <!-- CUSTOM COUNTRY & LANGUAGE PICKER MODAL -->
+    <div class="modal-overlay" id="countryPickerModal" onclick="closeModalOnBg(event)">
+        <div class="modal-card country-picker-card">
+            <div class="modal-title">
+                <span>Region &amp; News Sources</span>
+                <button class="modal-close" onclick="closeCountryPickerModal()">&times;</button>
+            </div>
+            <input type="text" id="countrySearchInput" class="country-search-input" placeholder="Search country, language, or publisher..." oninput="renderCountryPickerList(this.value)">
+            <div class="country-picker-list" id="countryPickerList"></div>
         </div>
     </div>
 
@@ -8206,8 +8403,161 @@
                     { symbol: "ASX 200", val: "7,820", change: "+0.48%", up: true, query: "ASX 200 index Australia" },
                     { symbol: "AUD/USD", val: "0.668", change: "+0.3%", up: true, query: "AUD USD exchange rate" }
                 ]
+            },
+            fr: {
+                city: "Paris, FR",
+                temp: "20°C",
+                cond: "Partly Cloudy",
+                sub: "Humidity 58% • Wind 10 km/h • AQI 22",
+                tag: "CAC 40",
+                newsTag: "France • FR / EN",
+                tickers: [
+                    { symbol: "CAC 40", val: "7,680", change: "+0.42%", up: true, query: "CAC 40 index today" },
+                    { symbol: "EUR/USD", val: "1.088", change: "-0.1%", up: false, query: "EUR USD exchange rate" }
+                ]
+            },
+            jp: {
+                city: "Tokyo, JP",
+                temp: "22°C",
+                cond: "Clear Skies",
+                sub: "Humidity 49% • Wind 9 km/h • AQI 17",
+                tag: "Nikkei 225",
+                newsTag: "Japan • JA / EN",
+                tickers: [
+                    { symbol: "NIKKEI", val: "38,620", change: "+0.74%", up: true, query: "Nikkei 225 index today" },
+                    { symbol: "USD/JPY", val: "154.2", change: "+0.2%", up: true, query: "USD JPY exchange rate" }
+                ]
+            },
+            sg: {
+                city: "Singapore, SG",
+                temp: "30°C",
+                cond: "Warm & Breezy",
+                sub: "Humidity 72% • Wind 12 km/h • AQI 25",
+                tag: "STI Index",
+                newsTag: "Singapore • EN",
+                tickers: [
+                    { symbol: "STI", val: "3,380", change: "+0.31%", up: true, query: "Straits Times Index today" },
+                    { symbol: "USD/SGD", val: "1.348", change: "-0.08%", up: false, query: "USD SGD exchange rate" }
+                ]
+            },
+            ae: {
+                city: "Dubai, AE",
+                temp: "33°C",
+                cond: "Sunny",
+                sub: "Humidity 44% • Wind 11 km/h • AQI 42",
+                tag: "DFM / ADX",
+                newsTag: "UAE & Gulf • EN",
+                tickers: [
+                    { symbol: "DFM", val: "4,190", change: "+0.52%", up: true, query: "DFM index Dubai today" },
+                    { symbol: "BRENT", val: "$84.20", change: "-0.4%", up: false, query: "Brent crude oil price" }
+                ]
+            },
+            br: {
+                city: "São Paulo, BR",
+                temp: "25°C",
+                cond: "Mild & Clear",
+                sub: "Humidity 52% • Wind 13 km/h • AQI 29",
+                tag: "Ibovespa",
+                newsTag: "Brasil • PT",
+                tickers: [
+                    { symbol: "IBOV", val: "128,400", change: "+0.66%", up: true, query: "Ibovespa today" },
+                    { symbol: "USD/BRL", val: "5.42", change: "-0.2%", up: false, query: "USD BRL exchange rate" }
+                ]
+            },
+            za: {
+                city: "Johannesburg, ZA",
+                temp: "21°C",
+                cond: "Clear Skies",
+                sub: "Humidity 38% • Wind 14 km/h • AQI 23",
+                tag: "JSE Top 40",
+                newsTag: "South Africa • EN",
+                tickers: [
+                    { symbol: "JSE 40", val: "74,210", change: "+0.38%", up: true, query: "JSE Top 40 index today" },
+                    { symbol: "USD/ZAR", val: "18.12", change: "-0.15%", up: false, query: "USD ZAR exchange rate" }
+                ]
+            },
+            nz: {
+                city: "Auckland, NZ",
+                temp: "17°C",
+                cond: "Coastal Breeze",
+                sub: "Humidity 66% • Wind 18 km/h • AQI 10",
+                tag: "NZX 50",
+                newsTag: "New Zealand • EN",
+                tickers: [
+                    { symbol: "NZX 50", val: "12,180", change: "+0.29%", up: true, query: "NZX 50 index today" },
+                    { symbol: "NZD/USD", val: "0.614", change: "+0.2%", up: true, query: "NZD USD exchange rate" }
+                ]
+            },
+            ie: {
+                city: "Dublin, IE",
+                temp: "15°C",
+                cond: "Partly Cloudy",
+                sub: "Humidity 71% • Wind 16 km/h • AQI 12",
+                tag: "ISEQ",
+                newsTag: "Ireland • EN",
+                tickers: [
+                    { symbol: "ISEQ", val: "9,540", change: "+0.44%", up: true, query: "ISEQ index Ireland today" },
+                    { symbol: "EUR/USD", val: "1.088", change: "-0.1%", up: false, query: "EUR USD exchange rate" }
+                ]
+            },
+            nl: {
+                city: "Amsterdam, NL",
+                temp: "17°C",
+                cond: "Light Breeze",
+                sub: "Humidity 64% • Wind 15 km/h • AQI 16",
+                tag: "AEX Index",
+                newsTag: "Netherlands • NL / EN",
+                tickers: [
+                    { symbol: "AEX", val: "918", change: "+0.51%", up: true, query: "AEX index Amsterdam today" },
+                    { symbol: "EUR/USD", val: "1.088", change: "-0.1%", up: false, query: "EUR USD exchange rate" }
+                ]
+            },
+            kr: {
+                city: "Seoul, KR",
+                temp: "21°C",
+                cond: "Clear",
+                sub: "Humidity 47% • Wind 10 km/h • AQI 28",
+                tag: "KOSPI",
+                newsTag: "South Korea • EN / KO",
+                tickers: [
+                    { symbol: "KOSPI", val: "2,740", change: "+0.61%", up: true, query: "KOSPI index today" },
+                    { symbol: "USD/KRW", val: "1,375", change: "-0.12%", up: false, query: "USD KRW exchange rate" }
+                ]
+            },
+            mx: {
+                city: "Mexico City, MX",
+                temp: "23°C",
+                cond: "Partly Cloudy",
+                sub: "Humidity 45% • Wind 9 km/h • AQI 46",
+                tag: "IPC Mexico",
+                newsTag: "México • ES / EN",
+                tickers: [
+                    { symbol: "IPC", val: "53,420", change: "+0.49%", up: true, query: "IPC Mexico stock index" },
+                    { symbol: "USD/MXN", val: "18.24", change: "-0.18%", up: false, query: "USD MXN exchange rate" }
+                ]
             }
         };
+
+        const countryPickerCatalog = [
+            { code: 'global', flag: '🌐', short: 'Global', name: 'Global', lang: 'EN', sources: 'Reuters, BBC, Al Jazeera, DW, France 24, NHK' },
+            { code: 'us', flag: '🇺🇸', short: 'US', name: 'United States', lang: 'EN', sources: 'NPR, ABC, CBS, CNN, The Verge, Wired, ESPN' },
+            { code: 'uk', flag: '🇬🇧', short: 'UK', name: 'United Kingdom', lang: 'EN', sources: 'BBC, The Guardian, FT, Telegraph, Sky News' },
+            { code: 'in', flag: '🇮🇳', short: 'India', lang: 'EN', name: 'India', sources: 'The Hindu, NDTV, Indian Express, Mint, Deccan Herald' },
+            { code: 'ca', flag: '🇨🇦', short: 'Canada', name: 'Canada', lang: 'EN', sources: 'CBC, CTV, Global News, Toronto Star, National Post' },
+            { code: 'de', flag: '🇩🇪', short: 'Germany', name: 'Germany', lang: 'DE / EN', sources: 'Tagesschau, Spiegel, Zeit, FAZ, heise, kicker, DW' },
+            { code: 'au', flag: '🇦🇺', short: 'Australia', name: 'Australia', lang: 'EN', sources: 'ABC News, SMH, The Age, 9News, SBS' },
+            { code: 'fr', flag: '🇫🇷', short: 'France', name: 'France', lang: 'FR / EN', sources: 'Le Monde, Le Figaro, Libération, L’Équipe, Les Échos' },
+            { code: 'jp', flag: '🇯🇵', short: 'Japan', name: 'Japan', lang: 'JA / EN', sources: 'NHK, Asahi, Mainichi, Nikkei Asia, Japan Times, ITmedia' },
+            { code: 'sg', flag: '🇸🇬', short: 'Singapore', name: 'Singapore', lang: 'EN', sources: 'CNA, Straits Times, Business Times, Mothership' },
+            { code: 'ae', flag: '🇦🇪', short: 'UAE', name: 'UAE & Gulf', lang: 'EN', sources: 'The National, Gulf News, Khaleej Times, Arabian Business' },
+            { code: 'br', flag: '🇧🇷', short: 'Brasil', name: 'Brazil', lang: 'PT', sources: 'G1, Folha, Estadão, Valor, ge, Canaltech, Omelete' },
+            { code: 'za', flag: '🇿🇦', short: 'S. Africa', name: 'South Africa', lang: 'EN', sources: 'News24, Daily Maverick, Mail & Guardian, TimesLIVE, EWN' },
+            { code: 'nz', flag: '🇳🇿', short: 'NZ', name: 'New Zealand', lang: 'EN', sources: 'RNZ, NZ Herald, Stuff, Newsroom, The Spinoff' },
+            { code: 'ie', flag: '🇮🇪', short: 'Ireland', name: 'Ireland', lang: 'EN', sources: 'RTÉ, Irish Times, Irish Independent, The42, Silicon Republic' },
+            { code: 'nl', flag: '🇳🇱', short: 'NL', name: 'Netherlands', lang: 'NL / EN', sources: 'NOS, NU.nl, NRC, Volkskrant, Tweakers, NL Times' },
+            { code: 'kr', flag: '🇰🇷', short: 'Korea', name: 'South Korea', lang: 'EN / KO', sources: 'Yonhap, Korea Herald, JoongAng, Chosun, ZDNet Korea' },
+            { code: 'mx', flag: '🇲🇽', short: 'México', name: 'Mexico', lang: 'ES / EN', sources: 'El Universal, Milenio, La Jornada, El Financiero, Xataka MX' }
+        ];
 
         const cityGeoCoords = {
             "global": { lat: 40.7128, lon: -74.0060, name: "New York, US" },
@@ -8217,6 +8567,17 @@
             "ca": { lat: 43.6532, lon: -79.3832, name: "Toronto, CA" },
             "de": { lat: 52.5200, lon: 13.4050, name: "Berlin, DE" },
             "au": { lat: -33.8688, lon: 151.2093, name: "Sydney, AU" },
+            "fr": { lat: 48.8566, lon: 2.3522, name: "Paris, FR" },
+            "jp": { lat: 35.6762, lon: 139.6503, name: "Tokyo, JP" },
+            "sg": { lat: 1.3521, lon: 103.8198, name: "Singapore, SG" },
+            "ae": { lat: 25.2048, lon: 55.2708, name: "Dubai, AE" },
+            "br": { lat: -23.5505, lon: -46.6333, name: "São Paulo, BR" },
+            "za": { lat: -26.2041, lon: 28.0473, name: "Johannesburg, ZA" },
+            "nz": { lat: -36.8485, lon: 174.7633, name: "Auckland, NZ" },
+            "ie": { lat: 53.3498, lon: -6.2603, name: "Dublin, IE" },
+            "nl": { lat: 52.3676, lon: 4.9041, name: "Amsterdam, NL" },
+            "kr": { lat: 37.5665, lon: 126.9780, name: "Seoul, KR" },
+            "mx": { lat: 19.4326, lon: -99.1332, name: "Mexico City, MX" },
             "New York, US": { lat: 40.7128, lon: -74.0060, name: "New York, US" },
             "London, UK": { lat: 51.5074, lon: -0.1278, name: "London, UK" },
             "New Delhi, IN": { lat: 28.6139, lon: 77.2090, name: "New Delhi, IN" },
@@ -8452,19 +8813,166 @@
             if (low.includes('independent')) return 'independent.co.uk';
             if (low.includes('sydney morning')) return 'smh.com.au';
             if (low.includes('sbs')) return 'sbs.com.au';
+            if (low.includes('le monde')) return 'lemonde.fr';
+            if (low.includes('le figaro')) return 'lefigaro.fr';
+            if (low.includes('libération') || low.includes('liberation')) return 'liberation.fr';
+            if (low.includes('franceinfo')) return 'francetvinfo.fr';
+            if (low.includes('les échos') || low.includes('les echos')) return 'lesechos.fr';
+            if (low.includes('numerama')) return 'numerama.com';
+            if (low.includes('équipe') || low.includes('equipe')) return 'lequipe.fr';
+            if (low.includes('jeuxvideo')) return 'jeuxvideo.com';
+            if (low.includes('sciences et avenir')) return 'sciencesetavenir.fr';
+            if (low.includes('rfi')) return 'rfi.fr';
+            if (low.includes('asahi')) return 'asahi.com';
+            if (low.includes('mainichi')) return 'mainichi.jp';
+            if (low.includes('nikkei')) return 'asia.nikkei.com';
+            if (low.includes('japan today')) return 'japantoday.com';
+            if (low.includes('itmedia')) return 'itmedia.co.jp';
+            if (low.includes('4gamer')) return '4gamer.net';
+            if (low.includes('gigazine')) return 'gigazine.net';
+            if (low.includes('soranews')) return 'soranews24.com';
+            if (low.includes('business times')) return 'businesstimes.com.sg';
+            if (low.includes('mothership')) return 'mothership.sg';
+            if (low.includes('asiaone')) return 'asiaone.com';
+            if (low.includes('tech in asia')) return 'techinasia.com';
+            if (low.includes('vulcan post')) return 'vulcanpost.com';
+            if (low.includes('the national')) return 'thenationalnews.com';
+            if (low.includes('gulf news')) return 'gulfnews.com';
+            if (low.includes('khaleej')) return 'khaleejtimes.com';
+            if (low.includes('arabian business')) return 'arabianbusiness.com';
+            if (low.includes('al arabiya')) return 'english.alarabiya.net';
+            if (low === 'g1' || low.includes('globo esporte') || low.startsWith('ge ')) return 'g1.globo.com';
+            if (low.includes('folha')) return 'folha.uol.com.br';
+            if (low.includes('estadão') || low.includes('estadao')) return 'estadao.com.br';
+            if (low.includes('valor econ')) return 'valor.globo.com';
+            if (low.includes('agência brasil') || low.includes('agencia brasil')) return 'agenciabrasil.ebc.com.br';
+            if (low.includes('uol')) return 'uol.com.br';
+            if (low.includes('canaltech')) return 'canaltech.com.br';
+            if (low.includes('tecnoblog')) return 'tecnoblog.net';
+            if (low.includes('omelete')) return 'omelete.com.br';
+            if (low.includes('news24')) return 'news24.com';
+            if (low.includes('timeslive')) return 'timeslive.co.za';
+            if (low.includes('ewn')) return 'ewn.co.za';
+            if (low.includes('businesstech')) return 'businesstech.co.za';
+            if (low.includes('mybroadband')) return 'mybroadband.co.za';
+            if (low.includes('techcentral')) return 'techcentral.co.za';
+            if (low.includes('nz herald')) return 'nzherald.co.nz';
+            if (low.includes('stuff')) return 'stuff.co.nz';
+            if (low.includes('newsroom')) return 'newsroom.co.nz';
+            if (low.includes('spinoff')) return 'thespinoff.co.nz';
+            if (low.includes('the42')) return 'the42.ie';
+            if (low.includes('irish independent')) return 'independent.ie';
+            if (low.includes('silicon republic')) return 'siliconrepublic.com';
+            if (low === 'nos' || low.includes('nos ')) return 'nos.nl';
+            if (low.includes('nu.nl')) return 'nu.nl';
+            if (low === 'nrc' || low.includes('nrc ')) return 'nrc.nl';
+            if (low.includes('volkskrant')) return 'volkskrant.nl';
+            if (low.includes('tweakers')) return 'tweakers.net';
+            if (low.includes('gamer.nl')) return 'gamer.nl';
+            if (low.includes('joongang')) return 'koreajoongangdaily.joins.com';
+            if (low.includes('chosun')) return 'chosun.com';
+            if (low.includes('hankyoreh')) return 'english.hani.co.kr';
+            if (low.includes('zdnet korea')) return 'zdnet.co.kr';
+            if (low.includes('el universal')) return 'eluniversal.com.mx';
+            if (low.includes('milenio')) return 'milenio.com';
+            if (low.includes('animal pol')) return 'animalpolitico.com';
+            if (low.includes('la jornada')) return 'jornada.com.mx';
+            if (low.includes('el financiero')) return 'elfinanciero.com.mx';
+            if (low.includes('proceso')) return 'proceso.com.mx';
+            if (low.includes('mediotiempo')) return 'mediotiempo.com';
+            if (low.includes('xataka')) return 'xataka.com.mx';
+            if (low.includes('kicker')) return 'kicker.de';
+            if (low.includes('sportschau')) return 'sportschau.de';
+            if (low.includes('heise')) return 'heise.de';
+            if (low.includes('golem')) return 'golem.de';
+            if (low.includes('gamestar')) return 'gamestar.de';
+            if (low === 't3n') return 't3n.de';
+            if (low.includes('zeit')) return 'zeit.de';
+            if (low.includes('süddeutsche') || low.includes('suddeutsche')) return 'sueddeutsche.de';
+            if (low.includes('deccan herald')) return 'deccanherald.com';
+            if (low.includes('moneycontrol')) return 'moneycontrol.com';
+            if (low.includes('firstpost')) return 'firstpost.com';
+            if (low.includes('the print')) return 'theprint.in';
+            if (low.includes('scroll')) return 'scroll.in';
+            if (low.includes('the wire')) return 'thewire.in';
+            if (low.includes('inc42')) return 'inc42.com';
+            if (low.includes('sportstar')) return 'sportstar.thehindu.com';
             return '';
+        }
+
+        function resolveSourceBadgeColor(low) {
+            if (low.includes('le monde')) return '#1E293B';
+            if (low.includes('le figaro')) return '#003C71';
+            if (low.includes('libération') || low.includes('liberation')) return '#E60028';
+            if (low.includes('franceinfo')) return '#D97706';
+            if (low.includes('les échos') || low.includes('les echos')) return '#0F172A';
+            if (low.includes('équipe') || low.includes('equipe')) return '#DC2626';
+            if (low.includes('numerama')) return '#C026D3';
+            if (low.includes('nhk')) return '#1E293B';
+            if (low.includes('asahi')) return '#0F4C81';
+            if (low.includes('mainichi')) return '#0284C7';
+            if (low.includes('nikkei')) return '#003870';
+            if (low.includes('itmedia')) return '#1D4ED8';
+            if (low.includes('4gamer')) return '#EA580C';
+            if (low.includes('g1') || low.includes('globo')) return '#C4170C';
+            if (low.includes('folha')) return '#111827';
+            if (low.includes('estadão') || low.includes('estadao')) return '#0284C7';
+            if (low.includes('valor')) return '#0F4C81';
+            if (low.includes('uol')) return '#EA580C';
+            if (low.includes('canaltech')) return '#2563EB';
+            if (low.includes('tecnoblog')) return '#334155';
+            if (low.includes('omelete')) return '#B91C1C';
+            if (low.includes('news24')) return '#DC2626';
+            if (low.includes('timeslive')) return '#0F172A';
+            if (low.includes('ewn')) return '#B91C1C';
+            if (low.includes('businesstech')) return '#1D4ED8';
+            if (low.includes('mybroadband')) return '#0369A1';
+            if (low.includes('the national')) return '#0F4C81';
+            if (low.includes('gulf news')) return '#1D4ED8';
+            if (low.includes('khaleej')) return '#0284C7';
+            if (low.includes('arabian business')) return '#18181B';
+            if (low.includes('al arabiya')) return '#4C1D95';
+            if (low.includes('nos')) return '#EF4444';
+            if (low.includes('nu.nl')) return '#1D4ED8';
+            if (low.includes('nrc')) return '#B91C1C';
+            if (low.includes('tweakers')) return '#DC2626';
+            if (low.includes('volkskrant')) return '#0F172A';
+            if (low.includes('yonhap')) return '#004EA2';
+            if (low.includes('joongang')) return '#0284C7';
+            if (low.includes('chosun')) return '#1E3A8A';
+            if (low.includes('el universal')) return '#004C97';
+            if (low.includes('milenio')) return '#111827';
+            if (low.includes('el financiero')) return '#0F4C81';
+            if (low.includes('xataka')) return '#0F172A';
+            if (low.includes('kicker')) return '#DC2626';
+            if (low.includes('heise')) return '#B91C1C';
+            if (low.includes('golem')) return '#1E293B';
+            if (low.includes('gamestar')) return '#1D4ED8';
+            if (low.includes('sportschau')) return '#003366';
+            if (low.includes('deccan herald')) return '#0F4C81';
+            if (low.includes('moneycontrol')) return '#0284C7';
+            if (low.includes('firstpost')) return '#1E293B';
+            if (low.includes('inc42')) return '#DC2626';
+            if (low.includes('nz herald')) return '#0F172A';
+            if (low.includes('stuff')) return '#4F46E5';
+            if (low.includes('business times')) return '#0F4C81';
+            if (low.includes('mothership')) return '#D97706';
+            if (low.includes('silicon republic')) return '#0284C7';
+            if (low.includes('the42')) return '#1D4ED8';
+            return '#334155';
         }
 
         function getSourceBrandBadge(sourceName, itemUrl, itemDomain) {
             const src = (sourceName || 'News').trim();
+            const lower = src.toLowerCase();
             const domain = resolveSourceDomain(src, itemUrl, itemDomain);
             const safeSrc = src.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             const badgeInit = src.split(/\s+/).map(w => w[0] || '').join('').slice(0, 2).toUpperCase() || 'N';
+            const fallbackBg = resolveSourceBadgeColor(lower);
             if (domain) {
                 const iconUrl = 'https://icons.duckduckgo.com/ip3/' + encodeURIComponent(domain) + '.ico';
-                return `<span class="source-brand-badge"><img src="${iconUrl}" alt="" width="15" height="15" loading="lazy" decoding="async" style="width:15px;height:15px;border-radius:4px;object-fit:contain;background:#fff;padding:1px;flex-shrink:0;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="generic-brand-badge" style="display:none;">${badgeInit}</span><span class="brand-name">${safeSrc}</span></span>`;
+                return `<span class="source-brand-badge"><img src="${iconUrl}" alt="" width="15" height="15" loading="lazy" decoding="async" style="width:15px;height:15px;border-radius:4px;object-fit:contain;background:#fff;padding:1px;flex-shrink:0;" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline-flex';"><span class="generic-brand-badge" style="display:none;background:${fallbackBg};color:#FFFFFF;">${badgeInit}</span><span class="brand-name">${safeSrc}</span></span>`;
             }
-            const lower = src.toLowerCase();
 
             if (lower.includes('bbc')) {
                 const bbcLabel = lower.includes('sport') || lower.includes('cricket') || lower.includes('football') || lower.includes('f1') || lower.includes('tennis') ? 'BBC Sport' : 'BBC News';
@@ -9146,6 +9654,50 @@
             }
         }
 
+        function renderCountryPickerList(filterText) {
+            const list = document.getElementById('countryPickerList');
+            if (!list) return;
+            const q = (filterText || '').trim().toLowerCase();
+            list.innerHTML = '';
+            countryPickerCatalog.forEach(item => {
+                const hay = (item.name + ' ' + item.lang + ' ' + item.sources + ' ' + item.code).toLowerCase();
+                if (q && !hay.includes(q)) return;
+                const row = document.createElement('button');
+                row.type = 'button';
+                row.className = 'country-picker-item' + (currentCountry === item.code ? ' active' : '');
+                row.onclick = () => {
+                    closeCountryPickerModal();
+                    if (currentCountry !== item.code) {
+                        onCountryChanged(item.code);
+                    }
+                };
+                row.innerHTML =
+                    `<span class="country-code-pill">${item.flag}</span>` +
+                    `<span class="country-item-meta">` +
+                    `<span class="country-item-name"><span>${item.name}</span><span class="country-lang-tag">${item.lang}</span></span>` +
+                    `<span class="country-item-sources">${item.sources}</span>` +
+                    `</span>` +
+                    `<span class="country-item-check">${currentCountry === item.code ? '✓' : ''}</span>`;
+                list.appendChild(row);
+            });
+            if (!list.children.length) {
+                list.innerHTML = '<div style="text-align:center;color:#94A3B8;font-size:12.5px;padding:18px 0;">No matching region found.</div>';
+            }
+        }
+
+        function openCountryPickerModal() {
+            const input = document.getElementById('countrySearchInput');
+            if (input) input.value = '';
+            renderCountryPickerList('');
+            const modal = document.getElementById('countryPickerModal');
+            if (modal) modal.classList.add('active');
+        }
+
+        function closeCountryPickerModal() {
+            const modal = document.getElementById('countryPickerModal');
+            if (modal) modal.classList.remove('active');
+        }
+
         function onCountryChanged(country) {
             currentCountry = country;
             try { localStorage.setItem('fokk_pulse_country', country); } catch(e){}
@@ -9153,6 +9705,7 @@
             currentCity = data.city;
             localStorage.setItem('fokk_pulse_city', currentCity);
             renderPulseData();
+            fetchLiveWeather(currentCity);
             renderFilteredNews();
             if ((currentNewsCategory || 'all').toLowerCase() !== 'all') {
                 const allKey = 'all_' + country;
@@ -9261,6 +9814,12 @@
 
             const countrySelect = document.getElementById('pulseCountrySelect');
             if (countrySelect) countrySelect.value = currentCountry;
+
+            const countryLabel = document.getElementById('pulseCountryLabel');
+            if (countryLabel) {
+                const entry = countryPickerCatalog.find(c => c.code === currentCountry) || countryPickerCatalog[0];
+                countryLabel.textContent = entry.flag + ' ' + entry.short;
+            }
 
             // Render Tickers
             const tickerStrip = document.getElementById('pulseTickerStrip');

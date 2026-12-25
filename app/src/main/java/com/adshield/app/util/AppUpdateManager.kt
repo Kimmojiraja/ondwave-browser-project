@@ -1,15 +1,31 @@
 package com.adshield.app.util
 
 import android.app.Activity
-import android.app.ProgressDialog
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.content.FileProvider
+import com.adshield.app.R
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -25,16 +41,272 @@ import kotlin.concurrent.thread
 
 object AppUpdateManager {
 
-    private const val VERSION_JSON_URL = "https://raw.githubusercontent.com/fokk-labs/fokknox/main/version.json"
-    private const val GITHUB_LATEST_RELEASE_API = "https://api.github.com/repos/fokk-labs/fokknox/releases/latest"
-    private const val GITHUB_RELEASES_LIST_API = "https://api.github.com/repos/fokk-labs/fokknox/releases?per_page=10"
+    private val RELEASE_REPOS = listOf(
+        "Kimmojiraja/ondwave-browser-project",
+        "fokk-labs/fokknox"
+    )
+    private const val DEFAULT_REPO_SLUG = "Kimmojiraja/ondwave-browser-project"
 
     private data class ReleaseCandidate(
         val versionCode: Int,
         val versionName: String,
         val downloadUrl: String,
-        val changelog: String
+        val changelog: String,
+        val repoSlug: String,
+        val isPrerelease: Boolean = false
     )
+
+    private fun dp(context: Context, value: Int): Int =
+        (value * context.resources.displayMetrics.density + 0.5f).toInt()
+
+    private fun buildObsidianDialog(
+        activity: Activity,
+        title: String,
+        subtitle: String? = null,
+        badgeText: String? = null,
+        bodyText: String? = null,
+        customBody: View? = null,
+        accentColor: Int = Color.parseColor("#38BDF8"),
+        primaryLabel: String? = null,
+        onPrimary: (() -> Unit)? = null,
+        secondaryLabel: String? = null,
+        onSecondary: (() -> Unit)? = null,
+        ghostLabel: String? = null,
+        onGhost: (() -> Unit)? = null,
+        cancelable: Boolean = true,
+        autoDismissPrimary: Boolean = true,
+        autoDismissSecondary: Boolean = true
+    ): AlertDialog {
+        val card = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_dialog_obsidian)
+            setPadding(dp(activity, 20), dp(activity, 20), dp(activity, 20), dp(activity, 18))
+        }
+
+        // Header row: subtle icon badge + title / subtitle
+        val headerRow = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        val iconWrap = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(30, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                setStroke(dp(activity, 1), Color.argb(85, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(activity, 40), dp(activity, 40)).apply {
+                marginEnd = dp(activity, 12)
+            }
+        }
+        val iconView = ImageView(activity).apply {
+            setImageResource(R.drawable.ic_shield_check)
+            imageTintList = ColorStateList.valueOf(accentColor)
+            layoutParams = LinearLayout.LayoutParams(dp(activity, 20), dp(activity, 20))
+        }
+        iconWrap.addView(iconView)
+        headerRow.addView(iconWrap)
+
+        val titleCol = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val titleTv = TextView(activity).apply {
+            text = title
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 16.5f)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setLineSpacing(0f, 1.15f)
+        }
+        titleCol.addView(titleTv)
+
+        if (!subtitle.isNullOrBlank()) {
+            val subTv = TextView(activity).apply {
+                text = subtitle
+                setTextColor(Color.parseColor("#94A3B8"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                setPadding(0, dp(activity, 2), 0, 0)
+            }
+            titleCol.addView(subTv)
+        }
+        headerRow.addView(titleCol)
+        card.addView(headerRow)
+
+        if (!badgeText.isNullOrBlank()) {
+            val badgeTv = TextView(activity).apply {
+                text = badgeText
+                setTextColor(Color.parseColor("#E2E8F0"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = dp(activity, 999).toFloat()
+                    setColor(Color.parseColor("#181C25"))
+                    setStroke(dp(activity, 1), Color.parseColor("#2A3242"))
+                }
+                setPadding(dp(activity, 10), dp(activity, 4), dp(activity, 10), dp(activity, 4))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(activity, 12) }
+            }
+            card.addView(badgeTv)
+        }
+
+        if (!bodyText.isNullOrBlank()) {
+            val scrollBox = ScrollView(activity).apply {
+                isVerticalScrollBarEnabled = true
+                setBackgroundResource(R.drawable.bg_dialog_changelog)
+                setPadding(dp(activity, 14), dp(activity, 12), dp(activity, 14), dp(activity, 12))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(activity, 14) }
+            }
+            val bodyTv = TextView(activity).apply {
+                text = bodyText
+                setTextColor(Color.parseColor("#CBD5E1"))
+                setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                setLineSpacing(dp(activity, 2).toFloat(), 1.22f)
+            }
+            scrollBox.addView(bodyTv)
+            card.addView(scrollBox)
+            scrollBox.post {
+                val maxH = (activity.resources.displayMetrics.heightPixels * 0.34f).toInt()
+                if (scrollBox.height > maxH) {
+                    scrollBox.layoutParams = (scrollBox.layoutParams as LinearLayout.LayoutParams).apply {
+                        height = maxH
+                    }
+                }
+            }
+        }
+
+        if (customBody != null) {
+            val wrap = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(activity, 14) }
+            }
+            wrap.addView(customBody)
+            card.addView(wrap)
+        }
+
+        val dialog = AlertDialog.Builder(activity)
+            .setView(card)
+            .setCancelable(cancelable)
+            .create()
+
+        if (!primaryLabel.isNullOrBlank() || !secondaryLabel.isNullOrBlank() || !ghostLabel.isNullOrBlank()) {
+            val btnRow = LinearLayout(activity).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { topMargin = dp(activity, 16) }
+            }
+
+            if (!primaryLabel.isNullOrBlank()) {
+                val primaryBtn = TextView(activity).apply {
+                    text = primaryLabel
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.parseColor("#0B0E14"))
+                    setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    setBackgroundResource(R.drawable.bg_btn_primary_pill)
+                    isClickable = true
+                    isFocusable = true
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        dp(activity, 44)
+                    )
+                    setOnClickListener {
+                        if (autoDismissPrimary && dialog.isShowing) dialog.dismiss()
+                        onPrimary?.invoke()
+                    }
+                }
+                btnRow.addView(primaryBtn)
+            }
+
+            if (!secondaryLabel.isNullOrBlank() || !ghostLabel.isNullOrBlank()) {
+                val subRow = LinearLayout(activity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = if (!primaryLabel.isNullOrBlank()) dp(activity, 8) else 0
+                    }
+                }
+
+                if (!secondaryLabel.isNullOrBlank()) {
+                    val secBtn = TextView(activity).apply {
+                        text = secondaryLabel
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.parseColor("#E2E8F0"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        setBackgroundResource(R.drawable.bg_btn_secondary_pill)
+                        isClickable = true
+                        isFocusable = true
+                        layoutParams = LinearLayout.LayoutParams(
+                            0,
+                            dp(activity, 40),
+                            1f
+                        ).apply {
+                            if (!ghostLabel.isNullOrBlank()) marginEnd = dp(activity, 8)
+                        }
+                        setOnClickListener {
+                            if (autoDismissSecondary && dialog.isShowing) dialog.dismiss()
+                            onSecondary?.invoke()
+                        }
+                    }
+                    subRow.addView(secBtn)
+                }
+
+                if (!ghostLabel.isNullOrBlank()) {
+                    val ghostBtn = TextView(activity).apply {
+                        text = ghostLabel
+                        gravity = Gravity.CENTER
+                        setTextColor(Color.parseColor("#94A3B8"))
+                        setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+                        typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+                        setBackgroundResource(R.drawable.bg_btn_secondary_pill)
+                        isClickable = true
+                        isFocusable = true
+                        layoutParams = LinearLayout.LayoutParams(
+                            0,
+                            dp(activity, 40),
+                            1f
+                        )
+                        setOnClickListener {
+                            if (dialog.isShowing) dialog.dismiss()
+                            onGhost?.invoke()
+                        }
+                    }
+                    subRow.addView(ghostBtn)
+                }
+
+                btnRow.addView(subRow)
+            }
+
+            card.addView(btnRow)
+        }
+
+        dialog.setOnShowListener {
+            dialog.window?.apply {
+                setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+                val maxWidth = (activity.resources.displayMetrics.widthPixels * 0.90f).toInt()
+                    .coerceAtMost(dp(activity, 420))
+                setLayout(maxWidth, WindowManager.LayoutParams.WRAP_CONTENT)
+                setDimAmount(0.68f)
+            }
+        }
+        return dialog
+    }
 
     private fun resolveViaDoh(host: String): String? {
         val endpoints = listOf(
@@ -45,7 +317,8 @@ object AppUpdateManager {
             var c: HttpURLConnection? = null
             try {
                 c = (URL(ep).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000; readTimeout = 4000
+                    connectTimeout = 4000
+                    readTimeout = 4000
                     setRequestProperty("Accept", "application/dns-json")
                 }
                 if (c.responseCode == 200) {
@@ -75,7 +348,7 @@ object AppUpdateManager {
                 readTimeout = readTimeoutMs
                 instanceFollowRedirects = false
                 useCaches = false
-                setRequestProperty("User-Agent", "FokkShield-App")
+                setRequestProperty("User-Agent", "ondwave-Browser")
                 setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
                 setRequestProperty("Pragma", "no-cache")
                 if (accept != null) setRequestProperty("Accept", accept)
@@ -114,7 +387,7 @@ object AppUpdateManager {
                     HttpsURLConnection.getDefaultHostnameVerifier().verify(parsed.host, session)
                 }
                 setRequestProperty("Host", parsed.host)
-                setRequestProperty("User-Agent", "FokkShield-App")
+                setRequestProperty("User-Agent", "ondwave-Browser")
                 setRequestProperty("Cache-Control", "no-cache, no-store, max-age=0")
                 setRequestProperty("Pragma", "no-cache")
                 if (accept != null) setRequestProperty("Accept", accept)
@@ -124,10 +397,15 @@ object AppUpdateManager {
         }
     }
 
-    private fun parseReleaseObject(releaseObj: JSONObject, defaultChangelog: String): ReleaseCandidate? {
-        if (releaseObj.optBoolean("draft", false) || releaseObj.optBoolean("prerelease", false)) {
-            return null
-        }
+    private fun parseReleaseObject(
+        releaseObj: JSONObject,
+        repoSlug: String,
+        defaultChangelog: String,
+        allowPrerelease: Boolean
+    ): ReleaseCandidate? {
+        if (releaseObj.optBoolean("draft", false)) return null
+        val isPre = releaseObj.optBoolean("prerelease", false)
+        if (isPre && !allowPrerelease) return null
         val bodyRaw = releaseObj.optString("body", "").trim()
         val bodyJson = runCatching { JSONObject(bodyRaw) }.getOrNull()
         val tagName = releaseObj.optString("tag_name", "")
@@ -139,12 +417,13 @@ object AppUpdateManager {
             ?: tagName.removePrefix("v")
         val parsedLog = bodyJson?.optString("changelog", "")?.takeIf { it.isNotBlank() }
             ?: bodyRaw.ifBlank { defaultChangelog }
-        var apkAssetUrl = bodyJson?.optString("downloadUrl", "")?.takeIf { it.startsWith("http") } ?: ""
+        var apkAssetUrl = bodyJson?.optString("downloadUrl", "")?.takeIf { it.startsWith("https://") } ?: ""
         val assets = releaseObj.optJSONArray("assets")
         if (assets != null && assets.length() > 0) {
             for (i in 0 until assets.length()) {
                 val asset = assets.getJSONObject(i)
-                if (asset.optString("name", "").endsWith(".apk", ignoreCase = true)) {
+                val name = asset.optString("name", "")
+                if (name.endsWith(".apk", ignoreCase = true)) {
                     val url = asset.optString("browser_download_url", "")
                     if (url.startsWith("https://")) {
                         apkAssetUrl = url
@@ -153,8 +432,7 @@ object AppUpdateManager {
                 }
             }
         }
-        if (apkAssetUrl.isBlank()) return null
-        return ReleaseCandidate(parsedCode, parsedName, apkAssetUrl, parsedLog)
+        return ReleaseCandidate(parsedCode, parsedName, apkAssetUrl, parsedLog, repoSlug, isPre)
     }
 
     fun checkForUpdates(activity: Activity, manualCheck: Boolean = false) {
@@ -170,81 +448,113 @@ object AppUpdateManager {
         val currentName = getCurrentVersionName(activity)
 
         thread {
-            var latestCode = currentCode
-            var latestName = currentName
-            var downloadUrl = ""
-            var changelog = "General performance improvements and bug fixes."
+            val defaultLog = "Performance improvements, shield refinements, and bug fixes."
             var metadataLoaded = false
-            var bestCandidate: ReleaseCandidate? = null
+            var bestStable: ReleaseCandidate? = null
+            var bestAny: ReleaseCandidate? = null
 
             fun considerCandidate(candidate: ReleaseCandidate?) {
                 if (candidate == null) return
                 metadataLoaded = true
-                if (bestCandidate == null || candidate.versionCode > bestCandidate!!.versionCode) {
-                    bestCandidate = candidate
-                }
-            }
-
-            // 1. Check /releases/latest (GitHub's designated Latest release, not just index 0 by created_at)
-            try {
-                val conn = openWithDohFallback(GITHUB_LATEST_RELEASE_API, 5000, 5000, accept = "application/vnd.github+json")
-                try {
-                    if (conn.responseCode == 200) {
-                        val text = conn.inputStream.bufferedReader().use { it.readText() }
-                        considerCandidate(parseReleaseObject(JSONObject(text), changelog))
-                    }
-                } finally {
-                    conn.disconnect()
-                }
-            } catch (_: Exception) {}
-
-            // 2. Also scan recent releases and keep the one with the highest versionCode
-            try {
-                val conn = openWithDohFallback(GITHUB_RELEASES_LIST_API, 5000, 5000, accept = "application/vnd.github+json")
-                try {
-                    if (conn.responseCode == 200) {
-                        val text = conn.inputStream.bufferedReader().use { it.readText() }
-                        val releasesArray = org.json.JSONArray(text)
-                        for (i in 0 until releasesArray.length()) {
-                            considerCandidate(parseReleaseObject(releasesArray.getJSONObject(i), changelog))
+                if (candidate.downloadUrl.isNotBlank()) {
+                    if (!candidate.isPrerelease) {
+                        val cur = bestStable
+                        if (cur == null || candidate.versionCode > cur.versionCode) {
+                            bestStable = candidate
                         }
                     }
-                } finally {
-                    conn.disconnect()
+                    val curAny = bestAny
+                    if (curAny == null ||
+                        candidate.versionCode > curAny.versionCode ||
+                        (candidate.versionCode == curAny.versionCode && curAny.isPrerelease && !candidate.isPrerelease)
+                    ) {
+                        bestAny = candidate
+                    }
+                } else if (bestAny == null) {
+                    bestAny = candidate
                 }
-            } catch (_: Exception) {}
-
-            bestCandidate?.let {
-                latestCode = it.versionCode
-                latestName = it.versionName
-                downloadUrl = it.downloadUrl
-                changelog = it.changelog
             }
 
-            // 3. Also check raw version.json and keep whichever has the higher versionCode
-            try {
-                val urlWithCache = "$VERSION_JSON_URL?t=${System.currentTimeMillis()}"
-                val conn = openWithDohFallback(urlWithCache, 5000, 5000)
-                if (conn.responseCode != HttpURLConnection.HTTP_OK) {
-                    conn.disconnect()
-                    throw IllegalStateException("Version metadata returned HTTP ${conn.responseCode}")
-                }
-                val text = try {
-                    conn.inputStream.bufferedReader().use { it.readText() }
-                } finally {
-                    conn.disconnect()
-                }
-                val json = JSONObject(text)
-                val rawCode = json.optInt("versionCode", 0)
-                val rawUrl = json.optString("downloadUrl", "")
-                if (rawCode > 0 && rawUrl.isNotBlank() && (!metadataLoaded || rawCode > latestCode)) {
-                    latestCode = rawCode
-                    latestName = json.optString("versionName", currentName)
-                    downloadUrl = rawUrl
-                    changelog = json.optString("changelog", changelog)
-                    metadataLoaded = true
-                }
-            } catch (_: Exception) {}
+            for (repoSlug in RELEASE_REPOS) {
+                // 1. /releases/latest (designated stable release)
+                try {
+                    val conn = openWithDohFallback(
+                        "https://api.github.com/repos/$repoSlug/releases/latest",
+                        5000,
+                        5000,
+                        accept = "application/vnd.github+json"
+                    )
+                    try {
+                        if (conn.responseCode == 200) {
+                            val text = conn.inputStream.bufferedReader().use { it.readText() }
+                            considerCandidate(parseReleaseObject(JSONObject(text), repoSlug, defaultLog, allowPrerelease = false))
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                } catch (_: Exception) {}
+
+                // 2. /releases?per_page=10 (catches higher versionCode or branch pre-release APKs)
+                try {
+                    val conn = openWithDohFallback(
+                        "https://api.github.com/repos/$repoSlug/releases?per_page=10",
+                        5000,
+                        5000,
+                        accept = "application/vnd.github+json"
+                    )
+                    try {
+                        if (conn.responseCode == 200) {
+                            val text = conn.inputStream.bufferedReader().use { it.readText() }
+                            val arr = JSONArray(text)
+                            for (i in 0 until arr.length()) {
+                                considerCandidate(parseReleaseObject(arr.getJSONObject(i), repoSlug, defaultLog, allowPrerelease = manualCheck))
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                } catch (_: Exception) {}
+
+                // 3. Raw version.json fallback on main
+                try {
+                    val rawUrl = "https://raw.githubusercontent.com/$repoSlug/main/version.json?t=${System.currentTimeMillis()}"
+                    val conn = openWithDohFallback(rawUrl, 5000, 5000)
+                    try {
+                        if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                            val json = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+                            val rawCode = json.optInt("versionCode", 0)
+                            val rawApk = json.optString("downloadUrl", "").trim()
+                            if (rawCode > 0 && rawApk.startsWith("https://")) {
+                                considerCandidate(
+                                    ReleaseCandidate(
+                                        versionCode = rawCode,
+                                        versionName = json.optString("versionName", currentName),
+                                        downloadUrl = rawApk,
+                                        changelog = json.optString("changelog", defaultLog),
+                                        repoSlug = repoSlug,
+                                        isPrerelease = false
+                                    )
+                                )
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                } catch (_: Exception) {}
+            }
+
+            val chosen = if (manualCheck) {
+                if (bestAny != null && bestAny!!.downloadUrl.isNotBlank()) bestAny else bestStable ?: bestAny
+            } else {
+                bestStable
+            }
+
+            val latestCode = chosen?.versionCode ?: currentCode
+            val latestName = chosen?.versionName ?: currentName
+            val downloadUrl = chosen?.downloadUrl.orEmpty()
+            val changelog = chosen?.changelog ?: defaultLog
+            val repoSlug = chosen?.repoSlug ?: DEFAULT_REPO_SLUG
+            val isPre = chosen?.isPrerelease == true
 
             activity.runOnUiThread {
                 if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
@@ -259,30 +569,41 @@ object AppUpdateManager {
                             .putLong("last_prompt_time", System.currentTimeMillis())
                             .putInt("last_prompted_version", latestCode)
                             .apply()
-                        showUpdateDialog(activity, latestName, changelog, downloadUrl, latestCode)
+                        showUpdateDialog(activity, latestName, changelog, downloadUrl, latestCode, currentName, currentCode, repoSlug, isPre)
                     }
                 } else if (manualCheck) {
-                    if (downloadUrl.isNotBlank() && latestCode >= currentCode) {
-                        AlertDialog.Builder(activity)
-                            .setTitle("Installed Version: v$currentName")
-                            .setMessage("Current app version: v$currentName (code $currentCode)\nLatest published release: v$latestName (code $latestCode)\n\n$changelog\n\nWould you like to download and install this build?")
-                            .setPositiveButton("Download Build") { _, _ ->
-                                checkInstallPermissionAndDownload(activity, downloadUrl, latestName, latestCode)
-                            }
-                            .setNeutralButton("Web Releases") { _, _ ->
-                                openReleasesPage(activity)
-                            }
-                            .setNegativeButton("Close", null)
-                            .show()
+                    if (downloadUrl.isNotBlank()) {
+                        val statusTitle = if (latestCode == currentCode) "You're Up to Date" else "Installed Build Is Newer"
+                        val tagLabel = if (isPre) "Pre-release • v$latestName (code $latestCode)" else "Latest • v$latestName (code $latestCode)"
+                        buildObsidianDialog(
+                            activity = activity,
+                            title = statusTitle,
+                            subtitle = "Installed: v$currentName (code $currentCode)",
+                            badgeText = tagLabel,
+                            bodyText = changelog,
+                            accentColor = Color.parseColor("#38BDF8"),
+                            primaryLabel = "Update / Reinstall Build",
+                            onPrimary = {
+                                checkInstallPermissionAndDownload(activity, downloadUrl, latestName, latestCode, repoSlug)
+                            },
+                            secondaryLabel = "Web Releases",
+                            onSecondary = { openReleasesPage(activity, repoSlug) },
+                            ghostLabel = "Close"
+                        ).show()
                     } else if (metadataLoaded) {
-                        AlertDialog.Builder(activity)
-                            .setTitle("Up to Date: v$currentName")
-                            .setMessage("You are already on the latest version (v$currentName, code $currentCode).\nLatest published release: v$latestName (code $latestCode).")
-                            .setNeutralButton("Web Releases") { _, _ ->
-                                openReleasesPage(activity)
-                            }
-                            .setNegativeButton("Close", null)
-                            .show()
+                        buildObsidianDialog(
+                            activity = activity,
+                            title = "No Direct APK Attached",
+                            subtitle = "Installed: v$currentName (code $currentCode)",
+                            badgeText = "Release v$latestName (code $latestCode)",
+                            bodyText = "A release entry was found, but no direct APK asset is attached yet.\n\nTry checking again in a minute or open Web Releases to inspect builds.",
+                            accentColor = Color.parseColor("#94A3B8"),
+                            primaryLabel = "Check Again",
+                            onPrimary = { checkForUpdates(activity, manualCheck = true) },
+                            secondaryLabel = "Web Releases",
+                            onSecondary = { openReleasesPage(activity, repoSlug) },
+                            ghostLabel = "Close"
+                        ).show()
                     } else {
                         Toast.makeText(activity, "Could not check for updates. Check your connection and try again.", Toast.LENGTH_LONG).show()
                     }
@@ -291,9 +612,9 @@ object AppUpdateManager {
         }
     }
 
-    fun openReleasesPage(activity: Activity) {
+    fun openReleasesPage(activity: Activity, repoSlug: String = DEFAULT_REPO_SLUG) {
         try {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/fokk-labs/fokknox/releases")).apply {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$repoSlug/releases")).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             activity.startActivity(intent)
@@ -307,60 +628,77 @@ object AppUpdateManager {
         newVersion: String,
         notes: String,
         downloadUrl: String,
-        expectedVersionCode: Int
+        expectedVersionCode: Int,
+        currentName: String,
+        currentCode: Int,
+        repoSlug: String,
+        isPrerelease: Boolean
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
-        AlertDialog.Builder(activity)
-            .setTitle("Update Available: FokkNox v$newVersion")
-            .setMessage("$notes\n\nWould you like to download and install this update now?")
-            .setPositiveButton("Update Now") { _, _ ->
-                checkInstallPermissionAndDownload(activity, downloadUrl, newVersion, expectedVersionCode)
-            }
-            .setNeutralButton("Web Releases") { _, _ ->
-                openReleasesPage(activity)
-            }
-            .setNegativeButton("Later", null)
-            .show()
+        val badge = if (isPrerelease) {
+            "Pre-release  v$newVersion  •  code $expectedVersionCode"
+        } else {
+            "v$currentName  →  v$newVersion  •  code $expectedVersionCode"
+        }
+        buildObsidianDialog(
+            activity = activity,
+            title = "Update Available",
+            subtitle = "ondwave v$newVersion is ready to install",
+            badgeText = badge,
+            bodyText = notes,
+            accentColor = Color.parseColor("#38BDF8"),
+            primaryLabel = "Update Now",
+            onPrimary = {
+                checkInstallPermissionAndDownload(activity, downloadUrl, newVersion, expectedVersionCode, repoSlug)
+            },
+            secondaryLabel = "Web Releases",
+            onSecondary = { openReleasesPage(activity, repoSlug) },
+            ghostLabel = "Later"
+        ).show()
     }
 
     private fun checkInstallPermissionAndDownload(
         activity: Activity,
         downloadUrl: String,
         newVersion: String,
-        expectedVersionCode: Int
+        expectedVersionCode: Int,
+        repoSlug: String
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (!activity.packageManager.canRequestPackageInstalls()) {
-                AlertDialog.Builder(activity)
-                    .setTitle("Allow App Installation")
-                    .setMessage("To install direct updates, please allow FokkShield to install apps in Android Settings.")
-                    .setPositiveButton("Open Settings") { _, _ ->
+                buildObsidianDialog(
+                    activity = activity,
+                    title = "Allow App Installation",
+                    subtitle = "One-time Android permission",
+                    bodyText = "To install direct updates inside ondwave, allow \"Install unknown apps\" for this browser in Android Settings, then tap Update Now again.",
+                    accentColor = Color.parseColor("#38BDF8"),
+                    primaryLabel = "Open Settings",
+                    onPrimary = {
                         try {
                             val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                                 data = Uri.parse("package:${activity.packageName}")
                                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                             }
                             activity.startActivity(intent)
-                        } catch (e: Exception) {
+                        } catch (_: Exception) {
                             try {
                                 activity.startActivity(Intent(Settings.ACTION_SECURITY_SETTINGS).apply {
                                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                                 })
                             } catch (_: Exception) {
-                                openReleasesPage(activity)
+                                openReleasesPage(activity, repoSlug)
                             }
                         }
-                    }
-                    .setNeutralButton("Web Releases") { _, _ ->
-                        openReleasesPage(activity)
-                    }
-                    .setNegativeButton("Cancel", null)
-                    .show()
+                    },
+                    secondaryLabel = "Web Releases",
+                    onSecondary = { openReleasesPage(activity, repoSlug) },
+                    ghostLabel = "Cancel"
+                ).show()
                 return
             }
         }
-        startApkDownload(activity, downloadUrl, newVersion, expectedVersionCode)
+        startApkDownload(activity, downloadUrl, newVersion, expectedVersionCode, repoSlug)
     }
 
     fun clearStaleUpdateApks(context: Context) {
@@ -380,56 +718,54 @@ object AppUpdateManager {
         activity: Activity,
         downloadUrl: String,
         newVersion: String,
-        expectedVersionCode: Int
+        expectedVersionCode: Int,
+        repoSlug: String
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
         val uri = Uri.parse(downloadUrl)
         if (uri.scheme != "https") {
             Toast.makeText(activity, "Update download must use HTTPS", Toast.LENGTH_LONG).show()
-            openReleasesPage(activity)
+            openReleasesPage(activity, repoSlug)
             return
         }
 
-        // Safe programmatic layout compatible with Theme.Material3 (avoids ProgressDialog crashes)
-        val density = activity.resources.displayMetrics.density
-        val padding = (20 * density).toInt()
-
-        val layout = android.widget.LinearLayout(activity).apply {
-            orientation = android.widget.LinearLayout.VERTICAL
-            setPadding(padding, padding / 2, padding, padding / 2)
-        }
-
-        val statusLabel = android.widget.TextView(activity).apply {
+        val statusLabel = TextView(activity).apply {
             text = "Connecting to update server..."
-            textSize = 14f
-            setTextColor(0xFFE2E8F0.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setTextColor(Color.parseColor("#CBD5E1"))
         }
 
-        val progressBar = android.widget.ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
+        val progressBar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
             isIndeterminate = false
             max = 100
             progress = 0
-            val lp = android.widget.LinearLayout.LayoutParams(
-                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = (14 * density).toInt() }
-            layoutParams = lp
+            progressTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E2430"))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                dp(activity, 8)
+            ).apply { topMargin = dp(activity, 12) }
         }
 
-        layout.addView(statusLabel)
-        layout.addView(progressBar)
+        val progressBody = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundResource(R.drawable.bg_dialog_changelog)
+            setPadding(dp(activity, 14), dp(activity, 14), dp(activity, 14), dp(activity, 14))
+            addView(statusLabel)
+            addView(progressBar)
+        }
 
         var isCancelled = false
-        val downloadDialog = AlertDialog.Builder(activity)
-            .setTitle("Downloading FokkShield v$newVersion")
-            .setView(layout)
-            .setCancelable(false)
-            .setNegativeButton("Cancel") { d, _ ->
-                isCancelled = true
-                d.dismiss()
-            }
-            .create()
-
+        val downloadDialog = buildObsidianDialog(
+            activity = activity,
+            title = "Downloading Update",
+            subtitle = "ondwave v$newVersion",
+            customBody = progressBody,
+            accentColor = Color.parseColor("#38BDF8"),
+            ghostLabel = "Cancel",
+            onGhost = { isCancelled = true },
+            cancelable = false
+        )
         downloadDialog.show()
 
         thread {
@@ -469,41 +805,41 @@ object AppUpdateManager {
                     throw IllegalStateException("Could not create update cache directory")
                 }
                 val safeVer = newVersion.replace(Regex("[^A-Za-z0-9._-]"), "_")
-                val apkFile = File(updateDirectory, "FokkNox_v${safeVer}_${System.currentTimeMillis()}.apk")
+                val apkFile = File(updateDirectory, "ondwave_v${safeVer}_${System.currentTimeMillis()}.apk")
                 if (apkFile.exists()) apkFile.delete()
 
-                val input = conn.inputStream
-                val output = FileOutputStream(apkFile)
+                conn.inputStream.use { input ->
+                    FileOutputStream(apkFile).use { output ->
+                        val data = ByteArray(8192)
+                        var total: Long = 0
+                        var count: Int
+                        var lastUiPct = -1
 
-                val data = ByteArray(4096)
-                var total: Long = 0
-                var count: Int
-
-                while (input.read(data).also { count = it } != -1) {
-                    if (isCancelled) {
-                        output.close()
-                        input.close()
-                        if (apkFile.exists()) apkFile.delete()
-                        return@thread
-                    }
-                    total += count.toLong()
-                    if (fileLength > 0) {
-                        val progress = (total * 100 / fileLength).toInt()
-                        activity.runOnUiThread {
-                            if (!activity.isFinishing && !activity.isDestroyed && downloadDialog.isShowing) {
-                                progressBar.progress = progress
-                                val mbDone = String.format("%.1f", total / (1024f * 1024f))
-                                val mbTotal = String.format("%.1f", fileLength / (1024f * 1024f))
-                                statusLabel.text = "Downloaded $progress% ($mbDone MB / $mbTotal MB)"
+                        while (input.read(data).also { count = it } != -1) {
+                            if (isCancelled) {
+                                if (apkFile.exists()) apkFile.delete()
+                                return@thread
                             }
+                            total += count.toLong()
+                            if (fileLength > 0) {
+                                val progress = (total * 100 / fileLength).toInt().coerceIn(0, 100)
+                                if (progress != lastUiPct) {
+                                    lastUiPct = progress
+                                    activity.runOnUiThread {
+                                        if (!activity.isFinishing && !activity.isDestroyed && downloadDialog.isShowing) {
+                                            progressBar.progress = progress
+                                            val mbDone = String.format("%.1f", total / (1024f * 1024f))
+                                            val mbTotal = String.format("%.1f", fileLength / (1024f * 1024f))
+                                            statusLabel.text = "Downloaded $progress% ($mbDone MB / $mbTotal MB)"
+                                        }
+                                    }
+                                }
+                            }
+                            output.write(data, 0, count)
                         }
+                        output.flush()
                     }
-                    output.write(data, 0, count)
                 }
-
-                output.flush()
-                output.close()
-                input.close()
 
                 if (apkFile.length() < 32 * 1024) {
                     apkFile.delete()
@@ -524,21 +860,25 @@ object AppUpdateManager {
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         if (downloadDialog.isShowing) downloadDialog.dismiss()
-                        promptInstallApk(activity, apkFile)
+                        promptInstallApk(activity, apkFile, repoSlug)
                     }
                 }
             } catch (e: Exception) {
                 activity.runOnUiThread {
                     if (!activity.isFinishing && !activity.isDestroyed) {
                         if (downloadDialog.isShowing) downloadDialog.dismiss()
-                        AlertDialog.Builder(activity)
-                            .setTitle("Update Download Failed")
-                            .setMessage("Could not download update package directly: ${e.message ?: "Unknown error"}.\n\nWould you like to open the GitHub Releases page to download the latest APK manually?")
-                            .setPositiveButton("Open Web Releases") { _, _ ->
-                                openReleasesPage(activity)
-                            }
-                            .setNegativeButton("Close", null)
-                            .show()
+                        buildObsidianDialog(
+                            activity = activity,
+                            title = "Update Download Failed",
+                            subtitle = "Direct download interrupted",
+                            bodyText = "Could not download the update package: ${e.message ?: "Unknown error"}.\n\nYou can retry or open Web Releases to download manually.",
+                            accentColor = Color.parseColor("#F59E0B"),
+                            primaryLabel = "Retry Download",
+                            onPrimary = { startApkDownload(activity, downloadUrl, newVersion, expectedVersionCode, repoSlug) },
+                            secondaryLabel = "Web Releases",
+                            onSecondary = { openReleasesPage(activity, repoSlug) },
+                            ghostLabel = "Close"
+                        ).show()
                     }
                 }
             }
@@ -576,7 +916,6 @@ object AppUpdateManager {
             apkFile.delete()
             throw IllegalStateException("Update server returned stale build (code $archiveCode, expected $expectedVersionCode)")
         }
-        // Verify signing certificate matches the installed app so Android won't reject with "package appears to be invalid"
         val installedInfo = runCatching { pm.getPackageInfo(context.packageName, flags) }.getOrNull()
         if (installedInfo != null) {
             val installedSigs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -591,12 +930,12 @@ object AppUpdateManager {
             }
             if (installedSigs.isNotEmpty() && archiveSigs.isNotEmpty() && installedSigs.intersect(archiveSigs).isEmpty()) {
                 apkFile.delete()
-                throw IllegalStateException("Signing key mismatch with installed app. Uninstall FokkNox once and install the latest build from Web Releases.")
+                throw IllegalStateException("Signing key mismatch with installed app. Uninstall once and install the latest build from Web Releases.")
             }
         }
     }
 
-    private fun promptInstallApk(activity: Activity, apkFile: File) {
+    private fun promptInstallApk(activity: Activity, apkFile: File, repoSlug: String) {
         try {
             val uri: Uri = FileProvider.getUriForFile(
                 activity,
@@ -611,7 +950,6 @@ object AppUpdateManager {
                 putExtra(Intent.EXTRA_NOT_UNKNOWN_SOURCE, true)
             }
 
-            // Explicitly grant URI read permission to all matching package installer handlers
             val resolveInfos = activity.packageManager.queryIntentActivities(intent, 0)
             for (resolveInfo in resolveInfos) {
                 val pkg = resolveInfo.activityInfo.packageName
@@ -620,14 +958,16 @@ object AppUpdateManager {
 
             activity.startActivity(intent)
         } catch (e: Exception) {
-            AlertDialog.Builder(activity)
-                .setTitle("Installer Launch Error")
-                .setMessage("Could not open system installer (${e.message}). You can download the latest APK directly from the releases page.")
-                .setPositiveButton("Open Releases") { _, _ ->
-                    openReleasesPage(activity)
-                }
-                .setNegativeButton("Close", null)
-                .show()
+            buildObsidianDialog(
+                activity = activity,
+                title = "Installer Launch Error",
+                subtitle = "Could not open Android installer",
+                bodyText = "${e.message ?: "Unknown error"}\n\nYou can download the latest APK directly from Web Releases.",
+                accentColor = Color.parseColor("#F59E0B"),
+                primaryLabel = "Open Web Releases",
+                onPrimary = { openReleasesPage(activity, repoSlug) },
+                ghostLabel = "Close"
+            ).show()
         }
     }
 
@@ -640,7 +980,7 @@ object AppUpdateManager {
                 @Suppress("DEPRECATION")
                 pInfo.versionCode
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             1
         }
     }
@@ -648,7 +988,7 @@ object AppUpdateManager {
     fun getCurrentVersionName(context: Context): String {
         return try {
             context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "1.0.0"
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             "1.0.0"
         }
     }

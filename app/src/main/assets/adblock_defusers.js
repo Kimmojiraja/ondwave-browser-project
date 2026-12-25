@@ -699,7 +699,9 @@
         try {
             if (!isSearchOrPlatform) {
                 var nagPhrases = [
+                'blocking software',
                 'ad or script blocking',
+                'you are seeing this message because',
                 'interfering with this page',
                 'disable any ad or script',
                 'ad blocker detected',
@@ -847,6 +849,7 @@
                 var nagClauses = [
                     'blocking software',
                     'ad or script blocking',
+                    'you are seeing this message because',
                     'disable any ad or script',
                     'disable your ad blocker',
                     'disable your ad-blocker',
@@ -987,8 +990,10 @@
                     if (hideNagNode(fcn, fcn)) nagHit = true;
                 }
 
-                // Shadow DOM anti-adblock overlays (Admiral and newer CMPs render into shadow roots).
-                if (!window.__fokk_shadow_scan_done || nagHit) {
+                // Shadow DOM anti-adblock overlays (Admiral, Fox News alerts, and newer CMPs render into shadow roots).
+                var nowSh = Date.now();
+                if (!window.__fokk_last_shadow_scan || (nowSh - window.__fokk_last_shadow_scan) >= 1000 || nagHit) {
+                    window.__fokk_last_shadow_scan = nowSh;
                     try {
                         var allEls = document.querySelectorAll('*');
                         var allLim = Math.min(allEls.length, 3500);
@@ -996,12 +1001,13 @@
                             var hostEl = allEls[si];
                             var sroot = hostEl.shadowRoot;
                             if (!sroot || hostEl.__fokkNagShadowSeen) continue;
-                            hostEl.__fokkNagShadowSeen = true;
                             var stxt = (sroot.textContent || '').toLowerCase();
                             if (stxt.length > 0 && stxt.length < 1800 &&
                                 (stxt.indexOf('blocking software') !== -1 || stxt.indexOf('ad or script blocking') !== -1 ||
+                                 stxt.indexOf('you are seeing this message because') !== -1 ||
                                  stxt.indexOf('disable your ad') !== -1 || stxt.indexOf('ad blocker') !== -1 ||
                                  stxt.indexOf('adblocker') !== -1)) {
+                                hostEl.__fokkNagShadowSeen = true;
                                 if (!hostEl.querySelector || !hostEl.querySelector('video, audio, article, main')) {
                                     hostEl.style.setProperty('display', 'none', 'important');
                                     hostEl.style.setProperty('pointer-events', 'none', 'important');
@@ -1009,7 +1015,6 @@
                                 }
                             }
                         }
-                        window.__fokk_shadow_scan_done = true;
                     } catch(_) {}
                 }
 
@@ -1030,7 +1035,8 @@
                 '.admiral-root, div[class*="admiral-"], .admiral-overlay, div[id*="admiral"],',
                 '.fc-ab-root, .fc-dialog-container, .fc-whitelist-root, .fc-message-root,',
                 'div[id^="sp_message_container"], iframe[id^="sp_message_iframe"], .sp_veil,',
-                'div[class*="fnc-alert"], [class*="fnc-modal"],',
+                'div[class*="fnc-alert"], [class*="fnc-modal"], [class*="fnc-adblock" i],',
+                'div[class*="adblock-banner" i], div[class*="adblock-alert" i], div[id*="adblock-alert" i],',
                 'iframe[src*="fundingchoices"], iframe[src*="admiral"],',
                 'div[class*="adblock-wall" i], div[id*="adblock-wall" i],',
                 'div[class*="adblock-modal" i], div[id*="adblock-modal" i],',
@@ -1104,6 +1110,7 @@
         var nagPollCount = 0;
         var nagPollTimer = setInterval(function() {
             restoreScroll();
+            if (nagPollCount < 10) scrubNagElements();
             if (++nagPollCount > 16) clearInterval(nagPollTimer);
         }, 500);
     } catch(e) {}

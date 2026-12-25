@@ -2261,6 +2261,31 @@
             font-weight: 700;
             white-space: nowrap;
             line-height: 1;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .country-flag-chip {
+            width: 16px;
+            height: 16px;
+            border-radius: 999px;
+            overflow: hidden;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.16);
+        }
+
+        body.light-theme .country-flag-chip {
+            box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.14);
+        }
+
+        .country-flag-avatar {
+            width: 100%;
+            height: 100%;
+            display: block;
         }
 
         body.light-theme .pulse-country-trigger-label {
@@ -2383,17 +2408,19 @@
         .country-code-pill {
             width: 28px;
             height: 28px;
-            border-radius: 0;
+            border-radius: 999px;
+            overflow: hidden;
             display: inline-flex;
             align-items: center;
             justify-content: center;
-            font-size: 20px;
-            background: transparent;
+            background: rgba(148, 163, 184, 0.12);
+            box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14);
             flex-shrink: 0;
         }
 
         body.light-theme .country-code-pill {
-            background: transparent !important;
+            background: rgba(15, 23, 42, 0.06) !important;
+            box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.12) !important;
         }
 
         .country-item-meta {
@@ -6434,7 +6461,7 @@
             </button>
             <div class="pulse-context" aria-label="Live briefing status">Live briefing</div>
             <button type="button" class="pulse-country-wrapper" id="btnPulseCountryPicker" onclick="openCountryPickerModal()" aria-label="Choose region">
-                <span class="pulse-country-trigger-label" id="pulseCountryLabel">🌐 Global</span>
+                <span class="pulse-country-trigger-label" id="pulseCountryLabel"><span class="country-flag-chip"><svg class="country-flag-avatar" viewBox="0 0 24 24" aria-hidden="true"><rect width="24" height="24" fill="#0F172A"/><circle cx="12" cy="12" r="9" fill="#0284C7"/><ellipse cx="12" cy="12" rx="4.2" ry="9" fill="none" stroke="#E0F2FE" stroke-width="1.3"/><path d="M3.4 9.2h17.2M3.4 14.8h17.2M12 3v18" stroke="#E0F2FE" stroke-width="1.2"/></svg></span><span>Global</span></span>
                 <select id="pulseCountrySelect" class="pulse-country-select" aria-hidden="true" tabindex="-1" onchange="onCountryChanged(this.value)">
                     <option value="global">Global (US)</option>
                     <option value="us">United States</option>
@@ -9675,6 +9702,32 @@
             }
         }
 
+        const countryFlagSvgs = {
+            global: '<rect width="24" height="24" fill="#0F172A"/><circle cx="12" cy="12" r="9" fill="#0284C7"/><ellipse cx="12" cy="12" rx="4.2" ry="9" fill="none" stroke="#E0F2FE" stroke-width="1.3"/><path d="M3.4 9.2h17.2M3.4 14.8h17.2M12 3v18" stroke="#E0F2FE" stroke-width="1.2"/>',
+            us: '<rect width="24" height="24" fill="#FFFFFF"/><path d="M0 0h24v2.67H0zM0 5.33h24V8H0zM0 10.67h24v2.66H0zM0 16h24v2.67H0zM0 21.33h24V24H0z" fill="#B22234"/><rect width="12" height="13.33" fill="#3C3B6E"/><circle cx="3" cy="3" r="0.85" fill="#FFFFFF"/><circle cx="6" cy="3" r="0.85" fill="#FFFFFF"/><circle cx="9" cy="3" r="0.85" fill="#FFFFFF"/><circle cx="4.5" cy="5.5" r="0.85" fill="#FFFFFF"/><circle cx="7.5" cy="5.5" r="0.85" fill="#FFFFFF"/><circle cx="3" cy="8" r="0.85" fill="#FFFFFF"/><circle cx="6" cy="8" r="0.85" fill="#FFFFFF"/><circle cx="9" cy="8" r="0.85" fill="#FFFFFF"/><circle cx="4.5" cy="10.5" r="0.85" fill="#FFFFFF"/><circle cx="7.5" cy="10.5" r="0.85" fill="#FFFFFF"/>',
+            uk: '<rect width="24" height="24" fill="#012169"/><path d="M0 0l24 24M24 0L0 24" stroke="#FFFFFF" stroke-width="4.2"/><path d="M0 0l24 24M24 0L0 24" stroke="#C8102E" stroke-width="2"/><path d="M12 0v24M0 12h24" stroke="#FFFFFF" stroke-width="6"/><path d="M12 0v24M0 12h24" stroke="#C8102E" stroke-width="3.6"/>',
+            in: '<rect width="24" height="8" fill="#FF9933"/><rect y="8" width="24" height="8" fill="#FFFFFF"/><rect y="16" width="24" height="8" fill="#138808"/><circle cx="12" cy="12" r="2.7" fill="none" stroke="#000080" stroke-width="1"/><circle cx="12" cy="12" r="0.7" fill="#000080"/>',
+            ca: '<rect width="6" height="24" fill="#FF0000"/><rect x="6" width="12" height="24" fill="#FFFFFF"/><rect x="18" width="6" height="24" fill="#FF0000"/><path d="M12 6.8l1 2.2 2-.6-.9 1.9 1.4.8-1.9 1.2.4 1.3-2-.3v2.5h-.6v-2.5l-2 .3.4-1.3-1.9-1.2 1.4-.8-.9-1.9 2 .6z" fill="#FF0000"/>',
+            de: '<rect width="24" height="8" fill="#111111"/><rect y="8" width="24" height="8" fill="#DD0000"/><rect y="16" width="24" height="8" fill="#FFCE00"/>',
+            au: '<rect width="24" height="24" fill="#012169"/><g transform="scale(0.5)"><rect width="24" height="24" fill="#012169"/><path d="M0 0l24 24M24 0L0 24" stroke="#FFFFFF" stroke-width="4.5"/><path d="M0 0l24 24M24 0L0 24" stroke="#C8102E" stroke-width="2.2"/><path d="M12 0v24M0 12h24" stroke="#FFFFFF" stroke-width="6.5"/><path d="M12 0v24M0 12h24" stroke="#C8102E" stroke-width="3.8"/></g><circle cx="6" cy="17.5" r="2" fill="#FFFFFF"/><circle cx="17.5" cy="6.5" r="1.1" fill="#FFFFFF"/><circle cx="20.2" cy="10.2" r="1.1" fill="#FFFFFF"/><circle cx="17.5" cy="16.5" r="1.3" fill="#FFFFFF"/><circle cx="14.8" cy="11.2" r="1" fill="#FFFFFF"/>',
+            fr: '<rect width="8" height="24" fill="#0055A4"/><rect x="8" width="8" height="24" fill="#FFFFFF"/><rect x="16" width="8" height="24" fill="#EF4135"/>',
+            jp: '<rect width="24" height="24" fill="#FFFFFF"/><circle cx="12" cy="12" r="5.8" fill="#BC002D"/>',
+            sg: '<rect width="24" height="12" fill="#EF3340"/><rect y="12" width="24" height="12" fill="#FFFFFF"/><circle cx="7.6" cy="6.2" r="3.4" fill="#FFFFFF"/><circle cx="8.9" cy="6.2" r="2.8" fill="#EF3340"/><circle cx="10.4" cy="4.8" r="0.65" fill="#FFFFFF"/><circle cx="12" cy="6" r="0.65" fill="#FFFFFF"/><circle cx="11.4" cy="7.9" r="0.65" fill="#FFFFFF"/><circle cx="9.4" cy="7.9" r="0.65" fill="#FFFFFF"/><circle cx="8.9" cy="6" r="0.65" fill="#FFFFFF"/>',
+            ae: '<rect x="6" width="18" height="8" fill="#00732F"/><rect x="6" y="8" width="18" height="8" fill="#FFFFFF"/><rect x="6" y="16" width="18" height="8" fill="#111111"/><rect width="7" height="24" fill="#FF0000"/>',
+            br: '<rect width="24" height="24" fill="#009B3A"/><polygon points="12,4 21,12 12,20 3,12" fill="#FEDF00"/><circle cx="12" cy="12" r="4.3" fill="#002776"/><path d="M8 11.4c2.8-.9 5.6-.7 8.1.9" fill="none" stroke="#FFFFFF" stroke-width="1"/>',
+            za: '<rect width="24" height="8" fill="#E03C31"/><rect y="8" width="24" height="8" fill="#FFFFFF"/><rect y="16" width="24" height="8" fill="#001489"/><path d="M0 0l10 12L0 24" fill="none" stroke="#FFFFFF" stroke-width="5"/><path d="M0 0l10 12L0 24" fill="none" stroke="#007749" stroke-width="3.2"/><path d="M10 12h14" stroke="#007749" stroke-width="3.4"/><polygon points="0,3.8 6.8,12 0,20.2" fill="#111111" stroke="#FFB81C" stroke-width="1.3"/>',
+            nz: '<rect width="24" height="24" fill="#00247D"/><g transform="scale(0.5)"><rect width="24" height="24" fill="#00247D"/><path d="M0 0l24 24M24 0L0 24" stroke="#FFFFFF" stroke-width="4.5"/><path d="M0 0l24 24M24 0L0 24" stroke="#CC142B" stroke-width="2.2"/><path d="M12 0v24M0 12h24" stroke="#FFFFFF" stroke-width="6.5"/><path d="M12 0v24M0 12h24" stroke="#CC142B" stroke-width="3.8"/></g><circle cx="18" cy="6.2" r="1.3" fill="#CC142B" stroke="#FFFFFF" stroke-width="0.6"/><circle cx="20.6" cy="10.4" r="1.2" fill="#CC142B" stroke="#FFFFFF" stroke-width="0.6"/><circle cx="15.4" cy="10.8" r="1.2" fill="#CC142B" stroke="#FFFFFF" stroke-width="0.6"/><circle cx="18" cy="16.8" r="1.5" fill="#CC142B" stroke="#FFFFFF" stroke-width="0.6"/>',
+            ie: '<rect width="8" height="24" fill="#169B62"/><rect x="8" width="8" height="24" fill="#FFFFFF"/><rect x="16" width="8" height="24" fill="#FF883E"/>',
+            nl: '<rect width="24" height="8" fill="#AE1C28"/><rect y="8" width="24" height="8" fill="#FFFFFF"/><rect y="16" width="24" height="8" fill="#21468B"/>',
+            kr: '<rect width="24" height="24" fill="#FFFFFF"/><circle cx="12" cy="12" r="4.8" fill="#CD2E3A"/><path d="M7.2 12a4.8 4.8 0 0 0 9.6 0 2.4 2.4 0 0 0-4.8 0 2.4 2.4 0 0 1-4.8 0z" fill="#0047A0"/><path d="M4.2 6.8l2.5-2.5M5.2 7.8l2.5-2.5M17.3 19.7l2.5-2.5M16.3 18.7l2.5-2.5M17.3 4.3l2.5 2.5M16.3 5.3l2.5 2.5M4.2 17.2l2.5 2.5M5.2 16.2l2.5 2.5" stroke="#111111" stroke-width="1.2" stroke-linecap="round"/>',
+            mx: '<rect width="8" height="24" fill="#006847"/><rect x="8" width="8" height="24" fill="#FFFFFF"/><rect x="16" width="8" height="24" fill="#CE1126"/><circle cx="12" cy="12.2" r="2.2" fill="#9A6B2F"/><path d="M9.6 13.6a2.8 2.8 0 0 0 4.8 0" fill="none" stroke="#1E7B34" stroke-width="0.9"/>'
+        };
+
+        function getCountryFlagSvg(code) {
+            const inner = countryFlagSvgs[code] || countryFlagSvgs.global;
+            return `<svg class="country-flag-avatar" viewBox="0 0 24 24" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${inner}</svg>`;
+        }
+
         function renderCountryPickerList(filterText) {
             const list = document.getElementById('countryPickerList');
             if (!list) return;
@@ -9693,7 +9746,7 @@
                     }
                 };
                 row.innerHTML =
-                    `<span class="country-code-pill">${item.flag}</span>` +
+                    `<span class="country-code-pill">${getCountryFlagSvg(item.code)}</span>` +
                     `<span class="country-item-meta">` +
                     `<span class="country-item-name"><span>${item.name}</span><span class="country-lang-tag">${item.lang}</span></span>` +
                     `<span class="country-item-sources">${item.sources}</span>` +
@@ -9839,7 +9892,7 @@
             const countryLabel = document.getElementById('pulseCountryLabel');
             if (countryLabel) {
                 const entry = countryPickerCatalog.find(c => c.code === currentCountry) || countryPickerCatalog[0];
-                countryLabel.textContent = entry.flag + ' ' + entry.short;
+                countryLabel.innerHTML = `<span class="country-flag-chip">${getCountryFlagSvg(entry.code)}</span><span>${entry.short}</span>`;
             }
 
             // Render Tickers

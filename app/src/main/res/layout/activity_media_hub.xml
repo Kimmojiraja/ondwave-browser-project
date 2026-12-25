@@ -307,37 +307,42 @@
         android:background="@color/background_dark"
         android:visibility="gone" />
 
-    <!-- Translucent Frosted Floating Command Dock -->
+    <!-- Split Floating Duo Command Dock (URL Pod + Actions Pod) -->
     <LinearLayout
         android:id="@+id/topBar"
         android:layout_width="match_parent"
-        android:layout_height="48dp"
+        android:layout_height="42dp"
         android:layout_alignParentBottom="true"
-        android:layout_marginStart="10dp"
-        android:layout_marginEnd="10dp"
-        android:layout_marginBottom="6dp"
-        android:background="@drawable/bg_docked_command_bar_bottom"
-        android:clipToOutline="true"
-        android:elevation="16dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="4dp"
+        android:background="@null"
+        android:clipChildren="false"
+        android:clipToOutline="false"
+        android:clipToPadding="false"
+        android:elevation="0dp"
         android:gravity="center_vertical"
         android:orientation="horizontal"
         android:visibility="gone"
-        android:paddingHorizontal="8dp">
+        android:padding="0dp">
 
         <LinearLayout
             android:id="@+id/layoutUrlInput"
             android:layout_width="0dp"
             android:layout_height="match_parent"
             android:layout_weight="1"
+            android:background="@drawable/bg_docked_command_bar_bottom"
+            android:clipToOutline="true"
+            android:elevation="12dp"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="2dp"
-            android:paddingEnd="2dp">
+            android:paddingStart="5dp"
+            android:paddingEnd="8dp">
 
             <LinearLayout
                 android:id="@+id/btnEngineSelector"
                 android:layout_width="wrap_content"
-                android:layout_height="32dp"
+                android:layout_height="30dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingStart="5dp"
@@ -369,8 +374,8 @@
                 android:layout_width="0dp"
                 android:layout_height="match_parent"
                 android:layout_weight="1"
-                android:layout_marginStart="6dp"
-                android:layout_marginEnd="4dp"
+                android:layout_marginStart="4dp"
+                android:layout_marginEnd="2dp"
                 android:background="@null"
                 android:hint="Search or enter address"
                 android:imeOptions="actionGo"
@@ -381,7 +386,7 @@
                 android:maxLines="1"
                 android:textColor="#FFFFFF"
                 android:textColorHint="#94A3B8"
-                android:textSize="14sp" />
+                android:textSize="13.5sp" />
 
             <ImageButton
                 android:id="@+id/btnPaywallMirror"
@@ -462,8 +467,14 @@
             android:id="@+id/layoutBarActions"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
+            android:layout_marginStart="6dp"
+            android:background="@drawable/bg_docked_command_bar_bottom"
+            android:clipToOutline="true"
+            android:elevation="12dp"
             android:gravity="center_vertical"
-            android:orientation="horizontal">
+            android:orientation="horizontal"
+            android:paddingStart="5dp"
+            android:paddingEnd="4dp">
 
             <!-- Video Stream Sniffer Action Button (Permanently hidden per user requirement) -->
             <FrameLayout
@@ -484,15 +495,16 @@
             <View
                 android:id="@+id/commandBarDivider"
                 android:layout_width="1dp"
-                android:layout_height="20dp"
-                android:layout_marginStart="2dp"
-                android:layout_marginEnd="4dp"
-                android:background="#1A1C26" />
+                android:layout_height="18dp"
+                android:layout_marginStart="1dp"
+                android:layout_marginEnd="2dp"
+                android:background="#1A1C26"
+                android:visibility="gone" />
 
             <FrameLayout
                 android:id="@+id/btnNavTabs"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:clickable="true"
                 android:focusable="true"
@@ -544,9 +556,9 @@
 
             <FrameLayout
                 android:id="@+id/btnNavAi"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
-                android:layout_marginStart="1dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
+                android:layout_marginStart="2dp"
                 android:background="@drawable/bg_nav_ai_pill"
                 android:clickable="true"
                 android:focusable="true"
@@ -554,8 +566,8 @@
 
                 <ImageView
                     android:id="@+id/imgNavAiIcon"
-                    android:layout_width="25dp"
-                    android:layout_height="25dp"
+                    android:layout_width="23dp"
+                    android:layout_height="23dp"
                     android:layout_gravity="center"
                     android:src="@drawable/ic_nav_ai_wave"
                     android:scaleType="fitCenter" />
@@ -563,18 +575,19 @@
 
             <ImageButton
                 android:id="@+id/btnNavFavorite"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="1dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_star"
                 app:tint="#FBBF24"
+                android:visibility="gone"
                 android:contentDescription="Favorite this page" />
 
             <ImageButton
                 android:id="@+id/btnNavMenu"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="32dp"
+                android:layout_height="32dp"
                 android:layout_marginStart="1dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_more_vert"

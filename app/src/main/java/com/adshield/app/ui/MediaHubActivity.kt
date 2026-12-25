@@ -7333,6 +7333,13 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             insets
         }
+        // mainContentLayout already positions WebViews cleanly between system bars, command bar,
+        // and IME via margins. Consume insets here so Chromium never leaks Android's nav-bar height
+        // into env(safe-area-inset-bottom) / env(safe-area-inset-top) on viewport-fit=cover sites
+        // like Instagram (which otherwise doubles bottom padding under IG's nav bar and clips Reels).
+        ViewCompat.setOnApplyWindowInsetsListener(binding.mainContentLayout) { _, _ ->
+            WindowInsetsCompat.CONSUMED
+        }
         ViewCompat.requestApplyInsets(binding.root)
     }
 
@@ -7381,9 +7388,10 @@ open class MediaHubActivity : AppCompatActivity() {
         val rawBottomDp = (systemBottomInsetPx / density + 0.5f).toInt()
         val imeDp = (imeBottomInsetPx / density + 0.5f).toInt()
         val url = webView.url
-        // Keep non-YouTube pages 100% pure (no injected safe-area CSS vars or DOM hooks).
-        // Their WebView box already sits cleanly inside system bars & above our docked command bar.
-        if (!isYouTubeUrl(url)) return
+        // Keep external non-YouTube pages 100% pure (no injected safe-area CSS vars or DOM hooks).
+        // Still sync full-bleed internal assets (e.g. fokk_start.html) because mainContentLayout
+        // consumes system insets to prevent double env(safe-area-inset-bottom) on external sites.
+        if (!isYouTubeUrl(url) && !isFullBleedAssetUrl(url)) return
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
         val effectiveChromeHidden = overrideChromeHidden ?: browserChromeHidden
         val (computedTop, computedBottom) = computeContentMargins(url, isTop, effectiveChromeHidden)
@@ -7915,6 +7923,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
         webView.clipToPadding = false
         webView.setPadding(0, 0, 0, 0)
+        // Consume system/cutout/IME insets directly on every WebView so Chromium never doubles
+        // bottom/top padding via CSS env(safe-area-inset-*) on viewport-fit=cover sites (Instagram,
+        // news sites, X, etc.), while mainContentLayout already positions WebViews cleanly via margins.
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { _, _ ->
+            WindowInsetsCompat.CONSUMED
+        }
         webView.isNestedScrollingEnabled = false
         webView.overScrollMode = View.OVER_SCROLL_IF_CONTENT_SCROLLS
         webView.isFocusable = true

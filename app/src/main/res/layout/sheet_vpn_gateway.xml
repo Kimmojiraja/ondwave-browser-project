@@ -787,13 +787,14 @@
                 android:layout_height="1dp"
                 android:background="#162033" />
 
-            <!-- Device-Wide Mesh (All Apps) (Pro) -->
+            <!-- Device-Wide VPN removed (browser-only Smart-Cloak / DoH) -->
             <LinearLayout
                 android:id="@+id/rowEntireDevice"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:clickable="true"
-                android:focusable="true"
+                android:visibility="gone"
+                android:clickable="false"
+                android:focusable="false"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
                 android:paddingVertical="10dp">

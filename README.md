@@ -29,9 +29,8 @@ Android is the main release. Desktop builds are in early Alpha. They are not rea
 
 ## Features
 
-* **AdShield:** Blocks ads, trackers, and pop-ups on your device.
-* **Smart-Cloak:** Free private DNS and TLS protection at full speed.
-* **ondwave Veil:** Private routes, dual-hop, site rules, and Home-Base desktop relay.
+* **Fokk Shield:** Blocks ads, trackers, and pop-ups on your device.
+* **Smart-Cloak:** Free private DNS (DoH) and TLS protection at full speed.
 * **Oryn AI:** An advanced browser AI. Summarize pages and videos, compare tabs, extract data, check facts, and ask about saved pages.
 * **ondwave Epoch:** Offline page snapshots, page monitors, and memory for Oryn AI.
 * **ondwave Halo:** Live screen glow for video and music with beat reaction.

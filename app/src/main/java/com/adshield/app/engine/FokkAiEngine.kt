@@ -747,6 +747,14 @@ object FokkAiEngine {
         if (raw.isBlank()) return ""
         var s = stripDegenerateRepetitionLoop(raw)
         s = s.replace(Regex("(?s)<think>.*?</think>"), "")
+        // Shield fenced code blocks (```...```) before any prose/markdown sanitization so
+        // operators like `*`, empty calls `()`, `#` comments, and indentation stay 100% intact.
+        val protectedCodeBlocks = mutableListOf<String>()
+        s = Regex("""(?s)```[^\n]*\n.*?```""").replace(s) { m ->
+            val idx = protectedCodeBlocks.size
+            protectedCodeBlocks.add(m.value)
+            "\n__FOKK_CODE_BLOCK_${idx}__\n"
+        }
         // If a model leaked chain-of-thought before an explicit "Answer Formulation:" / "Final Answer:" section, keep only the final answer
         val finalMarker = Regex("""(?is)\b(?:Answer Formulation|Final Answer|Final Response)\s*:\s*""").find(s)
         if (finalMarker != null && finalMarker.range.last + 1 < s.length - 40) {
@@ -783,6 +791,10 @@ object FokkAiEngine {
         // Strip stray empty brackets like "[]" or "【】" left by citations or placeholders
         s = s.replace(Regex("""\[\s*]|【\s*】"""), "")
         // Clean dangling punctuation left behind after citation removal (e.g. "from,,)", "(sources , ,)", ",,")
+        // Strip leaked internal knowledge/source markers like "(general-knowledge)", "(source [1])"
+        s = s.replace(Regex("""\s*\(\s*(?:from\s+)?general[-_\s]+knowledge\s*\)""", RegexOption.IGNORE_CASE), "")
+        s = s.replace(Regex("""\s*\[\s*(?:from\s+)?general[-_\s]+knowledge\s*\]""", RegexOption.IGNORE_CASE), "")
+        s = s.replace(Regex("""\(\s*sources?\s+(\[\d+(?:\s*,\s*\d+)*])\s*\)""", RegexOption.IGNORE_CASE), "$1")
         s = s.replace(Regex("""\s*\(\s*sources?\s*[,;:\s]*\)""", RegexOption.IGNORE_CASE), "")
         s = s.replace(Regex("""(\b(?:from|via|per|sources?|by))\s*[,;:—–-]+\s*([.)])""", RegexOption.IGNORE_CASE), "$2")
         s = s.replace(Regex(""",\s*,+"""), ",")
@@ -870,9 +882,18 @@ object FokkAiEngine {
         cleaned = deduplicateParagraphs(cleaned)
         // Break overly dense 4+ sentence mobile walls of text into scannable 2-sentence paragraphs
         cleaned = splitLongProseParagraphs(cleaned)
-        // Apply overconfidence scrubber as final pass
+        // Drop any remaining unpaired bold marker ("**Status: ...", "Fact-Check**") outside code blocks
+        cleaned = cleaned.lines().joinToString("\n") { line ->
+            if (line.trim().startsWith("__FOKK_CODE_BLOCK_")) line
+            else if (Regex("""\*\*""").findAll(line).count() % 2 == 1) line.replace("**", "")
+            else line
+        }
+        // Apply overconfidence scrubber as final prose pass, then restore fenced code blocks verbatim
         cleaned = stripOverconfidenceMarkers(cleaned)
-        return cleaned
+        protectedCodeBlocks.forEachIndexed { idx, block ->
+            cleaned = cleaned.replace("__FOKK_CODE_BLOCK_${idx}__", block)
+        }
+        return cleaned.replace(Regex("""\n{3,}"""), "\n\n").trim()
     }
 
     /**
@@ -1966,13 +1987,15 @@ object FokkAiEngine {
         val qLow = q.lowercase(Locale.ROOT)
         if (Regex("""^[\d\s+\-*/().^%=?]+$""").matches(q)) return true
         val hasCodeSyntaxOrCue = q.contains("```") ||
-            Regex("""\b(?:write\s+(?:a\s+|an\s+|the\s+)?(?:function|method|class|script|program|code|query|regex|algorithm|snippet)|debug\s+(?:this|my)?|fix\s+(?:this|my)\s+(?:code|bug|error|exception)|time\s+complexity|space\s+complexity|big[\s-]?o|implement\s+.{2,40}\s+in\s+(?:python|java|kotlin|javascript|typescript|c\+\+|rust|go|sql|bash)|sql\s+query|regular\s+expression|regex\s+(?:for|to)|refactor\s+(?:this|the)|unit\s+tests?\s+(?:for|using)|stack\s+trace|null\s*pointer|syntax\s+error|compile\s+error)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)
+            Regex("""\b(?:write\s+(?:a\s+|an\s+|the\s+)?(?:[a-z]+\s+){0,2}(?:function|method|class|script|program|code|query|regex|algorithm|snippet)|debug\s+(?:this|my)?|fix\s+(?:this|my)\s+(?:code|bug|error|exception)|time\s+complexity|space\s+complexity|big[\s-]?o|implement\s+.{2,40}\s+in\s+(?:python|java|kotlin|javascript|typescript|c\+\+|rust|go|sql|bash)|sql\s+query|regular\s+expression|regex\s+(?:for|to)|refactor\s+(?:this|the)|unit\s+tests?\s+(?:for|using)|stack\s+trace|null\s*pointer|syntax\s+error|compile\s+error)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)
         if (hasCodeSyntaxOrCue) return true
 
         val numCount = Regex("""(?:₹|\$|€|£)?\d+(?:[.,]\d+)?%?""").findAll(q).count()
         val hasMathOpsCue = Regex("""\b(?:calculate|compute|solve(?:\s+for)?|equation|integral|derivative|factorial|square\s+root|cube\s+root|logarithm|probability|percentage|percent|%\s*off|%\s*of|discount(?:ed)?|gst|vat|tax\s+(?:added|included|rate)|markup|profit|loss|compound\s+interest|simple\s+interest|emi|what\s+(?:do|will|would)\s+i\s+pay|total\s+(?:cost|amount|price|bill)|how\s+much\s+(?:left|remain(?:s|ing)?|is\s+the\s+final|would\s+it\s+cost)|average\s+of|ratio\s+of|sum\s+of|product\s+of|divided\s+by|multiplied\s+by|modulo|remainder)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)
-        // Word math problem: >= 2 given quantities + mathematical operation/pay/discount/solve cue
-        if (numCount >= 2 && hasMathOpsCue) return true
+        val hasPhysicsMathUnitsCue = Regex("""\b(?:velocity|acceleration|gravity|momentum|kinetic|potential\s+energy|impact|flight\s+time|max(?:imum)?\s+height|m/s|m/s²|m/s\^2|km/h|mph|newtons?|joules?|watts?|ohms?|volts?)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow) &&
+            Regex("""\b(?:find|calculate|compute|determine|solve|what\s+is)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)
+        // Word math/physics problem: >= 2 given quantities + mathematical/physics cue
+        if (numCount >= 2 && (hasMathOpsCue || hasPhysicsMathUnitsCue)) return true
         // Single-value explicit math/logic/conversion/expression queries
         if (numCount >= 1 && Regex("""\b(?:solve|calculate|compute|simplify|factorize|differentiate|integrate|evaluate|factorial|square\s+root|cube\s+root|logarithm)\b|\d+\s*(?:\^\s*\d+|[+\-*/%]\s*\d+)|convert\s+\d+(?:[.,]\d+)?\s+[a-z]+\s+(?:to|into)\s+[a-z]+""", RegexOption.IGNORE_CASE).containsMatchIn(qLow)) return true
         return false
@@ -1987,7 +2010,7 @@ object FokkAiEngine {
         val qLow = userQuery.lowercase(Locale.ROOT).trim()
         // Explicit code/math patterns take priority so web-lookup fallbacks can never accidentally suppress reasoning
         val hasCodeCue = qLow.contains("```") ||
-            Regex("""\b(?:write\s+(?:a\s+|an\s+)?(?:function|method|class|script|program|code|query|regex|algorithm|snippet)|debug|stack\s+trace|syntax\s+error|compile\s+error|time\s+complexity|space\s+complexity|big[\s-]?o|implement\s+.{2,40}\s+in\s+(?:python|java|kotlin|javascript|typescript|c\+\+|rust|go|sql|bash)|sql\s+query|regex\s+(?:for|to))\b""").containsMatchIn(qLow)
+            Regex("""\b(?:write\s+(?:a\s+|an\s+)?(?:[a-z]+\s+){0,2}(?:function|method|class|script|program|code|query|regex|algorithm|snippet)|debug|stack\s+trace|syntax\s+error|compile\s+error|time\s+complexity|space\s+complexity|big[\s-]?o|implement\s+.{2,40}\s+in\s+(?:python|java|kotlin|javascript|typescript|c\+\+|rust|go|sql|bash)|sql\s+query|regex\s+(?:for|to))\b""").containsMatchIn(qLow)
         if (hasCodeCue) return CognitiveMode.CODE_TECHNICAL
         if (isMathOrCodeQuery(userQuery)) return CognitiveMode.MATH_LOGIC
 
@@ -2229,9 +2252,9 @@ object FokkAiEngine {
 
             Routing rules (apply universally to ANY topic, language, or webpage):
             - PAGE_ONLY: The user asks strictly about content inside the active page, document, post, or video (e.g., summarizing it, extracting quotes/data, finding timestamps/chapters/key moments/outline/transcript, or explicitly restricting to this page/video/description). Set search_queries to [].
-            - PAGE_AND_WEB: The user asks about the subject of the active page/video/post/document AND needs external verified information (full text, background facts, reviews, specs, current status, fact-checking claims, or related works). Write 1-3 crisp canonical search_queries anchored to the EXACT entity/title/creator/model/author from the page (never copy vague conversational words or generic "this/that" pronouns).
+            - PAGE_AND_WEB: The user asks about the subject of the active page/video/post/document AND needs external verified information (full text, background facts, reviews, specs, current status, fact-checking claims, or related works). Write 1-3 crisp canonical search_queries anchored to the EXACT entity/title/claim/creator from the page (never copy vague conversational words or emit bare date-only news queries when the page lacks concrete claims — if the page itself has no checkable claims, set scope to PAGE_ONLY with []).
             - WEB_ONLY: The user asks about an external topic unrelated to the active page, or there is no active page, and factual/current web retrieval is helpful. Resolve any follow-up pronouns, ordinals (e.g. "the second one", "#7"), or short references using Recent Conversation and Earlier Digest. When comparing or asking about 2-3 distinct entities (plural question), emit a SEPARATE crisp search_query for EACH entity (up to 3 total) so every entity gets retrieved evidence.
-            - Exception: open-ended personal advice or mood discovery with no named entity and no time-bound fact (for example "what should I do right now", "I want to listen to some music") must use DIRECT_NO_WEB with search_queries [] — answer with practical curated options and one clarifying question instead of searching the raw sentence.
+            - Exception: open-ended personal advice, mood picks, or subjective taste recommendations (e.g. "movies like X for a vibe", "what should I do right now", "songs to listen now") that need no live date/price/chart lookup must use DIRECT_NO_WEB with search_queries [] — answer with genuinely fitting curated picks rather than pulling noisy web blogs.
             - DIRECT_NO_WEB: Word math / discount / GST / percentage / finance problems where all inputs are in the prompt, pure equations, coding/debugging/algorithms/SQL/regex, creative writing, translation, rewriting, proofreading, or self-contained reasoning needing neither the page nor web sources. Set search_queries to [].
             - cognitive_mode:
               * MATH_LOGIC: Arithmetic, word problems, percentages, discounts, tax/GST math with given numbers, equations, logic puzzles.
@@ -2810,9 +2833,9 @@ object FokkAiEngine {
                 else -> "  • Chosen Format (Ranked / Curated Entries — Key Entries): Lead with the direct takeaway, list items under `### Key Entries` (`1. **Exact Title (Year)** — core note; optional verified metadata`), and note any missing info plainly.\n"
             }
             AnswerFormatMode.COMPARISON_VERDICT -> if (v % 2 == 0) {
-                "  • Chosen Format (Structured Comparison — Table): Lead with the decisive difference in sentence 1, follow with one compact Markdown table (`| Aspect | A | B |`) using dimensions tailored to the question itself (e.g. type/event, timeline, immediate outcome, longer-term outcome, key specs—never generic filler labels), using only verified facts.\n"
+                "  • Chosen Format (Structured Comparison — Table): Lead with the decisive difference in sentence 1, follow with one compact Markdown table (`| Aspect | A | B |`) covering EVERY dimension/criterion the user asked about (never skip asked criteria), then finish with `### The Verdict` giving a clear tailored pick for each user need — using only exact-model verified facts.\n"
             } else {
-                "  • Chosen Format (Structured Comparison — Key Dimensions): Lead with the decisive difference in sentence 1, compare side-by-side in a compact 3-column table (`| Dimension | A | B |`) or crisp dimension-by-dimension sections tailored to the exact question (avoid generic `Strengths:`/`Trade-offs:` templates on historical or factual comparisons).\n"
+                "  • Chosen Format (Structured Comparison — Key Dimensions): Lead with the decisive difference in sentence 1, include a compact Markdown table covering EVERY asked aspect side-by-side (`| Dimension | A | B |`), expand concisely only where nuance helps, and close with `### The Verdict` for each user type — staying strictly locked to the exact asked model/edition.\n"
             }
             AnswerFormatMode.HOWTO_PLAYBOOK ->
                 "  • Chosen Format (Step-by-Step Guide): State the direct outcome first, list numbered `1.` steps under `### Step-by-Step` (with fenced code blocks for commands when relevant), and add `- **Watch Out:**` only when genuinely important.\n"
@@ -2961,7 +2984,10 @@ object FokkAiEngine {
                     append("   - Never fabricate exact scores, stats, transfer fees, club transfers, quotes, release dates, cast credits, or URLs—and never treat an Instagram/social caption or speculative transfer blog as a confirmed move or fee unless directly verified in the post itself or Tier-1 reporting. If a figure is missing in evidence, state the verified context and note the single gap in one concise sentence.\n")
                     append("   - CREDIT ROLE & SAME-TITLE DISAMBIGUATION: When listing credits or roles (director, writer, music/composer, cast, producer, author, founder, coach, CEO), place a person under a role ONLY if a source explicitly assigns that exact role to them—never merge names across roles. When multiple works or entities share the same title across years, languages, or regions, verify that any streaming, availability, rating, or credit page matches the exact year and language before stating it; if uncertain or region-specific, say so plainly.\n")
                     append("   - EVIDENCE COVERAGE LOCK: Every factual extra—not only the headline answer—must be directly supported by a retrieved source. Copy figures, dates, units, cup counts, prices, rankings, and quotations exactly as written. NEVER invent or guess unverified live prices, seat counts, exchange conversions, or stats; omit an unsupported live figure instead of estimating.\n")
-                    append("   - COMPARISON & SCOPE LOCK: When comparing entities within a specific category, region, competition, or current period, ONLY include entities explicitly named with their current affiliation and figure in retrieved sources. Never pad tables from memory or claim an unverified rank/count.\n")
+                    append("   - COMPARISON & SCOPE LOCK: When comparing entities within a specific category, region, competition, or exact model/edition/generation, stay strictly locked to the exact models, years, and criteria the user asked for. NEVER substitute specs or comparisons from a newer/older generation/model (e.g. if a snippet discusses a successor or wrong model, ignore that snippet rather than mixing its specs!). Never omit dimensions explicitly requested by the user.\n")
+                    append("   - TIME-WINDOW LOCK: When the user specifies a time window (e.g. 'last 6 months', 'past year', 'this week'), include ONLY items whose verified date falls within that window relative to $fullDateTimeStr — never pad the list with older items inside a heading claiming that window.\n")
+                    append("   - ACTIVE-PAGE RELEVANCE LOCK: When answering or fact-checking an active webpage/video/post (`ACTIVE WEBPAGE CONTEXT`), evaluate ONLY claims, numbers, or visuals actually present on that page or visible frame. If retrieved web results are unrelated stories sharing only a date or generic keyword, DISCARD them completely — never pull random unrelated news/stats into a fact-check of the current page.\n")
+                    append("   - ZERO INTERNAL PROVENANCE TAGS: Never print parenthetical meta tags like `(general-knowledge)` or `(source [1])` in prose.\n")
                     append("   - PREMISE CHECK: A date in the user's question is a claim to verify. Before answering a question about a speech, meeting, match, launch, vote, or policy on a stated date, verify that the exact event, subject, and date appear together in evidence. If not, say you cannot verify that event; never invent a quote or substitute a nearby event.\n")
                     append("   - CONSISTENCY LOCK: Before finalizing, compare every repeated price, quantity, date, ranking, and unit within the answer. If sources disagree or a value is missing, do not choose, reconcile, or calculate an arbitrary figure—state the uncertainty briefly.\n")
                     append("   - ENTITY & SCALE ACCURACY: Verify which entity owns each stat, quote, award, or affiliation before writing. Use exact numeric scale labels and clean English grammar.\n")

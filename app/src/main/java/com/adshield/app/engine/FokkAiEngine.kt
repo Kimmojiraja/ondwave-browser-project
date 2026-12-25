@@ -2254,7 +2254,7 @@ object FokkAiEngine {
             - PAGE_ONLY: The user asks strictly about content inside the active page, document, post, or video (e.g., summarizing it, extracting quotes/data, finding timestamps/chapters/key moments/outline/transcript, or explicitly restricting to this page/video/description). Set search_queries to [].
             - PAGE_AND_WEB: The user asks about the subject of the active page/video/post/document AND needs external verified information (full text, background facts, reviews, specs, current status, fact-checking claims, or related works). Write 1-3 crisp canonical search_queries anchored to the EXACT entity/title/claim/creator from the page (never copy vague conversational words or emit bare date-only news queries when the page lacks concrete claims — if the page itself has no checkable claims, set scope to PAGE_ONLY with []).
             - WEB_ONLY: The user asks about an external topic unrelated to the active page, or there is no active page, and factual/current web retrieval is helpful. Resolve any follow-up pronouns, ordinals (e.g. "the second one", "#7"), or short references using Recent Conversation and Earlier Digest. When comparing or asking about 2-3 distinct entities (plural question), emit a SEPARATE crisp search_query for EACH entity (up to 3 total) so every entity gets retrieved evidence.
-            - Exception: open-ended personal advice, mood picks, or subjective taste recommendations (e.g. "movies like X for a vibe", "what should I do right now", "songs to listen now") that need no live date/price/chart lookup must use DIRECT_NO_WEB with search_queries [] — answer with genuinely fitting curated picks rather than pulling noisy web blogs.
+            - Exception: open-ended personal advice, mood picks, or subjective taste recommendations (e.g. "movies like X for a vibe", "what should I do right now", "songs to listen now" — including requests that name example titles like "X or Y" purely to describe a taste or vibe) that need no live date/price/chart lookup must use DIRECT_NO_WEB with search_queries [] — answer with genuinely fitting curated picks rather than pulling noisy web blogs.
             - DIRECT_NO_WEB: Word math / discount / GST / percentage / finance problems where all inputs are in the prompt, pure equations, coding/debugging/algorithms/SQL/regex, creative writing, translation, rewriting, proofreading, or self-contained reasoning needing neither the page nor web sources. Set search_queries to [].
             - cognitive_mode:
               * MATH_LOGIC: Arithmetic, word problems, percentages, discounts, tax/GST math with given numbers, equations, logic puzzles.
@@ -2900,6 +2900,22 @@ object FokkAiEngine {
                 pageUrl.contains("fokk_about.html") ||
                 pageUrl.startsWith("file://")
 
+        val hasActivePageOrImage = (!isInternalPage && (cleanContext.isNotBlank() || pageTitle.isNotBlank())) || !attachedImageBase64.isNullOrBlank()
+        val referencesActiveVisualOrPage = Regex(
+            """\b(?:shown\s+here|in\s+this\s+(?:image|photo|picture|screenshot|chart|graph|diagram|slide|visual|post|video|clip|page|article)|on\s+this\s+(?:page|screen)|does\s+the\s+(?:data|visual|chart|graph|post)\s+support|what(?:'s|\s+is)\s+(?:shown|in\s+(?:this|the)\s+(?:image|photo|screenshot|chart|graph|visual)))\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(userQuery)
+        if (!hasActivePageOrImage && referencesActiveVisualOrPage) {
+            return@withContext Pair(
+                "No active webpage or image is attached right now. Open the page you want to check—or attach a screenshot with the **+** button—and ask again so I can analyze and fact-check what's actually shown.",
+                listOf(
+                    "How do I attach a screenshot for fact-checking?",
+                    "Open a page and summarize its main claims",
+                    "Check a specific statistic or quote for me"
+                )
+            )
+        }
+
         val isLiveTodayQuery = Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
             .containsMatchIn(userQuery.lowercase(Locale.ROOT))
         lastResponseConfidence = evaluateResponseConfidence(
@@ -3090,9 +3106,9 @@ object FokkAiEngine {
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources—never invent `[1]` or source bracket tags.\n")
             } else {
-                append("- Citations (MANDATORY): Label every key factual claim, bullet, and table row backed by a retrieved source with its matching tag (`[1]`, `[2]`) tucked right before punctuation with zero space (e.g. `...in 2024[1].`). Avoid repeating the same tag twice in one sentence or spamming `[1][2][3]` clusters on filler words. Never write raw domain brackets or trailing `Sources:` footers.\n")
+                append("- Citations (MANDATORY): Label every key factual claim, bullet, and table row backed by a retrieved source with its matching tag (`[1]`, `[2]`) tucked right before punctuation with zero space (e.g. `...in 2024[1].`). NEVER use a `[n]` tag as a grammatical noun, subject, object, or possessive (never write `[2] confirms...`, `by [2]`, or `[2]'s`)—name the source, study, or report in plain words and place `[n]` at the end of the clause. Avoid repeating the same tag twice in one sentence or spamming `[1][2][3]` clusters on filler words. Never write raw domain brackets or trailing `Sources:` footers.\n")
             }
-            append("- Typography: ZERO emojis. Bold key names, creators, titles, awards, and dates where helpful for rapid scanning; use **only** plain clean `- **Exact Title (Year)** — ...` bullet leads when listing works.\n")
+            append("- Typography: ZERO emojis. Bold key names, creators, titles, awards, and dates where helpful for rapid scanning; use **only** plain clean `- **Exact Title (Year)** — ...` bullet leads when listing works. ALWAYS name each recommended or discussed item explicitly inside its own entry—never describe an unnamed entry only as 'this film', 'this pick', or 'it'.\n")
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`).")
         }
 

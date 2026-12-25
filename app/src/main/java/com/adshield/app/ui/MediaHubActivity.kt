@@ -7252,7 +7252,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val targetTop = when {
             isHome -> 0
-            isTop -> if (!isChromeHidden) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
+            // Keep top-docked WebView topMargin permanently stable on external sites (except auto-hide media)
+            // so restarting scroll never shifts Chromium's frame vertically and glitches fixed bottom nav bars.
+            isTop -> if (!isChromeHidden || !shouldAutoHideChromeOnOpen(activeUrl)) systemTopInsetPx + dockHeightSpace else systemTopInsetPx
             isFullBleed -> 0
             else -> systemTopInsetPx
         }
@@ -7613,8 +7615,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun handleUserScrollDirection(direction: Int, currentUrl: String) {
         if (direction == 0 || binding.urlInput.hasFocus()) return
-        val now = System.currentTimeMillis()
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
+        // Android WebView cannot shift top BrowserControls without resizing the viewport; keep top command
+        // card stably docked on scroll restart so fixed bottom nav bars on YouTube/IG/news never blink.
+        if (isTop && !shouldAutoHideChromeOnOpen(currentUrl)) return
+        val now = System.currentTimeMillis()
         if (now < ignoreScrollUntilMs) {
             if (direction == lastChromeScrollDir) return
             // Guard against Chromium synthetic opposite-direction bounce after topMargin shifts during scroll-to-top.

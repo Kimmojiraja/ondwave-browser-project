@@ -48,7 +48,7 @@ Every feature works free with limits. **ondwave Pro** is optional at $4.99 per m
 
 ## Build From Source
 
-You need JDK 17, Android SDK 34, and Gradle 8+.
+You need JDK 17, Android SDK 35, and Gradle 8.9+.
 
 ```bash
 git clone https://github.com/fokk-labs/ondwave.git

@@ -7860,13 +7860,19 @@ open class MediaHubActivity : AppCompatActivity() {
         syncDocumentStartScripts(webView, null)
         ensureServiceWorkerAdBlocker()
         runCatching {
-            // Keep WebView algorithmic darkening OFF so it never clashes with #__fokk_amoled or
-            // silently darkens body before heading-contrast checks (prevents black text on dark bg).
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
-                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, false)
+            // Enable Chromium's native C++ algorithmic darkening from frame 1 (Brave-style) on non-media
+            // external webpages so pages never flash light before turning dark at onPageFinished.
+            val allowAlgoNow = !isAppInLightMode() && !isHomePageUrl(url) && !isAuthOrChallengeUrl(url) &&
+                !isBenchmarkUrl(url) && !isThirdPartyMediaService(url)
+            val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+            if (hasAlgoDark) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.settings, allowAlgoNow)
             }
             if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
-                WebSettingsCompat.setForceDark(webView.settings, WebSettingsCompat.FORCE_DARK_OFF)
+                WebSettingsCompat.setForceDark(
+                    webView.settings,
+                    if (allowAlgoNow && !hasAlgoDark) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+                )
             }
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.REQUESTED_WITH_HEADER_ALLOW_LIST)) {
@@ -8007,6 +8013,21 @@ open class MediaHubActivity : AppCompatActivity() {
                         syncYouTubeThemeCookie(!isAppInLightMode())
                     }
                     com.adshield.app.engine.FokkEpochPulse.clearPage(parsedHost)
+                    runCatching {
+                        val allowAlgoStart = !isAppInLightMode() && !isHomePageUrl(pageUrl) &&
+                            !isAuthOrChallengeUrl(pageUrl) && !isBenchmarkUrl(pageUrl) &&
+                            !isThirdPartyMediaService(pageUrl)
+                        val hasAlgoStart = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+                        if (hasAlgoStart) {
+                            WebSettingsCompat.setAlgorithmicDarkeningAllowed(view.settings, allowAlgoStart)
+                        }
+                        if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                            WebSettingsCompat.setForceDark(
+                                view.settings,
+                                if (allowAlgoStart && !hasAlgoStart) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+                            )
+                        }
+                    }
                     syncDocumentStartScripts(view, pageUrl)
                 }
                 if (view != null) {
@@ -9582,7 +9603,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val ghostEnabled = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
         val defuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
         val preferDarkWeb = !isAppInLightMode()
-        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb" else "off:$preferDarkWeb"
+        val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
+        val isMediaDocStart = isThirdPartyMediaService(url)
+        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb:$isMediaDocStart" else "off:$preferDarkWeb:$isMediaDocStart"
         if (docStartScriptState[webView] == desiredState) return
         val existing = docStartScriptHandlers.remove(webView)
         existing?.forEach { handler -> runCatching { handler.remove() } }
@@ -9590,8 +9613,6 @@ open class MediaHubActivity : AppCompatActivity() {
         val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
         try {
             val schemeStr = if (preferDarkWeb) "dark" else "light"
-            val hasAlgoDark = WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)
-            val isMediaDocStart = isThirdPartyMediaService(url)
             val matchMediaShim = """
                 (function(){
                     try {
@@ -9619,8 +9640,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 (document.head || document.documentElement).appendChild(pre);
                             }
                         }
+                        // Let Chromium report prefers-color-scheme natively when C++ algorithmic darkening is
+                        // active on non-media sites (prevents half-native/half-algorithmic header glitches).
                         var origMM = window.matchMedia;
-                        if (typeof origMM === 'function') {
+                        if (!isNativeAlgo && typeof origMM === 'function') {
                             window.matchMedia = function(q) {
                                 var s = String(q || '').toLowerCase();
                                 if (s.indexOf('prefers-color-scheme') !== -1) {

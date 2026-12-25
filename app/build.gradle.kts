@@ -90,12 +90,12 @@ fun resolveMultiKeys(exactNames: List<String>, prefixes: List<String>): String {
 
 android {
     namespace = "com.adshield.app"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.adshield.app"
         minSdk = 26
-        targetSdk = 34
+        targetSdk = 35
         versionCode = 353
         versionName = "3.2.26"
 

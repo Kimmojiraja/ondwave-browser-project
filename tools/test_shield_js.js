@@ -111,6 +111,14 @@ check('Kotlin references for auto-update wiring exist', () => {
   if (!app.includes('FilterListUpdater') || !app.includes('isUpdateDue') || !app.includes('braveEngine.reloadFromDisk()')) {
     throw new Error('auto-update is not wired in AdShieldApp');
   }
+  const braveEngine = read('app/src/main/java/com/adshield/app/model/BraveAdblockEngine.kt');
+  if (!braveEngine.includes('val loaded = instance.loadResources(')) {
+    throw new Error('BraveAdblockEngine should check loadResources return value');
+  }
+  const updater = read('app/src/main/java/com/adshield/app/model/FilterListUpdater.kt');
+  for (const list of ['brave-elc-resources.txt', 'brave-cookie-specific.txt', 'brave-firstparty-cname.txt']) {
+    if (!updater.includes(list)) throw new Error(`FilterListUpdater missing ${list}`);
+  }
   const activity = read('app/src/main/java/com/adshield/app/ui/MediaHubActivity.kt');
   for (const token of ['PREF_BLOCK_THIRD_PARTY_COOKIES', 'shouldAllowThirdPartyCookies', 'FilterListUpdater.updateNow', 'MIXED_CONTENT_COMPATIBILITY_MODE']) {
     if (!activity.includes(token)) throw new Error(`MediaHubActivity missing ${token}`);
@@ -118,6 +126,18 @@ check('Kotlin references for auto-update wiring exist', () => {
   const layout = read('app/src/main/res/layout/sheet_shield_settings.xml');
   for (const id of ['switchThirdPartyCookies', 'switchFilterAutoUpdate', 'rowFilterListUpdate', 'textFilterUpdateStatus']) {
     if (!layout.includes(`@+id/${id}`)) throw new Error(`layout missing ${id}`);
+  }
+});
+
+check('merge_adblock_resources.js parses', () => {
+  const mergeSrc = read('tools/merge_adblock_resources.js');
+  new Function(mergeSrc.replace(/^#![^\n]*\n/, ''));
+});
+
+check('third-party notices exist', () => {
+  const notices = read('THIRD_PARTY_NOTICES.md');
+  for (const term of ['MPL-2.0', 'GPL-3.0', 'CC BY-SA 3.0', 'brave/adblock-resources']) {
+    if (!notices.includes(term)) throw new Error(`THIRD_PARTY_NOTICES.md missing ${term}`);
   }
 });
 

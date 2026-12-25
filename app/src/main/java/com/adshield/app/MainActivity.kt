@@ -122,8 +122,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun showDisclaimerDialog() {
         AlertDialog.Builder(this)
-            .setTitle("Legal Disclaimer & Apache 2.0")
-            .setMessage("Fokk Shield is open-source software distributed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).\n\nIt is an independent browser privacy utility and is not affiliated with, endorsed by, or sponsored by Google LLC, YouTube, Spotify AB, Meta Platforms, Inc., or Microsoft Corporation. All brand names and trademarks belong to their respective owners.")
+            .setTitle("Legal Disclaimer & Open Source")
+            .setMessage("ondwave / Fokk Shield is open-source software distributed under the Apache License, Version 2.0 (http://www.apache.org/licenses/LICENSE-2.0).\n\nContent filtering uses local on-device engines and community lists including Brave adblock-rust, brave/adblock-resources, brave/adblock-lists, and adblock-rs-kt-wrapper (MPL-2.0), uBlock Origin uAssets/scriptlets (GPLv3), and EasyList/EasyPrivacy (CC BY-SA 3.0 / GPLv3+). See THIRD_PARTY_NOTICES.md in our repository.\n\nIt is an independent web browser and is not affiliated with, endorsed by, or sponsored by Google LLC, YouTube, Spotify AB, Meta Platforms, Inc., or Microsoft Corporation. All trademarks belong to their respective owners.")
             .setPositiveButton("Close", null)
             .show()
     }

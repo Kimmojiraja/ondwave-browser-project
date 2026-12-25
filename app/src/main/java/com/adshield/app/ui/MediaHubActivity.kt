@@ -10278,15 +10278,17 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         pill.addView(closeBtn)
 
-        val rootContainer = binding.root as? ViewGroup ?: return
-        val lp = FrameLayout.LayoutParams(
+        val rootContainer = binding.root as? RelativeLayout ?: return
+        val lp = RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ).apply {
-            gravity = if (isTop) Gravity.TOP or Gravity.CENTER_HORIZONTAL else Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            addRule(RelativeLayout.CENTER_HORIZONTAL)
             if (isTop) {
+                addRule(RelativeLayout.ALIGN_PARENT_TOP)
                 topMargin = systemTopInsetPx + dp(72)
             } else {
+                addRule(RelativeLayout.ALIGN_PARENT_BOTTOM)
                 bottomMargin = systemBottomInsetPx + dp(82)
             }
         }
@@ -14162,12 +14164,16 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        // Reader & Night pill buttons
-        listOf(b.btnMenuQuickReader, b.btnMenuQuickNight).forEach { card ->
+        // Reader, Night, Halo & More 2x2 pill buttons at the end of Essentials
+        listOf(b.btnMenuQuickReader, b.btnMenuQuickNight, b.btnToolHalo, b.btnMenuMoreRow).forEach { card ->
             card.setBackgroundResource(R.drawable.bg_menu_squircle_light)
             for (i in 0 until card.childCount) {
                 val child = card.getChildAt(i)
-                if (child is TextView && child.id != R.id.textMenuQuickReaderStatus && child.id != R.id.textMenuQuickNightStatus) {
+                if (child is TextView &&
+                    child.id != R.id.textMenuQuickReaderStatus &&
+                    child.id != R.id.textMenuQuickNightStatus &&
+                    child.id != R.id.textMenuHaloStatus
+                ) {
                     child.setTextColor(textPrimary)
                 }
             }
@@ -14199,19 +14205,14 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         b.rowBurnSession.setBackgroundResource(R.drawable.bg_menu_burn_item_light)
 
-        // ondwave Halo button (above More)
-        b.btnToolHalo.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
+        // Halo & More accent/chevron tints
         b.imgMenuHaloIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#0D9488"))
         b.textMenuHaloTitle.setTextColor(textPrimary)
-
-        // More button
-        b.btnMenuMoreRow.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
         b.frameMenuMoreChevron.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
         b.imgMenuMoreChevron.imageTintList = iconTint
         for (i in 0 until b.btnMenuMoreRow.childCount) {
             val child = b.btnMenuMoreRow.getChildAt(i)
             if (child is ImageView) child.imageTintList = subIconTint
-            if (child is TextView) child.setTextColor(textPrimary)
         }
 
         // Pro Suite grouped card

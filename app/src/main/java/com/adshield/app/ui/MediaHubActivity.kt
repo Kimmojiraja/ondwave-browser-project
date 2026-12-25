@@ -3735,8 +3735,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         @JavascriptInterface
         fun setInnerScrollActive(active: Boolean) {
-            activity.innerHtmlScrollActive = active
             activity.runOnUiThread {
+                if (sourceWebView != null && sourceWebView !== activity.activeWebView) return@runOnUiThread
+                val wasActive = activity.innerHtmlScrollActive
+                activity.innerHtmlScrollActive = active
+                if (active || wasActive) {
+                    activity.binding.swipeRefreshLayout.markPageScrolled()
+                }
                 activity.syncRefreshLayoutWithActiveScroll()
             }
         }
@@ -6774,15 +6779,6 @@ open class MediaHubActivity : AppCompatActivity() {
         return path.startsWith("/reels") || path.startsWith("/reel/") || path == "/reel"
     }
 
-    private fun syncInstagramReelsChrome(webView: WebView?, showChrome: Boolean) {
-        if (webView == null) return
-        val flag = if (showChrome) "true" else "false"
-        webView.evaluateJavascript(
-            "if (typeof window.__fokkSetIgReelsImmersive === 'function') window.__fokkSetIgReelsImmersive($flag);",
-            null
-        )
-    }
-
     private fun shouldAutoHideChromeOnOpen(url: String?): Boolean {
         if (isYouTubeWatchUrl(url)) return true
         if (isInstagramReelsUrl(url)) return true
@@ -6818,14 +6814,15 @@ open class MediaHubActivity : AppCompatActivity() {
             isFullBleed -> 0
             else -> systemTopInsetPx
         }
+        val isFullBleedAsset = isFullBleedAssetUrl(activeUrl)
         val isWebpageImeOpen = !isHome && !isTop && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom
         val webIme = if (!isHome && !binding.urlInput.hasFocus() && imeBottomInsetPx > navBottom) imeBottomInsetPx else 0
-        val dockBottom = if (!isHome && !isTop && !isChromeHidden && !isWebpageImeOpen) {
-            navBottom + dockHeightSpace
-        } else if (isYouTubeWatchUrl(activeUrl) || isYouTubeShortsUrl(activeUrl)) {
-            navBottom
-        } else {
-            0
+        // Keep every external webpage cleanly above Android's system nav bar at all times
+        // (no fake safe-bottom JS shims, no blank strips, zero bottom-bar jitter on IG/YT/other sites).
+        val dockBottom = when {
+            isFullBleedAsset -> 0
+            !isTop && !isChromeHidden && !isWebpageImeOpen -> navBottom + dockHeightSpace
+            else -> navBottom
         }
         val targetBottom = maxOf(webIme, dockBottom)
         return targetTop to targetBottom
@@ -6909,17 +6906,14 @@ open class MediaHubActivity : AppCompatActivity() {
         val imeDp = (imeBottomInsetPx / density + 0.5f).toInt()
         val url = webView.url
         val isTop = (prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", ignoreCase = true)
-        val isBarBottom = !isTop
         val effectiveChromeHidden = overrideChromeHidden ?: browserChromeHidden
-        val hostLower = url?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }.orEmpty()
-        val hideIgBottomNav = isBarBottom && effectiveChromeHidden && (hostLower == "instagram.com" || hostLower.endsWith(".instagram.com"))
         val (computedTop, computedBottom) = computeContentMargins(url, isTop, effectiveChromeHidden)
         val webTop = overrideTopMargin ?: computedTop
         val webBottom = overrideBottomMargin ?: computedBottom
         val topDp = if (webTop >= systemTopInsetPx && systemTopInsetPx > 0) 0 else rawTopDp
         val bottomDp = if (webBottom >= systemBottomInsetPx && systemBottomInsetPx > 0) 0 else rawBottomDp
-        val sig = "$topDp|$bottomDp|$imeDp|${if (isBarBottom) 1 else 0}|${if (hideIgBottomNav) 1 else 0}"
-        val js = "(function(){var r=document.documentElement;if(!r||!r.style)return;if(r.dataset&&r.dataset.fokkSafeSig==='${sig}')return;if(r.dataset)r.dataset.fokkSafeSig='${sig}';r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');if(r.classList){r.classList.toggle('fokk-env-inset',${bottomDp > 0});r.classList.toggle('fokk-bar-bottom',${isBarBottom});r.classList.toggle('fokk-ig-chrome-hidden',${hideIgBottomNav});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSetIgChromeHidden==='function')window.__fokkSetIgChromeHidden(${hideIgBottomNav});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkSyncNavClearance==='function')window.__fokkSyncNavClearance();})();"
+        val sig = "$topDp|$bottomDp|$imeDp"
+        val js = "(function(){var r=document.documentElement;if(!r||!r.style)return;if(r.dataset&&r.dataset.fokkSafeSig==='${sig}')return;if(r.dataset)r.dataset.fokkSafeSig='${sig}';r.style.setProperty('--fokk-safe-top','${topDp}px');r.style.setProperty('--fokk-safe-bottom','${bottomDp}px');r.style.setProperty('--fokk-ime-bottom','${imeDp}px');if(r.classList){r.classList.toggle('fokk-env-inset',${bottomDp > 0});}if(typeof window.__fokkApplySafeInsets==='function')window.__fokkApplySafeInsets(${topDp},${bottomDp},${imeDp});if(typeof window.__fokkSyncYtTop==='function')window.__fokkSyncYtTop();if(typeof window.__fokkSyncNavClearance==='function')window.__fokkSyncNavClearance();})();"
         webView.evaluateJavascript(js, null)
     }
 
@@ -7348,7 +7342,6 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = false)
-                if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = true)
             }
         } else {
             if (browserChromeHidden || binding.urlInput.hasFocus()) return
@@ -7378,7 +7371,6 @@ open class MediaHubActivity : AppCompatActivity() {
             val animateLayout = animated && !prefersInstantChromeLayout(currentUrl)
             updateContentMargins(targetTop, targetBottom, animated = animateLayout) {
                 syncWebViewportInsets(activeWebView, targetTop, targetBottom, overrideChromeHidden = true)
-                if (isInstagramReelsUrl(currentUrl)) syncInstagramReelsChrome(activeWebView, showChrome = false)
             }
         }
     }
@@ -8662,6 +8654,9 @@ open class MediaHubActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             webView.setOnScrollChangeListener { scrolledView, _, scrollY, _, oldScrollY ->
                 if (scrolledView !== activeWebView) return@setOnScrollChangeListener
+                if (scrollY != oldScrollY) {
+                    binding.swipeRefreshLayout.markPageScrolled()
+                }
                 syncRefreshLayoutWithActiveScroll()
                 if (customView != null || isFullscreenCustomView) return@setOnScrollChangeListener
                 if (isDualDeckMode) return@setOnScrollChangeListener
@@ -20377,7 +20372,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     binding.tabContainer.removeAllViews()
                     binding.tabContainer.addView(activeWv)
                 }
-                binding.swipeRefreshLayout.isEnabled = (activeWv.scrollY <= 0)
+                syncRefreshLayoutWithActiveScroll()
                 activeWv.requestLayout()
             }
 
@@ -34917,7 +34912,6 @@ open class MediaHubActivity : AppCompatActivity() {
             // and Instagram's bottom navigation bar cleanly before leaving the page.
             if (isInstagramReelsUrl(currentUrl) && browserChromeHidden) {
                 setBrowserChromeVisible(true, animated = true, urlOverride = currentUrl)
-                syncInstagramReelsChrome(activeWebView, showChrome = true)
                 return
             }
             val isPrivateTab = isIsolatedPrivateProfile || activeTab?.isPrivate == true

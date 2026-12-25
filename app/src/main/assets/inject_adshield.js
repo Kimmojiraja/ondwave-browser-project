@@ -2342,443 +2342,32 @@
         });
     }
 
+    // Leave Instagram Home & Reels layout, bottom bar, and scrolling 100% native (zero DOM/CSS bar hacks).
+    // WebView always stays cleanly above Android system navigation, so IG only gets feed ad scrubbing.
     if (window.location.hostname.includes('instagram.com')) {
         function isIgReelsPath() {
             var p = (window.location.pathname || '').toLowerCase();
             return p === '/reel' || p.indexOf('/reel/') === 0 || p.indexOf('/reels') === 0;
         }
-
-        function ensureIgReelsStyle() {
-            if (document.getElementById('fokk-ig-reels-style')) return;
-            var st = document.createElement('style');
-            st.id = 'fokk-ig-reels-style';
-            // Bottom command bar mode (html.fokk-bar-bottom):
-            //  - Visible: IG bottom bar sits strictly flush (46-48px, zero env/spacer gap) on top of the command card.
-            //  - Hidden (scrolling down on Home OR Reels): single outermost bar host slides offscreen out of flow (zero black strip).
-            // Top command bar mode (html:not(.fokk-bar-bottom)):
-            //  - IG bottom bar stays visible and pads cleanly above Android system navigation when fokk-env-inset is active.
-            st.textContent = [
-                '[data-fokk-ig-bottom-host="1"],',
-                '[data-fokk-ig-bottom-bar="1"],',
-                '[data-fokk-ig-bottom-bar-wrap="1"] {',
-                '  box-sizing: border-box !important;',
-                '}',
-                'html.fokk-bar-bottom [data-fokk-ig-bottom-host="1"] {',
-                '  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease !important;',
-                '  will-change: transform, opacity !important;',
-                '}',
-                '/* Bottom command card VISIBLE (Home & Reels): exact 48px bar flush on top of pill — zero black gap */',
-                'html.fokk-bar-bottom:not(.fokk-ig-chrome-hidden) [data-fokk-ig-bottom-host="1"],',
-                'html.fokk-bar-bottom:not(.fokk-ig-chrome-hidden) [data-fokk-ig-bottom-bar-wrap="1"] {',
-                '  bottom: 0 !important;',
-                '  height: auto !important;',
-                '  min-height: 46px !important;',
-                '  max-height: 52px !important;',
-                '  padding-bottom: 0 !important;',
-                '  margin-bottom: 0 !important;',
-                '  overflow: hidden !important;',
-                '  transform: translate3d(0, 0, 0) !important;',
-                '  opacity: 1 !important;',
-                '  pointer-events: auto !important;',
-                '}',
-                'html.fokk-bar-bottom:not(.fokk-ig-chrome-hidden) [data-fokk-ig-bottom-bar="1"] {',
-                '  bottom: 0 !important;',
-                '  height: 48px !important;',
-                '  min-height: 46px !important;',
-                '  max-height: 48px !important;',
-                '  padding-bottom: 0 !important;',
-                '  margin-bottom: 0 !important;',
-                '  opacity: 1 !important;',
-                '}',
-                'html.fokk-bar-bottom:not(.fokk-ig-chrome-hidden) [data-fokk-ig-bottom-bar="1"] * {',
-                '  padding-bottom: 0 !important;',
-                '  margin-bottom: 0 !important;',
-                '}',
-                '/* Bottom command card HIDDEN (scrolling down on Home OR Reels): take out of flow and slide offscreen — zero black strip */',
-                'html.fokk-bar-bottom.fokk-ig-chrome-hidden [data-fokk-ig-bottom-host="1"] {',
-                '  position: fixed !important;',
-                '  left: 0 !important;',
-                '  right: 0 !important;',
-                '  bottom: 0 !important;',
-                '  margin: 0 !important;',
-                '  padding: 0 !important;',
-                '  background: transparent !important;',
-                '  transform: translate3d(0, 110%, 0) !important;',
-                '  opacity: 0 !important;',
-                '  pointer-events: none !important;',
-                '}',
-                '/* Fallback for top-bar mode without fokk-env-inset */',
-                'html:not(.fokk-bar-bottom):not(.fokk-env-inset) [data-fokk-ig-bottom-bar-wrap="1"],',
-                'html:not(.fokk-bar-bottom):not(.fokk-env-inset) [data-fokk-ig-bottom-bar="1"] {',
-                '  bottom: 0 !important;',
-                '  padding-bottom: 0 !important;',
-                '  margin-bottom: 0 !important;',
-                '}',
-                '/* Top command card mode: sit flush above Android system nav bar */',
-                'html:not(.fokk-bar-bottom).fokk-env-inset [data-fokk-ig-bottom-bar-wrap="1"] {',
-                '  bottom: 0 !important;',
-                '  margin-bottom: 0 !important;',
-                '  padding-bottom: 0 !important;',
-                '}',
-                'html:not(.fokk-bar-bottom).fokk-env-inset [data-fokk-ig-bottom-bar="1"] {',
-                '  bottom: 0 !important;',
-                '  margin-bottom: 0 !important;',
-                '  padding-bottom: var(--fokk-safe-bottom, 0px) !important;',
-                '  box-sizing: border-box !important;',
-                '}',
-                '/* Keep Reels bio, caption, handle & Follow button cleanly above IG bottom nav bar when visible */',
-                'html.fokk-ig-reels-path.fokk-ig-nav-visible:not(.fokk-ig-chrome-hidden) [data-fokk-ig-reel-meta="1"] {',
-                '  padding-bottom: calc(var(--fokk-ig-reel-pad, var(--fokk-ig-nav-clearance, 56px)) + 8px) !important;',
-                '  box-sizing: border-box !important;',
-                '}',
-                'html.fokk-ig-reels-path.fokk-ig-nav-visible:not(.fokk-ig-chrome-hidden) main video ~ div[style*="bottom"]:not([data-fokk-ig-reel-meta="1"]):not(:has([data-fokk-ig-reel-meta="1"])) {',
-                '  padding-bottom: calc(var(--fokk-ig-nav-clearance, 56px) + 8px) !important;',
-                '  box-sizing: border-box !important;',
-                '}',
-                '/* Reels when both command card & IG nav bar are hidden: clear Android system nav bar cleanly */',
-                'html.fokk-ig-reels-path.fokk-bar-bottom.fokk-ig-chrome-hidden [data-fokk-ig-reel-meta="1"] {',
-                '  padding-bottom: calc(var(--fokk-safe-bottom, 0px) + 12px) !important;',
-                '  box-sizing: border-box !important;',
-                '}'
-            ].join('\n');
-            (document.head || document.documentElement).appendChild(st);
-        }
-
-        function getIgSafeBottomPx() {
-            try {
-                return parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fokk-safe-bottom') || '0') || 0;
-            } catch (_) {
-                return 0;
-            }
-        }
-
-        function markIgReelMetaClearance() {
-            try {
-                if (!isIgReelsPath()) {
-                    document.querySelectorAll('[data-fokk-ig-reel-meta="1"]').forEach(function(prev) {
-                        prev.removeAttribute('data-fokk-ig-reel-meta');
-                        prev.style.removeProperty('--fokk-ig-reel-pad');
-                    });
-                    return;
-                }
-                var videos = document.querySelectorAll('video');
-                var vh = window.innerHeight || 0;
-                var vw = window.innerWidth || 360;
-                if (vh < 300) return;
-
-                // Clear previous marks first so recycled/scrolled reel DOM never stacks or retains stale padding.
-                document.querySelectorAll('[data-fokk-ig-reel-meta="1"]').forEach(function(prev) {
-                    prev.removeAttribute('data-fokk-ig-reel-meta');
-                    prev.style.removeProperty('--fokk-ig-reel-pad');
-                });
-
-                var igChromeHidden = document.documentElement.classList.contains('fokk-bar-bottom') &&
-                    document.documentElement.classList.contains('fokk-ig-chrome-hidden');
-                var navEl = document.querySelector('[data-fokk-ig-bottom-bar="1"]');
-                var navVisible = false;
-                var navClearance = 0;
-                if (!igChromeHidden && navEl) {
-                    var ncs = getComputedStyle(navEl);
-                    var nr = navEl.getBoundingClientRect();
-                    navVisible = ncs.display !== 'none' &&
-                        ncs.visibility !== 'hidden' &&
-                        parseFloat(ncs.opacity || '1') > 0.1 &&
-                        nr.height >= 36 &&
-                        nr.top < vh - 8;
-                    if (navVisible) {
-                        navClearance = Math.max(48, Math.min(180, Math.round(vh - nr.top)));
-                    }
-                }
-                if (navClearance === 0) {
-                    if (igChromeHidden) {
-                        navClearance = Math.round(getIgSafeBottomPx());
-                        navVisible = false;
-                    } else {
-                        var fallbackH = 52;
-                        try {
-                            fallbackH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fokk-ig-nav-h') || '0') || 52;
-                        } catch (_) {}
-                        navClearance = Math.round(fallbackH + getIgSafeBottomPx());
-                        navVisible = true;
-                    }
-                }
-                document.documentElement.classList.toggle('fokk-ig-nav-visible', navVisible);
-                document.documentElement.style.setProperty('--fokk-ig-nav-clearance', navClearance + 'px');
-
-                var navTop = vh - navClearance;
-                var metaSafeBottom = navTop - 10;
-                var taggedNodes = [];
-                function isNestedWithTagged(node) {
-                    for (var ti = 0; ti < taggedNodes.length; ti++) {
-                        var existing = taggedNodes[ti];
-                        if (existing === node || existing.contains(node) || node.contains(existing)) return true;
-                    }
-                    return false;
-                }
-
-                for (var i = 0; i < videos.length && i < 6; i++) {
-                    var vr = videos[i].getBoundingClientRect();
-                    if (vr.height < vh * 0.45 || vr.bottom < 0 || vr.top > vh) continue;
-                    var host = videos[i].closest('article, section, div[style*="height"]') || videos[i].parentElement;
-                    if (!host) continue;
-                    var candidates = host.querySelectorAll('a[href^="/"], button, div[dir="auto"], span[dir="auto"]');
-                    for (var c = 0; c < candidates.length && c < 28; c++) {
-                        var el = candidates[c];
-                        if (el.closest('[data-fokk-ig-bottom-bar="1"], [data-fokk-ig-bottom-bar-wrap="1"]')) continue;
-                        var r = el.getBoundingClientRect();
-                        if (r.height > 8 && r.bottom >= metaSafeBottom && r.top >= vh * 0.50 && r.bottom <= vh + 24) {
-                            var row = el.parentElement;
-                            var bestContainer = null;
-                            var bestOverlap = 0;
-                            for (var d = 0; row && d < 5; d++) {
-                                if (row === host || row === document.body) break;
-                                if (row.querySelector('video')) break;
-                                var rr = row.getBoundingClientRect();
-                                var rcs = getComputedStyle(row);
-                                if (rr.width >= vw * 0.40 && rr.bottom >= metaSafeBottom && rr.height <= vh * 0.45) {
-                                    var overlap = Math.max(0, Math.round(rr.bottom - navTop));
-                                    if (rcs.position === 'absolute' || rcs.position === 'fixed') {
-                                        bestContainer = row;
-                                        bestOverlap = overlap;
-                                        break;
-                                    }
-                                    if (!bestContainer && d >= 2) {
-                                        bestContainer = row;
-                                        bestOverlap = overlap;
-                                    }
-                                }
-                                row = row.parentElement;
-                            }
-                            if (bestContainer && bestOverlap > 2 && !isNestedWithTagged(bestContainer)) {
-                                bestContainer.setAttribute('data-fokk-ig-reel-meta', '1');
-                                bestContainer.style.setProperty('--fokk-ig-reel-pad', bestOverlap + 'px');
-                                taggedNodes.push(bestContainer);
-                            }
-                        }
-                    }
-                }
-            } catch (e) {}
-        }
-
-        function markIgBottomNavBar() {
-            try {
-                // Match Instagram's bottom tab bar whether fixed, sticky, OR flex-column bottom child,
-                // including when pushed up by Android 3-button nav bar or safe-area insets.
-                var navLinks = document.querySelectorAll(
-                    'a[href="/"], a[href="/explore/"], a[href^="/explore"], a[href="/reels/"], a[href^="/reels"], ' +
-                    'a[href="/direct/inbox/"], a[href^="/direct/"], ' +
-                    '[aria-label="Home" i], [aria-label="Search" i], [aria-label="Reels" i], ' +
-                    '[aria-label="Direct" i], [aria-label="Messages" i]'
-                );
-                var vh = window.innerHeight || 0;
-                var vw = window.innerWidth || 360;
-                if (vh < 200) return;
-                var safeBottom = getIgSafeBottomPx();
-                var bottomTolerance = Math.max(120, safeBottom + 76);
-
-                var bestBar = null;
-                var bestHeight = 1e9;
-                for (var li = 0; li < navLinks.length; li++) {
-                    var node = navLinks[li].parentElement;
-                    for (var depth = 0; node && depth < 7; depth++) {
-                        if (node === document.body || node === document.documentElement) break;
-                        var rect = node.getBoundingClientRect();
-                        if (rect.height >= 40 && rect.height <= 170 &&
-                            rect.bottom >= vh - bottomTolerance &&
-                            rect.top >= vh * 0.65 &&
-                            rect.width >= vw * 0.7 &&
-                            !node.querySelector('video, article')) {
-                            var count = node.querySelectorAll('a, button, [role="link"], [role="tab"]').length;
-                            if (count >= 3 && count <= 9 && rect.height < bestHeight) {
-                                bestBar = node;
-                                bestHeight = rect.height;
-                            }
-                        }
-                        node = node.parentElement;
-                    }
-                }
-
-                if (bestBar) {
-                    if (bestBar.getAttribute('data-fokk-ig-bottom-bar') !== '1') {
-                        document.querySelectorAll('[data-fokk-ig-bottom-bar="1"]').forEach(function(prev) {
-                            prev.removeAttribute('data-fokk-ig-bottom-bar');
-                        });
-                        bestBar.setAttribute('data-fokk-ig-bottom-bar', '1');
-                    }
-
-                    // Tag immediate footer wrapper ancestors (fixed, sticky, OR flex-footer wrapper) so padding/margin cannot leave a dead strip
-                    document.querySelectorAll('[data-fokk-ig-bottom-bar-wrap="1"]').forEach(function(prev) {
-                        prev.removeAttribute('data-fokk-ig-bottom-bar-wrap');
-                    });
-                    // Tag immediate footer wrapper ancestors and mark the SINGLE outermost host element
-                    // so hiding slides one element cleanly out of flow without double-translating.
-                    document.querySelectorAll('[data-fokk-ig-bottom-bar-wrap="1"]').forEach(function(prev) {
-                        prev.removeAttribute('data-fokk-ig-bottom-bar-wrap');
-                    });
-                    document.querySelectorAll('[data-fokk-ig-bottom-host="1"]').forEach(function(prev) {
-                        prev.removeAttribute('data-fokk-ig-bottom-host');
-                    });
-                    var outermostHost = bestBar;
-                    var wrap = bestBar.parentElement;
-                    for (var wd = 0; wrap && wd < 4; wd++) {
-                        if (wrap === document.body || wrap === document.documentElement) break;
-                        var wr = wrap.getBoundingClientRect();
-                        if (wr.height <= 220 && wr.top >= vh * 0.65 && wr.bottom >= vh - bottomTolerance && !wrap.querySelector('video, article')) {
-                            wrap.setAttribute('data-fokk-ig-bottom-bar-wrap', '1');
-                            outermostHost = wrap;
-                        } else {
-                            break;
-                        }
-                        wrap = wrap.parentElement;
-                    }
-                    outermostHost.setAttribute('data-fokk-ig-bottom-host', '1');
-
-                    var barRect = bestBar.getBoundingClientRect();
-                    var navH = Math.max(44, Math.min(84, Math.round(barRect.height)));
-                    document.documentElement.style.setProperty('--fokk-ig-nav-h', navH + 'px');
-                    var igHiddenNow = document.documentElement.classList.contains('fokk-bar-bottom') &&
-                        document.documentElement.classList.contains('fokk-ig-chrome-hidden');
-                    var barCs = getComputedStyle(bestBar);
-                    var isVis = !igHiddenNow &&
-                        barCs.display !== 'none' &&
-                        barCs.visibility !== 'hidden' &&
-                        parseFloat(barCs.opacity || '1') > 0.1 &&
-                        barRect.top < vh - 8;
-                    document.documentElement.classList.toggle('fokk-ig-nav-visible', isVis);
-                    if (isVis) {
-                        var clearance = Math.max(48, Math.min(180, Math.round(vh - barRect.top)));
-                        document.documentElement.style.setProperty('--fokk-ig-nav-clearance', clearance + 'px');
-                    }
-                } else {
-                    document.querySelectorAll('[data-fokk-ig-bottom-bar="1"]').forEach(function(prev) {
-                        prev.removeAttribute('data-fokk-ig-bottom-bar');
-                    });
-                    document.querySelectorAll('[data-fokk-ig-bottom-bar-wrap="1"]').forEach(function(prev) {
-                        prev.removeAttribute('data-fokk-ig-bottom-bar-wrap');
-                    });
-                    document.querySelectorAll('[data-fokk-ig-bottom-host="1"]').forEach(function(prev) {
-                        prev.removeAttribute('data-fokk-ig-bottom-host');
-                    });
-                    if (!isIgReelsPath()) {
-                        document.documentElement.classList.remove('fokk-ig-nav-visible');
-                    }
-                }
-            } catch (e) {}
-        }
-        window.__fokkMarkIgBottomNav = markIgBottomNavBar;
-
-        window.__fokkSetIgChromeHidden = function(hidden) {
-            try {
-                ensureIgReelsStyle();
-                document.documentElement.classList.toggle('fokk-ig-chrome-hidden', !!hidden);
-                markIgBottomNavBar();
-                var onReels = isIgReelsPath();
-                document.documentElement.classList.toggle('fokk-ig-reels-path', onReels);
-                if (onReels) {
-                    markIgReelMetaClearance();
-                }
-            } catch (e) {}
-        };
-
-        window.__fokkSetIgReelsImmersive = function(showChrome) {
-            try {
-                ensureIgReelsStyle();
-                markIgBottomNavBar();
-                var onReels = isIgReelsPath();
-                document.documentElement.classList.toggle('fokk-ig-reels-path', onReels);
-                document.documentElement.classList.remove('fokk-ig-reels-immersive');
-                if (onReels) {
-                    markIgReelMetaClearance();
-                }
-            } catch (e) {}
-        };
-
-        // Initial pass: keep IG bottom bar consistently visible & flush on Home + Reels (never blank)
-        ensureIgReelsStyle();
-        markIgBottomNavBar();
-        window.addEventListener('resize', function() {
-            requestAnimationFrame(function() {
-                markIgBottomNavBar();
-                if (isIgReelsPath()) markIgReelMetaClearance();
-            });
-        }, { passive: true });
-        if (isIgReelsPath()) {
-            document.documentElement.classList.add('fokk-ig-reels-path');
-            document.documentElement.classList.remove('fokk-ig-reels-immersive');
-            setTimeout(function() { markIgBottomNavBar(); markIgReelMetaClearance(); }, 450);
-            setTimeout(function() { markIgBottomNavBar(); markIgReelMetaClearance(); }, 1300);
-        } else {
-            // Only scrub feed ads on non-Reels screens so Reels scrolling stays 60fps smooth
-            scrubInstagramAds();
-            setTimeout(markIgBottomNavBar, 250);
-            setTimeout(markIgBottomNavBar, 900);
-            setTimeout(markIgBottomNavBar, 1900);
-        }
-
-        // Track SPA feed <-> reels transitions cleanly
-        var lastIgPath = window.location.pathname;
-        function onIgRouteChange() {
-            var nowPath = window.location.pathname;
-            if (nowPath === lastIgPath) return;
-            lastIgPath = nowPath;
-            window.__fokkSetIgReelsImmersive(!isIgReelsPath());
-            setTimeout(function() {
-                markIgBottomNavBar();
-                if (isIgReelsPath()) markIgReelMetaClearance();
-            }, 320);
-        }
+        if (!isIgReelsPath()) scrubInstagramAds();
         try {
-            var origPush = history.pushState;
-            history.pushState = function() {
-                var r = origPush.apply(this, arguments);
-                setTimeout(onIgRouteChange, 50);
-                return r;
-            };
-            var origReplace = history.replaceState;
-            history.replaceState = function() {
-                var r = origReplace.apply(this, arguments);
-                setTimeout(onIgRouteChange, 50);
-                return r;
-            };
-            window.addEventListener('popstate', function() { setTimeout(onIgRouteChange, 50); });
-        } catch (e) {}
-
-        // Fast bar re-tagger (180ms) so React re-renders never leave a momentary gap; heavy ad scrub throttled separately
-        try {
-            var igNavTimer = null;
             var igScrubTimer = null;
-            var igLastTouchMove = 0;
-            document.addEventListener('touchmove', function() {
-                igLastTouchMove = Date.now();
-            }, { capture: true, passive: true });
             const igObserver = new MutationObserver(function(mutations) {
-                var hasNew = false;
+                if (isIgReelsPath() || igScrubTimer) return;
                 for (var i = 0; i < mutations.length; i++) {
-                    if (mutations[i].addedNodes && mutations[i].addedNodes.length) { hasNew = true; break; }
-                }
-                if (!hasNew) return;
-                if (!igNavTimer) {
-                    igNavTimer = setTimeout(function() {
-                        igNavTimer = null;
-                        markIgBottomNavBar();
-                        if (isIgReelsPath() && (Date.now() - igLastTouchMove) > 250) {
-                            markIgReelMetaClearance();
-                        }
-                    }, 180);
-                }
-                if (!isIgReelsPath() && !igScrubTimer) {
-                    igScrubTimer = setTimeout(function() {
-                        igScrubTimer = null;
-                        scrubInstagramAds();
-                    }, 900);
+                    if (mutations[i].addedNodes && mutations[i].addedNodes.length) {
+                        igScrubTimer = setTimeout(function() {
+                            igScrubTimer = null;
+                            if (!isIgReelsPath()) scrubInstagramAds();
+                        }, 900);
+                        break;
+                    }
                 }
             });
-            // Observe document.body so bottom nav bar React replacements outside <main> are always caught immediately.
             const feedRoot = document.body || document.documentElement;
             if (feedRoot) igObserver.observe(feedRoot, { childList: true, subtree: true });
         } catch (e) {}
     }
-
 
     // =========================================================================
     // Brave/Opera-Style Cosmetic Banner Hider (Play-Store-Safe)
@@ -3835,8 +3424,7 @@
                     var body = document.body;
                     if (!html || !body) return;
 
-                    // Instagram mobile already sizes cleanly inside the WebView bounds above the browser pill;
-                    // applying --fokk-safe-bottom / locked-viewport padding double-lifts its bottom bar leaving a white gap.
+                    // Instagram renders natively inside the WebView bounds above Android's system nav bar.
                     if (window.location.hostname.includes('instagram.com')) {
                         html.classList.remove('fokk-needs-nav-clear');
                         html.classList.remove('fokk-locked-viewport-shell');
@@ -3844,15 +3432,6 @@
                             el.removeAttribute('data-fokk-nav-clear');
                             el.removeAttribute('data-fokk-lifted');
                         });
-                        if (typeof window.__fokkMarkIgBottomNav === 'function') {
-                            setTimeout(function() {
-                                window.__fokkMarkIgBottomNav();
-                                if ((window.location.pathname || '').toLowerCase().indexOf('/reel') === 0 &&
-                                    typeof window.__fokkSetIgReelsImmersive === 'function') {
-                                    window.__fokkSetIgReelsImmersive(true);
-                                }
-                            }, 0);
-                        }
                         return;
                     }
 
@@ -5241,6 +4820,315 @@
                     '  display: flex !important;' +
                     '  align-items: center !important;' +
                     '  justify-content: center !important;' +
+                    '}' +
+                    /* Modern YouTube frosted-glass player controls & Watch page refresh (pure visual CSS, zero DOM tampering) */
+                    'html.fokk-yt-watch .player-controls-middle button,' +
+                    'html.fokk-yt-watch .player-controls-middle .icon-button {' +
+                    '  background-color: rgba(0, 0, 0, 0.36) !important;' +
+                    '  backdrop-filter: blur(12px) saturate(135%) !important;' +
+                    '  -webkit-backdrop-filter: blur(12px) saturate(135%) !important;' +
+                    '  border: 0.5px solid rgba(255, 255, 255, 0.16) !important;' +
+                    '  border-radius: 999px !important;' +
+                    '  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.24) !important;' +
+                    '}' +
+                    'html.fokk-yt-watch .player-controls-middle .player-control-play-pause-icon {' +
+                    '  min-width: 56px !important;' +
+                    '  min-height: 56px !important;' +
+                    '}' +
+                    'html.fokk-yt-watch .player-controls-top button.icon-button {' +
+                    '  background-color: rgba(0, 0, 0, 0.22) !important;' +
+                    '  backdrop-filter: blur(8px) !important;' +
+                    '  -webkit-backdrop-filter: blur(8px) !important;' +
+                    '  border-radius: 999px !important;' +
+                    '}' +
+                    'html.fokk-yt-watch .player-controls-bottom .time-display,' +
+                    'html.fokk-yt-watch .player-controls-bottom .player-time-display {' +
+                    '  background-color: rgba(0, 0, 0, 0.42) !important;' +
+                    '  backdrop-filter: blur(10px) !important;' +
+                    '  -webkit-backdrop-filter: blur(10px) !important;' +
+                    '  border: 0.5px solid rgba(255, 255, 255, 0.12) !important;' +
+                    '  border-radius: 999px !important;' +
+                    '  padding: 3px 10px !important;' +
+                    '  font-weight: 500 !important;' +
+                    '  font-variant-numeric: tabular-nums !important;' +
+                    '}' +
+                    'html.fokk-yt-watch .player-controls-bottom button.fullscreen-icon,' +
+                    'html.fokk-yt-watch .player-controls-bottom button[aria-label*="fullscreen" i] {' +
+                    '  background-color: rgba(0, 0, 0, 0.42) !important;' +
+                    '  backdrop-filter: blur(10px) !important;' +
+                    '  -webkit-backdrop-filter: blur(10px) !important;' +
+                    '  border: 0.5px solid rgba(255, 255, 255, 0.12) !important;' +
+                    '  border-radius: 999px !important;' +
+                    '}' +
+                    'html.fokk-yt-watch .progress-bar-played,' +
+                    'html.fokk-yt-watch .ytm-progress-bar-played,' +
+                    'html.fokk-yt-watch .ytp-play-progress {' +
+                    '  background: linear-gradient(90deg, #ff0033 0%, #ff2b55 100%) !important;' +
+                    '}' +
+                    'html.fokk-yt-watch .progress-bar-playhead-dot {' +
+                    '  background-color: #ff0033 !important;' +
+                    '  box-shadow: 0 0 8px rgba(255, 0, 51, 0.55) !important;' +
+                    '}' +
+                    'html.fokk-yt-watch ytm-slim-video-information-renderer .slim-video-information-title {' +
+                    '  font-size: 19px !important;' +
+                    '  font-weight: 700 !important;' +
+                    '  line-height: 1.26 !important;' +
+                    '  letter-spacing: -0.018em !important;' +
+                    '}' +
+                    'html.fokk-yt-watch .slim-video-information-content .subhead {' +
+                    '  font-size: 12.5px !important;' +
+                    '  letter-spacing: -0.005em !important;' +
+                    '}' +
+                    'html.fokk-yt-watch.fokk-yt-light ytm-slim-owner-renderer button:not([aria-label*="Unsubscribe" i]):not([aria-label*="Subscribed" i]),' +
+                    'html.fokk-yt-watch.fokk-yt-light ytm-subscribe-button-renderer button:not([aria-label*="Unsubscribe" i]):not([aria-label*="Subscribed" i]) {' +
+                    '  background-color: #0f0f0f !important;' +
+                    '  color: #ffffff !important;' +
+                    '  border-radius: 999px !important;' +
+                    '  font-weight: 600 !important;' +
+                    '  font-size: 13px !important;' +
+                    '  border: none !important;' +
+                    '}' +
+                    'html.fokk-yt-watch.fokk-yt-dark ytm-slim-owner-renderer button:not([aria-label*="Unsubscribe" i]):not([aria-label*="Subscribed" i]),' +
+                    'html.fokk-yt-watch.fokk-yt-dark ytm-subscribe-button-renderer button:not([aria-label*="Unsubscribe" i]):not([aria-label*="Subscribed" i]) {' +
+                    '  background-color: #f1f1f1 !important;' +
+                    '  color: #0f0f0f !important;' +
+                    '  border-radius: 999px !important;' +
+                    '  font-weight: 600 !important;' +
+                    '  font-size: 13px !important;' +
+                    '  border: none !important;' +
+                    '}' +
+                    'html.fokk-yt-watch ytm-slim-video-action-bar-renderer .yt-spec-button-shape-next--tonal,' +
+                    'html.fokk-yt-watch ytm-slim-video-action-bar-renderer .yt-spec-button-shape-next--mono,' +
+                    'html.fokk-yt-watch ytm-slim-video-action-bar-renderer button {' +
+                    '  background: transparent !important;' +
+                    '  background-color: transparent !important;' +
+                    '  box-shadow: none !important;' +
+                    '  border: none !important;' +
+                    '}' +
+                    'html.fokk-yt-watch ytm-slim-video-action-bar-renderer {' +
+                    '  padding: 2px 10px 6px !important;' +
+                    '}' +
+                    'html.fokk-yt-watch ytm-comments-entry-point-teaser-renderer,' +
+                    'html.fokk-yt-watch .comments-entry-point-teaser-container {' +
+                    '  border-radius: 16px !important;' +
+                    '  margin: 4px 12px 10px !important;' +
+                    '  padding: 10px 14px !important;' +
+                    '  box-sizing: border-box !important;' +
+                    '}' +
+                    'html.fokk-yt-watch.fokk-yt-light ytm-comments-entry-point-teaser-renderer,' +
+                    'html.fokk-yt-watch.fokk-yt-light .comments-entry-point-teaser-container {' +
+                    '  background-color: #f2f2f2 !important;' +
+                    '  border: 0.5px solid rgba(15, 23, 42, 0.05) !important;' +
+                    '}' +
+                    'html.fokk-yt-watch.fokk-yt-dark ytm-comments-entry-point-teaser-renderer,' +
+                    'html.fokk-yt-watch.fokk-yt-dark .comments-entry-point-teaser-container {' +
+                    '  background-color: rgba(255, 255, 255, 0.08) !important;' +
+                    '  border: 0.5px solid rgba(255, 255, 255, 0.06) !important;' +
+                    '}' +
+                    'html.fokk-yt-watch .comments-entry-point-teaser-avatar img {' +
+                    '  border-radius: 999px !important;' +
+                    '}' +
+                    'html.fokk-yt-watch ytm-comments-entry-point-header-renderer {' +
+                    '  border-radius: 0 !important;' +
+                    '  background: transparent !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) .media-item-thumbnail-container,' +
+                    'html:not(.fokk-yt-shorts) ytm-thumbnail-cover,' +
+                    'html:not(.fokk-yt-shorts) .video-thumbnail-container-large {' +
+                    '  border-radius: 12px !important;' +
+                    '  overflow: hidden !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-thumbnail-overlay-time-status-renderer {' +
+                    '  border-radius: 6px !important;' +
+                    '  background-color: rgba(0, 0, 0, 0.72) !important;' +
+                    '}' +
+                    /* Comments drawer & thread items (pure visual CSS, no backdrop-filter on scrolling lists) */
+                    'html:not(.fokk-yt-shorts) ytm-engagement-panel-section-list-renderer:not([hidden]):not([visibility="ENGAGEMENT_PANEL_VISIBILITY_HIDDEN"]) {' +
+                    '  border-radius: 18px 18px 0 0 !important;' +
+                    '  overflow: hidden !important;' +
+                    '}' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) ytm-engagement-panel-section-list-renderer:not([hidden]):not([visibility="ENGAGEMENT_PANEL_VISIBILITY_HIDDEN"]) {' +
+                    '  background-color: #ffffff !important;' +
+                    '  border-top: 0.5px solid rgba(15, 23, 42, 0.08) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) ytm-engagement-panel-section-list-renderer:not([hidden]):not([visibility="ENGAGEMENT_PANEL_VISIBILITY_HIDDEN"]) {' +
+                    '  background-color: #0f0f0f !important;' +
+                    '  border-top: 0.5px solid rgba(255, 255, 255, 0.10) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-engagement-panel-title-header-renderer {' +
+                    '  padding: 10px 14px 8px !important;' +
+                    '}' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) ytm-engagement-panel-title-header-renderer {' +
+                    '  background-color: #ffffff !important;' +
+                    '  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) ytm-engagement-panel-title-header-renderer {' +
+                    '  background-color: #0f0f0f !important;' +
+                    '  border-bottom: 0.5px solid rgba(255, 255, 255, 0.08) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comments-header-renderer {' +
+                    '  padding: 8px 12px !important;' +
+                    '  background: transparent !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-simplebox-renderer,' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-simplebox-renderer .comment-simplebox-placeholder {' +
+                    '  border-radius: 14px !important;' +
+                    '}' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) ytm-comment-simplebox-renderer .comment-simplebox-placeholder {' +
+                    '  background-color: #f2f2f2 !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) ytm-comment-simplebox-renderer .comment-simplebox-placeholder {' +
+                    '  background-color: rgba(255, 255, 255, 0.08) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-thread-renderer {' +
+                    '  padding: 2px 0 !important;' +
+                    '}' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) ytm-comment-thread-renderer {' +
+                    '  border-bottom: 0.5px solid rgba(15, 23, 42, 0.06) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) ytm-comment-thread-renderer {' +
+                    '  border-bottom: 0.5px solid rgba(255, 255, 255, 0.07) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-thread-renderer:last-child {' +
+                    '  border-bottom: none !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-renderer,' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-view-model {' +
+                    '  padding: 10px 14px !important;' +
+                    '  background: transparent !important;' +
+                    '  box-sizing: border-box !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-renderer .comment-content,' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-renderer .comment-text,' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-view-model .comment-text {' +
+                    '  font-size: 13.5px !important;' +
+                    '  line-height: 1.42 !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-renderer .comment-icon img,' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-renderer ytm-profile-icon img,' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-view-model .yt-spec-avatar-shape img {' +
+                    '  border-radius: 999px !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-action-buttons-renderer button,' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-action-buttons-renderer .yt-spec-button-shape-next {' +
+                    '  background: transparent !important;' +
+                    '  background-color: transparent !important;' +
+                    '  box-shadow: none !important;' +
+                    '  border: none !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-replies-renderer button.more-button,' +
+                    'html:not(.fokk-yt-shorts) ytm-comment-replies-renderer .comment-replies-toggle-button {' +
+                    '  border-radius: 999px !important;' +
+                    '  font-weight: 600 !important;' +
+                    '  background: transparent !important;' +
+                    '}' +
+                    /* Playlist panel drawer, rows, header & feed playlist cards (no backdrop-filter) */
+                    'html.fokk-yt-watch ytm-playlist-entry-point-renderer {' +
+                    '  border-radius: 16px !important;' +
+                    '  margin: 6px 12px 10px !important;' +
+                    '  overflow: hidden !important;' +
+                    '  box-sizing: border-box !important;' +
+                    '}' +
+                    'html.fokk-yt-watch.fokk-yt-light ytm-playlist-entry-point-renderer {' +
+                    '  background-color: #f2f2f2 !important;' +
+                    '  border: 0.5px solid rgba(15, 23, 42, 0.05) !important;' +
+                    '}' +
+                    'html.fokk-yt-watch.fokk-yt-dark ytm-playlist-entry-point-renderer {' +
+                    '  background-color: rgba(255, 255, 255, 0.08) !important;' +
+                    '  border: 0.5px solid rgba(255, 255, 255, 0.06) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-panel-renderer:not([hidden]),' +
+                    'html:not(.fokk-yt-shorts) .watch-playlist-panel:not([hidden]) {' +
+                    '  border-radius: 16px !important;' +
+                    '  margin: 8px 12px 12px !important;' +
+                    '  overflow: hidden !important;' +
+                    '  box-sizing: border-box !important;' +
+                    '}' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) ytm-playlist-panel-renderer:not([hidden]),' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) .watch-playlist-panel:not([hidden]) {' +
+                    '  background-color: #f7f7f7 !important;' +
+                    '  border: 0.5px solid rgba(15, 23, 42, 0.08) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) ytm-playlist-panel-renderer:not([hidden]),' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) .watch-playlist-panel:not([hidden]) {' +
+                    '  background-color: #161616 !important;' +
+                    '  border: 0.5px solid rgba(255, 255, 255, 0.09) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-panel-renderer .header,' +
+                    'html:not(.fokk-yt-shorts) .playlist-panel-header {' +
+                    '  padding: 12px 14px 10px !important;' +
+                    '  background: transparent !important;' +
+                    '}' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) ytm-playlist-panel-renderer .header,' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) .playlist-panel-header {' +
+                    '  border-bottom: 0.5px solid rgba(15, 23, 42, 0.06) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) ytm-playlist-panel-renderer .header,' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) .playlist-panel-header {' +
+                    '  border-bottom: 0.5px solid rgba(255, 255, 255, 0.07) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-panel-renderer .header .title,' +
+                    'html:not(.fokk-yt-shorts) .playlist-panel-header .title {' +
+                    '  font-weight: 700 !important;' +
+                    '  letter-spacing: -0.012em !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-panel-video-wrapper-renderer {' +
+                    '  background: transparent !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-panel-video-renderer {' +
+                    '  padding: 8px 10px !important;' +
+                    '  margin: 2px 6px !important;' +
+                    '  border-radius: 12px !important;' +
+                    '  background: transparent !important;' +
+                    '  box-sizing: border-box !important;' +
+                    '}' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) ytm-playlist-panel-video-renderer[selected],' +
+                    'html.fokk-yt-light:not(.fokk-yt-shorts) ytm-playlist-panel-video-renderer.selected {' +
+                    '  background-color: rgba(15, 23, 42, 0.07) !important;' +
+                    '}' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) ytm-playlist-panel-video-renderer[selected],' +
+                    'html.fokk-yt-dark:not(.fokk-yt-shorts) ytm-playlist-panel-video-renderer.selected {' +
+                    '  background-color: rgba(255, 255, 255, 0.10) !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-panel-video-renderer .media-item-thumbnail-container,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-panel-video-renderer ytm-thumbnail-cover,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-panel-video-renderer img {' +
+                    '  border-radius: 8px !important;' +
+                    '  overflow: hidden !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-compact-playlist-renderer,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-renderer,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-video-renderer {' +
+                    '  padding: 8px 12px !important;' +
+                    '  box-sizing: border-box !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-compact-playlist-renderer .media-item-thumbnail-container,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-renderer .media-item-thumbnail-container,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-video-renderer .media-item-thumbnail-container,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-thumbnail-renderer,' +
+                    'html:not(.fokk-yt-shorts) yt-collections-stack,' +
+                    'html:not(.fokk-yt-shorts) .yt-collection-thumbnail-view-model {' +
+                    '  border-radius: 12px !important;' +
+                    '  overflow: hidden !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) .collections-stack-wiz__collection-stack1,' +
+                    'html:not(.fokk-yt-shorts) .collections-stack-wiz__collection-stack2,' +
+                    'html:not(.fokk-yt-shorts) .ytCollectionsStackCollectionStack1,' +
+                    'html:not(.fokk-yt-shorts) .ytCollectionsStackCollectionStack2 {' +
+                    '  border-radius: 10px 10px 0 0 !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-header-renderer {' +
+                    '  padding: 12px 14px !important;' +
+                    '  box-sizing: border-box !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-header-renderer .playlist-header-thumbnail,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-header-renderer .media-item-thumbnail-container {' +
+                    '  border-radius: 14px !important;' +
+                    '  overflow: hidden !important;' +
+                    '}' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-header-renderer button,' +
+                    'html:not(.fokk-yt-shorts) ytm-playlist-header-renderer .yt-spec-button-shape-next {' +
+                    '  border-radius: 999px !important;' +
                     '}';
                 (document.head || document.documentElement).appendChild(style);
             }

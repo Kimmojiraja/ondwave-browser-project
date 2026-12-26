@@ -28157,11 +28157,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 // Enforce single consistent rating authority across movie/series strips (prefer IMDb!)
                                 // so cards never mix "IMDb 6.5/10 · BI 7.0/10" on one card and a different site on another.
-                                val displayRows = (if (isOpenEndedMusicTurn && rawDisplayRows.size == 1) emptyList() else rawDisplayRows).let { rows ->
+                                val displayRows = (if (isOpenEndedMusicTurn && rawDisplayRows.size == 1) emptyList<MediaRowItem>() else rawDisplayRows).let { rows ->
                                     if (!isMovieListQuery || rows.isEmpty()) rows else {
                                         val authTokenRx = Regex("""^(IMDb|RT|MC|Letterboxd|MAL)\s+""")
                                         val allAuths = rows.flatMap { r ->
-                                            r.meta.split(" · ").mapNotNull { part -> authTokenRx.find(part.trim())?.groupValues?.get(1) }
+                                            r.metaLine.split(" · ").mapNotNull { part -> authTokenRx.find(part.trim())?.groupValues?.get(1) }
                                         }
                                         val dominantAuth = if (allAuths.contains("IMDb")) {
                                             "IMDb"
@@ -28169,14 +28169,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                             allAuths.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
                                         }
                                         if (dominantAuth == null) rows else rows.map { r ->
-                                            val cleanMeta = r.meta.split(" · ").map { it.trim() }.filter { part ->
+                                            val cleanMeta = r.metaLine.split(" · ").map { it.trim() }.filter { part ->
                                                 if (part.isBlank()) return@filter false
                                                 val mAuth = authTokenRx.find(part)?.groupValues?.get(1)
                                                 if (mAuth != null) return@filter mAuth == dominantAuth
                                                 // Drop stray non-canonical score tokens (e.g. "BI 7.0/10") from movie cards
                                                 !Regex("""\b\d(?:\.\d)?\s*/\s*(?:5|10)|\b\d{1,3}\s*/\s*100|\b\d{1,3}\s*%""").containsMatchIn(part)
                                             }.joinToString(" · ")
-                                            r.copy(meta = cleanMeta)
+                                            r.copy(metaLine = cleanMeta)
                                         }
                                     }
                                 }

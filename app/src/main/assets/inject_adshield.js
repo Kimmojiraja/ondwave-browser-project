@@ -2369,8 +2369,12 @@
                     'a[href*="adtng" i], a[href*="etahub" i], a[href*="adspyglass" i], a[href*="kadam" i], a[href*="adnium" i],',
                     'a[href*="highperformanceformat" i], a[href*="effectivegatecpm" i], a[href*="profitablegatecpm" i], a[href*="topcreativeformat" i],',
                     'a[href*="adxpansion" i], a[href*="eroadvertising" i], a[href*="plugrush" i], a[href*="clickadu" i], a[href*="richads" i], a[href*="evadav" i],',
+                    'a[href*="xhamsterlive" i], a[href*="xhamstercams" i], a[href*="cams.xhamster" i], a[href*="live.xhamster" i], a[href*="strip.chat" i], a[href*="stripst." i],',
+                    'a[href*="myavlive" i], a[href*="bngtrak" i], a[href*="adsco.re" i], a[href*="acscdn" i], a[href*="adcash" i], a[href*="optnx" i],',
+                    'a[href*="pipaffiliates" i], a[href*="propush" i], a[href*="notix.io" i], a[href*="pushame" i],',
                     'img[src*="strpst.com" i], img[src*="doppiocdn" i], img[src*="mnaspm.com" i], img[src*="rmhfrtnd.com" i], img[src*="mmcdn.com" i],',
                     'img[src*="bngpt.com" i], img[src*="dditscdn" i], img[src*="trafficjunky" i], img[src*="exosrv" i], img[src*="exdynsrv" i],',
+                    'img[src*="xhamsterlive" i], img[src*="xhamstercams" i], img[src*="strip.chat" i], img[src*="stripst." i], img[src*="myavlive" i], img[src*="bngtrak" i], img[src*="optnx" i], img[src*="acscdn" i],',
                     'img[src*="realsrv" i], img[src*="magsrv" i], img[src*="pemsrv" i], img[src*="juicyads" i], img[src*="jads.co" i],',
                     'img[src*="adtng" i], img[src*="etahub" i], img[src*="parimatch" i], img[src*="1xbet" i], img[src*="melbet" i],',
                     'img[src*="mostbet" i], img[src*="pinup" i], img[src*="pin-up" i], img[src*="4rabet" i], img[src*="megapari" i],',
@@ -2384,20 +2388,25 @@
                     'iframe[src*="hilltopads" i], iframe[src*="plugrush" i], iframe[src*="a-ads.com" i], iframe[src*="mobicow" i],',
                     'iframe[src*="highperformanceformat" i], iframe[src*="effectivegatecpm" i], iframe[src*="profitablegatecpm" i],',
                     'iframe[src*="stripchat" i], iframe[src*="chaturbate" i], iframe[src*="bongacams" i], iframe[src*="livejasmin" i],',
+                    'iframe[src*="xhamsterlive" i], iframe[src*="xhamstercams" i], iframe[src*="cams.xhamster" i], iframe[src*="live.xhamster" i], iframe[src*="strip.chat" i], iframe[src*="stripst." i], iframe[src*="myavlive" i], iframe[src*="adsco.re" i], iframe[src*="acscdn" i], iframe[src*="optnx" i], iframe[src*="adcash" i],',
                     'iframe[src*="cam4." i], iframe[src*="camsoda" i], iframe[src*="jerkmate" i], iframe[src*="xlovecam" i],',
                     'iframe[src*="parimatch" i], iframe[src*="1xbet" i], iframe[src*="melbet" i], iframe[src*="mostbet" i],',
+                    'ins[data-zoneid]:not(:has(article)):not(:has(h1)):not(:has(main)), ins[class^="eas" i]:not(:has(article)):not(:has(h1)):not(:has(main)), [data-spot-id]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [data-ad-spot]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [data-ad-zone]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [data-exo-id]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
+                    '[class*="xhamsterlive" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [class*="xhamstercams" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [class~="promo-banner" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
+                    '[class~="cam-strip" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [class~="live-cams" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [class~="models-widget" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
+                    '[class~="ad-banner" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [class~="ts-banner" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
                     '[class~="cam-box" i]:not(:has(video)), [class*="exoclick" i]:not(:has(video)), [class*="trafficjunky" i]:not(:has(video)),',
                     '[class*="floating-cam" i]:not(:has(video)), [id*="floating-cam" i]:not(:has(video)),',
                     '[class*="juicyads" i]:not(:has(video)), [id*="juicyads" i]:not(:has(video)), [class*="exo-native" i]:not(:has(video)),',
                     '[class~="tj-ad" i]:not(:has(video)), [class~="video-ad-banner" i]:not(:has(video)), [class~="under-video-ad" i]:not(:has(video)),',
                     '[id^="under-video-ad" i]:not(:has(video)), [class~="bottom-banner-ad" i]:not(:has(video)), [id^="bottom-banner-ad" i]:not(:has(video)),',
-                    '[class~="mobile-footer-ad" i]:not(:has(video)), [class~="betting-banner" i], [class~="casino-banner" i],',
+                    '[class~="mobile-footer-ad" i]:not(:has(video)), [class~="betting-banner" i]:not(:has(article)):not(:has(h1)):not(:has(main)), [class~="casino-banner" i]:not(:has(article)):not(:has(h1)):not(:has(main)),',
                     '[class~="ad-strip" i]:not(:has(video)), [class~="sticky-banner-ad" i]:not(:has(video)),',
                     'ins.adsbygoogle, [data-ad-slot]:not(:has(video)):not(:has(iframe)), [data-ad-unit]:not(:has(video)):not(:has(iframe)),',
-                    '[class~="ad-wrap" i]:not(:has(video)):not(:has(article)):not(:has(h1)),',
-                    '[class~="ad-wrapper" i]:not(:has(video)):not(:has(article)):not(:has(h1)),',
-                    '[class~="ad-box" i]:not(:has(video)):not(:has(article)):not(:has(h1)),',
-                    '[class~="spot-banner" i]:not(:has(video)) {',
+                    '[class~="ad-wrap" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
+                    '[class~="ad-wrapper" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
+                    '[class~="ad-box" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
+                    '[class~="spot-banner" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)) {',
                     '  display: none !important;',
                     '  height: 0 !important;',
                     '  min-height: 0 !important;',
@@ -3099,18 +3108,74 @@
         } catch(e) {}
     }
 
+    function skipNonYouTubePrerollAds() {
+        try {
+            var h = (window.location.hostname || '').toLowerCase();
+            if (!h || h.includes('youtube.com') || h.includes('youtu.be') ||
+                h.includes('instagram.com') || h.includes('x.com') ||
+                h.includes('twitter.com') || h.includes('facebook.com')) return;
+            // 1. Click visible "Skip Ad" / "Skip" button inside explicit ad/VAST/preroll player overlays
+            var skipBtns = document.querySelectorAll(
+                '[class*="skip-ad" i], [class*="skipAd" i], [class*="ad-skip" i], [class*="vast-skip" i], ' +
+                '[data-role*="skip-ad" i], [data-testid*="skip-ad" i], button[aria-label*="skip ad" i]'
+            );
+            for (var i = 0; i < skipBtns.length; i++) {
+                var btn = skipBtns[i];
+                if (!btn) continue;
+                var txt = ((btn.innerText || btn.textContent || '') + ' ' + (btn.getAttribute('aria-label') || '')).toLowerCase();
+                if (/skip/.test(txt) && !btn.disabled) {
+                    try { btn.click(); } catch (_) {}
+                }
+            }
+            // 2. Mute & jump to end ONLY for confirmed short pre-roll videos explicitly wrapped in an ad/preroll/VAST node
+            var adVideos = document.querySelectorAll(
+                '[class*="preroll" i] video, [class*="pre-roll" i] video, [class*="vast" i] video, ' +
+                '[class*="ad-player" i] video, [class*="video-ad" i] video, [data-ad-player] video, ' +
+                '[class*="skip-ad" i] ~ video, video[src*="vast" i], video[src*="preroll" i], video[src*="magsrv" i], video[src*="exosrv" i], video[src*="realsrv" i], video[src*="tsyndicate" i]'
+            );
+            for (var j = 0; j < adVideos.length; j++) {
+                var v = adVideos[j];
+                if (!v || v.ended) continue;
+                var dur = v.duration;
+                if (isFinite(dur) && dur > 0 && dur <= 40) {
+                    v.muted = true;
+                    try { v.currentTime = Math.max(0, dur - 0.1); } catch (_) {}
+                }
+            }
+        } catch (e) {}
+    }
+
     function scrubAdultAndStreamingAds() {
         try {
+            scrubThirdPartyBanners();
             unlockPageScrolling();
             defuseGoogleAppPromosAndSpinners();
             defuseClickjackingOverlays();
             defuseAntiAdblockModals();
             collapseEmptyAdLabels();
             defuseDeceptiveButtons();
-            // Disarm floating cam boxes, sticky video banners and deceptive overlays (never touch Twitter/X syndication)
-            document.querySelectorAll('[class*="cam-box"], [class*="exoclick"], [class*="trafficjunky"], [class*="floating-cam"], [id*="floating-cam"], [class*="juicyads"], [id*="juicyads"], iframe[src*="exoclick"], iframe[src*="syndication.exoclick"], iframe[src*="syndication.trafficjunky"], iframe[src*="realsrv"], iframe[src*="trafficjunky"]').forEach(function(el) {
-                el.style.setProperty('display', 'none', 'important');
+            skipNonYouTubePrerollAds();
+            // Disarm floating cam boxes, sticky video banners, ExoClick ins tags, and single-link cam/ad wrappers
+            document.querySelectorAll('ins[data-zoneid], ins[class^="eas" i], [data-spot-id], [data-ad-spot], [class*="cam-box"], [class*="exoclick"], [class*="trafficjunky"], [class*="floating-cam"], [id*="floating-cam"], [class*="juicyads"], [id*="juicyads"], iframe[src*="exoclick"], iframe[src*="syndication.exoclick"], iframe[src*="syndication.trafficjunky"], iframe[src*="realsrv"], iframe[src*="trafficjunky"], iframe[src*="xhamsterlive"], iframe[src*="xhamstercams"]').forEach(function(el) {
+                if (!el.querySelector || !el.querySelector('video, article, h1, main')) {
+                    el.style.setProperty('display', 'none', 'important');
+                }
             });
+            // Collapse thin wrapper boxes whose ONLY content is 1-2 outbound cam/ad links (prevents empty black banner slabs)
+            var adLinks = document.querySelectorAll('a[href*="xhamsterlive" i], a[href*="xhamstercams" i], a[href*="stripchat" i], a[href*="strip.chat" i], a[href*="stripst." i], a[href*="chaturbate" i], a[href*="bongacams" i], a[href*="magsrv" i], a[href*="tsyndicate" i], a[href*="exoclick" i], a[href*="trafficjunky" i], a[href*="juicyads" i]');
+            for (var k = 0; k < Math.min(adLinks.length, 60); k++) {
+                var a = adLinks[k];
+                var wrap = a && a.parentElement;
+                if (wrap && wrap !== document.body && wrap !== document.documentElement) {
+                    var tag = (wrap.tagName || '').toLowerCase();
+                    if ((tag === 'div' || tag === 'aside' || tag === 'section') &&
+                        !wrap.querySelector('video, main, article, h1, nav, header') &&
+                        wrap.querySelectorAll('a[href]').length <= 2 &&
+                        (wrap.textContent || '').trim().length <= 140) {
+                        wrap.style.setProperty('display', 'none', 'important');
+                    }
+                }
+            }
         } catch(e) {}
     }
 
@@ -3143,9 +3208,11 @@
                     !host.includes('x.com') && !host.includes('twitter.com') && !host.includes('facebook.com')) {
                     // Run lightweight non-destructive cosmetic cleanup; pure CSS handles banner hiding automatically.
                     const hasPlayingVideo = Array.from(document.querySelectorAll('video')).some(function(v) { return !v.paused && !v.ended; });
+                    scrubThirdPartyBanners();
                     scrubNewsAds();
                     scrubAppPromos();
                     scrubCookieBanners();
+                    skipNonYouTubePrerollAds();
                     if (!hasPlayingVideo) {
                         scrubAdultAndStreamingAds();
                     }

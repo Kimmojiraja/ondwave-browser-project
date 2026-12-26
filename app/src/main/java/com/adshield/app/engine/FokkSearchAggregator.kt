@@ -1676,15 +1676,19 @@ object FokkSearchAggregator {
                 pageTitle.startsWith("New Tab", ignoreCase = true)
 
         val qLowerCheck = cleanQuery.lowercase(Locale.ROOT)
-        val isHistoricalQuery = Regex("""\b(?:history|historical|archive|archived|old|older|previous season|last season|in\s+(?:19|20)\d{2}|from\s+(?:19|20)\d{2})\b""")
+        val currentYearNowTop = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val hasCurrentYearCue = Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year|this\s+season|so\s+far|this\s+month|this\s+week|released\s+in\s+$currentYearNowTop)\b""").containsMatchIn(qLowerCheck)
+        val explicitRequestedYear = Regex("""\b(202[4-9]|2030)\b""").find(qLowerCheck)?.groupValues?.get(1)?.toIntOrNull()
+            ?: if (hasCurrentYearCue) currentYearNowTop else null
+        val isHistoricalQuery = Regex("""\b(?:history|historical|archive|archived|old|older|previous season|last season|in\s+(?:19|20[01]\d|202[0-3])|from\s+(?:19|20[01]\d|202[0-3]))\b""")
             .containsMatchIn(qLowerCheck)
-        val isUpdateSeekingQuery = Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|just happened|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
+        val isUpdateSeekingQuery = hasCurrentYearCue || explicitRequestedYear != null && explicitRequestedYear >= currentYearNowTop || Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|just happened|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
             .containsMatchIn(qLowerCheck)
-        val isStrictLiveUpdateQuery = Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|scored|goal|goals|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|elections|vote|votes|voting|ballot|poll|polls|president|prime\s+minister|chancellor|minister|senate|congress|parliament|cabinet|policy|bill|law|supreme\s+court|court|ruling|verdict|indictment|arrest|arrested|charged|statement|announced|announcement|speech|press\s+conference|resign(?:ed|ation)?|fired|sacked|impeach(?:ed|ment)?|war|ceasefire|strike|attack|sanctions?|tariffs?|inflation|gdp|budget|economy|fed|interest\s+rate|summit|treaty|protest|protests|scandal|investigation|controversy|backlash|viral|trending|claim|claims|fact[\s-]?check|missing\s+context|debunk|outage|recall|ban|banned|deal|merger|acquisition|ipo|earnings|layoffs?|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|retentions?|injury|injuries|lineup|standings|2026|2027)\b""")
+        val isStrictLiveUpdateQuery = hasCurrentYearCue || (explicitRequestedYear != null && explicitRequestedYear >= currentYearNowTop && !isHistoricalQuery) || Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|scored|goal|goals|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|elections|vote|votes|voting|ballot|poll|polls|president|prime\s+minister|chancellor|minister|senate|congress|parliament|cabinet|policy|bill|law|supreme\s+court|court|ruling|verdict|indictment|arrest|arrested|charged|statement|announced|announcement|speech|press\s+conference|resign(?:ed|ation)?|fired|sacked|impeach(?:ed|ment)?|war|ceasefire|strike|attack|sanctions?|tariffs?|inflation|gdp|budget|economy|fed|interest\s+rate|summit|treaty|protest|protests|scandal|investigation|controversy|backlash|viral|trending|claim|claims|fact[\s-]?check|missing\s+context|debunk|outage|recall|ban|banned|deal|merger|acquisition|ipo|earnings|layoffs?|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|retentions?|injury|injuries|lineup|standings|2026|2027)\b""")
             .containsMatchIn(qLowerCheck) ||
             (Regex("""\blast\b""").containsMatchIn(qLowerCheck) && Regex("""\b(?:scored?|goal|goals|match|game|played|won|vote|election|speech|statement|meeting|quarter|week|month)\b""").containsMatchIn(qLowerCheck))
         val isPopularOrEvergreenQuery = Regex("""\b(popular|famous|best|top|greatest|legend|history|meaning|lyrics|recommend|movies?|songs?)\b""")
-            .containsMatchIn(qLowerCheck) && !isStrictLiveUpdateQuery
+            .containsMatchIn(qLowerCheck) && !isStrictLiveUpdateQuery && !hasCurrentYearCue && explicitRequestedYear == null
         // Social-media posts (X, Instagram, Threads, Reddit, Facebook, TikTok, Bluesky, LinkedIn) across ALL
         // topics (politics, world news, economy, tech, sports, entertainment) are ALWAYS treated as freshness-
         // critical by default — even when the post omits a timestamp — unless the post itself carries an explicit
@@ -1733,7 +1737,7 @@ object FokkSearchAggregator {
             }
         }
 
-        val searchVariants = if (cleanPlannedQueries.isNotEmpty()) {
+        val rawSearchVariants = if (cleanPlannedQueries.isNotEmpty()) {
             val backupKeywords = cleanPlannedQueries.first().lowercase(Locale.ROOT)
                 .split(Regex("[^\\p{L}\\p{N}]+"))
                 .filter { it.length > 1 && !isFunctionalStopWord(it) }
@@ -1744,6 +1748,29 @@ object FokkSearchAggregator {
         } else {
             extractSearchQueries(cleanQuery)
         }
+        // Always resolve relative "this year / current year" to the exact calendar year and add a crisp
+        // named-entity query on social posts so Google News / Bing News find breaking quotes immediately.
+        val searchVariants = buildList {
+            rawSearchVariants.forEach { v ->
+                val resolvedV = if (hasCurrentYearCue) {
+                    v.replace(Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year)\b""", RegexOption.IGNORE_CASE), currentYearNowTop.toString())
+                        .replace(Regex("""\s+"""), " ").trim()
+                } else v
+                add(resolvedV)
+            }
+            if (isSocialContextQuery && focalEntityPhrases.size >= 2) {
+                add(focalEntityPhrases.take(2).joinToString(" "))
+            }
+            if (explicitRequestedYear != null && !isHistoricalQuery) {
+                val yrStr = explicitRequestedYear.toString()
+                val baseSeed = rawSearchVariants.firstOrNull().orEmpty()
+                    .replace(Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year)\b""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\s+"""), " ").trim()
+                if (baseSeed.length >= 4 && !baseSeed.contains(yrStr)) {
+                    add("$baseSeed $yrStr")
+                }
+            }
+        }.filter { it.length >= 3 }.distinctBy { it.lowercase(Locale.ROOT) }
         val primaryQuery = searchVariants.firstOrNull() ?: cleanQuery
 
         val routingSeedQuery = cleanPlannedQueries.firstOrNull() ?: cleanQuery
@@ -1877,10 +1904,10 @@ object FokkSearchAggregator {
             val broadHeadlinesDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isBroadNewsRoundup) {
                 async { fetchGoogleNewsHeadlines(qLower, max = 12) }
             } else null
-            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(3)).distinct().map { q ->
+            val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(4)).distinct().map { q ->
                 async { fetchGoogleNews(q, max = 10) }
             }
-            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(3)).distinct().map { q ->
+            val bingNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(4)).distinct().map { q ->
                 async { fetchBingNews(q, max = 10) }
             }
             val liveStructuredDeferred = async { runCatching { fetchLiveStructuredFeeds(routingSeedQuery) }.getOrDefault(emptyList()) }
@@ -1992,6 +2019,11 @@ object FokkSearchAggregator {
                 if (domainCount >= domainCap) return
 
                 val haystack = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                // Hard-drop past-season Wikipedia pages (e.g. "2023–24 Arsenal F.C. season") on live/current-social queries
+                if (!isHistoricalQuery && (requiresFreshEvidence || isCurrentSocialPost) && src.domain.contains("wikipedia.org", ignoreCase = true)) {
+                    val pastSeasonRx = Regex("""\b20(?:1\d|2[0-4])\s*[–\-]\s*(?:20)?(?:1\d|2[0-5])\b""")
+                    if (pastSeasonRx.containsMatchIn(src.title)) return
+                }
                 // On social-post context queries, every external article (even in the safety fallback!)
                 // MUST match at least one substantive token from the focal post caption (excluding the
                 // posting account's handle/brand) so unrelated stories on the same publisher domain never leak.
@@ -2202,11 +2234,20 @@ object FokkSearchAggregator {
                         recencyBoost = 15
                     }
                 }
-                if ((isNewsIntent || isLiveTodayIntent) && !isHistoricalQuery) {
-                    val mentionsOldYear = Regex("""\b202[0-5]\b""").containsMatchIn("$haystack $normUrl")
-                    val mentionsCurrentOrFutureYear = Regex("""\b202[6-9]\b""").containsMatchIn("$haystack $normUrl")
-                    if (mentionsOldYear && !mentionsCurrentOrFutureYear) {
-                        score -= 120
+                if ((isNewsIntent || isLiveTodayIntent || explicitRequestedYear != null) && !isHistoricalQuery) {
+                    val targetYr = explicitRequestedYear ?: currentYearNow
+                    val oldYearsRx = Regex("""\b(201\d|202\d)\b""")
+                    val yearsInTitleUrl = oldYearsRx.findAll("${src.title} $normUrl").mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+                    val hasTargetOrNewerInTitleUrl = yearsInTitleUrl.any { it >= targetYr }
+                    val hasOnlyOlderInTitleUrl = yearsInTitleUrl.isNotEmpty() && !hasTargetOrNewerInTitleUrl && yearsInTitleUrl.all { it < targetYr }
+                    if (hasOnlyOlderInTitleUrl) {
+                        score -= 320
+                    } else {
+                        val mentionsOldYear = Regex("""\b202[0-5]\b""").containsMatchIn("$haystack $normUrl")
+                        val mentionsCurrentOrFutureYear = Regex("""\b202[6-9]\b""").containsMatchIn("$haystack $normUrl")
+                        if (mentionsOldYear && !mentionsCurrentOrFutureYear) {
+                            score -= 180
+                        }
                     }
                     if (src.timestamp.isBlank() && src.sourceType != "FACT_DB") {
                         score -= 35
@@ -2370,10 +2411,16 @@ object FokkSearchAggregator {
                 }
             }
             val freshMatchCount = if (isNewsIntent || isLiveTodayIntent) {
-                candidates.count { (src, _, _) -> src.sourceType == "FACT_DB" || isFreshEnoughForUpdate(src) }
+                candidates.count { (src, _, _) ->
+                    src.sourceType == "FACT_DB" || isFreshEnoughForUpdate(src) ||
+                        (explicitRequestedYear != null && "${src.title} ${src.url}".contains(explicitRequestedYear.toString()))
+                }
             } else 0
             // Keep all API-key search providers strictly as fallback options to preserve daily/monthly quotas.
-            val needsFreshEscalation = !isHistoricalQuery && (isNewsIntent || isLiveTodayIntent) && freshMatchCount < 2
+            val hasRequestedYearMatches = explicitRequestedYear == null || candidates.count { (src, _, _) ->
+                "${src.title} ${src.url} ${src.timestamp}".contains(explicitRequestedYear.toString())
+            } >= 2
+            val needsFreshEscalation = !isHistoricalQuery && ((isNewsIntent || isLiveTodayIntent) && freshMatchCount < 2 || !hasRequestedYearMatches)
             val strongFreeCount = countStrongCandidates()
             val minNeeded = minOf(maxResults, 4)
             if (strongFreeCount < minNeeded || needsFreshEscalation) {
@@ -2467,10 +2514,22 @@ object FokkSearchAggregator {
                 val diffDays = (nowMsForSort - parsedMs) / 86_400_000L
                 return if (diffDays >= -1L) diffDays.coerceAtLeast(0L) else null
             }
-            val hasFreshCandidates = (isNewsIntent || isLiveTodayIntent) && relevantCandidates.count { (src, _, _) ->
+            val hasTargetYearCandidates = explicitRequestedYear != null && !isHistoricalQuery && relevantCandidates.count { (src, _, _) ->
+                "${src.title} ${src.url} ${src.timestamp}".contains(explicitRequestedYear.toString())
+            } >= 2
+            val yearScopedCandidates = if (hasTargetYearCandidates) {
+                val yrRx = Regex("""\b(201\d|202\d)\b""")
+                relevantCandidates.filter { (src, _, _) ->
+                    if (src.sourceType == "FACT_DB") return@filter true
+                    val titleUrlYrs = yrRx.findAll("${src.title} ${src.url}").mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+                    titleUrlYrs.isEmpty() || titleUrlYrs.any { it >= explicitRequestedYear!! } ||
+                        src.timestamp.contains(explicitRequestedYear.toString())
+                }.ifEmpty { relevantCandidates }
+            } else relevantCandidates
+            val hasFreshCandidates = (isNewsIntent || isLiveTodayIntent) && yearScopedCandidates.count { (src, _, _) ->
                 (parseAgeDays(src.timestamp) ?: 999L) <= 14L
             } >= 2
-            val sortedCandidates = relevantCandidates.sortedByDescending { (src, score, _) ->
+            val sortedCandidates = yearScopedCandidates.sortedByDescending { (src, score, _) ->
                 if (isNewsIntent || isLiveTodayIntent || isStrictLiveUpdateQuery) {
                     val ageDays = parseAgeDays(src.timestamp)
                     val recencyAdj = when {

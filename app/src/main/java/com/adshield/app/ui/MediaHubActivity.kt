@@ -19319,16 +19319,13 @@ open class MediaHubActivity : AppCompatActivity() {
         dialog.setOnShowListener {
             dialog.window?.let { w ->
                 WindowCompat.setDecorFitsSystemWindows(w, false)
-                w.statusBarColor = Color.TRANSPARENT
+                @Suppress("DEPRECATION")
                 w.navigationBarColor = Color.TRANSPARENT
                 w.setSoftInputMode(
                     WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
                         WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 )
-                WindowCompat.getInsetsController(w, w.decorView).apply {
-                    isAppearanceLightStatusBars = isLight
-                    isAppearanceLightNavigationBars = isLight
-                }
+                applySheetSystemBarAppearance(w, isLight, if (isLight) "#FAF9F6" else "#06080D")
             }
             dialogRootFrame.layoutParams = dialogRootFrame.layoutParams?.apply {
                 height = ViewGroup.LayoutParams.MATCH_PARENT
@@ -21093,10 +21090,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetDialog.window?.let { w ->
                 w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
                 val isLightBar = isAppInLightMode()
-                WindowCompat.getInsetsController(w, w.decorView).apply {
-                    isAppearanceLightStatusBars = isLightBar
-                    isAppearanceLightNavigationBars = isLightBar
-                }
+                applySheetSystemBarAppearance(w, isLightBar, if (isLightBar) "#FAF9F6" else "#06080D")
             }
 
             val isLight = isAppInLightMode()
@@ -21302,11 +21296,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             sheetDialog.setOnShowListener {
                 sheetDialog.window?.let { w ->
-                    w.statusBarColor = Color.parseColor(if (isLight) "#FAF9F6" else "#06080D")
-                    WindowCompat.getInsetsController(w, w.decorView).apply {
-                        isAppearanceLightStatusBars = isLight
-                        isAppearanceLightNavigationBars = isLight
-                    }
+                    applySheetSystemBarAppearance(w, isLight, if (isLight) "#FAF9F6" else "#06080D")
                 }
                 val bsView = sheetDialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
                 if (bsView != null) {
@@ -23492,7 +23482,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 val answerHasVisualMediaClues = Regex("""\b(?:directed\s+by|starring|blockbuster|imax|trilogy|film\s+saga|movie\s+series|screenplay|box\s+office|theatrical|seasons?|episodes?|animated|adaptation|published\s+in\s+(?:19|20)\d{2}\s+by|novel\s+by|franchise)\b""")
                     .containsMatchIn(answerLower.take(900)) || verifiedFactSources.isNotEmpty()
-                val isExplicitVisualStripQuery = Regex("""\b(photos?|images?|pictures?|pics|look\s+like|places?|landmarks?|architecture|cars?|animals?|nature|art|destinations?|cities|countries|people|who\s+is|biography|history|story|plot|curious|incident|investigation|case|mystery|discovery|space|planet|war|election|trophy|champion|actor|actress|singer|artist|artists|director|player|cricket|football|soccer|goals?|centur(?:y|ies)|politician|ceo|founder|scientist|movies?|films?|series|shows?|franchise|trilogy|saga|parts?|installments?|sequels?|prequels?|novels?|books?|albums?|songs?|odyssey|dune|fights?|bouts?|highlights?|knockouts?|ufc|mma|boxing|career|records?|achievements?|iconic|best\s+moments?)\b""").containsMatchIn(qModeLower) ||
+                val isExplicitVisualStripQuery = Regex("""\b(photos?|images?|pictures?|pics|look\s+like|places?|landmarks?|architecture|arquitectura|monuments?|palaces?|cathedrals?|temples?|beaches?|street\s+foods?|dishes?|cuisine|foods?|travel|trips?|itinerar(?:y|ies)|cars?|vehicles?|evs?|bikes?|laptops?|phones?|smartphones?|headphones?|cameras?|watches?|hardware|products?|gadgets?|animals?|nature|art|destinations?|cities|countries|people|who\s+is|biography|history|story|plot|curious|incident|investigation|case|mystery|discovery|space|planet|galax(?:y|ies)|rocket|war|election|trophy|champion|actor|actress|singer|artist|artists|director|player|cricket|football|soccer|goals?|centur(?:y|ies)|politician|ceo|founder|scientist|movies?|films?|cin[eé]ma|series|shows?|franchise|trilogy|saga|parts?|installments?|sequels?|prequels?|novels?|books?|albums?|songs?|odyssey|dune|fights?|bouts?|highlights?|knockouts?|ufc|mma|boxing|career|records?|achievements?|iconic|best\s+moments?|viaje|comida|voyage|reise|sagrada|alhambra|nouvelle\s+vague)\b|ストリートフード|食べ歩き|グルメ|旅行|観光|맛집|여행|코스|궁|건축|영화|음악""").containsMatchIn(qModeLower) ||
                     answerHasVisualMediaClues
                 val isShortYesNoOrOriginQuestion =
                     Regex("""^\s*(?:is|are|was|were|does|did|do|can|has|have)\s+(?:he|she|it|they|this|that|there)\b""").containsMatchIn(qModeLower) ||
@@ -23518,8 +23508,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     .toSet()
                 val topicAnchorTokens = (cleanIntentQuestion + " " + answer.take(400))
                     .lowercase(Locale.ROOT)
-                    .split(Regex("[^a-z0-9]+"))
-                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                    .split(Regex("""[^\p{L}\p{N}]+"""))
+                    .filter { tok ->
+                        val isCjk = tok.any { it.code in 0x3040..0x9FFF || it.code in 0xAC00..0xD7AF || it.code in 0x0900..0x097F }
+                        val isShortAlphaNum = Regex("""^(?:[a-z]+\d+|\d+[a-z]+)$""").matches(tok)
+                        (tok.length >= 4 || (tok.length >= 2 && (isCjk || isShortAlphaNum))) && !FokkSearchAggregator.isFunctionalStopWord(tok)
+                    }
                     .toSet()
                 val imgRelevanceAnchor = listOf(
                     cleanIntentQuestion,
@@ -23709,7 +23703,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val isHistoricalOrAbstractComparison = answerFormatMode == FokkAiEngine.AnswerFormatMode.COMPARISON_VERDICT &&
                             !isExplicitVisualStripQuery &&
                             !Regex("""\b(movies?|films?|series|shows?|phones?|smartphones?|tablets?|laptops?|cars?|evs?|vehicles?|bikes?|scooters?|products?|watch(?:es)?|cameras?|headphones?|earbuds?|earphones?|speakers?|monitors?|tvs?|consoles?|gpus?|cpus?|batter(?:y|ies)|players?|actors?|actress(?:es)?|cast|posters?|banners?|photos?|images?|places?|cities|parks?|destinations?|hotels?|restaurants?)\b""").containsMatchIn(qModeLower)
-                        val isTravelItineraryVisual = Regex("""\b(?:itinerary|\d+[\s-]*days?\s+(?:trip|in|to)|travel\s+plan|day[\s-]+trip|weekend\s+in|things\s+to\s+do|street\s+foods?|places?\s+to\s+visit)\b""").containsMatchIn(qModeLower)
+                        val isTravelItineraryVisual = Regex("""\b(?:itinerary|\d+[\s-]*days?\s+(?:trip|in|to)|travel\s+plan|day[\s-]+trip|weekend\s+in|things\s+to\s+do|street\s+foods?|places?\s+to\s+visit|comida|viaje|arquitectura|sagrada|alhambra|voyage|cin[eé]ma|nouvelle\s+vague|reise|sehensw[uü]rdigkeiten)\b|ストリートフード|食べ歩き|グルメ|旅行|観光|맛집|여행|코스""").containsMatchIn(qModeLower)
                         val visualFallbackDeferred: kotlinx.coroutines.Deferred<List<com.adshield.app.engine.VisualEvidenceItem>>? =
                             if ((isExplicitVisualStripQuery || isMovieOrSongVisual || isTravelItineraryVisual) && !isNonVisualOrUnverifiedQuery && !isHistoricalOrAbstractComparison) {
                                 async<List<com.adshield.app.engine.VisualEvidenceItem>> {
@@ -23898,8 +23892,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                             !FokkSearchAggregator.isReliableVisualImageUrl(imgUrl)
                                         if (imgUrl.startsWith("http") && !isLowQualityOrBrandAsset) {
                                             val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                                setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
-                                                connectTimeout = 2600; readTimeout = 2600
+                                                instanceFollowRedirects = true
+                                                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                                                setRequestProperty("Accept", "image/avif,image/webp,image/png,image/jpeg,*/*")
+                                                if (src.url.startsWith("http")) setRequestProperty("Referer", src.url)
+                                                connectTimeout = 3000; readTimeout = 3200
                                             }
                                             val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                             ic.disconnect()
@@ -24003,8 +24000,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (!FokkSearchAggregator.isReliableVisualImageUrl(imgUrl) || !chatSession.shownImageUrls.add(imgUrl)) continue
                                     val bmp = aiInlineBitmapCache.get(imgUrl)?.takeIf { !it.isRecycled } ?: run {
                                         val ic = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                            instanceFollowRedirects = true
                                             setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
-                                            connectTimeout = 2000; readTimeout = 2200
+                                            setRequestProperty("Accept", "image/*,*/*")
+                                            connectTimeout = 2800; readTimeout = 3000
                                         }
                                         val decoded = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
                                         ic.disconnect()
@@ -24012,7 +24011,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         decoded
                                     }
                                     val aspectOk = bmp != null && (maxOf(bmp.width, bmp.height).toFloat() / minOf(bmp.width, bmp.height).coerceAtLeast(1)) <= 3.2f
-                                    if (bmp != null && bmp.width >= 200 && bmp.height >= 130 && aspectOk) {
+                                    if (bmp != null && bmp.width >= 180 && bmp.height >= 120 && aspectOk) {
                                         val cleanEntityTitle = vItem.title
                                             .replace(Regex("""\s*\([^)]+\)\s*$"""), "")
                                             .trim()
@@ -24021,10 +24020,62 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 bmp = bmp,
                                                 pillLabel = cleanEntityTitle.ifBlank { "Wikipedia" }.take(24),
                                                 previewTitle = "${vItem.title} — ${vItem.caption}",
-                                                sourceDomain = "Wikipedia",
+                                                sourceDomain = runCatching { Uri.parse(vItem.sourceUrl).host?.removePrefix("www.").orEmpty() }.getOrDefault("").ifBlank { "Wikipedia" },
                                                 targetUrl = vItem.sourceUrl.ifBlank { imgUrl }
                                             )
                                         )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Rescue fallback: if list-entity Wikipedia lookups returned < 2 images, pull og:image from filtered editorial sources
+                        if (loadedCards.size < 2 && isListEntityStripPreferred && imgCandidates.isNotEmpty()) {
+                            runCatching {
+                                for (src in imgCandidates.take(3)) {
+                                    if (loadedCards.size >= 3) break
+                                    if (!chatSession.shownImageUrls.add(src.url)) continue
+                                    val cleanDom = src.domain.removePrefix("www.")
+                                    val pubLabel = FokkSearchAggregator.cleanPublisherName(cleanDom)
+                                    val c = (java.net.URL(src.url).openConnection() as java.net.HttpURLConnection).apply {
+                                        instanceFollowRedirects = true
+                                        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                                        setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                                        connectTimeout = 2600; readTimeout = 2600
+                                    }
+                                    val htmlHead = runCatching {
+                                        c.inputStream.bufferedReader().use { br ->
+                                            val buf = CharArray(32000)
+                                            var total = 0
+                                            while (total < buf.size) {
+                                                val n = br.read(buf, total, buf.size - total)
+                                                if (n <= 0) break
+                                                total += n
+                                                if (total > 6000 && String(buf, total - minOf(total, 512), minOf(total, 512)).contains("</head>", ignoreCase = true)) break
+                                            }
+                                            if (total > 0) String(buf, 0, total) else ""
+                                        }
+                                    }.getOrDefault("")
+                                    c.disconnect()
+                                    val m = Regex("""<meta[^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlHead)
+                                        ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["']""", RegexOption.IGNORE_CASE).find(htmlHead)
+                                    val rawUrl = m?.groupValues?.getOrNull(1).orEmpty().trim()
+                                    val resolvedUrl = if (rawUrl.startsWith("http")) rawUrl else if (rawUrl.startsWith("/")) runCatching { java.net.URL(java.net.URL(src.url), rawUrl).toString() }.getOrDefault("") else ""
+                                    if (resolvedUrl.startsWith("http") && FokkSearchAggregator.isReliableVisualImageUrl(resolvedUrl) && !Regex("""(?i)(favicon|logo|avatar|placeholder|default-share)""").containsMatchIn(resolvedUrl)) {
+                                        val ic = (java.net.URL(resolvedUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                            instanceFollowRedirects = true
+                                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                                            setRequestProperty("Accept", "image/*,*/*")
+                                            setRequestProperty("Referer", src.url)
+                                            connectTimeout = 2800; readTimeout = 3000
+                                        }
+                                        val bmp = runCatching { android.graphics.BitmapFactory.decodeStream(ic.inputStream) }.getOrNull()
+                                        ic.disconnect()
+                                        val asp = if (bmp != null) maxOf(bmp.width, bmp.height).toFloat() / minOf(bmp.width, bmp.height).coerceAtLeast(1) else 99f
+                                        if (bmp != null && bmp.width >= 220 && bmp.height >= 130 && asp <= 3.0f && chatSession.shownImageUrls.add(resolvedUrl)) {
+                                            aiInlineBitmapCache.put(resolvedUrl, bmp)
+                                            loadedCards.add(VisualStripCard(bmp, pubLabel, src.title.ifBlank { pubLabel }, cleanDom, src.url))
+                                        }
                                     }
                                 }
                             }
@@ -24038,7 +24089,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     .replace(Regex("""(?i)\b(what|which|who|where|when|how|show|give|me|images?|photos?|pictures?|best|top|about|the|of|in|for|story|parts|tough)\b"""), " ")
                                     .replace(Regex("""\s+"""), " ")
                                     .trim()
-                                if (commonsQ.length >= 4 && commonsQ.split(Regex("""\s+""")).none { it.length < 3 }) {
+                                if (commonsQ.length >= 2) {
                                     val cApi = "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrnamespace=6&gsrsearch=${Uri.encode(commonsQ)}&gsrlimit=4&prop=imageinfo&iiprop=url|mime&iiurlwidth=480&format=json"
                                     val cc = (java.net.URL(cApi).openConnection() as java.net.HttpURLConnection).apply {
                                         setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
@@ -24311,87 +24362,136 @@ open class MediaHubActivity : AppCompatActivity() {
                                     return innerRow
                                 }
 
-                                // 2. Compose Bento Photo Collage (2-3 photos fit viewport edge-to-edge; 1 photo wide; 4+ sleek carousel)
+                                // 2. Modern Magazine Gallery (1 hero banner, 2 split showcase, 3 asymmetric bento, 4+ sleek carousel)
                                 imgStripScroll.removeAllViews()
                                 if (uniqueVisualCards.isNotEmpty()) {
+                                    fun buildBentoTile(item: VisualStripCard, lp: ViewGroup.LayoutParams): android.widget.FrameLayout {
+                                        val tile = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                            layoutParams = lp
+                                            isClickable = true
+                                            isFocusable = true
+                                            setOnClickListener { openPhotoCard(item) }
+                                        }
+                                        tile.addView(ImageView(this@MediaHubActivity).apply {
+                                            layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                            applyOrynSmartImageCrop(this, item.bmp, topBias = 0.18f)
+                                            animateOrynImageFadeIn(this)
+                                        })
+                                        tile.addView(View(this@MediaHubActivity).apply {
+                                            background = android.graphics.drawable.GradientDrawable(
+                                                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                                                intArrayOf(Color.TRANSPARENT, Color.parseColor("#47060910"), Color.parseColor("#CC060910"))
+                                            )
+                                            layoutParams = android.widget.FrameLayout.LayoutParams(
+                                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                                (62 * density).toInt(),
+                                                Gravity.BOTTOM
+                                            )
+                                        })
+                                        val capRow = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            gravity = Gravity.CENTER_VERTICAL
+                                            layoutParams = android.widget.FrameLayout.LayoutParams(
+                                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                                Gravity.BOTTOM or Gravity.START
+                                            ).apply {
+                                                marginStart = (10 * density).toInt()
+                                                marginEnd = (10 * density).toInt()
+                                                bottomMargin = (8 * density).toInt()
+                                            }
+                                        }
+                                        if (item.sourceDomain.contains(".")) {
+                                            capRow.addView(createEpochSourceLogoView(item.sourceDomain, sizeDp = 12, marginEndDp = 5))
+                                        }
+                                        capRow.addView(TextView(this@MediaHubActivity).apply {
+                                            text = item.pillLabel
+                                            textSize = 10.6f
+                                            typeface = orynTypeface(semibold = true)
+                                            letterSpacing = -0.006f
+                                            setTextColor(Color.parseColor("#F8FAFC"))
+                                            maxLines = 1
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            setShadowLayer(4f * density, 0f, 1f * density, Color.parseColor("#B3000000"))
+                                        })
+                                        tile.addView(capRow)
+                                        return tile
+                                    }
                                     when {
-                                        uniqueVisualCards.size in 2..3 -> {
+                                        uniqueVisualCards.size == 2 -> {
                                             val collageOuter = android.widget.FrameLayout(this@MediaHubActivity).apply {
                                                 clipToOutline = true
                                                 background = android.graphics.drawable.GradientDrawable().apply {
-                                                    cornerRadius = 16 * density
+                                                    cornerRadius = 18 * density
                                                     setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0B111E"))
                                                 }
                                                 layoutParams = LinearLayout.LayoutParams(
                                                     ViewGroup.LayoutParams.MATCH_PARENT,
-                                                    (148 * density).toInt()
+                                                    (178 * density).toInt()
                                                 )
                                             }
-                                            val bentoRow = LinearLayout(this@MediaHubActivity).apply {
+                                            val splitRow = LinearLayout(this@MediaHubActivity).apply {
                                                 orientation = LinearLayout.HORIZONTAL
-                                                layoutParams = ViewGroup.LayoutParams(
+                                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                            }
+                                            val gutterPx = (3f * density).toInt().coerceAtLeast(2)
+                                            uniqueVisualCards.forEachIndexed { idx, item ->
+                                                val lp = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                                                    if (idx > 0) marginStart = gutterPx
+                                                }
+                                                splitRow.addView(buildBentoTile(item, lp))
+                                            }
+                                            collageOuter.addView(splitRow)
+                                            addOrynImageRimOverlay(collageOuter, 18f, isLight)
+                                            imgStripScroll.addView(collageOuter)
+                                        }
+                                        uniqueVisualCards.size == 3 -> {
+                                            // Asymmetric Editorial Bento: large featured left tile + 2 stacked right tiles
+                                            val collageOuter = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                                clipToOutline = true
+                                                background = android.graphics.drawable.GradientDrawable().apply {
+                                                    cornerRadius = 18 * density
+                                                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0B111E"))
+                                                }
+                                                layoutParams = LinearLayout.LayoutParams(
                                                     ViewGroup.LayoutParams.MATCH_PARENT,
-                                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                                    (196 * density).toInt()
                                                 )
                                             }
                                             val gutterPx = (2.5f * density).toInt().coerceAtLeast(2)
-                                            uniqueVisualCards.forEachIndexed { idx, item ->
-                                                val paneWeight = if (uniqueVisualCards.size == 3 && idx == 0) 1.22f else 1f
-                                                val paneFrame = android.widget.FrameLayout(this@MediaHubActivity).apply {
-                                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, paneWeight).apply {
-                                                        if (idx > 0) marginStart = gutterPx
-                                                    }
-                                                    isClickable = true
-                                                    isFocusable = true
-                                                    setOnClickListener { openPhotoCard(item) }
-                                                }
-                                                paneFrame.addView(ImageView(this@MediaHubActivity).apply {
-                                                    layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                                    applyOrynSmartImageCrop(this, item.bmp, topBias = 0.18f)
-                                                    animateOrynImageFadeIn(this)
-                                                })
-                                                paneFrame.addView(View(this@MediaHubActivity).apply {
-                                                    background = android.graphics.drawable.GradientDrawable(
-                                                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                                                        intArrayOf(Color.TRANSPARENT, Color.parseColor("#42060910"), Color.parseColor("#BF060910"))
-                                                    )
-                                                    layoutParams = android.widget.FrameLayout.LayoutParams(
-                                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                                        (54 * density).toInt(),
-                                                        Gravity.BOTTOM
-                                                    )
-                                                })
-                                                val paneCapRow = LinearLayout(this@MediaHubActivity).apply {
-                                                    orientation = LinearLayout.HORIZONTAL
-                                                    gravity = Gravity.CENTER_VERTICAL
-                                                    layoutParams = android.widget.FrameLayout.LayoutParams(
-                                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                                                        Gravity.BOTTOM or Gravity.START
-                                                    ).apply {
-                                                        marginStart = (8 * density).toInt()
-                                                        marginEnd = (8 * density).toInt()
-                                                        bottomMargin = (7 * density).toInt()
-                                                    }
-                                                }
-                                                if (item.sourceDomain.contains(".")) {
-                                                    paneCapRow.addView(createEpochSourceLogoView(item.sourceDomain, sizeDp = 12, marginEndDp = 4))
-                                                }
-                                                paneCapRow.addView(TextView(this@MediaHubActivity).apply {
-                                                    text = item.pillLabel
-                                                    textSize = 10.2f
-                                                    typeface = orynTypeface(medium = true)
-                                                    letterSpacing = -0.005f
-                                                    setTextColor(Color.parseColor("#F8FAFC"))
-                                                    maxLines = 1
-                                                    ellipsize = TextUtils.TruncateAt.END
-                                                    setShadowLayer(4f * density, 0f, 1f * density, Color.parseColor("#B3000000"))
-                                                })
-                                                paneFrame.addView(paneCapRow)
-                                                bentoRow.addView(paneFrame)
+                                            val bentoRow = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL
+                                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                                             }
+                                            bentoRow.addView(
+                                                buildBentoTile(
+                                                    uniqueVisualCards[0],
+                                                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.38f)
+                                                )
+                                            )
+                                            val rightStack = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.VERTICAL
+                                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f).apply {
+                                                    marginStart = gutterPx
+                                                }
+                                            }
+                                            rightStack.addView(
+                                                buildBentoTile(
+                                                    uniqueVisualCards[1],
+                                                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                                                )
+                                            )
+                                            rightStack.addView(
+                                                buildBentoTile(
+                                                    uniqueVisualCards[2],
+                                                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f).apply {
+                                                        topMargin = gutterPx
+                                                    }
+                                                )
+                                            )
+                                            bentoRow.addView(rightStack)
                                             collageOuter.addView(bentoRow)
-                                            addOrynImageRimOverlay(collageOuter, 16f, isLight)
+                                            addOrynImageRimOverlay(collageOuter, 18f, isLight)
                                             imgStripScroll.addView(collageOuter)
                                         }
                                         uniqueVisualCards.size == 1 -> {
@@ -24399,10 +24499,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                             imgStripScroll.addView(
                                                 buildSleekScrimPillCard(
                                                     widthPx = ViewGroup.LayoutParams.MATCH_PARENT,
-                                                    heightPx = (176 * density).toInt(),
+                                                    heightPx = (204 * density).toInt(),
                                                     cardBmp = item.bmp,
                                                     overlayPillText = item.pillLabel,
-                                                    cornerDp = 16f,
+                                                    cornerDp = 18f,
                                                     sourceDomain = item.sourceDomain,
                                                     onCardClick = { openPhotoCard(item) }
                                                 )
@@ -24425,12 +24525,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                             for (item in uniqueVisualCards) {
                                                 photoRow.addView(
                                                     buildSleekScrimPillCard(
-                                                        widthPx = (186 * density).toInt(),
-                                                        heightPx = (144 * density).toInt(),
+                                                        widthPx = (212 * density).toInt(),
+                                                        heightPx = (154 * density).toInt(),
                                                         cardBmp = item.bmp,
                                                         overlayPillText = item.pillLabel,
                                                         cornerDp = 16f,
-                                                        marginEndPx = (9 * density).toInt(),
+                                                        marginEndPx = (10 * density).toInt(),
                                                         sourceDomain = item.sourceDomain,
                                                         onCardClick = { openPhotoCard(item) }
                                                     )
@@ -24439,7 +24539,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             photoScroll.addView(photoRow)
                                             carouselWrap.addView(photoScroll)
                                             carouselWrap.addView(TextView(this@MediaHubActivity).apply {
-                                                text = "${uniqueVisualCards.size} photos · Swipe to explore"
+                                                text = "${uniqueVisualCards.size} visuals · Swipe →"
                                                 textSize = 10.8f
                                                 typeface = orynTypeface(medium = true)
                                                 setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
@@ -24800,8 +24900,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                     rawDom.contains("espncricinfo.com") -> "Cricinfo"
                                     rawDom.contains("rottentomatoes.com") -> "RT"
                                     rawDom.contains("imdb.com") -> "IMDb"
-                                    fullPub.length <= 10 -> fullPub
-                                    else -> fullPub.split(" ").first().take(9)
+                                    rawDom.contains("sagradafamilia.org") -> "Sagrada"
+                                    rawDom.contains("alhambra-patronato.es") -> "Alhambra"
+                                    rawDom.contains("npci.org.in") -> "NPCI"
+                                    rawDom.contains("support.apple.com") -> "Apple"
+                                    rawDom.contains("tabelog.com") -> "Tabelog"
+                                    rawDom.contains("livejapan.com") -> "LiveJapan"
+                                    rawDom.contains("gotokyo.org") -> "GoTokyo"
+                                    rawDom.contains("timeout.jp") -> "TimeOut"
+                                    rawDom.contains("matcha-jp.com") -> "Matcha"
+                                    fullPub.length <= 13 -> fullPub
+                                    else -> fullPub.split(" ", "-").first().take(12)
                                 }.ifBlank { "Src" }
                                 val badgeChar = shortChipLabel
                                 ssb.replace(start, end, badgeChar)
@@ -25550,12 +25659,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             val heroBox = android.widget.FrameLayout(this@MediaHubActivity).apply {
                                 clipToOutline = true
                                 background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 14f * density
+                                    cornerRadius = 16f * density
                                     setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161E2E"))
                                 }
                                 layoutParams = LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
-                                    (108 * density).toInt()
+                                    (156 * density).toInt()
                                 )
                                 isClickable = true
                                 isFocusable = true
@@ -25578,7 +25687,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         Gravity.BOTTOM
                                     )
                                 })
-                                addOrynImageRimOverlay(heroBox, 14f, isLight)
+                                addOrynImageRimOverlay(heroBox, 16f, isLight)
                             } else {
                                 heroBox.addView(TextView(this@MediaHubActivity).apply {
                                     text = item.title.take(2).uppercase(Locale.ROOT)
@@ -25644,7 +25753,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 (30 * density).toInt(),
                                 Gravity.CENTER_HORIZONTAL or Gravity.TOP
                             ).apply {
-                                topMargin = (39 * density).toInt()
+                                topMargin = (63 * density).toInt()
                             }
                             elevation = 4 * density
                         })
@@ -31668,12 +31777,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 pushUnique(lbl, "${m.groupValues[2]}/${m.groupValues[3]}", "#334155")
             }
         }
-        // Only allow generic "<Word> <pct>%" rating chips for genuine rating/review keywords — never nutrition tables
-        // (prevents bogus "VA 5% · FA 14% · PR 2% · CA 12%" badges on food items like Vada Pav!)
+        // Only allow generic "<Word> <pct>%" rating chips for explicit named review authorities — never nutrition
+        // tables ("VA 5% · FA 14%") or generic "Rating 82%" scraped from blogs (which renders a bogus "RA" circle!).
         val allowedPctAuthorities = setOf(
-            "rt", "tomatometer", "audience", "critics", "fresh", "popcornmeter", "verified",
-            "rating", "score", "users", "user", "approval", "metacritic", "rotten", "tomatoes",
-            "google", "imdb", "letterboxd", "mal"
+            "rt", "tomatometer", "audience", "critics", "fresh", "popcornmeter",
+            "metacritic", "rotten", "tomatoes", "imdb", "letterboxd", "mal"
         )
         Regex("""\b([A-Za-z][A-Za-z0-9+.]{2,16})\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
             val lbl = canonicalAuthority(m.groupValues[1])
@@ -31819,14 +31927,85 @@ open class MediaHubActivity : AppCompatActivity() {
         return decoded
     }
 
-    // Subject-safe image crop: uses standard CENTER_CROP for wide landscapes, and a top-biased
-    // MATRIX crop (~18-22% from top) for portraits, people, album covers, and movie posters.
+    private fun applySheetSystemBarAppearance(w: android.view.Window, isLight: Boolean, statusBarHex: String? = null) {
+        w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+        @Suppress("DEPRECATION")
+        w.clearFlags(WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS)
+        if (!statusBarHex.isNullOrBlank()) {
+            @Suppress("DEPRECATION")
+            w.statusBarColor = Color.parseColor(statusBarHex)
+        }
+        fun applyIcons() {
+            WindowCompat.getInsetsController(w, w.decorView).apply {
+                isAppearanceLightStatusBars = isLight
+                isAppearanceLightNavigationBars = isLight
+            }
+            @Suppress("DEPRECATION")
+            run {
+                var vis = w.decorView.systemUiVisibility
+                vis = if (isLight) {
+                    vis or View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                } else {
+                    vis and View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR.inv()
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    vis = if (isLight) {
+                        vis or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+                    } else {
+                        vis and View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR.inv()
+                    }
+                }
+                w.decorView.systemUiVisibility = vis
+            }
+        }
+        applyIcons()
+        w.decorView.post { applyIcons() }
+    }
+
+    private fun isLikelyWordmarkOrLogo(bmp: Bitmap): Boolean {
+        val w = bmp.width
+        val h = bmp.height
+        if (w <= 0 || h <= 0) return false
+        val ratio = w.toFloat() / h.toFloat()
+        if (ratio >= 2.2f) return true
+        if (ratio < 1.38f) return false
+        val cx = (w - 1).coerceAtLeast(0)
+        val cy = (h - 1).coerceAtLeast(0)
+        val transparentOrLight = runCatching {
+            val corners = listOf(
+                bmp.getPixel(0, 0),
+                bmp.getPixel(cx, 0),
+                bmp.getPixel(0, cy),
+                bmp.getPixel(cx, cy)
+            )
+            corners.count { px ->
+                val a = Color.alpha(px)
+                val r = Color.red(px)
+                val g = Color.green(px)
+                val b = Color.blue(px)
+                a < 40 || (r >= 225 && g >= 225 && b >= 225 && (maxOf(r, g, b) - minOf(r, g, b)) <= 20)
+            }
+        }.getOrDefault(0)
+        return transparentOrLight >= 3
+    }
+
+    // Subject-safe image crop: uses FIT_CENTER with subtle padding for wide logos/wordmarks
+    // (prevents slicing "Apple Pay" -> "Pa"), CENTER_CROP for landscapes, and top-biased MATRIX for portraits.
     private fun applyOrynSmartImageCrop(iv: ImageView, bmp: Bitmap, topBias: Float = 0.2f) {
         if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
             iv.scaleType = ImageView.ScaleType.CENTER_CROP
             iv.setImageBitmap(bmp)
             return
         }
+        if (isLikelyWordmarkOrLogo(bmp)) {
+            val pad = (6 * resources.displayMetrics.density).toInt()
+            iv.setPadding(pad, pad, pad, pad)
+            iv.setBackgroundColor(Color.parseColor("#F8FAFC"))
+            iv.scaleType = ImageView.ScaleType.FIT_CENTER
+            iv.setImageBitmap(bmp)
+            return
+        }
+        iv.setPadding(0, 0, 0, 0)
         if (bmp.width >= (bmp.height * 1.18f)) {
             iv.scaleType = ImageView.ScaleType.CENTER_CROP
             iv.setImageBitmap(bmp)

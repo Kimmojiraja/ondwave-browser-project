@@ -884,6 +884,46 @@ class FokkAiQualityTest {
             )
         )
         assertEquals("Goatravel", FokkSearchAggregator.cleanPublisherName("goatravel.wordpress.com"))
+        assertEquals("Sagrada Familia", FokkSearchAggregator.cleanPublisherName("sagradafamilia.org"))
+        assertTrue(FokkSearchAggregator.isLowAuthorityBlogDomain("alhambra-granada-tickets.com"))
+        assertFalse(FokkSearchAggregator.isLowAuthorityBlogDomain("alhambra-patronato.es"))
+
+        val dupCompMd = """
+            ### Security
+            Multi-factor authentication with UPI PIN, biometric Face ID, Touch ID, device-specific encryption and Secure Element tokenization.
+
+            ### Transaction Limits
+            Specific transaction limits are not explicitly stated in the retrieved sources for either UPI or Apple Pay today.
+
+            ### Security Comparison
+            UPI aur Apple Pay both offer strong security using multi-factor authentication, UPI PIN, Face ID, Touch ID, encryption and tokenization.
+
+            ### The Verdict
+            Choose UPI inside India and Apple Pay for international cards.
+        """.trimIndent()
+        val dedupedComp = FokkAiEngine.deduplicateSections(dupCompMd)
+        assertTrue(dedupedComp.contains("### Security\n"))
+        assertFalse(dedupedComp.contains("### Security Comparison"))
+        assertTrue(dedupedComp.contains("### The Verdict"))
+
+        val jpArrow = "- 動線: 「甘い → しょっぱい → また甘い」"
+        assertTrue(FokkAiEngine.sanitizeLlmOutput(jpArrow).contains("甘い → しょっぱい → また甘い"))
+
+        assertEquals("ja", FokkSearchAggregator.detectWikiLang("東京の浅草で食べるべきストリートフード"))
+        assertEquals("ko", FokkSearchAggregator.detectWikiLang("서울에서 2박 3일 혼자 여행 코스"))
+        assertEquals("hi", FokkSearchAggregator.detectWikiLang("हैदराबाद के प्रसिद्ध स्ट्रीट फूड"))
+        assertEquals("es", FokkSearchAggregator.detectWikiLang("Compara la arquitectura de la Sagrada Familia"))
+        assertEquals("fr", FokkSearchAggregator.detectWikiLang("Explique la différence entre la Nouvelle Vague française"))
+        assertEquals("de", FokkSearchAggregator.detectWikiLang("Warum setzt Deutschland auf Wärmepumpen"))
+        assertEquals("en", FokkSearchAggregator.detectWikiLang("Compare F1 and Ford vs Ferrari"))
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "浅草",
+                candidateTitle = "浅草",
+                candidateDesc = "東京都台東区の地名",
+                contextText = "東京の浅草ストリートフード"
+            )
+        )
     }
 
     @Test

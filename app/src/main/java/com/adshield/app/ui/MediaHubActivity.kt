@@ -28026,11 +28026,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     val metaTitleClean = cleanSearchTitle.replace(Regex("""[:–—\-]+"""), " ").replace(Regex("""\s+"""), " ").trim()
                                                     val metaQuery = listOf(metaTitleClean, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
                                                     val cacheKey = "oryn_meta4:${metaQuery.lowercase(Locale.ROOT)}"
+                                                    val artCacheKey = "oryn_art1:${metaQuery.lowercase(Locale.ROOT)}"
                                                     val cached = aiApiResponseCache[cacheKey]
-                                                    if (!cached.isNullOrBlank()) return@async cached
+                                                    val cachedArt = aiApiResponseCache[artCacheKey].orEmpty()
+                                                    if (!cached.isNullOrBlank() && (artUrl.isNotBlank() || cachedArt.isNotBlank())) return@async (cached to cachedArt)
                                                     val entToks = cleanSearchTitle.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
-                                                    if (entToks.isEmpty()) return@async ""
+                                                    if (entToks.isEmpty()) return@async ("" to "")
                                                     val requiredToks = if (entToks.size <= 2) entToks.size else kotlin.math.ceil(entToks.size * 0.75).toInt()
+                                                    var rescuedPosterUrl = cachedArt
                                                     val fetchedMeta = runCatching {
                                                         if (metaSlot > 1) kotlinx.coroutines.delay(((metaSlot - 1) * 180L).coerceAtMost(720L))
                                                         var hits = FokkSearchAggregator.fetchDuckDuckGoHtml(
@@ -28134,6 +28137,57 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     }
                                                                 }
                                                             }
+                                                            // Rescue theatrical poster og:image / twitter:image from top verified canonical hit when iTunes & Wikipedia had no artwork
+                                                            if (isWatchableList && artUrl.isBlank() && rescuedPosterUrl.isBlank()) {
+                                                                val canonicalHitRx = Regex("""(?:^|\.)(?:imdb|themoviedb|rottentomatoes|letterboxd|myanimelist|wikipedia)\.""")
+                                                                val orderedHits = verifiedHits.sortedByDescending { h ->
+                                                                    val d = h.domain.lowercase(Locale.ROOT)
+                                                                    when {
+                                                                        d.contains("imdb.com") -> 3
+                                                                        canonicalHitRx.containsMatchIn(d) -> 2
+                                                                        !FokkSearchAggregator.isSocialDomain(d) -> 1
+                                                                        else -> 0
+                                                                    }
+                                                                }.filter { !FokkSearchAggregator.isSocialDomain(it.domain.lowercase(Locale.ROOT)) }.take(2)
+                                                                for (candHit in orderedHits) {
+                                                                    if (rescuedPosterUrl.isNotBlank()) break
+                                                                    runCatching {
+                                                                        val conn = (java.net.URL(candHit.url).openConnection() as java.net.HttpURLConnection).apply {
+                                                                            instanceFollowRedirects = true
+                                                                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                                                                            setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                                                                            connectTimeout = 2000; readTimeout = 2200
+                                                                        }
+                                                                        val headHtml = conn.inputStream.bufferedReader().use { br ->
+                                                                            val buf = CharArray(24000)
+                                                                            var total = 0
+                                                                            while (total < buf.size) {
+                                                                                val n = br.read(buf, total, buf.size - total)
+                                                                                if (n <= 0) break
+                                                                                total += n
+                                                                                if (total > 4000 && String(buf, total - minOf(total, 512), minOf(total, 512)).contains("</head>", ignoreCase = true)) break
+                                                                            }
+                                                                            if (total > 0) String(buf, 0, total) else ""
+                                                                        }
+                                                                        conn.disconnect()
+                                                                        val mOg = Regex("""<meta[^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(headHtml)
+                                                                            ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["']""", RegexOption.IGNORE_CASE).find(headHtml)
+                                                                        val rawImg = mOg?.groupValues?.getOrNull(1).orEmpty().trim()
+                                                                        val resolvedImg = when {
+                                                                            rawImg.startsWith("http") -> rawImg
+                                                                            rawImg.startsWith("//") -> "https:$rawImg"
+                                                                            rawImg.startsWith("/") -> runCatching { java.net.URL(java.net.URL(candHit.url), rawImg).toString() }.getOrDefault("")
+                                                                            else -> ""
+                                                                        }
+                                                                        if (resolvedImg.startsWith("http") &&
+                                                                            FokkSearchAggregator.isReliableVisualImageUrl(resolvedImg) &&
+                                                                            !Regex("""(?i)(favicon|logo|avatar|placeholder|default-share|sprite|badge|1x1|\.svg)""").containsMatchIn(resolvedImg)
+                                                                        ) {
+                                                                            rescuedPosterUrl = resolvedImg
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
                                                             outParts.distinctBy { it.lowercase(Locale.ROOT) }.take(5).joinToString(" · ")
                                                         }
                                                     }.getOrDefault("")
@@ -28142,18 +28196,29 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
                                                         aiApiResponseCache[cacheKey] = fetchedMeta
                                                     }
-                                                    fetchedMeta
+                                                    if (rescuedPosterUrl.isNotBlank()) {
+                                                        if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
+                                                        aiApiResponseCache[artCacheKey] = rescuedPosterUrl
+                                                    }
+                                                    fetchedMeta to rescuedPosterUrl
                                                 }
                                             } else null
 
-                                            val bmp = decodeSampledOrynBitmap(artUrl, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
+                                            var bmp = if (artUrl.isNotBlank()) {
+                                                decodeSampledOrynBitmap(artUrl, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
+                                            } else null
 
-                                            val liveMeta = liveMetaDeferred?.await().orEmpty()
+                                            val liveMetaPair = liveMetaDeferred?.await()
+                                            val liveMeta = liveMetaPair?.first.orEmpty()
+                                            val rescuedArt = liveMetaPair?.second.orEmpty()
+                                            if (bmp == null && rescuedArt.isNotBlank()) {
+                                                bmp = decodeSampledOrynBitmap(rescuedArt, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
+                                            }
                                             val effectiveMeta = listOf(baseMeta, preGroundedMeta, liveMeta)
                                                 .filter { it.isNotBlank() }
                                                 .distinct()
                                                 .joinToString(" · ")
-                                            if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank()) {
+                                            if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank() || effectiveMeta.isNotBlank()) {
                                                 MediaRowItem(displayTitle, subtitle, bmp, previewUrl, openUrl, extractedYearTag, rawPremise, effectiveMeta)
                                             } else null
                                         } finally {
@@ -28172,6 +28237,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val rowsWithImages = uniqueRows.filter { it.bmp != null }
                                 val rawDisplayRows = when {
                                     isComparisonDisplay -> uniqueRows
+                                    isMovieListQuery && rowsWithImages.size in 1..3 && uniqueRows.size > rowsWithImages.size -> {
+                                        val verifiedNoImg = uniqueRows.filter { it.bmp == null && (it.metaLine.isNotBlank() || it.yearTag.isNotBlank()) }
+                                        (rowsWithImages + verifiedNoImg.take(4 - rowsWithImages.size)).take(6)
+                                    }
                                     rowsWithImages.size >= 2 -> rowsWithImages
                                     isMovieListQuery && uniqueRows.size >= 2 && rowsWithImages.isNotEmpty() -> uniqueRows.take(6)
                                     rowsWithImages.size == 1 && uniqueRows.size == 1 -> rowsWithImages

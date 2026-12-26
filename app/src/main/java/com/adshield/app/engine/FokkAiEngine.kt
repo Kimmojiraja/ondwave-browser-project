@@ -3477,6 +3477,7 @@ object FokkAiEngine {
             ),
             sources = externalSources
         )
+        val finalAnswer = ensureInlineCitations(evidenceGatedAnswer, externalSources)
         val rawFollowUpBlock = when {
             splitFollowUpBlock.isNotBlank() -> splitFollowUpBlock
             implicitFollowUpRaw.isNotBlank() -> implicitFollowUpRaw
@@ -3500,11 +3501,129 @@ object FokkAiEngine {
             buildContextualFollowUps(pageTitle, userQuery)
         }
 
-        if (qaCacheKey.isNotEmpty() && rawAnswer.isNotBlank() && evidenceGatedAnswer.isNotBlank()) {
-            qaResponseCache[qaCacheKey] = CachedQaResponse(evidenceGatedAnswer, followUps, System.currentTimeMillis())
+        if (qaCacheKey.isNotEmpty() && rawAnswer.isNotBlank() && finalAnswer.isNotBlank()) {
+            qaResponseCache[qaCacheKey] = CachedQaResponse(finalAnswer, followUps, System.currentTimeMillis())
         }
 
-        Pair(evidenceGatedAnswer, followUps)
+        Pair(finalAnswer, followUps)
+    }
+
+    /**
+     * Deterministic safety net for missing inline `[n]` citation tags:
+     * When retrieved sources exist but the model omitted inline tags (< 2 valid `[n]` tags),
+     * attach the best-matching `[n]` ONLY to lines with strong verified token/title/numeric overlap.
+     * Never touches code blocks, headings, quotes, tables, or ungrounded filler lines.
+     */
+    internal fun ensureInlineCitations(answer: String, sources: List<CorroboratedSource>): String {
+        if (answer.isBlank() || sources.isEmpty()) return answer
+        val maxIdx = sources.size
+        // Count valid [n] tags strictly outside fenced code blocks and inline code spans
+        var scrubbedForCount = Regex("""(?s)```[^\n]*\n.*?(?:```|$)|```[^`\n]+```""").replace(answer, " ")
+        scrubbedForCount = Regex("""`[^`\n]+`""").replace(scrubbedForCount, " ")
+        val existingValidCount = Regex("""\[(\d+)\]""").findAll(scrubbedForCount)
+            .count { (it.groupValues[1].toIntOrNull() ?: 0) in 1..maxIdx }
+        if (existingValidCount >= 2) return answer
+
+        val citeStops = setOf(
+            "this", "that", "with", "from", "have", "been", "were", "will", "would", "could", "should",
+            "their", "there", "these", "those", "about", "after", "before", "under", "over", "into",
+            "more", "most", "some", "many", "very", "also", "just", "only", "when", "where", "which",
+            "while", "what", "than", "then", "they", "them", "here", "based", "strong", "high",
+            "film", "movie", "movies", "year", "best", "list", "top", "picks", "releases", "release",
+            "shows", "show", "series", "drama", "action", "comedy", "thriller", "story", "guide", "news"
+        )
+        val nonYearNumRx = Regex("""\b(\d{2,}\.\d+|\d{3,})\b""")
+        val yearOnlyRx = Regex("""^(?:19|20)\d{2}$""")
+        val boldTitleRx = Regex("""\*\*([^*\n]{3,60})\*\*""")
+        val wordRx = Regex("""[\p{L}\p{N}]{4,}""")
+
+        data class IndexedSource(val idx: Int, val hay: String, val words: Set<String>, val nums: Set<String>)
+        val indexed = sources.mapIndexedNotNull { i, src ->
+            val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+            if (hay.isBlank()) return@mapIndexedNotNull null
+            val words = wordRx.findAll(hay).map { it.value }
+                .filter { it !in citeStops && !yearOnlyRx.matches(it) && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                .toSet()
+            val nums = nonYearNumRx.findAll(hay).map { it.groupValues[1] }
+                .filter { !yearOnlyRx.matches(it) }
+                .toSet()
+            IndexedSource(i + 1, hay, words, nums)
+        }
+        if (indexed.isEmpty()) return answer
+
+        val lines = answer.split("\n")
+        val out = ArrayList<String>(lines.size)
+        var inCodeFence = false
+        var added = 0
+        for (line in lines) {
+            val trimmed = line.trim()
+            if (trimmed.startsWith("```")) {
+                inCodeFence = !inCodeFence
+                out.add(line)
+                continue
+            }
+            val alreadyCited = Regex("""\[(\d+)\]""").findAll(line)
+                .any { (it.groupValues[1].toIntOrNull() ?: 0) in 1..maxIdx }
+            val skipLine = inCodeFence || added >= 12 || alreadyCited ||
+                trimmed.length < 24 ||
+                trimmed.startsWith("#") ||
+                trimmed.startsWith(">") ||
+                trimmed.startsWith("|") ||
+                trimmed.startsWith("---") ||
+                trimmed.startsWith("***") ||
+                trimmed.startsWith("SUGGESTED_FOLLOWUPS", ignoreCase = true) ||
+                trimmed.endsWith(":")
+            if (skipLine) {
+                out.add(line)
+                continue
+            }
+            val plain = Regex("""`[^`\n]+`""").replace(line, " ")
+                .replace(Regex("""[*_=~]+"""), " ")
+                .lowercase(Locale.ROOT)
+            val lineWords = wordRx.findAll(plain).map { it.value }
+                .filter { it !in citeStops && !yearOnlyRx.matches(it) && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                .toSet()
+            val lineNums = nonYearNumRx.findAll(plain).map { it.groupValues[1] }
+                .filter { !yearOnlyRx.matches(it) }
+                .toSet()
+            val boldTitles = boldTitleRx.findAll(line).map { m ->
+                m.groupValues[1]
+                    .replace(Regex("""\s*\([^)]{1,28}\)\s*$"""), "")
+                    .trim()
+                    .lowercase(Locale.ROOT)
+            }.filter { it.length >= 4 }.toList()
+
+            var bestIdx = 0
+            var bestScore = 0
+            for (src in indexed) {
+                val wordHits = lineWords.count { w ->
+                    w in src.words || (w.length >= 6 && src.hay.contains(w))
+                }
+                val numHits = lineNums.count { it in src.nums }
+                val titleHit = boldTitles.any { t -> src.hay.contains(t) }
+                val qualified = titleHit || (numHits >= 1 && wordHits >= 1) || wordHits >= 2
+                if (!qualified) continue
+                val score = (if (titleHit) 6 else 0) + (numHits * 4) + (wordHits * 2)
+                if (score > bestScore) {
+                    bestScore = score
+                    bestIdx = src.idx
+                }
+            }
+            if (bestIdx > 0) {
+                added++
+                val tag = "[$bestIdx]"
+                val punctuated = Regex("""([.!?;\u3002\uff01\uff1f]+)\s*$""").find(line)
+                val updated = if (punctuated != null) {
+                    line.substring(0, punctuated.range.first).trimEnd() + tag + punctuated.value.trimEnd()
+                } else {
+                    line.trimEnd() + tag
+                }
+                out.add(updated)
+            } else {
+                out.add(line)
+            }
+        }
+        return out.joinToString("\n")
     }
 
     /**

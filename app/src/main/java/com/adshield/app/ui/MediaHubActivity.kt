@@ -28090,14 +28090,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 async {
                                                     val qCtx = "$qMetaLower ${ansMetaLower.take(300)}"
                                                     val facetHint = when {
-                                                        // Single canonical authority query for films/series + streaming availability (IMDb rating first!)
-                                                        isWatchableList -> "imdb rating where to watch streaming"
-                                                        Regex("""\b(games?|gaming|ps5|xbox|nintendo|pc\s+game|steam|video\s+game|apps?|software)\b""").containsMatchIn(qCtx) -> "review score platform price"
-                                                        isBookListQuery -> "goodreads rating author"
-                                                        Regex("""\b(restaurants?|cafes?|hotels?|places?|visit|travel|attractions?|food|dishes?)\b""").containsMatchIn(qCtx) -> "rating price location"
-                                                        Regex("""\b(phones?|laptops?|cars?|bikes?|watches?|headphones?|cameras?|products?|buy|best\s+.*under|specs?|compare)\b""").containsMatchIn(qCtx) -> "review score price specs"
+                                                        // Multi-source canonical rating queries across EVERY category (never IMDb-only or movie-only!)
+                                                        isWatchableList -> "imdb rotten tomatoes metacritic rating where to watch streaming"
+                                                        Regex("""\b(games?|gaming|ps5|xbox|nintendo|pc\s+game|steam|video\s+game)\b""").containsMatchIn(qCtx) -> "metacritic opencritic ign rating platform price"
+                                                        Regex("""\b(apps?|software|saas|browser|extension)\b""").containsMatchIn(qCtx) -> "trustpilot g2 app store google play rating price"
+                                                        isBookListQuery -> "goodreads amazon rating author"
+                                                        Regex("""\b(restaurants?|cafes?|hotels?|places?|visit|travel|attractions?|food|dishes?)\b""").containsMatchIn(qCtx) -> "google tripadvisor yelp rating price location"
+                                                        Regex("""\b(phones?|laptops?|cars?|bikes?|watches?|headphones?|cameras?|products?|buy|best\s+.*under|specs?|compare)\b""").containsMatchIn(qCtx) -> "rtings gsmarena pcmag cnet review score price specs"
                                                         Regex("""\b(match|league|player|athlete|team|club|champion|tournament|season|stats?|record|goals?|runs?|wickets?|wins?|fights?)\b""").containsMatchIn(qCtx) -> "stats record league"
-                                                        else -> "key facts stats"
+                                                        else -> "key facts stats rating"
                                                     }
                                                     val metaTitleClean = cleanSearchTitle.replace(Regex("""[:–—\-]+"""), " ").replace(Regex("""\s+"""), " ").trim()
                                                     val metaQuery = listOf(metaTitleClean, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
@@ -28151,12 +28152,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             val outParts = mutableListOf<String>()
                                                             val seenScoreAuthorities = mutableSetOf<String>()
                                                             val seenRawScoreVals = mutableSetOf<String>()
-                                                            // 1. Explicitly named authorities & labeled chips first (e.g. "IMDb 7.7/10", "RT 90%", "Stream: Disney+")
-                                                            val canonicalCinemaAuths = setOf("imdb", "rt", "mc", "letterboxd", "mal")
+                                                            // 1. Explicitly named authorities & labeled chips first (multi-source: IMDb, RT, MC, Letterboxd, Goodreads, IGN, TripAdvisor, etc.)
+                                                            val canonicalCinemaAuths = setOf("imdb", "rt", "mc", "letterboxd", "mal", "tmdb")
                                                             val allowedWatchableMeta = canonicalCinemaAuths + setOf("stream", "runtime", "cert", "season")
                                                             val verifiedText = verifiedHits.joinToString(" · ") { "${it.title}. ${it.snippet}" }
                                                             extractOrynInfoChips(verifiedText).forEach { chip ->
-                                                                if (outParts.size < 6) {
+                                                                if (outParts.size < 7) {
                                                                     val isScore = chip.value.contains("/") || chip.value.contains("%")
                                                                     val normAuth = chip.label.lowercase(Locale.ROOT)
                                                                     // On movie/series lists NEVER mix random blog/news scores (like "BI 7.0/10") or
@@ -28164,6 +28165,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     if (isWatchableList && normAuth !in allowedWatchableMeta) return@forEach
                                                                     if (isScore && isWatchableList && normAuth !in canonicalCinemaAuths) return@forEach
                                                                     if (isScore) {
+                                                                        if (seenScoreAuthorities.size >= 3) return@forEach
                                                                         val normVal = chip.value.lowercase(Locale.ROOT).replace(" ", "")
                                                                         if (seenScoreAuthorities.add(normAuth) && seenRawScoreVals.add(normVal)) {
                                                                             outParts.add("${chip.label} ${chip.value}")
@@ -28176,19 +28178,20 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     }
                                                                 }
                                                             }
-                                                            // 2. Domain-attributed scores: strictly canonical rating authorities ONLY for watchable movies/series!
-                                                            val explicitAuthNearbyRx = Regex("""\b(?:imdb|rotten\s+tomatoes|tomatometer|metacritic|metascore|letterboxd|myanimelist|mal|tmdb|ign|gamespot|goodreads|common\s+sense)\b""", RegexOption.IGNORE_CASE)
+                                                            // 2. Domain-attributed scores: strictly canonical rating authorities for watchable lists; popular trusted labs/platforms for all other categories
+                                                            val explicitAuthNearbyRx = Regex("""\b(?:imdb|rotten\s+tomatoes|tomatometer|metacritic|metascore|letterboxd|myanimelist|mal|tmdb|ign|gamespot|opencritic|steam|goodreads|tripadvisor|yelp|trustpilot|g2|gsmarena|rtings|dxomark|pcmag|cnet|techradar|common\s+sense)\b""", RegexOption.IGNORE_CASE)
                                                             val userReviewNoiseRx = Regex("""\b(?:user\s+review|i\s+give|i'd\s+give|my\s+rating|reviewer|gave\s+it)\b""", RegexOption.IGNORE_CASE)
                                                             for (vh in verifiedHits) {
-                                                                if (seenRawScoreVals.size >= 2 || outParts.size >= 6) break
+                                                                if (seenRawScoreVals.size >= 3 || outParts.size >= 7) break
                                                                 val dom = vh.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
                                                                 val isCanonicalMediaRatingDomain = Regex("""(?:^|\.)(?:imdb|rottentomatoes|metacritic|letterboxd|themoviedb|tmdb|myanimelist)\.""").containsMatchIn(dom)
+                                                                val isTrustedCategoryRatingDomain = Regex("""(?:^|\.)(?:ign|gamespot|opencritic|steampowered|goodreads|thestorygraph|tripadvisor|yelp|booking|zomato|trustpilot|g2|capterra|gsmarena|rtings|dxomark|pcmag|cnet|techradar|notebookcheck|dpreview|commonsensemedia|rogerebert|trakt)\.""").containsMatchIn(dom)
                                                                 val isTrustedRatingDomain = if (isWatchableList) {
                                                                     isCanonicalMediaRatingDomain
                                                                 } else {
                                                                     FokkSearchAggregator.isReputableDomain(dom) ||
                                                                         isCanonicalMediaRatingDomain ||
-                                                                        Regex("""(?:^|\.)(?:ign|gamespot|goodreads|commonsensemedia|rogerebert|trakt)\.""").containsMatchIn(dom)
+                                                                        isTrustedCategoryRatingDomain
                                                                 }
                                                                 if (!isTrustedRatingDomain) continue
                                                                 val pubName = FokkSearchAggregator.cleanPublisherName(dom)
@@ -28271,13 +28274,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     if (fetchedMeta.isNotBlank()) {
                                                         if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
                                                         aiApiResponseCache[cacheKey] = fetchedMeta
-                                                        // Store canonical rating under entity title so follow-up turns ("Give full cast, ratings...") never lose it!
-                                                        if (isWatchableList) {
-                                                            val normEnt = cleanSearchTitle.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
-                                                            val ratingPart = Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL)\s+\d+(?:\.\d+)?(?:/(?:5|10|100)|%)""").find(fetchedMeta)?.value.orEmpty()
-                                                            if (normEnt.length >= 2 && ratingPart.isNotBlank()) {
-                                                                aiApiResponseCache["oryn_rating:$normEnt"] = ratingPart
-                                                            }
+                                                        // Store ALL canonical verified ratings under entity title so follow-up turns never lose them!
+                                                        val normEnt = cleanSearchTitle.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                                                        val ratingParts = Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL|TMDB|Goodreads|OpenCritic|IGN|GameSpot|Steam|TripAdvisor|Yelp|Trustpilot|G2|GSMArena|RTINGS|DXOMARK|PCMag|CNET|TechRadar|Google|Zomato|Booking)\s+\d+(?:\.\d+)?(?:/(?:5|10|100)|%)""").findAll(fetchedMeta)
+                                                            .map { it.value }.distinct().take(3).joinToString(" · ")
+                                                        if (normEnt.length >= 2 && ratingParts.isNotBlank()) {
+                                                            aiApiResponseCache["oryn_rating:$normEnt"] = ratingParts
                                                         }
                                                     }
                                                     if (rescuedPosterUrl.isNotBlank()) {
@@ -28334,27 +28336,41 @@ open class MediaHubActivity : AppCompatActivity() {
                                     uniqueRows.any { it.bmp != null } -> rowsWithImages
                                     else -> emptyList()
                                 }
-                                // Enforce single consistent rating authority across movie/series strips (prefer IMDb!)
-                                // so cards never mix "IMDb 6.5/10 · BI 7.0/10" on one card and a different site on another.
+                                // Keep up to 3 trusted rating authorities per card in CONSISTENT canonical order across ALL categories
+                                // (movies: IMDb -> RT -> MC -> Letterboxd -> MAL -> TMDB; other categories: popular trusted labs/platforms first)
+                                // while still dropping arbitrary unknown blog scores (e.g. "BI 7.0/10" on movie cards).
                                 val displayRows = (if (isOpenEndedMusicTurn && rawDisplayRows.size == 1) emptyList<MediaRowItem>() else rawDisplayRows).let { rows ->
-                                    if (!isMovieListQuery || rows.isEmpty()) rows else {
-                                        val authTokenRx = Regex("""^(IMDb|RT|MC|Letterboxd|MAL)\s+""")
-                                        val allAuths = rows.flatMap { r ->
-                                            r.metaLine.split(" · ").mapNotNull { part -> authTokenRx.find(part.trim())?.groupValues?.get(1) }
-                                        }
-                                        val dominantAuth = if (allAuths.contains("IMDb")) {
-                                            "IMDb"
-                                        } else {
-                                            allAuths.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
-                                        }
-                                        if (dominantAuth == null) rows else rows.map { r ->
-                                            val cleanMeta = r.metaLine.split(" · ").map { it.trim() }.filter { part ->
-                                                if (part.isBlank()) return@filter false
+                                    if (rows.isEmpty()) rows else {
+                                        val cinemaOrder = listOf("IMDb", "RT", "MC", "Letterboxd", "MAL", "TMDB")
+                                        val trustedOrder = cinemaOrder + listOf(
+                                            "Goodreads", "StoryGraph", "OpenCritic", "IGN", "GameSpot", "Steam",
+                                            "GSMArena", "RTINGS", "DXOMARK", "PCMag", "CNET", "TechRadar", "NotebookCheck", "DPReview",
+                                            "TripAdvisor", "Yelp", "Booking", "Zomato", "Google",
+                                            "Trustpilot", "G2", "Capterra", "App Store", "Google Play"
+                                        )
+                                        val allowedSet = if (isMovieListQuery) cinemaOrder else trustedOrder
+                                        val authTokenRx = Regex("""^(${allowedSet.joinToString("|") { Regex.escape(it) }})\s+""")
+                                        val genericScoreRx = Regex("""\b\d(?:\.\d)?\s*/\s*(?:5|10)|\b\d{1,3}\s*/\s*100|\b\d{1,3}\s*%""")
+                                        rows.map { r ->
+                                            val parts = r.metaLine.split(" · ").map { it.trim() }.filter { it.isNotBlank() }
+                                            val canonicalScores = mutableListOf<Pair<Int, String>>()
+                                            val nonScores = mutableListOf<String>()
+                                            for (part in parts) {
                                                 val mAuth = authTokenRx.find(part)?.groupValues?.get(1)
-                                                if (mAuth != null) return@filter mAuth == dominantAuth
-                                                // Drop stray non-canonical score tokens (e.g. "BI 7.0/10") from movie cards
-                                                !Regex("""\b\d(?:\.\d)?\s*/\s*(?:5|10)|\b\d{1,3}\s*/\s*100|\b\d{1,3}\s*%""").containsMatchIn(part)
-                                            }.joinToString(" · ")
+                                                if (mAuth != null) {
+                                                    val rank = allowedSet.indexOf(mAuth).let { if (it < 0) 999 else it }
+                                                    if (canonicalScores.none { it.first == rank }) {
+                                                        canonicalScores.add(rank to part)
+                                                    }
+                                                } else if (isMovieListQuery && genericScoreRx.containsMatchIn(part)) {
+                                                    // Drop stray non-canonical score tokens (e.g. "BI 7.0/10") from movie cards
+                                                    continue
+                                                } else {
+                                                    nonScores.add(part)
+                                                }
+                                            }
+                                            val orderedScores = canonicalScores.sortedBy { it.first }.take(3).map { it.second }
+                                            val cleanMeta = (orderedScores + nonScores).distinctBy { it.lowercase(Locale.ROOT) }.joinToString(" · ")
                                             r.copy(metaLine = cleanMeta)
                                         }
                                     }
@@ -32360,6 +32376,31 @@ open class MediaHubActivity : AppCompatActivity() {
                 low == "metacritic" || low == "metascore" || low == "mc" -> "MC"
                 low == "letterboxd" || low == "lb" -> "Letterboxd"
                 low == "myanimelist" || low == "mal" -> "MAL"
+                low == "tmdb" || low == "themoviedb" -> "TMDB"
+                low == "goodreads" || low == "gr" -> "Goodreads"
+                low == "storygraph" -> "StoryGraph"
+                low == "opencritic" -> "OpenCritic"
+                low == "ign" -> "IGN"
+                low == "gamespot" -> "GameSpot"
+                low == "steam" -> "Steam"
+                low == "gsmarena" -> "GSMArena"
+                low == "rtings" -> "RTINGS"
+                low == "dxomark" -> "DXOMARK"
+                low == "pcmag" -> "PCMag"
+                low == "cnet" -> "CNET"
+                low == "techradar" -> "TechRadar"
+                low == "notebookcheck" -> "NotebookCheck"
+                low == "dpreview" -> "DPReview"
+                low == "tripadvisor" -> "TripAdvisor"
+                low == "yelp" -> "Yelp"
+                low == "booking" || low == "booking.com" -> "Booking"
+                low == "zomato" -> "Zomato"
+                low == "google" || low == "google reviews" -> "Google"
+                low == "trustpilot" -> "Trustpilot"
+                low == "g2" -> "G2"
+                low == "capterra" -> "Capterra"
+                low == "app store" -> "App Store"
+                low == "google play" || low == "play store" -> "Google Play"
                 else -> cleaned
             }
         }
@@ -32415,6 +32456,29 @@ open class MediaHubActivity : AppCompatActivity() {
         Regex("""\b(MyAnimeList|MAL)\s*[:\-·]?\s*(\d(?:\.\d{1,2})?)(?:\s*/\s*10)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
             pushUnique("MAL", "${m.groupValues[2]}/10", "#2E51A2")
         }
+        Regex("""\b(TMDB)\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val pct = m.groupValues[2].toIntOrNull() ?: return@forEach
+            if (pct in 0..100) pushUnique("TMDB", "$pct%", "#01B4E4", "#0F172A")
+        }
+        Regex("""\b(Goodreads)\s*(?:rating)?\s*[:\-·]?\s*(\d(?:\.\d{1,2})?)(?:\s*/\s*5)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            pushUnique("Goodreads", "${m.groupValues[2]}/5", "#553B08")
+        }
+        Regex("""\b(OpenCritic)\s*[:\-·]?\s*(\d{1,3})(?:\s*/\s*100|\s*%)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val sc = m.groupValues[2].toIntOrNull() ?: return@forEach
+            if (sc in 0..100) pushUnique("OpenCritic", "$sc/100", "#1E293B")
+        }
+        Regex("""\b(IGN|GameSpot)\s*(?:rating|score)?\s*[:\-·]?\s*(\d(?:\.\d)?)(?:\s*/\s*10)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val auth = canonicalAuthority(m.groupValues[1])
+            pushUnique(auth, "${m.groupValues[2]}/10", if (auth == "IGN") "#BF1313" else "#334155")
+        }
+        Regex("""\b(Steam)\s*(?:rating|reviews?)?\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val pct = m.groupValues[2].toIntOrNull() ?: return@forEach
+            if (pct in 0..100) pushUnique("Steam", "$pct%", "#1B2838")
+        }
+        Regex("""\b(TripAdvisor|Yelp|Trustpilot|G2|Zomato)\s*(?:rating)?\s*[:\-·]?\s*(\d(?:\.\d)?)(?:\s*/\s*5)?\b""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
+            val auth = canonicalAuthority(m.groupValues[1])
+            pushUnique(auth, "${m.groupValues[2]}/5", "#0F766E")
+        }
 
         // 1b. Universal "<Authority> <Score>" patterns (any review site across movies, books, games, tech, places, sports)
         val nonAuthorityLabels = setOf(
@@ -32434,7 +32498,8 @@ open class MediaHubActivity : AppCompatActivity() {
         // tables ("VA 5% · FA 14%") or generic "Rating 82%" scraped from blogs (which renders a bogus "RA" circle!).
         val allowedPctAuthorities = setOf(
             "rt", "tomatometer", "audience", "critics", "fresh", "popcornmeter",
-            "metacritic", "rotten", "tomatoes", "imdb", "letterboxd", "mal"
+            "metacritic", "rotten", "tomatoes", "imdb", "letterboxd", "mal",
+            "tmdb", "opencritic", "steam"
         )
         Regex("""\b([A-Za-z][A-Za-z0-9+.]{2,16})\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
             val lbl = canonicalAuthority(m.groupValues[1])

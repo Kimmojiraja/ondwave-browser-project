@@ -1277,4 +1277,64 @@ class FokkAiQualityTest {
         assertEquals(alreadyCited, FokkAiEngine.ensureInlineCitations(alreadyCited, sources))
         assertEquals(missingCites, FokkAiEngine.ensureInlineCitations(missingCites, emptyList()))
     }
+
+    @Test
+    fun `OrynStructuredBlocks parses typed entities, filters bad ratings and bylines, and strips streaming fences`() {
+        val raw = """
+            Here are the standout releases of 2026:
+
+            1. **Karuppu (2026)** — High-energy action drama[1].
+            2. **The Bride (2026)** — Gothic horror film[2].
+
+            ```oryn-data
+            {
+              "entities": [
+                {"title": "Karuppu", "year": "2026", "kind": "movie", "rating_source": "IMDb", "rating": "6.5", "where": "Netflix", "why": "Action drama praised for lead performance.", "src": 1},
+                {"title": "Fake Blog Film", "year": "2026", "kind": "movie", "rating_source": "BI", "rating": "7.0/10", "where": "Author: Jane Doe", "why": "4", "src": 99},
+                {"title": "The Bride (2026)", "year": "2026", "kind": "movie", "rating_source": "IMDb", "rating": "5.6/10", "where": "Prime Video", "why": "Gothic horror directed by Maggie Gyllenhaal.", "src": 2}
+              ],
+              "kpis": [
+                {"label": "Top Gross", "value": "335.84 Cr", "src": 1},
+                {"label": "Long Sentence", "value": "This is way too long to fit inside a narrow KPI stat tile on mobile", "src": 1}
+              ]
+            }
+            ```
+        """.trimIndent()
+        val (prose, payload) = OrynStructuredBlocks.parseAndStrip(raw, maxSourceIdx = 2)
+        assertFalse(prose.contains("oryn-data"))
+        assertFalse(prose.contains("\"entities\""))
+        assertEquals(3, payload.entities.size)
+        assertEquals("IMDb 6.5/10 · Stream: Netflix", payload.entities[0].toFormattedMeta(isWatchable = true))
+        // Non-canonical rating authority, out-of-range source, byline, and stray numeric premise are dropped cleanly
+        assertEquals("", payload.entities[1].ratingSource)
+        assertEquals("", payload.entities[1].where)
+        assertEquals("", payload.entities[1].why)
+        assertEquals(0, payload.entities[1].sourceIndex)
+        // Only crisp short KPI survives
+        assertEquals(1, payload.kpis.size)
+        assertEquals("335.84 Cr", payload.kpis[0].value)
+
+        // Streaming partial strip hides unclosed ```oryn-data fences
+        val partial = "Top movies of 2026.\n\n```oryn-data\n{\"entities\":[{\"title\":\"Peddi"
+        assertEquals("Top movies of 2026.", OrynStructuredBlocks.stripStreamingDataBlock(partial))
+
+        // Malformed JSON strips cleanly without crashing
+        val (badProse, badPayload) = OrynStructuredBlocks.parseAndStrip("Answer text.\n\n```oryn-data\n{broken json\n```", 2)
+        assertEquals("Answer text.", badProse)
+        assertTrue(badPayload.isEmpty)
+    }
+
+    @Test
+    fun `rerankSourcesByQueryPassages promotes matching sentence ahead of cookie boilerplate`() {
+        val sources = listOf(
+            CorroboratedSource(
+                title = "Sports Desk",
+                url = "https://sports.example/saliba",
+                domain = "sports.example",
+                snippet = "Subscribe to our daily newsletter and accept all cookies for updates. Read more about our privacy policy and terms of service. William Gallas told Metro Sport that William Saliba should consider leaving Arsenal next summer."
+            )
+        )
+        val reranked = OrynStructuredBlocks.rerankSourcesByQueryPassages("William Gallas William Saliba Arsenal", sources)
+        assertTrue(reranked.first().snippet.startsWith("William Gallas"))
+    }
 }

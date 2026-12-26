@@ -61,12 +61,16 @@ class AdShieldApp : Application() {
         applicationScope.launch { blocklistEngine.initialize() }
         applicationScope.launch {
             braveEngine.initialize()
-            runCatching {
-                val updater = com.adshield.app.model.FilterListUpdater
-                if (updater.isUpdateDue(this@AdShieldApp) && updater.updateNow(this@AdShieldApp)) {
-                    braveEngine.reloadFromDisk()
-                }
-            }.onFailure { Log.w("AdShieldApp", "Filter list auto-update failed: ${it.message}") }
+            // Only the main process updates the shared filter bundle on disk so the isolated
+            // :private_browser process never races with an in-progress rules overwrite.
+            if (!currentProcessTag().contains("private")) {
+                runCatching {
+                    val updater = com.adshield.app.model.FilterListUpdater
+                    if (updater.isUpdateDue(this@AdShieldApp) && updater.updateNow(this@AdShieldApp)) {
+                        braveEngine.reloadFromDisk()
+                    }
+                }.onFailure { Log.w("AdShieldApp", "Filter list auto-update failed: ${it.message}") }
+            }
         }
         com.adshield.app.engine.FokkTunnelEngine.init(this)
 
@@ -117,7 +121,7 @@ class AdShieldApp : Application() {
         }
     }
 
-    private fun currentProcessTag(): String {
+    internal fun currentProcessTag(): String {
         val raw = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             runCatching { getProcessName() }.getOrNull()
         } else {

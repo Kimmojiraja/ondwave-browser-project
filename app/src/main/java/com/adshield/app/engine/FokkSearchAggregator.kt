@@ -1097,7 +1097,7 @@ object FokkSearchAggregator {
                     .distinctBy { it.lowercase(Locale.ROOT) }
                 if (pairEntities.size >= 2) return pairEntities.take(3)
             }
-        Regex("""(?i)(?:^|between\s+|like\s+|prefer\s+|compare\s+|choose\s+)([a-z0-9][a-z0-9'’.\- ]{1,36}?)\s+(?:vs\.?|versus|or|and)\s+([a-z0-9][a-z0-9'’.\- ]{1,36}?)(?=\s+(?:which|what|who|is|are|for|to\s+watch|to\s+buy|best|better)\b|$)""")
+        Regex("""(?i)(?:^|between\s+|like\s+|prefer\s+|compare\s+|choose\s+)([a-z0-9][a-z0-9'’.\- ]{1,40}?)\s+(?:vs\.?|versus|or|and)\s+([a-z0-9][a-z0-9'’.\- ]{1,40}?)(?=\s*[—–]|\s+(?:which|what|who|is|are|for|to\s+watch|to\s+buy|best|better|box\s+office|rotten|imdb|rating|specs?|price)\b|$)""")
             .find(clean)?.let { pm ->
                 val pairEntities = listOf(cleanComparisonSide(pm.groupValues[1]), cleanComparisonSide(pm.groupValues[2]))
                     .filter { it.length >= 2 }

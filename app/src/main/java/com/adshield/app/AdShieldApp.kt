@@ -44,6 +44,7 @@ class AdShieldApp : Application() {
         super.onCreate()
         instance = this
         prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        syncAppSplashNightMode(this)
         installCrashGuard()
         runAppUpgradeCleanupIfNeeded()
 
@@ -294,6 +295,27 @@ class AdShieldApp : Application() {
         const val CHANNEL_ID_DOWNLOADS = "fokk_downloads_channel"
         const val CHANNEL_ID_EPOCH = "fokk_epoch_channel"
         const val PREFS_NAME = "adshield_prefs"
+
+        /**
+         * Syncs Android 12+ application night mode with the in-app theme preference so the
+         * cold-start splash screen always matches the user's chosen Ondwave theme (dark/light/auto).
+         */
+        fun syncAppSplashNightMode(context: Context) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+            runCatching {
+                val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val systemSync = sp.getBoolean("fokk_theme_system_sync", true)
+                val targetMode = when {
+                    systemSync -> android.app.UiModeManager.MODE_NIGHT_AUTO
+                    sp.getBoolean("fokk_light_theme", false) -> android.app.UiModeManager.MODE_NIGHT_NO
+                    else -> android.app.UiModeManager.MODE_NIGHT_YES
+                }
+                val umm = context.getSystemService(Context.UI_MODE_SERVICE) as? android.app.UiModeManager ?: return
+                if (umm.nightMode != targetMode) {
+                    umm.setApplicationNightMode(targetMode)
+                }
+            }
+        }
         const val KEY_LAST_APK_BUILD_STAMP = "last_apk_build_stamp"
         const val KEY_BLOCKED_ADS = "key_blocked_ads_count"
         const val KEY_CROSS_SITE_TRACKERS = "key_cross_site_trackers"

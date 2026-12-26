@@ -668,18 +668,49 @@ open class MediaHubActivity : AppCompatActivity() {
     private var currentMediaDurationMs: Long = 0L
     private var currentMediaArtUrl: String = ""
     private var audioFocusRequestObj: android.media.AudioFocusRequest? = null
+    private var pausedFocusWasTransient = false
+    private var duckedByAudioFocus = false
     private val audioFocusChangeListener = AudioManager.OnAudioFocusChangeListener { focusChange ->
         when (focusChange) {
-            AudioManager.AUDIOFOCUS_LOSS,
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
-                // Only pause from Activity AudioFocus callbacks while actually backgrounded;
-                // in foreground Chromium manages WebView media focus natively, so extra focus
-                // handoffs would fight Chromium and immediately auto-pause clicked YouTube videos.
-                if (!isActivityResumed && backgroundPlaybackArmed && !pausedByAudioFocusLoss) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                // Another app (YouTube, Instagram video, Spotify, etc.) took permanent audio focus:
+                // pause immediately and do not barge back over the other app.
+                if (!isActivityResumed && backgroundPlaybackArmed) {
+                    pausedFocusWasTransient = false
+                    duckedByAudioFocus = false
                     mainHandler.post { pauseForExternalAudio() }
                 }
             }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                // Short interruption (voice note, call, short clip): pause and auto-resume on gain.
+                if (!isActivityResumed && backgroundPlaybackArmed) {
+                    pausedFocusWasTransient = true
+                    duckedByAudioFocus = false
+                    mainHandler.post { pauseForExternalAudio() }
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
+                // Brief alert or navigation prompt: duck volume temporarily instead of cutting audio.
+                if (!isActivityResumed && backgroundPlaybackArmed && !pausedByAudioFocusLoss) {
+                    duckedByAudioFocus = true
+                    mainHandler.post {
+                        resolveMediaWebView()?.evaluateJavascript(
+                            "if (typeof window.__fokk_setMediaDuck === 'function') window.__fokk_setMediaDuck(true);",
+                            null
+                        )
+                    }
+                }
+            }
             AudioManager.AUDIOFOCUS_GAIN -> {
+                if (duckedByAudioFocus) {
+                    duckedByAudioFocus = false
+                    mainHandler.post {
+                        resolveMediaWebView()?.evaluateJavascript(
+                            "if (typeof window.__fokk_setMediaDuck === 'function') window.__fokk_setMediaDuck(false);",
+                            null
+                        )
+                    }
+                }
                 if (pausedByAudioFocusLoss) {
                     mainHandler.post { resumeFromAudioFocusLoss() }
                 }
@@ -799,8 +830,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     activeMediaPlaybackCount = mediaCount
                     if (!backgroundPlaybackArmed || isActivityResumed || isDestroyed) return@post
                     // Never pause from AudioPlaybackCallback (muted feeds like Instagram Home open USAGE_MEDIA AudioTracks).
-                    // Only use it to detect when external audio stops so we can resume after real AudioFocus loss.
-                    if (pausedByAudioFocusLoss && mediaCount == 0) {
+                    // Only use silent-tick fallback to auto-resume after a TRANSIENT loss (never barge over
+                    // permanent AudioFocus held by Spotify/YouTube/Reels after the user paused them).
+                    if (pausedByAudioFocusLoss && pausedFocusWasTransient && mediaCount == 0) {
                         val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
                         if (am?.isMusicActive != true && am?.mode == AudioManager.MODE_NORMAL) {
                             audioFocusSilentTicks += 1
@@ -1230,13 +1262,45 @@ open class MediaHubActivity : AppCompatActivity() {
         return list
     }
 
-    fun getCustomWallpaperDataUri(): String {
+    private fun computeBitmapAvgLuminance(bmp: Bitmap): Float {
+        return runCatching {
+            val scaled = Bitmap.createScaledBitmap(bmp, 24, 24, true)
+            var sum = 0.0
+            var count = 0
+            for (y in 0 until scaled.height) {
+                for (x in 0 until scaled.width) {
+                    val px = scaled.getPixel(x, y)
+                    val lum = 0.299 * Color.red(px) + 0.587 * Color.green(px) + 0.114 * Color.blue(px)
+                    sum += lum
+                    count++
+                }
+            }
+            if (scaled !== bmp) scaled.recycle()
+            if (count > 0) (sum / count).toFloat() else 128f
+        }.getOrDefault(128f)
+    }
+
+    private fun wallpaperSlotFile(forLight: Boolean): File =
+        File(filesDir, if (forLight) "custom_wallpaper_light.jpg" else "custom_wallpaper_dark.jpg")
+
+    private fun wallpaperSlotPrefKey(forLight: Boolean): String =
+        if (forLight) "fokk_custom_wallpaper_light" else "fokk_custom_wallpaper_dark"
+
+    private fun activeThemeSlotPrefKey(forLight: Boolean): String =
+        if (forLight) "fokk_active_theme_light" else "fokk_active_theme_dark"
+
+    fun getCustomWallpaperDataUri(forLight: Boolean = isAppInLightMode()): String {
         return try {
-            val saved = prefs.getString("fokk_custom_wallpaper", "") ?: ""
+            val slotKey = wallpaperSlotPrefKey(forLight)
+            val saved = prefs.getString(slotKey, "")?.takeIf { it.isNotEmpty() }
+                ?: (if (!forLight) prefs.getString("fokk_custom_wallpaper", "") else "") ?: ""
             if (saved.isNotEmpty() && !saved.startsWith("data:image")) {
                 return saved
             }
-            val file = File(filesDir, "custom_wallpaper.jpg")
+            val slotFile = wallpaperSlotFile(forLight)
+            val file = if (slotFile.exists() && slotFile.length() > 0) slotFile
+                else if (!forLight) File(filesDir, "custom_wallpaper.jpg")
+                else slotFile
             if (file.exists() && file.length() > 0) {
                 val bytes = file.readBytes()
                 val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
@@ -1252,17 +1316,42 @@ open class MediaHubActivity : AppCompatActivity() {
     fun saveCustomWallpaperFromWeb(dataUri: String) {
         Thread {
             try {
+                val isLight = isAppInLightMode()
                 if (dataUri.startsWith("data:image")) {
                     val b64 = dataUri.substringAfter(",")
                     val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    val wpFile = File(filesDir, "custom_wallpaper.jpg")
+                    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (decoded != null) {
+                        val lum = computeBitmapAvgLuminance(decoded)
+                        decoded.recycle()
+                        if (isLight && lum < 110f) {
+                            runOnUiThread {
+                                Toast.makeText(this, "Dark wallpaper blocked in Light theme — switch to Dark theme or pick a brighter image.", Toast.LENGTH_LONG).show()
+                            }
+                            return@Thread
+                        }
+                        if (!isLight && lum > 178f) {
+                            runOnUiThread {
+                                Toast.makeText(this, "Bright wallpaper blocked in Dark theme — switch to Light theme or pick a darker image.", Toast.LENGTH_LONG).show()
+                            }
+                            return@Thread
+                        }
+                    }
+                    val wpFile = wallpaperSlotFile(isLight)
                     FileOutputStream(wpFile).use { it.write(bytes) }
                 }
+                val slotKey = wallpaperSlotPrefKey(isLight)
+                val themeSlotKey = activeThemeSlotPrefKey(isLight)
                 runOnUiThread {
-                    prefs.edit().putString("fokk_custom_wallpaper", dataUri).putString(PREF_ACTIVE_THEME, "custom").apply()
+                    prefs.edit()
+                        .putString(slotKey, dataUri)
+                        .putString(themeSlotKey, "custom")
+                        .putString("fokk_custom_wallpaper", dataUri)
+                        .putString(PREF_ACTIVE_THEME, "custom")
+                        .apply()
                     tabs.forEach { tab ->
                         tab.webView?.evaluateJavascript(
-                            "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', '');",
+                            "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', '', $isLight);",
                             null
                         )
                     }
@@ -1355,7 +1444,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         val bitmap = BitmapFactory.decodeStream(stream2, null, decodeOpts)
                         if (bitmap != null) {
-                            val wpFile = File(filesDir, "custom_wallpaper.jpg")
+                            val isLight = isAppInLightMode()
+                            val lum = computeBitmapAvgLuminance(bitmap)
+                            if (isLight && lum < 110f) {
+                                bitmap.recycle()
+                                runOnUiThread {
+                                    Toast.makeText(this, "Dark wallpaper blocked in Light theme — switch to Dark theme or pick a brighter image.", Toast.LENGTH_LONG).show()
+                                }
+                                return@Thread
+                            }
+                            if (!isLight && lum > 178f) {
+                                bitmap.recycle()
+                                runOnUiThread {
+                                    Toast.makeText(this, "Bright wallpaper blocked in Dark theme — switch to Light theme or pick a darker image.", Toast.LENGTH_LONG).show()
+                                }
+                                return@Thread
+                            }
+                            val wpFile = wallpaperSlotFile(isLight)
                             FileOutputStream(wpFile).use { fos ->
                                 bitmap.compress(Bitmap.CompressFormat.JPEG, 75, fos)
                                 fos.flush()
@@ -1365,15 +1470,23 @@ open class MediaHubActivity : AppCompatActivity() {
                             val bytes = wpFile.readBytes()
                             val b64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
                             val dataUri = "data:image/jpeg;base64,$b64"
+                            val modeKey = if (isLight) "light" else "dark"
 
                             runOnUiThread {
-                                prefs.edit().putString("fokk_custom_wallpaper", dataUri).putString(PREF_ACTIVE_THEME, "custom").apply()
+                                prefs.edit()
+                                    .putString(wallpaperSlotPrefKey(isLight), dataUri)
+                                    .putString(activeThemeSlotPrefKey(isLight), "custom")
+                                    .putString("fokk_custom_wallpaper", dataUri)
+                                    .putString(PREF_ACTIVE_THEME, "custom")
+                                    .apply()
                                 tabs.forEach { tab ->
                                     tab.webView?.evaluateJavascript(
                                         """(function() {
                                             var d = (window.FokkShieldBridge && typeof window.FokkShieldBridge.getCustomWallpaperData === 'function')
                                                 ? window.FokkShieldBridge.getCustomWallpaperData() : '';
                                             if (d) {
+                                                try { localStorage.setItem('fokk_custom_wallpaper_$modeKey', d); } catch(e) {}
+                                                try { localStorage.setItem('fokk_global_theme_$modeKey', 'custom'); } catch(e) {}
                                                 try { localStorage.setItem('fokk_custom_wallpaper', d); } catch(e) {}
                                                 try { localStorage.setItem('fokk_global_theme', 'custom'); } catch(e) {}
                                             }
@@ -1384,13 +1497,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 window.__fokkMenuClosed();
                                             }
                                             if (typeof applyThemeFromNative === 'function') {
-                                                applyThemeFromNative('custom', d);
+                                                applyThemeFromNative('custom', d, $isLight);
                                             }
                                         })();""".trimIndent(),
                                         null
                                     )
                                 }
-                                Toast.makeText(this, "Wallpaper applied to all tabs", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(this, if (isLight) "Light theme wallpaper applied" else "Dark theme wallpaper applied", Toast.LENGTH_SHORT).show()
                             }
                         }
                     }
@@ -3175,6 +3288,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     fun applyAppTheme(isLight: Boolean, animated: Boolean = false, reloadWebPages: Boolean = false) {
         isDarkMode = !isLight
+        com.adshield.app.AdShieldApp.syncAppSplashNightMode(this)
         val isPrivateActive = activeTab?.isPrivate == true
         applyCommandBarThemeAndSurface(isLight, isPrivateActive)
 
@@ -3193,8 +3307,10 @@ open class MediaHubActivity : AppCompatActivity() {
             syncYouTubeThemeCookie(!isLight)
         }
 
-        val savedTheme = prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default"
-        val customData = if (savedTheme == "custom") getCustomWallpaperDataUri() else ""
+        val savedTheme = prefs.getString(activeThemeSlotPrefKey(isLight), null)
+            ?.takeIf { it.isNotBlank() }
+            ?: "default"
+        val customData = if (savedTheme == "custom") getCustomWallpaperDataUri(isLight) else ""
         val currentActiveWv = activeWebView
         tabs.forEach { tab ->
             val tabLight = isLight
@@ -3699,9 +3815,20 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setGlobalTheme(theme: String) {
             activity.runOnUiThread {
-                activity.prefs.edit().putString(PREF_ACTIVE_THEME, theme).apply()
-                val customData = if (theme == "custom") activity.getCustomWallpaperDataUri() else ""
                 val isLight = activity.isAppInLightMode()
+                if (isLight && theme == "ondwave_dark") {
+                    Toast.makeText(activity, "Dark wallpaper blocked in Light theme.", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                if (!isLight && theme == "ondwave_light") {
+                    Toast.makeText(activity, "Light wallpaper blocked in Dark theme.", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                activity.prefs.edit()
+                    .putString(activity.activeThemeSlotPrefKey(isLight), theme)
+                    .putString(PREF_ACTIVE_THEME, theme)
+                    .apply()
+                val customData = if (theme == "custom") activity.getCustomWallpaperDataUri(isLight) else ""
                 activity.tabs.forEach { tab ->
                     val tabLight = isLight
                     val tabTheme = if (tab.isPrivate) "default" else theme
@@ -3817,21 +3944,33 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun setCustomWallpaper(wallpaperUri: String) {
             activity.runOnUiThread {
+                val isLight = activity.isAppInLightMode()
+                val lower = wallpaperUri.lowercase(Locale.ROOT)
+                if (isLight && (lower.contains("ondwave_dark_") || lower.contains("fokk_sailboat_"))) {
+                    Toast.makeText(activity, "Dark wallpaper blocked in Light theme — switch to Dark theme first.", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
+                if (!isLight && lower.contains("ondwave_light_")) {
+                    Toast.makeText(activity, "Light wallpaper blocked in Dark theme — switch to Light theme first.", Toast.LENGTH_SHORT).show()
+                    return@runOnUiThread
+                }
                 if (!wallpaperUri.startsWith("data:image")) {
-                    try { File(activity.filesDir, "custom_wallpaper.jpg").delete() } catch (_: Exception) {}
+                    try { activity.wallpaperSlotFile(isLight).delete() } catch (_: Exception) {}
                 }
                 activity.prefs.edit()
+                    .putString(activity.wallpaperSlotPrefKey(isLight), wallpaperUri)
+                    .putString(activity.activeThemeSlotPrefKey(isLight), "custom")
                     .putString("fokk_custom_wallpaper", wallpaperUri)
                     .putString(PREF_ACTIVE_THEME, "custom")
                     .apply()
                 val safeUri = if (wallpaperUri.length < 2000) org.json.JSONObject.quote(wallpaperUri) else "\"\""
                 activity.tabs.forEach { tab ->
                     tab.webView?.evaluateJavascript(
-                        "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', $safeUri);",
+                        "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('custom', $safeUri, $isLight);",
                         null
                     )
                 }
-                Toast.makeText(activity, "Wallpaper applied to Fokk Startpage!", Toast.LENGTH_SHORT).show()
+                Toast.makeText(activity, if (isLight) "Light theme wallpaper applied" else "Dark theme wallpaper applied", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -4795,10 +4934,21 @@ open class MediaHubActivity : AppCompatActivity() {
                         path.contains("wallpaper") -> {
                             val wp = uri.getQueryParameter("url") ?: uri.getQueryParameter("uri") ?: ""
                             if (wp.isNotBlank()) {
-                                if (!wp.startsWith("data:image")) {
-                                    try { File(filesDir, "custom_wallpaper.jpg").delete() } catch (_: Exception) {}
+                                val isLightNow = isAppInLightMode()
+                                val wpLow = wp.lowercase(Locale.ROOT)
+                                val blocked = (isLightNow && (wpLow.contains("ondwave_dark_") || wpLow.contains("fokk_sailboat_"))) ||
+                                    (!isLightNow && wpLow.contains("ondwave_light_"))
+                                if (!blocked) {
+                                    if (!wp.startsWith("data:image")) {
+                                        try { wallpaperSlotFile(isLightNow).delete() } catch (_: Exception) {}
+                                    }
+                                    prefs.edit()
+                                        .putString(wallpaperSlotPrefKey(isLightNow), wp)
+                                        .putString(activeThemeSlotPrefKey(isLightNow), "custom")
+                                        .putString("fokk_custom_wallpaper", wp)
+                                        .putString(PREF_ACTIVE_THEME, "custom")
+                                        .apply()
                                 }
-                                prefs.edit().putString("fokk_custom_wallpaper", wp).putString(PREF_ACTIVE_THEME, "custom").apply()
                             }
                         }
                         path.contains("engine") -> {
@@ -8638,8 +8788,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             loadedTab?.title = "New Tab"
                             val isPrivateTab = loadedTab?.isPrivate == true
                             val isLight = isAppInLightMode()
-                            val theme = if (isPrivateTab) "default" else (prefs.getString(PREF_ACTIVE_THEME, "default") ?: "default")
-                            val customData = if (!isPrivateTab && theme == "custom") getCustomWallpaperDataUri() else ""
+                            val theme = if (isPrivateTab) "default" else (prefs.getString(activeThemeSlotPrefKey(isLight), null)?.takeIf { it.isNotBlank() } ?: "default")
+                            val customData = if (!isPrivateTab && theme == "custom") getCustomWallpaperDataUri(isLight) else ""
                             val safeTheme = org.json.JSONObject.quote(theme)
                             val safeData = if (customData.length < 2000) org.json.JSONObject.quote(customData) else "\"\""
                             view?.evaluateJavascript(
@@ -23107,7 +23257,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         .replace(Regex("""\s*\(Entity Record\)\s*$""", RegexOption.IGNORE_CASE), "")
                         .trim()
                 }
-                val distinctVerifiedSources = verifiedFactSources.distinctBy { cleanVerifiedEntityName(it.title).lowercase(Locale.ROOT) }
+                val baseVerifiedEntityName: (String) -> String = { raw ->
+                    cleanVerifiedEntityName(raw).replace(Regex("""\s*\([^)]*\)\s*$"""), "").trim().lowercase(Locale.ROOT)
+                }
+                val distinctVerifiedSources = verifiedFactSources.distinctBy { baseVerifiedEntityName(it.title) }
                 if (distinctVerifiedSources.isNotEmpty()) {
                     val verifiedBadgeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
                         layoutParams = LinearLayout.LayoutParams(
@@ -25519,7 +25672,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     .count { Regex("""^[A-Z][A-Za-z0-9'’\-]{2,}$""").matches(it) } >= 1
                 val hasTitledLineInAnswer = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*[^*\n]{2,80}\*\*|[^\n]{2,80}\(\d{4}(?:[–-](?:\d{4}|present))?\))""")
                     .findAll(cleanAnswerText).count() >= 2
-                val showcaseEligible = !answerIsClarification && !isPageOrVideoTakeawayQ && !isOpenEndedMusicTurn && (
+                val isTravelOrItineraryPrompt = Regex("""\b(?:itinerary|\d+[\s-]*days?\s+(?:trip|road\s+trip|in|to)|road\s+trip|travel\s+plan|day[\s-]+trip|weekend\s+in|street\s+foods?|estimated\s+daily\s+budget)\b""").containsMatchIn(qMetaLower)
+                val showcaseEligible = !isTravelOrItineraryPrompt && !answerIsClarification && !isPageOrVideoTakeawayQ && !isOpenEndedMusicTurn && (
                     isComparisonDisplay ||
                         hasExplicitShowcaseNoun ||
                         isMovieListQuery ||
@@ -27138,6 +27292,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     !t.startsWith("Key ", ignoreCase = true) &&
                                     !t.startsWith("Where ", ignoreCase = true) &&
                                     !t.startsWith("Supporting ", ignoreCase = true) &&
+                                    !Regex("""^(?:day\s+\d+|stop\s+\d+|step\s+\d+|phase\s+\d+|night\s+\d+|morning|afternoon|evening|midday|route|leg|budget|estimated|accommodation|food|fuel|transport|warnings?|safety|fatigue|wildlife|timing|tips?|option|practical)\b""", RegexOption.IGNORE_CASE).containsMatchIn(t) &&
                                     tl !in setOf(
                                         "genre", "thriller", "thrillers", "drama", "dramas", "crime drama",
                                         "action", "comedy", "horror", "romance", "themes", "awards", "legacy",
@@ -27513,8 +27668,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     descLow.contains("theorem") || descLow.contains("grammatical")
                                                                 )
                                                             val inferredAnswerYear = singleYearDigits.ifBlank {
-                                                                Regex("""${Regex.escape(cleanSearchTitle)}\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
-                                                                    .find(cleanAnswerText)?.groupValues?.get(1).orEmpty()
+                                                                val rxDirect = Regex("""${Regex.escape(cleanSearchTitle)}(?:\s*:[^(\n]{1,42})?\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                                val rxPartial = Regex("""(?:\b[A-Z][^(\n]{0,36})?${Regex.escape(cleanSearchTitle)}(?:[^(\n]{0,36})?\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                                (rxDirect.find(cleanAnswerText) ?: rxPartial.find(cleanAnswerText))?.groupValues?.get(1).orEmpty()
                                                             }
                                                             val wikiYearMismatch = if (inferredAnswerYear.isNotBlank()) {
                                                                 val pYear = Regex("""\b(19\d\d|20[0-2]\d)\b""").find("$pTitle $desc")?.groupValues?.get(1).orEmpty()
@@ -27543,6 +27699,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 itunesEntity == "movie" -> listOf("movie", "tvSeason")
                                                 itunesEntity.isNotBlank() -> listOf(itunesEntity)
                                                 else -> emptyList()
+                                            }
+                                            val effectiveTargetYear = singleYearDigits.ifBlank {
+                                                val rxDirect = Regex("""${Regex.escape(cleanSearchTitle)}(?:\s*:[^(\n]{1,42})?\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                val rxPartial = Regex("""(?:\b[A-Z][^(\n]{0,36})?${Regex.escape(cleanSearchTitle)}(?:[^(\n]{0,36})?\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                (rxDirect.find(cleanAnswerText) ?: rxPartial.find(cleanAnswerText))?.groupValues?.get(1).orEmpty()
                                             }
                                             for (entType in entityCandidates) {
                                                 if (artUrl.isNotBlank()) break
@@ -27616,8 +27777,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     }
                                                                 }
                                                                 obj = bestCand
-                                                            } else if (singleYearDigits.isNotBlank()) {
-                                                                val targetYr = singleYearDigits.toIntOrNull() ?: 0
+                                                            } else if (effectiveTargetYear.isNotBlank()) {
+                                                                val targetYr = effectiveTargetYear.toIntOrNull() ?: 0
                                                                 for (k in 0 until arr.length()) {
                                                                     val cand = arr.getJSONObject(k)
                                                                     val cName = cand.optString("trackName", cand.optString("collectionName", ""))
@@ -31528,6 +31689,7 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""(?m)^#\s+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<br>[[FOKK_H1]]$1[[/FOKK_H]]<br>")
             .replace(Regex("""(?m)^&gt;\s+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<i><font color=\"$mutedColor\">$1</font></i><br>")
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
+            .replace(Regex("""(?m)\*\*(?=\s|$|<)"""), "")
             .replace("**", "")
             .replace(Regex("""==([^=\n]{3,600}?)=="""), "[[FOKK_HL]]$1[[/FOKK_HL]]")
             .replace("==", "")
@@ -35585,9 +35747,15 @@ open class MediaHubActivity : AppCompatActivity() {
         backgroundPlaybackArmed = false
         backgroundNoMediaTicks = 0
         pausedByAudioFocusLoss = false
+        pausedFocusWasTransient = false
+        duckedByAudioFocus = false
         audioFocusSilentTicks = 0
         unregisterExternalAudioObserver()
         abandonMediaAudioFocus()
+        resolveMediaWebView()?.evaluateJavascript(
+            "if (typeof window.__fokk_setMediaDuck === 'function') window.__fokk_setMediaDuck(false);",
+            null
+        )
         if (isHomePageUrl(activeWebView?.url)) {
             notifyHomeMenuClosed()
         }
@@ -35698,10 +35866,13 @@ open class MediaHubActivity : AppCompatActivity() {
         backgroundPlaybackArmed = true
         backgroundNoMediaTicks = 0
         pausedByAudioFocusLoss = false
+        pausedFocusWasTransient = false
+        duckedByAudioFocus = false
         audioFocusSilentTicks = 0
-        // Let Chromium WebView hold its native C++ AudioFocus directly so pressing Home / switching apps
-        // never self-evicts WebContents playback. JS pause/heartbeat logic yields cleanly whenever another
-        // app takes AudioFocus and resumes automatically via audioPlaybackCallback once external audio stops.
+        // Request real Android AudioFocus ONLY while backgrounded so other apps (YouTube, Instagram
+        // video unmute, WhatsApp voice notes, Maps) cleanly pause or duck Ondwave playback and resume
+        // on AUDIOFOCUS_GAIN without fighting Chromium WebView clicks in the foreground.
+        requestMediaAudioFocus()
         if (mediaWakeLock?.isHeld == false) {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }
@@ -35732,13 +35903,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         return
                     }
                     if (pausedByAudioFocusLoss) {
-                        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-                        if (am?.isMusicActive == true || am?.mode != AudioManager.MODE_NORMAL) {
-                            audioFocusSilentTicks = 0
-                        } else {
-                            audioFocusSilentTicks += 1
-                            if (audioFocusSilentTicks >= 2) {
-                                resumeFromAudioFocusLoss()
+                        if (pausedFocusWasTransient) {
+                            val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                            if (am?.isMusicActive == true || am?.mode != AudioManager.MODE_NORMAL) {
+                                audioFocusSilentTicks = 0
+                            } else {
+                                audioFocusSilentTicks += 1
+                                if (audioFocusSilentTicks >= 2) {
+                                    resumeFromAudioFocusLoss()
+                                }
                             }
                         }
                         mainHandler.postDelayed(this, 1_500L)
@@ -36885,6 +37058,7 @@ open class MediaHubActivity : AppCompatActivity() {
             isMediaPlaying = true
             if (!isActivityResumed && prefs.getBoolean("fokk_background_audio", true)) {
                 backgroundPlaybackArmed = true
+                requestMediaAudioFocus()
             }
             updateMediaSessionPlaybackState(isPlaying = true)
             if (prefs.getBoolean("fokk_background_audio", true)) {

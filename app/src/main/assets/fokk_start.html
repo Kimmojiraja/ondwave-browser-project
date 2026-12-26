@@ -8015,11 +8015,12 @@
             const backdropLayer = document.getElementById('wallpaperBackdropLayer');
             const scrimLayer = document.getElementById('wallpaperScrimLayer');
 
+            const modeKey = isLight ? 'light' : 'dark';
             let effectiveTheme = themeType;
             if (!effectiveTheme || effectiveTheme === 'default' || effectiveTheme === 'pearl_light') {
-                const saved = localStorage.getItem('fokk_global_theme');
-                if (saved && saved !== 'default' && saved !== 'pearl_light') {
-                    effectiveTheme = saved;
+                const savedModeTheme = localStorage.getItem('fokk_global_theme_' + modeKey);
+                if (savedModeTheme && savedModeTheme !== 'default' && savedModeTheme !== 'pearl_light') {
+                    effectiveTheme = savedModeTheme;
                 }
             }
 
@@ -8035,13 +8036,21 @@
                 'aurora': 'https://images.unsplash.com/photo-1531366936337-7c912a4589a7?auto=format&fit=crop&w=1920&q=85'
             };
 
+            const defaultWp = isLight ? 'wallpapers/ondwave_light_1.jpg' : 'wallpapers/ondwave_dark_1.jpg';
+            const getThemeForWp = (typeof getCuratedWallpaperTheme === 'function') ? getCuratedWallpaperTheme : function(){ return null; };
+
             if (effectiveTheme === 'custom') {
                 let data = customData;
                 if (!data && window.FokkShieldBridge && typeof window.FokkShieldBridge.getCustomWallpaperData === 'function') {
                     data = window.FokkShieldBridge.getCustomWallpaperData();
                 }
                 if (!data) {
-                    try { data = localStorage.getItem('fokk_custom_wallpaper'); } catch(e){}
+                    try { data = localStorage.getItem('fokk_custom_wallpaper_' + modeKey); } catch(e){}
+                }
+                // Strictly reject opposite-theme curated wallpaper URLs (e.g., dark image while in Light mode)
+                const matchedTheme = data ? getThemeForWp(data) : null;
+                if (matchedTheme && matchedTheme !== modeKey) {
+                    data = defaultWp;
                 }
                 if (data) {
                     body.classList.add('has-custom-wp');
@@ -8051,9 +8060,21 @@
                     }
                     body.style.backgroundImage = 'none';
                     body.style.backgroundColor = 'transparent';
+                } else {
+                    body.classList.add('has-custom-wp');
+                    if (backdropLayer) {
+                        backdropLayer.style.backgroundImage = `url("${defaultWp}")`;
+                        backdropLayer.style.opacity = '1';
+                    }
+                    body.style.backgroundImage = 'none';
+                    body.style.backgroundColor = 'transparent';
                 }
             } else if (themePresetUrls[effectiveTheme]) {
-                const url = themePresetUrls[effectiveTheme];
+                let url = themePresetUrls[effectiveTheme];
+                const presetTheme = getThemeForWp(url);
+                if (presetTheme && presetTheme !== modeKey) {
+                    url = defaultWp;
+                }
                 body.classList.add('has-custom-wp');
                 if (backdropLayer) {
                     backdropLayer.style.backgroundImage = `url("${url}")`;
@@ -8066,13 +8087,12 @@
                     backdropLayer.style.opacity = '0';
                 }
                 body.style.backgroundImage = 'none';
-                body.style.backgroundColor = '#11131C';
+                body.style.backgroundColor = isLight ? '#FAF9F6' : '#11131C';
             } else {
                 const isGhostTab = document.body.classList.contains('ghost-mode') ||
                     window.location.search.includes('incognito=true') ||
                     window.location.search.includes('incognito=1');
                 if (!isGhostTab) {
-                    const defaultWp = isLight ? 'wallpapers/ondwave_light_1.jpg' : 'wallpapers/ondwave_dark_1.jpg';
                     body.classList.add('has-custom-wp');
                     if (backdropLayer) {
                         backdropLayer.style.backgroundImage = `url("${defaultWp}")`;
@@ -8091,7 +8111,7 @@
             }
 
             if (themeType && themeType !== 'default' && themeType !== 'pearl_light') {
-                try { localStorage.setItem('fokk_global_theme', themeType); } catch(e){}
+                try { localStorage.setItem('fokk_global_theme_' + modeKey, themeType); } catch(e){}
             }
             applyStudioAdjustments();
             document.querySelectorAll('.wallpaper-card').forEach(c => c.classList.remove('active'));
@@ -8258,25 +8278,38 @@
         ];
 
         function triggerImmediateAutoRotate() {
+            const isLight = document.getElementById('pageBody')?.classList.contains('light-theme') || false;
+            const modeKey = isLight ? 'light' : 'dark';
             const cat = localStorage.getItem('fokk_auto_wp_category') || 'all';
-            let pool = curatedWallpapersList;
-            if (cat !== 'all' && typeof visualSeedLibrary !== 'undefined' && Array.isArray(visualSeedLibrary[cat]) && visualSeedLibrary[cat].length > 0) {
-                pool = visualSeedLibrary[cat].map(item => item.img).filter(Boolean);
+            const modeLib = (typeof themedWallpaperLibrary !== 'undefined' && themedWallpaperLibrary[modeKey])
+                ? themedWallpaperLibrary[modeKey]
+                : {};
+            let pool = [];
+            if (cat !== 'all' && Array.isArray(modeLib[cat]) && modeLib[cat].length > 0) {
+                pool = modeLib[cat].map(item => item.img).filter(Boolean);
+            } else {
+                for (const k of Object.keys(modeLib)) {
+                    pool.push(...(modeLib[k] || []).map(item => item.img).filter(Boolean));
+                }
             }
-            if (!pool || pool.length === 0) pool = curatedWallpapersList;
+            if (!pool || pool.length === 0) {
+                pool = [isLight ? 'wallpapers/ondwave_light_1.jpg' : 'wallpapers/ondwave_dark_1.jpg'];
+            }
 
-            let idx = parseInt(localStorage.getItem('fokk_auto_wp_idx') || '0', 10);
+            let idx = parseInt(localStorage.getItem('fokk_auto_wp_idx_' + modeKey) || '0', 10);
             idx = (idx + 1) % pool.length;
-            localStorage.setItem('fokk_auto_wp_idx', String(idx));
+            localStorage.setItem('fokk_auto_wp_idx_' + modeKey, String(idx));
             localStorage.setItem('fokk_auto_wp_last_time', String(Date.now()));
             const nextUrl = pool[idx];
+            localStorage.setItem('fokk_custom_wallpaper_' + modeKey, nextUrl);
+            localStorage.setItem('fokk_global_theme_' + modeKey, 'custom');
             localStorage.setItem('fokk_custom_wallpaper', nextUrl);
             localStorage.setItem('fokk_global_theme', 'custom');
-            applyThemeFromNative('custom', nextUrl);
+            applyThemeFromNative('custom', nextUrl, isLight);
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setCustomWallpaper === 'function') {
                 try { window.FokkShieldBridge.setCustomWallpaper(nextUrl); } catch (_) {}
             }
-            showPreviewToast('Wallpaper rotated (' + (idx + 1) + '/' + pool.length + ')');
+            showPreviewToast((isLight ? 'Light' : 'Dark') + ' wallpaper rotated (' + (idx + 1) + '/' + pool.length + ')');
         }
 
         function checkAndExecuteAutoWallpaper() {
@@ -10431,8 +10464,35 @@
             document.getElementById('btnWpThemeLight')?.classList.toggle('active', currentVisualTheme === 'light');
         }
 
+        function getCuratedWallpaperTheme(url) {
+            if (!url) return null;
+            const norm = String(url).split('?')[0].toLowerCase();
+            if (norm.includes('ondwave_dark_') || norm.includes('fokk_sailboat_')) return 'dark';
+            if (norm.includes('ondwave_light_')) return 'light';
+            for (const themeKey of ['dark', 'light']) {
+                const lib = themedWallpaperLibrary[themeKey] || {};
+                for (const catKey of Object.keys(lib)) {
+                    for (const item of (lib[catKey] || [])) {
+                        const a = String(item.img || '').split('?')[0].toLowerCase();
+                        const b = String(item.fullImg || '').split('?')[0].toLowerCase();
+                        if ((a && norm === a) || (b && norm === b)) return themeKey;
+                    }
+                }
+            }
+            return null;
+        }
+
         function setVisualThemeTab(theme) {
-            currentVisualTheme = theme === 'light' ? 'light' : 'dark';
+            const activeAppTheme = document.getElementById('pageBody')?.classList.contains('light-theme') ? 'light' : 'dark';
+            if (theme !== activeAppTheme) {
+                showPreviewToast(activeAppTheme === 'light'
+                    ? 'Only Light theme wallpapers can be applied in Light mode.'
+                    : 'Only Dark theme wallpapers can be applied in Dark mode.');
+                currentVisualTheme = activeAppTheme;
+                syncVisualThemePills();
+                return;
+            }
+            currentVisualTheme = activeAppTheme;
             syncVisualThemePills();
             const q = (document.getElementById('visualSearchInput')?.value || '').trim();
             renderVisualGrid(currentVisualCategory, q, true);
@@ -10470,11 +10530,9 @@
 
         function getCuratedVisualBatch(cat, query = '') {
             const lib = themedWallpaperLibrary[currentVisualTheme] || themedWallpaperLibrary.dark;
-            const otherLib = currentVisualTheme === 'light' ? themedWallpaperLibrary.dark : themedWallpaperLibrary.light;
             let pool = [];
             if (cat === 'ondwave') {
                 pool.push(...(lib.ondwave || []).map(item => ({ ...item, category: 'ondwave' })));
-                pool.push(...(otherLib.ondwave || []).map(item => ({ ...item, category: 'ondwave' })));
             } else if (cat === 'all' || !lib[cat]) {
                 for (const k of Object.keys(lib)) {
                     pool.push(...lib[k].map(item => ({ ...item, category: k })));
@@ -10723,7 +10781,18 @@
         function selectVisualWallpaper(title, imgUrl, cat) {
             recordInterest(cat || 'wallpapers', 4);
             try {
-                // 1. Persist to localStorage immediately
+                const isLight = document.getElementById('pageBody')?.classList.contains('light-theme') || false;
+                const modeKey = isLight ? 'light' : 'dark';
+                const wpTheme = getCuratedWallpaperTheme(imgUrl);
+                if (wpTheme && wpTheme !== modeKey) {
+                    showPreviewToast(isLight
+                        ? 'Dark wallpaper blocked in Light theme — switch to Dark theme to use it.'
+                        : 'Light wallpaper blocked in Dark theme — switch to Light theme to use it.');
+                    return;
+                }
+                // 1. Persist to the active theme's dedicated wallpaper slot
+                localStorage.setItem('fokk_custom_wallpaper_' + modeKey, imgUrl);
+                localStorage.setItem('fokk_global_theme_' + modeKey, 'custom');
                 localStorage.setItem('fokk_custom_wallpaper', imgUrl);
                 localStorage.setItem('fokk_global_theme', 'custom');
 
@@ -10752,7 +10821,7 @@
                 if (typeof applyStudioAdjustments === 'function') {
                     applyStudioAdjustments();
                 }
-                showPreviewToast('Wallpaper applied to startpage');
+                showPreviewToast(isLight ? 'Light theme wallpaper applied' : 'Dark theme wallpaper applied');
                 closeVisualLightbox();
                 closeVisualHub();
             } catch (e) {

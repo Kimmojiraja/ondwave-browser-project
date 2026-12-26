@@ -1016,7 +1016,8 @@ object FokkSearchAggregator {
             "can", "could", "would", "should", "ok", "ook", "okay", "yes", "no", "like", "watch",
             "now", "leave", "say", "tell", "compare", "compared", "comparison", "versus", "vs",
             "between", "and", "or", "to", "with", "in", "of", "for", "on", "at", "from", "the", "a", "an",
-            "better", "best", "prefer", "choose", "pick", "buy", "use", "me", "us", "please"
+            "better", "best", "prefer", "choose", "pick", "buy", "use", "me", "us", "please",
+            "i", "im", "i'm", "love", "want", "one", "ones", "yeah", "yep", "sure"
         )
         fun cleanComparisonSide(rawSide: String): String {
             var s = rawSide.trim()
@@ -1052,10 +1053,17 @@ object FokkSearchAggregator {
             if (pairEntities.size >= 2) return pairEntities.take(3)
         }
 
-        // Priority 2: "between A and B" explicit pair
+        // Priority 2: "between A and B" or lowercase "like/prefer/compare/choose A and/or/vs B which is best..."
         Regex("""(?i)\bbetween\s+(.{2,60}?)\s+and\s+(.{2,60}?)(?:\s*[—–?!.,]|\s+(?:which|what|who|is|are|for|to\s+watch|to\s+buy|best|better)\b|$)""")
             .find(clean)?.let { bm ->
                 val pairEntities = listOf(cleanComparisonSide(bm.groupValues[1]), cleanComparisonSide(bm.groupValues[2]))
+                    .filter { it.length >= 2 }
+                    .distinctBy { it.lowercase(Locale.ROOT) }
+                if (pairEntities.size >= 2) return pairEntities.take(3)
+            }
+        Regex("""(?i)(?:^|between\s+|like\s+|prefer\s+|compare\s+|choose\s+)([a-z0-9][a-z0-9'’.\- ]{1,36}?)\s+(?:vs\.?|versus|or|and)\s+([a-z0-9][a-z0-9'’.\- ]{1,36}?)(?=\s+(?:which|what|who|is|are|for|to\s+watch|to\s+buy|best|better)\b|$)""")
+            .find(clean)?.let { pm ->
+                val pairEntities = listOf(cleanComparisonSide(pm.groupValues[1]), cleanComparisonSide(pm.groupValues[2]))
                     .filter { it.length >= 2 }
                     .distinctBy { it.lowercase(Locale.ROOT) }
                 if (pairEntities.size >= 2) return pairEntities.take(3)

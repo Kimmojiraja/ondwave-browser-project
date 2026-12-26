@@ -410,6 +410,163 @@ object FokkSearchAggregator {
         return SOCIAL_DOMAINS.any { s -> d == s || d.endsWith(".$s") }
     }
 
+    /**
+     * Returns true when a URL points to a bare social-media account profile/channel rather than
+     * a specific post, article, thread, or video — prevents reposting accounts (e.g. an aggregator's
+     * profile page) from leaking into factual context sources.
+     */
+    fun isBareSocialProfileUrl(url: String): Boolean {
+        val raw = url.trim()
+        if (raw.isBlank()) return false
+        val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return false
+        val host = uri.host?.lowercase(Locale.ROOT)?.removePrefix("www.")?.removePrefix("mobile.") ?: return false
+        val segs = uri.path.orEmpty().trim('/').split('/').filter { it.isNotBlank() }.map { it.lowercase(Locale.ROOT) }
+        if (segs.isEmpty()) return isSocialDomain(host)
+        return when {
+            host == "x.com" || host == "twitter.com" || host.endsWith(".x.com") || host.endsWith(".twitter.com") -> {
+                if (segs.contains("status")) return false
+                val reserved = setOf("home", "explore", "search", "i", "intent", "share", "settings", "hashtag", "notifications", "messages", "compose")
+                if (segs[0] in reserved) return false
+                segs.size == 1 || (segs.size == 2 && segs[1] in setOf("with_replies", "media", "likes", "highlights", "following", "followers", "lists", "articles"))
+            }
+            host == "instagram.com" || host.endsWith(".instagram.com") -> {
+                if (segs[0] in setOf("p", "reel", "reels", "tv", "stories")) return false
+                segs.size == 1 || (segs.size == 2 && segs[1] in setOf("reels", "tagged", "saved", "following", "followers"))
+            }
+            host == "threads.net" || host == "threads.com" || host.endsWith(".threads.net") || host.endsWith(".threads.com") -> {
+                !segs.contains("post") && segs.size <= 2
+            }
+            host == "tiktok.com" || host.endsWith(".tiktok.com") -> {
+                segs.size == 1 && segs[0].startsWith("@")
+            }
+            host == "bsky.app" -> {
+                segs.size == 2 && segs[0] == "profile"
+            }
+            host == "facebook.com" || host.endsWith(".facebook.com") -> {
+                if (segs[0] in setOf("watch", "events", "groups", "share", "story.php", "permalink.php", "photo.php", "reel")) return false
+                if (segs.size >= 3 && segs[1] in setOf("posts", "videos", "photos")) return false
+                segs.size == 1 || (segs.size == 2 && segs[1] in setOf("posts", "about", "photos", "videos", "reels"))
+            }
+            host == "reddit.com" || host.endsWith(".reddit.com") -> {
+                segs.size == 2 && segs[0] in setOf("u", "user", "r")
+            }
+            else -> false
+        }
+    }
+
+    /**
+     * Strips metadata headers (Author, Posted, replies, URLs, hashtags) from an extracted social
+     * post context so downstream search & entity grounding focus strictly on the focal caption.
+     */
+    fun extractFocalSocialCaption(rawContext: String): String {
+        if (rawContext.isBlank()) return ""
+        val stopIdx = rawContext.indexOf("Unverified User Replies", ignoreCase = true)
+        val body = if (stopIdx >= 0) rawContext.substring(0, stopIdx) else rawContext
+        val skipLineRx = Regex("""^(?:(?:author|posted|posted-by-account|channel|link card|community note|visual description|media label|active page context|attached document)\s*:|(?:views?|replies|reposts?|likes?|bookmarks?|translate post|see translation|see more|show more|read more|relevant|view quotes|follow|following|followers)\s*$)""", RegexOption.IGNORE_CASE)
+        val lines = body.lines()
+            .map { it.trim() }
+            .filter { line ->
+                line.length >= 8 &&
+                    !skipLineRx.containsMatchIn(line) &&
+                    !line.startsWith("@") &&
+                    !line.startsWith("http", ignoreCase = true) &&
+                    !line.startsWith("[Visual / media post", ignoreCase = true)
+            }
+            .map { it.replace(Regex("""https?://\S+"""), " ").replace(Regex("""@\w+"""), " ").replace(Regex("""#\S+"""), " ").replace(Regex("""\s+"""), " ").trim() }
+            .filter { it.length >= 8 }
+        return lines.take(4).joinToString(" ").trim().take(420)
+    }
+
+    /**
+     * Extracts words belonging to a social post's author line (name + @handle) so aggregator/reposter
+     * handles never satisfy relevance for unrelated articles from the same publisher.
+     */
+    fun extractSocialAuthorTokens(rawContext: String, focalCaption: String = ""): Set<String> {
+        val authorLine = Regex("""(?im)^Author:\s*([^\n]+)$""").find(rawContext)?.groupValues?.get(1).orEmpty()
+        if (authorLine.isBlank()) return emptySet()
+        val captionTokens = focalCaption.lowercase(Locale.ROOT)
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 }
+            .toSet()
+        val genericKeep = setOf("news", "official", "daily", "times", "post", "world")
+        return authorLine.lowercase(Locale.ROOT)
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { tok -> tok.length >= 3 && tok !in captionTokens && tok !in genericKeep && !isFunctionalStopWord(tok) }
+            .toSet()
+    }
+
+    /**
+     * Universally extracts concrete multi-word proper-noun entity phrases (people, clubs, organizations,
+     * places, products, works) from focal prose — works across sports, politics, cinema, science, and business.
+     */
+    fun extractNamedEntityPhrases(
+        text: String,
+        excludeTerms: Set<String> = emptySet(),
+        maxEntities: Int = 3
+    ): List<String> {
+        if (text.isBlank()) return emptyList()
+        val cleaned = text
+            .replace(Regex("""https?://\S+"""), " ")
+            .replace(Regex("""@\w+"""), " ")
+            .replace(Regex("""#\S+"""), " ")
+            .replace(Regex("""[*_`"\[\]]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val excl = excludeTerms.map { it.lowercase(Locale.ROOT) }.filter { it.length >= 2 }.toSet()
+        val leadNoise = setOf(
+            "the", "this", "that", "these", "those", "breaking", "exclusive", "official", "watch",
+            "just", "update", "report", "news", "video", "photo", "image", "today", "tonight",
+            "yesterday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+            "january", "february", "march", "april", "may", "june", "july", "august", "september",
+            "october", "november", "december", "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "oct", "nov", "dec",
+            "new", "old", "big", "top", "best", "first", "last", "next", "after", "before", "during",
+            "since", "until", "when", "while", "where", "what", "which", "who", "how", "why", "here", "there"
+        )
+        val connectors = setOf("de", "del", "da", "di", "la", "le", "van", "von", "der", "den", "dos", "das", "al", "bin", "ibn", "of")
+        val suffixes = setOf("jr", "jr.", "sr", "sr.", "ii", "iii", "iv")
+        val trailingGeneric = setOf(
+            "shirt", "jersey", "kit", "post", "video", "clip", "photo", "image", "story", "news",
+            "report", "speech", "interview", "deal", "contract", "bill", "law", "match", "game",
+            "season", "cup", "league", "tour", "movie", "film", "song", "album", "book", "break",
+            "winter", "summer", "spring", "autumn", "fall", "national", "team", "fans", "star", "boss",
+            "club", "company", "party", "government", "president", "minister", "coach", "manager",
+            "player", "winger", "defender", "striker", "midfielder", "goalkeeper", "partner", "wife", "husband"
+        )
+        val phraseRx = Regex("""\b(\p{Lu}[\p{L}'’.\-]{1,22}(?:\s+(?:(?:de|del|da|di|la|le|van|von|der|den|dos|das|al|bin|ibn|of)\s+)?\p{Lu}[\p{L}'’.\-]{1,22}){1,3})\b""")
+        val out = mutableListOf<String>()
+        val seenLower = mutableSetOf<String>()
+        for (m in phraseRx.findAll(cleaned)) {
+            var words = m.groupValues[1].trim().split(Regex("""\s+""")).toMutableList()
+            while (words.size >= 2 && words.first().lowercase(Locale.ROOT).trimEnd('.', '’', '\'') in leadNoise) {
+                words.removeAt(0)
+            }
+            while (words.size >= 2 && words.last().lowercase(Locale.ROOT).trimEnd('.', '’', '\'') in trailingGeneric) {
+                words.removeAt(words.lastIndex)
+            }
+            while (words.size >= 2 && words.last().lowercase(Locale.ROOT) in connectors) {
+                words.removeAt(words.lastIndex)
+            }
+            // Strip possessive 's on trailing words
+            words = words.mapIndexed { idx, w ->
+                if (idx == words.lastIndex) w.replace(Regex("""['’]s$"""), "") else w
+            }.toMutableList()
+            if (words.size < 2) continue
+            // Reject generic all-caps scream headlines
+            if (words.all { it.length >= 3 && it == it.uppercase(Locale.ROOT) && it !in setOf("FC", "AC", "SC", "CF", "UK", "US", "USA", "UN", "EU", "AI", "CEO", "GTA") }) continue
+            val meaningful = words.map { it.lowercase(Locale.ROOT).trimEnd('.', '’', '\'') }
+                .filter { it.length >= 2 && it !in connectors && it !in suffixes && !isFunctionalStopWord(it) }
+            if (meaningful.size < 2) continue
+            if (meaningful.all { it in excl }) continue
+            val phrase = words.joinToString(" ").trim()
+            val key = phrase.lowercase(Locale.ROOT)
+            if (key.length in 5..52 && seenLower.add(key)) {
+                out.add(phrase)
+                if (out.size >= maxEntities) break
+            }
+        }
+        return out
+    }
+
     fun isReputableDomain(domain: String): Boolean {
         val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
         if (d.endsWith(".gov") || d.endsWith(".gov.uk") || d.endsWith(".edu") || d.endsWith(".ac.uk")) return true
@@ -1449,7 +1606,9 @@ object FokkSearchAggregator {
         pageHost: String = "",
         pagePublished: String = "",
         maxResults: Int = 6,
-        plannedQueries: List<String> = emptyList()
+        plannedQueries: List<String> = emptyList(),
+        focalPostText: String = "",
+        excludeAuthorTerms: Set<String> = emptySet()
     ): List<CorroboratedSource> = withContext(Dispatchers.IO) {
         val cleanPlannedQueries = plannedQueries
             .map { normalizeHinglishSearchQuery(it).take(160) }
@@ -1502,8 +1661,27 @@ object FokkSearchAggregator {
             )
         val requiresFreshEvidence = !isHistoricalQuery && !isPopularOrEvergreenQuery && (isStrictLiveUpdateQuery || isCurrentSocialPost)
         val isLiveTodayGlobal = requiresFreshEvidence || isUpdateSeekingQuery
+        val asksAboutAuthor = Regex("""\b(?:who\s+(?:posted|wrote|runs|owns|is\s+@)|track\s+record|credib(?:le|ility)\s+of\s+(?:this\s+)?(?:account|author|poster)|source\s+reliability)\b""")
+            .containsMatchIn(qLowerCheck)
+        val effectiveExcludeAuthorTerms = if (!asksAboutAuthor && excludeAuthorTerms.isNotEmpty()) {
+            excludeAuthorTerms.map { it.lowercase(Locale.ROOT) }.filter { it.length >= 3 }.toSet()
+        } else emptySet()
+        val isSocialContextQuery = isCurrentSocialPost && !asksAboutAuthor && focalPostText.isNotBlank()
+        val focalEntityPhrases = when {
+            isSocialContextQuery -> extractNamedEntityPhrases(focalPostText, effectiveExcludeAuthorTerms, maxEntities = 3)
+            !asksAboutAuthor && !isHistoricalQuery && isStrictLiveUpdateQuery ->
+                extractNamedEntityPhrases(cleanQuery, effectiveExcludeAuthorTerms, maxEntities = 3).takeIf { it.size >= 2 }.orEmpty()
+            else -> emptyList()
+        }
+        val focalCaptionTokens = if (isSocialContextQuery) {
+            (focalEntityPhrases.joinToString(" ") + " " + focalPostText).lowercase(Locale.ROOT)
+                .split(Regex("""[^\p{L}\p{N}]+"""))
+                .filter { tok -> tok.length >= 3 && !isFunctionalStopWord(tok) && tok !in effectiveExcludeAuthorTerms && !tok.all { it.isDigit() } }
+                .distinct()
+                .take(14)
+        } else emptyList()
         val cacheTtl = if (isLiveTodayGlobal) 90_000L else SEARCH_CACHE_TTL_MS
-        val cacheKey = "${cleanQuery.lowercase(Locale.ROOT)}|${cleanPlannedQueries.joinToString(";").lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT)}|${pagePublished.lowercase(Locale.ROOT)}|$maxResults"
+        val cacheKey = "${cleanQuery.lowercase(Locale.ROOT)}|${cleanPlannedQueries.joinToString(";").lowercase(Locale.ROOT)}|${if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT)}|${pagePublished.lowercase(Locale.ROOT)}|${focalEntityPhrases.joinToString(",").lowercase(Locale.ROOT)}|$asksAboutAuthor|$maxResults"
         searchCache[cacheKey]?.let { entry ->
             if (System.currentTimeMillis() - entry.cachedAtMs <= cacheTtl && entry.results.isNotEmpty()) {
                 return@withContext entry.results
@@ -1539,7 +1717,7 @@ object FokkSearchAggregator {
 
         val topicKeywords = anchorText.lowercase(Locale.ROOT)
             .split(Regex("[^\\p{L}\\p{N}]+"))
-            .filter { it.isNotBlank() && !isFunctionalStopWord(it) }
+            .filter { it.isNotBlank() && !isFunctionalStopWord(it) && (isSocialContextQuery.not() || it !in effectiveExcludeAuthorTerms) }
             .distinct()
             .take(14)
 
@@ -1715,6 +1893,12 @@ object FokkSearchAggregator {
                 }
             }
             val wikidataDeferred = async { fetchWikidata(cleanWikiEntityQuery.ifBlank { wikiQueryTarget }, max = 1) }
+            // Per-entity Wikipedia bio grounding: ensures multi-entity social posts and breaking
+            // queries (e.g. two athletes, politicians, or CEOs mentioned together) ALWAYS receive each
+            // named entity's real current club/team/role/office rather than forcing the LLM to guess.
+            val entityBioDeferreds = if (comparisonEntities.size < 2 && focalEntityPhrases.isNotEmpty()) {
+                focalEntityPhrases.map { ent -> ent to async { fetchWikipediaEntityBio(ent) } }
+            } else emptyList()
 
             val broadHeadlinesResults = broadHeadlinesDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList()
             val googleNewsResults = googleNewsDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
@@ -1725,6 +1909,9 @@ object FokkSearchAggregator {
                 (ddgHtmlTertiaryDeferred?.let { runCatching { it.await() }.getOrDefault(emptyList()) } ?: emptyList())
             val wikiResults = runCatching { wikiDeferred.await() }.getOrDefault(emptyList())
             val wikidataResults = runCatching { wikidataDeferred.await() }.getOrDefault(emptyList())
+            val entityBioResults = entityBioDeferreds
+                .mapNotNull { (_, def) -> runCatching { def.await() }.getOrNull() }
+                .distinctBy { it.url.lowercase(Locale.ROOT) }
             val comparisonEntityResults = comparisonDeferreds.map { (entity, def) ->
                 entity to runCatching { def.await() }.getOrDefault(emptyList())
             }
@@ -1735,13 +1922,19 @@ object FokkSearchAggregator {
             val candidates = mutableListOf<Triple<CorroboratedSource, Int, Int>>()
             val seenUrls = mutableSetOf<String>()
             val domainCounts = mutableMapOf<String, Int>()
-            val normalizedPageHost = if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT).removePrefix("www.")
+            val normalizedPageHost = if (isInternalPage) "" else pageHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("mobile.")
+            val normalizedPageFamily = when (normalizedPageHost) {
+                "x.com", "twitter.com" -> setOf("x.com", "twitter.com")
+                "threads.net", "threads.com" -> setOf("threads.net", "threads.com")
+                else -> if (normalizedPageHost.isNotBlank()) setOf(normalizedPageHost) else emptySet()
+            }
 
             fun evaluateAndAdd(src: CorroboratedSource, baseScore: Int, strictRelevance: Boolean) {
                 val normUrl = src.url.trim().lowercase(Locale.ROOT)
-                val normDomain = src.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
+                val normDomain = src.domain.trim().lowercase(Locale.ROOT).removePrefix("www.").removePrefix("mobile.")
                 if (normUrl.isBlank() || seenUrls.contains(normUrl)) return
-                if (normDomain == normalizedPageHost && normalizedPageHost.isNotBlank()) return
+                if (normDomain in normalizedPageFamily && normalizedPageFamily.isNotEmpty()) return
+                if (!asksAboutAuthor && isBareSocialProfileUrl(src.url)) return
                 if (isBlockedDomain(normDomain)) return
 
                 val domainCount = domainCounts.getOrDefault(normDomain, 0)
@@ -1754,6 +1947,19 @@ object FokkSearchAggregator {
                 if (domainCount >= domainCap) return
 
                 val haystack = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                // On social-post context queries, every external article (even in the safety fallback!)
+                // MUST match at least one substantive token from the focal post caption (excluding the
+                // posting account's handle/brand) so unrelated stories on the same publisher domain never leak.
+                if (isSocialContextQuery && focalCaptionTokens.isNotEmpty() && src.sourceType != "FACT_DB") {
+                    val entityTokensForGate = focalEntityPhrases.flatMap { p ->
+                        p.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 3 && !isFunctionalStopWord(it) && it !in effectiveExcludeAuthorTerms }
+                    }.distinct()
+                    val requiredGateTokens = if (entityTokensForGate.isNotEmpty()) entityTokensForGate else focalCaptionTokens
+                    val gateHits = requiredGateTokens.count { tok ->
+                        Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(haystack) || (tok.length >= 5 && haystack.contains(tok))
+                    }
+                    if (gateHits == 0) return
+                }
                 // Prefer fresh dated reporting for update-seeking queries, but NEVER drop all
                 // undated DDG/Bing/Wiki or slightly older articles if we still have < 6 sources.
                 if (requiresFreshEvidence && !isFreshEnoughForUpdate(src) && candidates.size >= 6) {
@@ -2260,8 +2466,16 @@ object FokkSearchAggregator {
                 sortedCandidates.take(maxResults)
             }
 
+            // Reserve verified per-entity Wikipedia bios outside the news cap so breaking news
+            // keeps all its slots while the LLM always receives each entity's true affiliation/role.
+            val existingUrlsLower = topRanked.map { it.url.trim().lowercase(Locale.ROOT) }.toSet()
+            val reservedEntityBios = entityBioResults.filter { bio ->
+                bio.url.trim().lowercase(Locale.ROOT) !in existingUrlsLower
+            }.take(3)
+            val topRankedWithBios = if (reservedEntityBios.isNotEmpty()) topRanked + reservedEntityBios else topRanked
+
             // Deep-enrich up to 3 top non-encyclopedia web results (skip JS-only streaming/media landing pages that block HTTP)
-            val indicesToEnrich = topRanked.mapIndexedNotNull { idx, src ->
+            val indicesToEnrich = topRankedWithBios.mapIndexedNotNull { idx, src ->
                 val d = src.domain.lowercase(Locale.ROOT)
                 val isUnreadableMediaSite = d.contains("imdb.com") || d.contains("spotify.com") ||
                     d.contains("jiosaavn.com") || d.contains("music.apple.com") ||
@@ -2272,7 +2486,7 @@ object FokkSearchAggregator {
                     !isUnreadableMediaSite
                 if (isEnrichable) idx else null
             }.sortedBy { idx ->
-                val src = topRanked[idx]
+                val src = topRankedWithBios[idx]
                 when {
                     src.snippet.trim().length < 220 -> 0
                     src.url.contains("news.google.com") -> 1
@@ -2281,7 +2495,7 @@ object FokkSearchAggregator {
             }.take(8)
 
             if (indicesToEnrich.isEmpty()) {
-                topRanked
+                topRankedWithBios
             } else {
                 // Fallback TinyFish Fetch: max 1/query normally; allow up to 2 ONLY on tabular/stats-heavy queries when free static HTML had no [TABLE]
                 val isTabularOrStatsQuery = Regex("""\b(standings?|points?\s+table|league\s+table|top\s+scorers?|leaders?|stats?|statistics|box\s*score|scoreboard|compare|comparison|vs\.?|versus|specs?|specifications?|table|rankings?|ratings?)\b""")
@@ -2289,7 +2503,7 @@ object FokkSearchAggregator {
                 val tinyFetchRemaining = java.util.concurrent.atomic.AtomicInteger(if (isTabularOrStatsQuery) 2 else 1)
                 val enrichedMap = indicesToEnrich.map { idx ->
                     idx to async {
-                        val localExcerpt = fetchReadableArticleExcerpt(topRanked[idx].url, isGuideOrListIntent, coreKeywords)
+                        val localExcerpt = fetchReadableArticleExcerpt(topRankedWithBios[idx].url, isGuideOrListIntent, coreKeywords)
                         val missingNeededTable = isTabularOrStatsQuery && !localExcerpt.contains("[TABLE]")
                         if (localExcerpt.isNotBlank() && !missingNeededTable) {
                             localExcerpt
@@ -2298,7 +2512,7 @@ object FokkSearchAggregator {
                             tinyFetchRemaining.getAndDecrement() > 0
                         ) {
                             // Fallback to TinyFetch only when free Readability4J/HTTP extraction fails or a stats query lacks static [TABLE] data
-                            val tiny = fetchTinyFishContent(topRanked[idx].url, coreKeywords)
+                            val tiny = fetchTinyFishContent(topRankedWithBios[idx].url, coreKeywords)
                             tiny.ifBlank { localExcerpt }
                         } else {
                             localExcerpt
@@ -2308,7 +2522,7 @@ object FokkSearchAggregator {
                     idx to runCatching { def.await() }.getOrDefault("")
                 }
 
-                topRanked.mapIndexed { idx, src ->
+                topRankedWithBios.mapIndexed { idx, src ->
                     val excerpt = enrichedMap[idx].orEmpty()
                     when {
                         excerpt.isBlank() -> src
@@ -3905,6 +4119,80 @@ object FokkSearchAggregator {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    /**
+     * Lightweight single-entity Wikipedia REST summary fetch with strict title verification.
+     * Ensures named people/teams/organizations/companies mentioned in social posts or news queries
+     * get accurate background facts (current club, role, office, affiliation) without conflating entities.
+     */
+    private fun fetchWikipediaEntityBio(entity: String): CorroboratedSource? {
+        val cleanEnt = entity.trim()
+        if (cleanEnt.length < 4) return null
+        val words = cleanEnt.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        val candidatesToTry = buildList {
+            add(cleanEnt)
+            if (words.size >= 3) add(words.take(2).joinToString(" "))
+        }.distinct()
+        for (attempt in candidatesToTry) {
+            val entTokens = attempt.lowercase(Locale.ROOT)
+                .split(Regex("""[^\p{L}\p{N}]+"""))
+                .filter { it.length >= 3 && !isFunctionalStopWord(it) }
+                .distinct()
+            if (entTokens.isEmpty()) continue
+            var conn: HttpURLConnection? = null
+            val matchedTitle = try {
+                val encoded = Uri.encode(attempt)
+                val searchUrl = "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$encoded&format=json&utf8=&srlimit=3"
+                conn = (URL(searchUrl).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "FokkBrowser/2.8 (support@fokkbrowser.com)")
+                    connectTimeout = 2200
+                    readTimeout = 2200
+                }
+                if (conn.responseCode != HttpURLConnection.HTTP_OK) "" else {
+                    val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    val arr = JSONObject(jsonText).optJSONObject("query")?.optJSONArray("search")
+                    var bestTitle = ""
+                    var bestScore = Int.MIN_VALUE
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            val candTitle = arr.optJSONObject(i)?.optString("title", "")?.trim().orEmpty()
+                            if (candTitle.isBlank()) continue
+                            val titleLow = candTitle.replace(Regex("""\s*\([^)]+\)\s*$"""), "").lowercase(Locale.ROOT).trim()
+                            val titleWords = titleLow.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 2 }
+                            val hits = entTokens.count { t -> Regex("""\b${Regex.escape(t)}\b""").containsMatchIn(titleLow) || (t.length >= 5 && titleLow.contains(t)) }
+                            val minReq = if (entTokens.size >= 2) 2 else 1
+                            if (hits >= minReq) {
+                                val score = hits * 10 - kotlin.math.abs(titleWords.size - hits) * 2
+                                if (score > bestScore) {
+                                    bestScore = score
+                                    bestTitle = candTitle
+                                }
+                            }
+                        }
+                    }
+                    bestTitle
+                }
+            } catch (_: Exception) {
+                ""
+            } finally {
+                conn?.disconnect()
+            }
+            if (matchedTitle.isNotBlank()) {
+                val extract = fetchWikipediaSummaryExtract(matchedTitle)
+                if (extract.length >= 30) {
+                    val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(matchedTitle.replace(' ', '_'))
+                    return CorroboratedSource(
+                        title = "$matchedTitle — Entity Bio (Wikipedia)",
+                        url = pageUrl,
+                        domain = "en.wikipedia.org",
+                        snippet = extract.take(650),
+                        sourceType = "ENCYCLOPEDIA"
+                    )
+                }
+            }
+        }
+        return null
     }
 
     fun fetchWikipediaSummaryExtract(title: String): String {

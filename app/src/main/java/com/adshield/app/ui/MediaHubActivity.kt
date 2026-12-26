@@ -28234,8 +28234,43 @@ open class MediaHubActivity : AppCompatActivity() {
                 sourcesContainer.addView(sourcesScroll)
 
                 val displaySources = run {
+                    val asksAboutAuthorRend = Regex("""\b(?:who\s+(?:posted|wrote|runs|owns|is\s+@)|track\s+record|credib(?:le|ility)\s+of\s+(?:this\s+)?(?:account|author|poster)|source\s+reliability)\b""", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(cleanIntentQuestion)
+                    val isSocialRenderHost = FokkSearchAggregator.isSocialDomain(pageSourceHost)
+                    val focalSocialCaption = if (isSocialRenderHost && lastAiPageContext.isNotBlank() &&
+                        (pageSourceUrl.isBlank() || pageSourceUrl.equals(activeUrl, ignoreCase = true))
+                    ) {
+                        FokkSearchAggregator.extractFocalSocialCaption(lastAiPageContext)
+                    } else ""
+                    val authorExcludeRend = if (isSocialRenderHost && !asksAboutAuthorRend && focalSocialCaption.isNotBlank()) {
+                        FokkSearchAggregator.extractSocialAuthorTokens(lastAiPageContext, focalSocialCaption)
+                    } else emptySet()
+                    val displayAnchorTokens = (listOf(focalSocialCaption, cleanIntentQuestion, cleanAnswerText.take(1200))
+                        .filter { it.isNotBlank() }
+                        .joinToString(" "))
+                        .lowercase(Locale.ROOT)
+                        .split(Regex("""[^\p{L}\p{N}]+"""))
+                        .filter { tok -> tok.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(tok) && tok !in authorExcludeRend && !tok.all { it.isDigit() } }
+                        .toSet()
+                    val captionOnlyTokens = if (focalSocialCaption.isNotBlank() && !asksAboutAuthorRend) {
+                        FokkSearchAggregator.extractNamedEntityPhrases(focalSocialCaption, authorExcludeRend, maxEntities = 3)
+                            .flatMap { it.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")) }
+                            .filter { it.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(it) && it !in authorExcludeRend }
+                            .toSet()
+                            .ifEmpty {
+                                focalSocialCaption.lowercase(Locale.ROOT)
+                                    .split(Regex("""[^\p{L}\p{N}]+"""))
+                                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) && it !in authorExcludeRend && !it.all { c -> c.isDigit() } }
+                                    .toSet()
+                            }
+                    } else emptySet()
+
                     val relevantAll = allSources.filter { s ->
                         val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                        val isActivePage = s.url == pageSourceUrl && pageSourceUrl.isNotBlank()
+                        if (!asksAboutAuthorRend && !isActivePage && FokkSearchAggregator.isBareSocialProfileUrl(s.url)) {
+                            return@filter false
+                        }
                         val domainAllowed = queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(d)
                         val isEmptySocialStub = FokkSearchAggregator.isSocialDomain(d) && (
                             (s.snippet.isBlank() && s.title.trim().length < 18) ||
@@ -28243,10 +28278,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                         val langAllowed = !FokkSearchAggregator.isLikelyForeignLanguageResult(s.title, s.snippet, cleanIntentQuestion)
                         val storeAllowed = queryWantsShopping || !FokkSearchAggregator.isEcommerceOrStoreResult(s.title, s.url, d)
-                        val isRelevantToQuery = (s in citedSearchSet) ||
-                            (s.url == pageSourceUrl && pageSourceUrl.isNotBlank()) ||
-                            cleanIntentQuestion.length < 12 ||
-                            FokkSearchAggregator.isCandidateRelevantToQuery(cleanIntentQuestion, s.title, s.snippet, s.sourceType)
+                        val srcHay = "${s.title} ${s.snippet}".lowercase(Locale.ROOT)
+                        val matchesFocalSocialEntity = captionOnlyTokens.isEmpty() || isActivePage || s.sourceType == "FACT_DB" ||
+                            captionOnlyTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(srcHay) || (tok.length >= 5 && srcHay.contains(tok)) }
+                        val matchesAnyDisplayAnchor = isActivePage || s.sourceType == "FACT_DB" || displayAnchorTokens.isEmpty() ||
+                            displayAnchorTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(srcHay) || (tok.length >= 5 && srcHay.contains(tok)) }
+                        val isRelevantToQuery = matchesFocalSocialEntity && matchesAnyDisplayAnchor && (
+                            (s in citedSearchSet) ||
+                                isActivePage ||
+                                cleanIntentQuestion.length < 12 ||
+                                s.title.contains("Entity Bio (Wikipedia)", ignoreCase = true) ||
+                                FokkSearchAggregator.isCandidateRelevantToQuery(focalSocialCaption.ifBlank { cleanIntentQuestion }, s.title, s.snippet, s.sourceType)
+                            )
                         domainAllowed && !isEmptySocialStub && langAllowed && storeAllowed && isRelevantToQuery
                     }
                     if (citedSearchSet.isNotEmpty()) {
@@ -30074,14 +30117,33 @@ open class MediaHubActivity : AppCompatActivity() {
                     } else {
                         anchorHost
                     }
-                    val sources = if (shouldRunWebSearch && effectiveSearchQuery.isNotBlank()) {
+                    val isSocialAttach = attachPage && !isInternalOrHomePage && FokkSearchAggregator.isSocialDomain(sourceHost)
+                    val asksAboutAuthorNow = Regex("""\b(?:who\s+(?:posted|wrote|runs|owns|is\s+@)|track\s+record|credib(?:le|ility)\s+of\s+(?:this\s+)?(?:account|author|poster)|source\s+reliability)\b""", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(cleanQuery)
+                    val focalCaptionForSearch = if (isSocialAttach) FokkSearchAggregator.extractFocalSocialCaption(cleanPageCtxForSearch) else ""
+                    val authorExcludeForSearch = if (isSocialAttach && !asksAboutAuthorNow) {
+                        FokkSearchAggregator.extractSocialAuthorTokens(cleanPageCtxForSearch, focalCaptionForSearch)
+                    } else emptySet()
+                    val sanitizedPlannedQueries = if (authorExcludeForSearch.isNotEmpty()) {
+                        effectivePlannedQueries.map { qStr ->
+                            val kept = qStr.split(Regex("""\s+""")).filterNot { tok ->
+                                val cleanTok = tok.trimStart('@').lowercase(Locale.ROOT).replace(Regex("""[^\p{L}\p{N}]+"""), "")
+                                cleanTok.isNotBlank() && (tok.startsWith("@") || cleanTok in authorExcludeForSearch)
+                            }.joinToString(" ").trim()
+                            if (kept.split(Regex("""\s+""")).count { it.length >= 3 } >= 2) kept else qStr
+                        }
+                    } else effectivePlannedQueries
+                    val effectiveSearchForAggregate = sanitizedPlannedQueries.firstOrNull().orEmpty().ifBlank { effectiveSearchQuery }
+                    val sources = if (shouldRunWebSearch && effectiveSearchForAggregate.isNotBlank()) {
                         FokkSearchAggregator.aggregate(
-                            query = effectiveSearchQuery,
+                            query = effectiveSearchForAggregate,
                             pageTitle = effectiveAnchorTitle,
                             pageHost = effectiveAnchorHost,
                             pagePublished = if (attachPage && !isInternalOrHomePage) pagePublished else "",
                             maxResults = maxSearchResults,
-                            plannedQueries = effectivePlannedQueries
+                            plannedQueries = sanitizedPlannedQueries,
+                            focalPostText = focalCaptionForSearch,
+                            excludeAuthorTerms = authorExcludeForSearch
                         )
                     } else {
                         emptyList()
@@ -32130,29 +32192,70 @@ open class MediaHubActivity : AppCompatActivity() {
         if (w <= 0 || h <= 0) return false
         val ratio = w.toFloat() / h.toFloat()
         if (ratio >= 2.2f) return true
-        if (ratio < 1.38f) return false
         val cx = (w - 1).coerceAtLeast(0)
         val cy = (h - 1).coerceAtLeast(0)
-        val transparentOrLight = runCatching {
+        val mx = w / 2
+        val my = h / 2
+        return runCatching {
             val corners = listOf(
                 bmp.getPixel(0, 0),
                 bmp.getPixel(cx, 0),
                 bmp.getPixel(0, cy),
                 bmp.getPixel(cx, cy)
             )
-            corners.count { px ->
-                val a = Color.alpha(px)
+            // Transparent-corner crests, club badges, shields, national emblems, and icons across ALL aspect ratios
+            val transparentCorners = corners.count { Color.alpha(it) < 40 }
+            if (transparentCorners >= 3) return@runCatching true
+            // Wide opaque wordmarks on light-neutral backgrounds
+            val lightCorners = corners.count { px ->
                 val r = Color.red(px)
                 val g = Color.green(px)
                 val b = Color.blue(px)
-                a < 40 || (r >= 225 && g >= 225 && b >= 225 && (maxOf(r, g, b) - minOf(r, g, b)) <= 20)
+                r >= 225 && g >= 225 && b >= 225 && (maxOf(r, g, b) - minOf(r, g, b)) <= 20
             }
-        }.getOrDefault(0)
-        return transparentOrLight >= 3
+            if (ratio >= 1.38f && lightCorners >= 3) return@runCatching true
+            // Square/near-square opaque crests/logos only when all 4 corners AND top/bottom midpoints are pure light-neutral
+            // (safe against white-backdrop studio portraits whose shoulders touch the bottom edge)
+            if (ratio in 0.72f..1.38f) {
+                val edgeSamples = corners + listOf(bmp.getPixel(mx, 0), bmp.getPixel(mx, cy), bmp.getPixel(0, my), bmp.getPixel(cx, my))
+                val pureWhiteCount = edgeSamples.count { px ->
+                    val r = Color.red(px)
+                    val g = Color.green(px)
+                    val b = Color.blue(px)
+                    r >= 238 && g >= 238 && b >= 238 && (maxOf(r, g, b) - minOf(r, g, b)) <= 12
+                }
+                if (pureWhiteCount >= 7) return@runCatching true
+            }
+            false
+        }.getOrDefault(false)
     }
 
-    // Subject-safe image crop: uses FIT_CENTER with subtle padding for wide logos/wordmarks
-    // (prevents slicing "Apple Pay" -> "Pa"), CENTER_CROP for landscapes, and top-biased MATRIX for portraits.
+    private fun sampleOpaqueAverageLuminance(bmp: Bitmap): Double {
+        return runCatching {
+            val stepX = (bmp.width / 12).coerceAtLeast(1)
+            val stepY = (bmp.height / 12).coerceAtLeast(1)
+            var sum = 0.0
+            var count = 0
+            var y = 0
+            while (y < bmp.height) {
+                var x = 0
+                while (x < bmp.width) {
+                    val px = bmp.getPixel(x, y)
+                    if (Color.alpha(px) >= 128) {
+                        sum += 0.299 * Color.red(px) + 0.587 * Color.green(px) + 0.114 * Color.blue(px)
+                        count++
+                    }
+                    x += stepX
+                }
+                y += stepY
+            }
+            if (count > 0) sum / count else 128.0
+        }.getOrDefault(128.0)
+    }
+
+    // Subject-safe image crop: uses FIT_CENTER with subtle padding for crests, emblems, and wordmarks
+    // (prevents slicing square club crests or wide wordmarks like "Apple Pay" -> "Pa"), CENTER_CROP for
+    // landscapes, and top-biased MATRIX for portraits.
     private fun applyOrynSmartImageCrop(iv: ImageView, bmp: Bitmap, topBias: Float = 0.2f) {
         if (bmp.isRecycled || bmp.width <= 0 || bmp.height <= 0) {
             iv.scaleType = ImageView.ScaleType.CENTER_CROP
@@ -32160,9 +32263,18 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
         if (isLikelyWordmarkOrLogo(bmp)) {
-            val pad = (6 * resources.displayMetrics.density).toInt()
+            val pad = (8 * resources.displayMetrics.density).toInt()
+            val corners = runCatching {
+                listOf(bmp.getPixel(0, 0), bmp.getPixel((bmp.width - 1).coerceAtLeast(0), 0))
+            }.getOrDefault(emptyList())
+            val isTransparentLogo = corners.any { Color.alpha(it) < 40 }
+            val avgLum = if (isTransparentLogo) sampleOpaqueAverageLuminance(bmp) else 128.0
+            val bgColor = when {
+                isTransparentLogo && avgLum >= 80.0 -> Color.TRANSPARENT
+                else -> Color.parseColor("#F8FAFC")
+            }
             iv.setPadding(pad, pad, pad, pad)
-            iv.setBackgroundColor(Color.parseColor("#F8FAFC"))
+            iv.setBackgroundColor(bgColor)
             iv.scaleType = ImageView.ScaleType.FIT_CENTER
             iv.setImageBitmap(bmp)
             return

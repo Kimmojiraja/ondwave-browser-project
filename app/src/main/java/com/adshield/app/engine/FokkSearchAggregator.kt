@@ -524,8 +524,11 @@ object FokkSearchAggregator {
             d.contains("yahoo.com") -> "Yahoo News"
             else -> {
                 val parts = d.split(".")
+                val blogHostRoots = setOf("wordpress", "blogspot", "substack", "tistory", "tumblr")
                 val secondLevel = setOf("co", "com", "org", "gov", "net", "ac", "edu")
-                val root = if (parts.size >= 3 && secondLevel.contains(parts[parts.size - 2])) {
+                val root = if (parts.size >= 3 && parts[parts.size - 2] in blogHostRoots) {
+                    parts.first().replace(Regex("""[-_]+"""), " ").trim()
+                } else if (parts.size >= 3 && secondLevel.contains(parts[parts.size - 2])) {
                     parts[parts.size - 3]
                 } else if (parts.size >= 2) {
                     parts[parts.size - 2]
@@ -1021,8 +1024,8 @@ object FokkSearchAggregator {
         )
         fun cleanComparisonSide(rawSide: String): String {
             var s = rawSide.trim()
-                // Strip leading command words before stripping possessive creator prefix
-                .replace(Regex("""^(?:compare|between|choose|pick|prefer|which\s+is\s+better\s*:?)\s+""", RegexOption.IGNORE_CASE), "")
+                // Strip leading command words (+ generic media/category noun) before stripping possessive creator prefix
+                .replace(Regex("""^(?:compare|between|choose|pick|prefer|which\s+is\s+better\s*:?)\s+(?:(?:the\s+)?(?:movies?|films?|shows?|series|songs?|albums?|books?|phones?|laptops?|cars?)\s+)?""", RegexOption.IGNORE_CASE), "")
                 // Strip leading possessive creator/brand prefix: "Christopher Nolan's the Odyssey" -> "the Odyssey"
                 .replace(Regex("""^(?:[A-Z][\p{L}'’.\-]+\s+){0,2}[A-Z][\p{L}'’.\-]+['’]s\s+"""), "")
                 // Also handle trailing clause like "— box office, IMDb rating..."
@@ -1044,9 +1047,28 @@ object FokkSearchAggregator {
             } else joined
         }
 
-        // Priority 1: Explicit "A vs/versus/compared to B" split preserves exact multi-word titles & "Part 3"
+        // Priority 1: Explicit "A vs/versus/compared to B" split preserves exact multi-word titles & "Part 3",
+        // while keeping embedded title "X vs Y" intact when paired via "and" (e.g. "Compare movie f1 and Ford vs Ferrari").
         val explicitSplit = Regex("""\s+(?:vs\.?|versus|compared\s+(?:to|with))\s+""", RegexOption.IGNORE_CASE).split(clean, limit = 3)
         if (explicitSplit.size >= 2) {
+            if (explicitSplit.size == 2) {
+                val leftCleaned = cleanComparisonSide(explicitSplit[0])
+                val rightCleaned = cleanComparisonSide(explicitSplit[1])
+                val leftAndSplit = Regex("""\s+and\s+""", RegexOption.IGNORE_CASE).split(leftCleaned)
+                val rightAndSplit = Regex("""\s+and\s+""", RegexOption.IGNORE_CASE).split(rightCleaned)
+                val rightWords = rightCleaned.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                val leftWords = leftCleaned.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                if (leftAndSplit.size >= 2 && rightWords.size in 1..2 && leftAndSplit.last().split(Regex("""\s+""")).size in 1..2) {
+                    val ent1 = cleanComparisonSide(leftAndSplit.dropLast(1).joinToString(" and "))
+                    val ent2 = "${cleanComparisonSide(leftAndSplit.last())} vs $rightCleaned".trim()
+                    if (ent1.length >= 2 && ent2.length >= 5) return listOf(ent1, ent2)
+                }
+                if (rightAndSplit.size >= 2 && leftWords.size in 1..2 && rightAndSplit.first().split(Regex("""\s+""")).size in 1..2) {
+                    val ent1 = "$leftCleaned vs ${cleanComparisonSide(rightAndSplit.first())}".trim()
+                    val ent2 = cleanComparisonSide(rightAndSplit.drop(1).joinToString(" and "))
+                    if (ent1.length >= 5 && ent2.length >= 2) return listOf(ent1, ent2)
+                }
+            }
             val pairEntities = explicitSplit.map(::cleanComparisonSide)
                 .filter { it.length >= 2 }
                 .distinctBy { it.lowercase(Locale.ROOT) }
@@ -1833,6 +1855,7 @@ object FokkSearchAggregator {
                     isPrimaryOrWire -> score += 60
                     isCrowdsourcedRef -> score += if (isCurrentStatusOrRelationship || isNewsIntent || isLiveTodayIntent) -15 else 45
                     isTabloidOrSpeculation -> score -= if (isCurrentStatusOrRelationship || isNewsIntent) 25 else 5
+                    isLowAuthorityBlogDomain(normDomain) -> score -= 28
                     isReputableDomain(normDomain) -> score += 35
                 }
                 if (isReferenceFactQuery) {
@@ -2979,12 +3002,27 @@ object FokkSearchAggregator {
             "story", "plot", "ending", "mean", "meaning", "video", "explain", "what", "where", "who",
             "how", "why", "when", "which", "this", "that", "there", "here"
         )
+        val shortAlphaNumRx = Regex("""^(?:[a-z]+\d+|\d+[a-z]+)$""")
         val tokens = query.lowercase(Locale.ROOT)
             .split(Regex("""[^\p{L}\p{N}]+"""))
-            .filter { it.length >= 3 && !isFunctionalStopWord(it) && !genericWords.contains(it) && !it.all { c -> c.isDigit() } }
+            .filter { (it.length >= 3 || shortAlphaNumRx.matches(it)) && !isFunctionalStopWord(it) && !genericWords.contains(it) && !it.all { c -> c.isDigit() } }
             .distinct()
         if (tokens.isEmpty()) return true
         val hay = "$candidateTitle $candidateSnippet".lowercase(Locale.ROOT)
+        // On comparison queries, require matching at least one concrete token of a compared entity
+        // so unrelated titles colliding solely on criteria words (e.g. "F9" matching "box office") are dropped.
+        if (Regex("""\b(?:compare|vs\.?|versus|compared\s+to)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query)) {
+            val compEntities = extractComparisonEntities(query)
+            if (compEntities.size >= 2) {
+                val entToks = compEntities.flatMap { ent ->
+                    ent.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+"""))
+                        .filter { (it.length >= 3 || shortAlphaNumRx.matches(it)) && !isFunctionalStopWord(it) && it !in setOf("vs", "versus", "the", "and") }
+                }.distinct()
+                if (entToks.isNotEmpty() && entToks.none { t -> Regex("""\b${Regex.escape(t)}\b""").containsMatchIn(hay) }) {
+                    return false
+                }
+            }
+        }
         val minRequired = if (tokens.size >= 3) 2 else 1
         val hits = tokens.count { tok ->
             Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(hay) || (tok.length >= 5 && hay.contains(tok))

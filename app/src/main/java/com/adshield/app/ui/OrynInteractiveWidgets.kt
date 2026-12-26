@@ -435,12 +435,12 @@ object OrynInteractiveWidgets {
                 setPadding(0, (3 * density).toInt(), 0, (3 * density).toInt())
             }
             val cb = CheckBox(context).apply {
-                text = d.title.take(34)
+                text = d.title.take(64)
                 textSize = 12.6f
                 setTextColor(Color.parseColor(titleCol))
                 isChecked = d.title in checkedState
                 paintFlags = if (isChecked) paintFlags or Paint.STRIKE_THRU_TEXT_FLAG else paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
-                maxLines = 1
+                maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 setOnCheckedChangeListener { _, isCk ->

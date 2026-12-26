@@ -1009,19 +1009,70 @@ object FokkSearchAggregator {
                 Regex("""\b([A-Z][\p{L}'’\-]{2,})['’]s\s+(?:previous|earlier|older|other|prior|last)\s+(?:epics?|films?|movies?|works?|projects?|albums?|books?|novels?|games?|shows?|series|entries)\b""", RegexOption.IGNORE_CASE),
                 " "
             )
-            .replace(Regex("""['’]s\b"""), "")
             .replace(Regex("""[?!.,;()]+"""), " ")
+            .trim()
+        val leadStripWords = setOf(
+            "how", "what", "which", "who", "why", "when", "where", "does", "do", "did", "is", "are",
+            "can", "could", "would", "should", "ok", "ook", "okay", "yes", "no", "like", "watch",
+            "now", "leave", "say", "tell", "compare", "compared", "comparison", "versus", "vs",
+            "between", "and", "or", "to", "with", "in", "of", "for", "on", "at", "from", "the", "a", "an",
+            "better", "best", "prefer", "choose", "pick", "buy", "use", "me", "us", "please"
+        )
+        fun cleanComparisonSide(rawSide: String): String {
+            var s = rawSide.trim()
+                // Strip leading command words before stripping possessive creator prefix
+                .replace(Regex("""^(?:compare|between|choose|pick|prefer|which\s+is\s+better\s*:?)\s+""", RegexOption.IGNORE_CASE), "")
+                // Strip leading possessive creator/brand prefix: "Christopher Nolan's the Odyssey" -> "the Odyssey"
+                .replace(Regex("""^(?:[A-Z][\p{L}'’.\-]+\s+){0,2}[A-Z][\p{L}'’.\-]+['’]s\s+"""), "")
+                // Also handle trailing clause like "— box office, IMDb rating..."
+                .replace(Regex("""\s*[—–]\s*.*$"""), "")
+                .replace(Regex("""\s+(?:which|what|who|box\s+office|imdb|rating|specs?|price|camera|battery|cinematography|for\s+an?)\b.*$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""['’]s\b"""), "")
+                .trim()
+            val toks = s.split(Regex("""\s+"""))
+                .dropWhile { it.lowercase(Locale.ROOT) in leadStripWords }
+                .dropLastWhile { it.lowercase(Locale.ROOT) in leadStripWords }
+            val joined = toks.joinToString(" ") { t ->
+                if (t.length <= 2 && t.lowercase(Locale.ROOT) in setOf("of", "in", "to", "on", "at")) t
+                else if (t.all { c -> c.isLowerCase() }) t.replaceFirstChar { it.titlecase(Locale.ROOT) }
+                else t
+            }.trim()
+            // Keep leading "The " on film/work titles like "The Odyssey" when original started with "the"
+            return if (Regex("""^the\s+""", RegexOption.IGNORE_CASE).containsMatchIn(s) && joined.isNotBlank() && !joined.startsWith("The ", ignoreCase = true)) {
+                "The $joined"
+            } else joined
+        }
+
+        // Priority 1: Explicit "A vs/versus/compared to B" split preserves exact multi-word titles & "Part 3"
+        val explicitSplit = Regex("""\s+(?:vs\.?|versus|compared\s+(?:to|with))\s+""", RegexOption.IGNORE_CASE).split(clean, limit = 3)
+        if (explicitSplit.size >= 2) {
+            val pairEntities = explicitSplit.map(::cleanComparisonSide)
+                .filter { it.length >= 2 }
+                .distinctBy { it.lowercase(Locale.ROOT) }
+            if (pairEntities.size >= 2) return pairEntities.take(3)
+        }
+
+        // Priority 2: "between A and B" explicit pair
+        Regex("""(?i)\bbetween\s+(.{2,60}?)\s+and\s+(.{2,60}?)(?:\s*[—–?!.,]|\s+(?:which|what|who|is|are|for|to\s+watch|to\s+buy|best|better)\b|$)""")
+            .find(clean)?.let { bm ->
+                val pairEntities = listOf(cleanComparisonSide(bm.groupValues[1]), cleanComparisonSide(bm.groupValues[2]))
+                    .filter { it.length >= 2 }
+                    .distinctBy { it.lowercase(Locale.ROOT) }
+                if (pairEntities.size >= 2) return pairEntities.take(3)
+            }
+
+        val cleanNoPoss = clean.replace(Regex("""['’]s\b"""), "")
         val stopWords = setOf(
             "How", "What", "Which", "Who", "Why", "When", "Where", "Does", "Do", "Did", "Is", "Are",
             "Can", "Could", "Would", "Should", "Ok", "Ook", "Okay", "Yes", "No", "Like", "Watch",
             "Now", "Leave", "Say", "Tell", "Compare", "Compared", "Comparison", "Versus", "Current",
             "Performance", "Statistically", "Stats", "Other", "Premier", "League", "Wingers",
             "Players", "Between", "And", "Or", "To", "With", "In", "Of", "For", "On", "At", "From",
-            "Better", "Best", "Previous", "Earlier", "Older", "Epic", "Epics", "Story", "Parts", "Part"
+            "Better", "Best", "Previous", "Earlier", "Older", "Epic", "Epics", "Story", "Parts"
         )
         val entities = mutableListOf<String>()
-        val nameRegex = Regex("""\b((?:The\s+)?[A-Z\p{Lu}][\p{L}0-9.\-]+(?:\s+(?:Jr\.?|Sr\.?|of|the|and|[A-Z\p{Lu}][\p{L}0-9.\-]+)){0,3})\b""")
-        for (m in nameRegex.findAll(clean)) {
+        val nameRegex = Regex("""\b((?:The\s+)?[A-Z\p{Lu}][\p{L}0-9.\-]+(?:\s+(?:Jr\.?|Sr\.?|of|the|and|part|\d+|[A-Z\p{Lu}][\p{L}0-9.\-]+)){0,3})\b""")
+        for (m in nameRegex.findAll(cleanNoPoss)) {
             val rawCand = m.groupValues[1].trim()
             val words = rawCand.split(Regex("""\s+""")).toMutableList()
             while (words.isNotEmpty() && stopWords.contains(words.first())) words.removeAt(0)
@@ -1031,25 +1082,6 @@ object FokkSearchAggregator {
             if (cleaned.length >= 3 && !entities.any { it.equals(cleaned, ignoreCase = true) }) {
                 entities.add(cleaned)
                 if (entities.size >= 3) break
-            }
-        }
-        // Fallback for lowercase comparisons like "moon knight and daredevil which is best to watch" or "s24 vs iphone 15"
-        if (entities.size < 2) {
-            val compPairRx = Regex("""(?i)(?:^|between\s+|like\s+|prefer\s+|compare\s+|choose\s+)([a-z0-9][a-z0-9'’.\- ]{1,36}?)\s+(?:vs\.?|versus|or|and)\s+([a-z0-9][a-z0-9'’.\- ]{1,36}?)(?=\s+(?:which|what|who|is|are|for|to\s+watch|to\s+buy|best|better)\b|$)""")
-            compPairRx.find(clean)?.let { pm ->
-                val stopLow = stopWords.map { it.lowercase(Locale.ROOT) }.toSet() + setOf("i", "im", "i'm", "prefer", "like", "love", "want", "one", "ones", "watch", "buy", "pick", "use")
-                listOf(pm.groupValues[1], pm.groupValues[2]).forEach { rawSide ->
-                    val toks = rawSide.trim().split(Regex("""\s+"""))
-                        .dropWhile { it.lowercase(Locale.ROOT) in stopLow }
-                        .dropLastWhile { it.lowercase(Locale.ROOT) in stopLow }
-                    val candidate = toks.joinToString(" ") { t ->
-                        if (t.length <= 2 && t.lowercase(Locale.ROOT) in setOf("of", "in", "to", "on", "at")) t
-                        else t.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
-                    }.trim()
-                    if (candidate.length >= 3 && !entities.any { it.equals(candidate, ignoreCase = true) }) {
-                        entities.add(candidate)
-                    }
-                }
             }
         }
         return entities.take(3)
@@ -1081,6 +1113,24 @@ object FokkSearchAggregator {
         val cleanedOneLine = cleaned.replace(Regex("""\s+"""), " ").trim()
         if (cleanedOneLine.isNotBlank()) {
             variants.add(cleanedOneLine.take(240))
+        }
+
+        // 1b. Dedicated per-entity queries on explicit comparisons ("X vs Y") so BOTH sides get ratings, specs, and box office
+        if (Regex("""\b(?:vs\.?|versus|compared\s+(?:to|with))\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanedOneLine)) {
+            val compSides = extractComparisonEntities(cleanedOneLine)
+            if (compSides.size >= 2) {
+                val metricHint = when {
+                    Regex("""(?i)\b(?:box\s+office|imdb|cinematography|imax|movie|film)\b""").containsMatchIn(cleanedOneLine) -> "box office IMDb rating"
+                    Regex("""(?i)\b(?:price|battery|camera|specs?|anc|sound)\b""").containsMatchIn(cleanedOneLine) -> "specs price review"
+                    else -> ""
+                }
+                compSides.take(2).forEach { side ->
+                    val qSide = listOf(side, metricHint).filter { it.isNotBlank() }.joinToString(" ").trim()
+                    if (qSide.isNotBlank() && !variants.contains(qSide)) {
+                        variants.add(qSide.take(160))
+                    }
+                }
+            }
         }
 
         // 2. Acronym expansion variant (e.g. "Who are other GKs of Arsenal" -> "Who are other goalkeepers of Arsenal")

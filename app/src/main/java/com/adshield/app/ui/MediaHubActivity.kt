@@ -23471,6 +23471,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
                     val qTokensStrict = cleanIntentLower.split(Regex("""[^a-z0-9]+"""))
                         .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+                    val isFoodQuery = Regex("""\b(?:food|foods|street\s+food|dish|dishes|eat|snack|snacks|recipe|recipes|cuisine|restaurant|cafe|breakfast|lunch|dinner)\b""").containsMatchIn(cleanIntentLower)
+                    val isShoppingQuery = Regex("""\b(?:shopping|clothes|fashion|dress|saree|lehenga|wedding|bridal|outfit|haul|buy|store)\b""").containsMatchIn(cleanIntentLower)
+                    val srcTitleLow = src.title.lowercase(Locale.ROOT)
+                    if (isFoodQuery && !isShoppingQuery && Regex("""\b(?:shopping|wedding|bridal|anarkali|saree|lehenga|clothes|clothing|outfit|fashion|jewellery|jewelry|haul|collection)\b""").containsMatchIn(srcTitleLow)) {
+                        return@firstOrNull false
+                    }
+                    if (isFoodQuery && !Regex("""\b(?:food|street\s+food|eat|eating|dish|snack|recipe|taste|chaat|cafe|restaurant|cooking|bites|thali|curry|noodles|market\s+food)\b""").containsMatchIn(srcTitleLow)) {
+                        return@firstOrNull false
+                    }
                     qTokensStrict.isNotEmpty() && qTokensStrict.count { it in srcTitleTokens } >= minOf(2, qTokensStrict.size)
                 }
                 val selectedYtId = if (answerFormatMode in setOf(
@@ -23700,8 +23709,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         val isHistoricalOrAbstractComparison = answerFormatMode == FokkAiEngine.AnswerFormatMode.COMPARISON_VERDICT &&
                             !isExplicitVisualStripQuery &&
                             !Regex("""\b(movies?|films?|series|shows?|phones?|smartphones?|tablets?|laptops?|cars?|evs?|vehicles?|bikes?|scooters?|products?|watch(?:es)?|cameras?|headphones?|earbuds?|earphones?|speakers?|monitors?|tvs?|consoles?|gpus?|cpus?|batter(?:y|ies)|players?|actors?|actress(?:es)?|cast|posters?|banners?|photos?|images?|places?|cities|parks?|destinations?|hotels?|restaurants?)\b""").containsMatchIn(qModeLower)
+                        val isTravelItineraryVisual = Regex("""\b(?:itinerary|\d+[\s-]*days?\s+(?:trip|in|to)|travel\s+plan|day[\s-]+trip|weekend\s+in|things\s+to\s+do|street\s+foods?|places?\s+to\s+visit)\b""").containsMatchIn(qModeLower)
                         val visualFallbackDeferred: kotlinx.coroutines.Deferred<List<com.adshield.app.engine.VisualEvidenceItem>>? =
-                            if ((isExplicitVisualStripQuery || isMovieOrSongVisual) && !isNonVisualOrUnverifiedQuery && !isHistoricalOrAbstractComparison) {
+                            if ((isExplicitVisualStripQuery || isMovieOrSongVisual || isTravelItineraryVisual) && !isNonVisualOrUnverifiedQuery && !isHistoricalOrAbstractComparison) {
                                 async<List<com.adshield.app.engine.VisualEvidenceItem>> {
                                     runCatching {
                                         val visualStopTokens = setOf(
@@ -24759,55 +24769,77 @@ open class MediaHubActivity : AppCompatActivity() {
                             val numStr = href.removePrefix("fokkcite://")
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
                             val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
-                            // Compact circular numbered source badge — cap display label cleanly to cited index within visible bounds
-                            val inBoundsCite = citedSource != null && idx in 0 until maxOf(allSources.size, searchSources.size)
-                            val badgeChar = if (numStr.isNotBlank() && (numStr.toIntOrNull() ?: 0) <= maxOf(searchSources.size, 1)) numStr else "1"
-                            if (inBoundsCite && citedSource != null && urlSpan in firstCiteSpans && (numStr.toIntOrNull() ?: 999) <= searchSources.size) {
+                            // Sleek inline favicon-dot + short publisher chip (never clashes with numbered 1..5 list badges or hidden indices!)
+                            if (citedSource != null && urlSpan in firstCiteSpans) {
+                                val rawDom = citedSource.domain.ifBlank { citedSource.url }.removePrefix("www.").lowercase(Locale.ROOT)
+                                val fullPub = FokkSearchAggregator.cleanPublisherName(rawDom)
+                                val shortChipLabel = when {
+                                    rawDom.contains("wikipedia.org") -> "Wiki"
+                                    rawDom.contains("youtube.com") || rawDom.contains("youtu.be") -> "YouTube"
+                                    rawDom.contains("instagram.com") -> "IG"
+                                    rawDom.contains("facebook.com") -> "FB"
+                                    rawDom.contains("reddit.com") -> "Reddit"
+                                    rawDom.contains("x.com") || rawDom.contains("twitter.com") -> "X"
+                                    rawDom.contains("nytimes.com") -> "NYT"
+                                    rawDom.contains("washingtonpost.com") -> "WaPo"
+                                    rawDom.contains("theguardian.com") -> "Guardian"
+                                    rawDom.contains("hindustantimes.com") -> "HT"
+                                    rawDom.contains("timesofindia") -> "TOI"
+                                    rawDom.contains("indianexpress.com") -> "IE"
+                                    rawDom.contains("espncricinfo.com") -> "Cricinfo"
+                                    rawDom.contains("rottentomatoes.com") -> "RT"
+                                    rawDom.contains("imdb.com") -> "IMDb"
+                                    fullPub.length <= 10 -> fullPub
+                                    else -> fullPub.split(" ").first().take(9)
+                                }.ifBlank { "Src" }
+                                val dotColorHex = when {
+                                    rawDom.contains("youtube.com") || rawDom.contains("youtu.be") -> "#EF4444"
+                                    rawDom.contains("instagram.com") -> "#E1306C"
+                                    rawDom.contains("reddit.com") -> "#FF4500"
+                                    rawDom.contains("imdb.com") -> "#F5C518"
+                                    rawDom.contains("rottentomatoes.com") -> "#FA320A"
+                                    rawDom.contains("wikipedia.org") -> "#94A3B8"
+                                    rawDom.contains("bbc.") -> "#B91C1C"
+                                    else -> if (isLight) "#0284C7" else "#38BDF8"
+                                }
+                                val badgeChar = shortChipLabel
                                 ssb.replace(start, end, badgeChar)
                                 if (start > 0 && ssb[start - 1] == ' ') {
                                     ssb.replace(start - 1, start, "\u00A0")
                                 }
                                 val newEnd = start + badgeChar.length
-                                val pillBg = Color.parseColor(if (isLight) "#EEF2FF" else "#172133")
-                                val pillStroke = Color.parseColor(if (isLight) "#CBD5E1" else "#2B3A55")
-                                val pillFg = Color.parseColor(if (isLight) "#334155" else "#E2E8F0")
+                                val pillBg = Color.parseColor(if (isLight) "#F1F5F9" else "#162032")
+                                val pillStroke = Color.parseColor(if (isLight) "#CBD5E1" else "#2A3952")
+                                val pillFg = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
+                                val dotCol = Color.parseColor(dotColorHex)
                                 val pillSpan = object : android.text.style.ReplacementSpan() {
+                                    private fun makeLabelPaint(paint: Paint): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                        color = pillFg
+                                        textSize = 9.4f * density
+                                        typeface = orynTypeface(medium = true)
+                                    }
                                     override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
-                                        val extraW = if (badgeChar.length >= 2) 5f * density else 0f
-                                        return (21f * density + extraW).toInt()
+                                        val lp = makeLabelPaint(paint)
+                                        return (lp.measureText(badgeChar) + 17.5f * density).toInt()
                                     }
                                     override fun draw(canvas: Canvas, t: CharSequence, s: Int, e: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
-                                        val r = 8.4f * density
+                                        val lp = makeLabelPaint(paint)
                                         val w = getSize(paint, t, s, e, null).toFloat()
-                                        val cx = x + w * 0.5f
-                                        val cy = y + (paint.ascent() + paint.descent()) * 0.48f
-                                        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBg }
-                                        if (badgeChar.length >= 2) {
-                                            val rect = android.graphics.RectF(cx - w * 0.46f, cy - r, cx + w * 0.46f, cy + r)
-                                            canvas.drawRoundRect(rect, r, r, bgPaint)
-                                        } else {
-                                            canvas.drawCircle(cx, cy, r, bgPaint)
-                                        }
-                                        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                        val h = 15.8f * density
+                                        val r = h * 0.5f
+                                        val cy = y + (paint.ascent() + paint.descent()) * 0.46f
+                                        val rect = android.graphics.RectF(x + 1f * density, cy - r, x + w - 1f * density, cy + r)
+                                        canvas.drawRoundRect(rect, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillBg })
+                                        canvas.drawRoundRect(rect, r, r, Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                             color = pillStroke
                                             style = Paint.Style.STROKE
-                                            strokeWidth = 0.85f * density
-                                        }
-                                        if (badgeChar.length >= 2) {
-                                            val rect = android.graphics.RectF(cx - w * 0.46f, cy - r, cx + w * 0.46f, cy + r)
-                                            canvas.drawRoundRect(rect, r, r, borderPaint)
-                                        } else {
-                                            canvas.drawCircle(cx, cy, r, borderPaint)
-                                        }
-                                        val numPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                                            color = pillFg
-                                            textSize = 10.2f * density
-                                            typeface = orynTypeface(semibold = true, mono = true)
-                                            textAlign = Paint.Align.CENTER
-                                        }
-                                        val nFm = numPaint.fontMetrics
-                                        val textBaseY = cy - (nFm.ascent + nFm.descent) * 0.5f
-                                        canvas.drawText(badgeChar, cx, textBaseY, numPaint)
+                                            strokeWidth = 0.75f * density
+                                        })
+                                        val dotCx = rect.left + 6.0f * density
+                                        canvas.drawCircle(dotCx, cy, 2.3f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotCol })
+                                        val lFm = lp.fontMetrics
+                                        val textBaseY = cy - (lFm.ascent + lFm.descent) * 0.5f
+                                        canvas.drawText(badgeChar, rect.left + 10.6f * density, textBaseY, lp)
                                     }
                                 }
                                 val claimPos = start.coerceIn(0, ssb.length)
@@ -25216,55 +25248,67 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val tTitle = t.title.ifBlank { dom.ifBlank { t.url } }
                                 if (dom.isNotBlank()) "$tTitle ($dom)" else tTitle
                             }.toTypedArray()
-                            val checked = BooleanArray(candidates.size) { it < 2 }
-                            MaterialAlertDialogBuilder(this@MediaHubActivity)
-                                .setTitle("Compare Open Tabs (2–4)")
-                                .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                                    checked[which] = isChecked
-                                }
-                                .setPositiveButton("Compare") { _, _ ->
-                                    val picked = candidates.filterIndexed { i, _ -> checked[i] }.take(4)
-                                    if (picked.size < 2) {
-                                        Toast.makeText(this@MediaHubActivity, "Select at least 2 tabs", Toast.LENGTH_SHORT).show()
-                                        return@setPositiveButton
-                                    }
-                                    val collected = mutableListOf<String>()
-                                    val pendingCount = java.util.concurrent.atomic.AtomicInteger(picked.size)
-                                    picked.forEach { tabItem ->
-                                        val wv = tabItem.webView
-                                        if (wv == null) {
-                                            collected.add("TAB: ${tabItem.title} (${tabItem.url})\n(Content unavailable)")
-                                            if (pendingCount.decrementAndGet() == 0) {
-                                                val combined = collected.joinToString("\n\n---\n\n")
-                                                lastAiPageContext = combined.take(14_000)
-                                                lastAiPageContextUrl = activeUrl
-                                                askAiQuestionFunc?.invoke("Compare these ${picked.size} open tabs side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs. Recommend the best choice clearly.\n\n$combined".take(14_500))
+                                    val checked = BooleanArray(candidates.size) { it < 2 }
+                                    fun runMultiTabSynthesis(mode: String) {
+                                        val picked = candidates.filterIndexed { i, _ -> checked[i] }.take(4)
+                                        if (picked.size < 2) {
+                                            Toast.makeText(this@MediaHubActivity, "Select at least 2 tabs", Toast.LENGTH_SHORT).show()
+                                            return
+                                        }
+                                        val collected = mutableListOf<String>()
+                                        val pendingCount = java.util.concurrent.atomic.AtomicInteger(picked.size)
+                                        val names = picked.joinToString(" vs ") { it.title.take(36).ifBlank { "Tab" } }
+                                        fun dispatchSynthesis() {
+                                            val combined = collected.joinToString("\n\n---\n\n")
+                                            lastAiPageContext = combined.take(14_000)
+                                            lastAiPageContextUrl = activeUrl
+                                            val prompt = if (mode == "diff") {
+                                                "Run a structured Story Diff across these ${picked.size} open tabs ($names). Use crisp ### headings: ### Where Sources Agree, ### Where They Differ or Contradict, ### Single-Source or Unverified Claims, and ### Bottom Line."
+                                            } else {
+                                                "Compare these ${picked.size} open tabs ($names) side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs, then state who should choose each."
                                             }
-                                        } else {
-                                            wv.evaluateJavascript("(function(){try{return (document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,2200);}catch(e){return '';}})()") { raw ->
-                                                val txt = runCatching {
-                                                    if (raw == null || raw == "null") "" else org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
-                                                }.getOrDefault("")
+                                            askAiQuestionFunc?.invoke(prompt)
+                                        }
+                                        picked.forEach { tabItem ->
+                                            val wv = tabItem.webView
+                                            if (wv == null) {
                                                 synchronized(collected) {
-                                                    collected.add("TAB: ${tabItem.title} (${tabItem.url})\n$txt")
+                                                    collected.add("TAB: ${tabItem.title} (${tabItem.url})\n(Content unavailable)")
                                                 }
-                                                if (pendingCount.decrementAndGet() == 0) {
-                                                    val combined = collected.joinToString("\n\n---\n\n")
-                                                    lastAiPageContext = combined.take(14_000)
-                                                    lastAiPageContextUrl = activeUrl
-                                                    val names = picked.joinToString(" vs ") { it.title.take(36).ifBlank { "Tab" } }
-                                                    askAiQuestionFunc?.invoke("Compare these ${picked.size} open tabs ($names) side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs, then state who should choose each.")
+                                                if (pendingCount.decrementAndGet() == 0) dispatchSynthesis()
+                                            } else {
+                                                wv.evaluateJavascript("(function(){try{return (document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,2200);}catch(e){return '';}})()") { raw ->
+                                                    val txt = runCatching {
+                                                        if (raw == null || raw == "null") "" else org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
+                                                    }.getOrDefault("")
+                                                    synchronized(collected) {
+                                                        collected.add("TAB: ${tabItem.title} (${tabItem.url})\n$txt")
+                                                    }
+                                                    if (pendingCount.decrementAndGet() == 0) dispatchSynthesis()
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                .setNegativeButton("Cancel", null)
-                                .show()
+                                    MaterialAlertDialogBuilder(this@MediaHubActivity)
+                                        .setTitle("Multi-Tab Synthesis (2–4)")
+                                        .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                                            checked[which] = isChecked
+                                        }
+                                        .setPositiveButton("Compare Table") { _, _ -> runMultiTabSynthesis("compare") }
+                                        .setNeutralButton("Story Diff") { _, _ -> runMultiTabSynthesis("diff") }
+                                        .setNegativeButton("Cancel", null)
+                                        .show()
                         }
                     )
                 }
                 if (activeUrl.startsWith("http") && !isHomePageUrl(activeUrl)) {
+                    moreMiniCards.add(
+                        makeMiniActionCard(eyebrow = "CROSS-CHECK", label = "Story Diff", isAccentTeal = true) {
+                            setMoreTrayExpanded(false)
+                            val pageLabel = activeTab?.title?.take(60).orEmpty().ifBlank { activeUrl }
+                            askAiQuestionFunc?.invoke("Cross-check this page ($pageLabel) against independent reputable coverage. Use crisp ### headings: ### Agreed Facts, ### Differing Framing or Omissions, and ### Single-Source Claims.")
+                        }
+                    )
                     moreMiniCards.add(
                         makeMiniActionCard(eyebrow = "EPOCH", label = "Track") {
                             setMoreTrayExpanded(false)
@@ -26696,7 +26740,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             !isStaleCoverage &&
                             src.title.length >= 12 &&
                             (queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(domLow)) &&
-                            FokkSearchAggregator.isCandidateRelevantToQuery(discoveryRelevanceAnchor, src.title, src.snippet, src.sourceType)
+                            FokkSearchAggregator.isCandidateRelevantToQuery(cleanIntentQuestion.ifBlank { discoveryRelevanceAnchor }, src.title, src.snippet, src.sourceType)
                     }.sortedByDescending { src ->
                         val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
                         (if (FokkSearchAggregator.isReputableDomain(domLow)) 5 else 0) +
@@ -27333,16 +27377,22 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             val descLow = desc.lowercase(Locale.ROOT)
                                                             val wrongMediaType = (isMovieListQuery || isMovieContextFromText || isComparisonDisplay) && (
                                                                 pTitleLow.contains("soundtrack") || pTitleLow.contains("list of") ||
+                                                                    pTitleLow.contains("filmography") || pTitleLow.contains("discography") ||
                                                                     descLow.contains("soundtrack") || descLow.contains("music album") ||
+                                                                    descLow.contains("film director") || descLow.contains("filmmaker") || descLow.contains("screenwriter") ||
                                                                     descLow.contains("video game") || descLow.contains("epic poem") ||
                                                                     descLow.contains("ancient greek") || descLow.contains("poem attributed") ||
                                                                     descLow.contains("software product") || descLow.contains("software suite") || descLow.contains("software company") ||
                                                                     descLow.contains("sentences of the form") || descLow.contains("propositional") ||
                                                                     descLow.contains("theorem") || descLow.contains("grammatical")
                                                                 )
-                                                            val wikiYearMismatch = if (singleYearDigits.isNotBlank()) {
+                                                            val inferredAnswerYear = singleYearDigits.ifBlank {
+                                                                Regex("""${Regex.escape(cleanSearchTitle)}\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                                    .find(cleanAnswerText)?.groupValues?.get(1).orEmpty()
+                                                            }
+                                                            val wikiYearMismatch = if (inferredAnswerYear.isNotBlank()) {
                                                                 val pYear = Regex("""\b(19\d\d|20[0-2]\d)\b""").find("$pTitle $desc")?.groupValues?.get(1).orEmpty()
-                                                                pYear.isNotBlank() && kotlin.math.abs((pYear.toIntOrNull() ?: 0) - (singleYearDigits.toIntOrNull() ?: 0)) > 1
+                                                                pYear.isNotBlank() && kotlin.math.abs((pYear.toIntOrNull() ?: 0) - (inferredAnswerYear.toIntOrNull() ?: 0)) > 1
                                                             } else false
                                                             val badVisual = lt.endsWith(".svg") || lt.contains("disambig") || lt.contains("ambox") || lt.contains("placeholder") || descLow.contains("disambiguation")
                                                             if (thumb.startsWith("http") && !badVisual && !wrongMediaType && !wikiYearMismatch &&
@@ -27737,6 +27787,17 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 // Video previews are composed directly into the unified 2.5 Visuals & Video rail (no stacked double card).
 
+                // Deterministic Verification Badge + Native Interactive Mini-Widgets (Flow Diagram, Trip Tracker, Priority Sliders)
+                val tripCheckedItems = mutableSetOf<String>()
+                val interactiveWidgetsContainer = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                container.addView(interactiveWidgetsContainer)
                 container.addView(bottomVisualSlot)
                 val actionScroll = HorizontalScrollView(this@MediaHubActivity).apply {
                     isHorizontalScrollBarEnabled = false
@@ -27895,7 +27956,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                         val langAllowed = !FokkSearchAggregator.isLikelyForeignLanguageResult(s.title, s.snippet, cleanIntentQuestion)
                         val storeAllowed = queryWantsShopping || !FokkSearchAggregator.isEcommerceOrStoreResult(s.title, s.url, d)
-                        domainAllowed && !isEmptySocialStub && langAllowed && storeAllowed
+                        val isRelevantToQuery = (s in citedSearchSet) ||
+                            (s.url == pageSourceUrl && pageSourceUrl.isNotBlank()) ||
+                            cleanIntentQuestion.length < 12 ||
+                            FokkSearchAggregator.isCandidateRelevantToQuery(cleanIntentQuestion, s.title, s.snippet, s.sourceType)
+                        domainAllowed && !isEmptySocialStub && langAllowed && storeAllowed && isRelevantToQuery
                     }
                     if (citedSearchSet.isNotEmpty()) {
                         val pageSrc = relevantAll.filter { it.url == pageSourceUrl && pageSourceUrl.isNotBlank() }
@@ -28181,11 +28246,48 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         if (!mounted) {
                             mediaRowsContainer.findViewWithTag<View>("oryn_stage_header")?.visibility = View.VISIBLE
+                            // Suppress redundant bottom "Top Picks" repeat block if the answer text already listed these exact items
+                            if (hasMediaRowsReady && !isComparisonStripActive && activeMediaRowKeys.size >= 2) {
+                                val ansLowCheck = cleanAnswerText.lowercase(Locale.ROOT)
+                                val dupCount = activeMediaRowKeys.count { mk ->
+                                    mk.length >= 4 && ansLowCheck.contains(mk.take(18))
+                                }
+                                if (dupCount >= 2 && mediaRowsContainer.childCount > 0) {
+                                    // Keep photo cards visually clean: hide repeated Taste/description prose inside duplicated bottom rows
+                                    fun hideRedundantProse(v: View) {
+                                        if (v is TextView) {
+                                            val tvTxt = v.text?.toString().orEmpty()
+                                            if (tvTxt.length >= 48 || tvTxt.startsWith("Taste:", ignoreCase = true)) {
+                                                v.visibility = View.GONE
+                                            }
+                                        } else if (v is ViewGroup) {
+                                            for (ci in 0 until v.childCount) hideRedundantProse(v.getChildAt(ci))
+                                        }
+                                    }
+                                    hideRedundantProse(mediaRowsContainer)
+                                }
+                            }
                         }
                         isMediaMountedInRankedSlot = mounted
                         mounted
                     }
                     syncRankedVisualSlotFn?.invoke()
+                    // Populate Deterministic Verifier badge + Native Interactive Mini-Widgets once final answer renders
+                    interactiveWidgetsContainer.removeAllViews()
+                    val vReport = com.adshield.app.engine.FokkDeterministicVerifier.verifyAnswer(cleanAnswerText)
+                    OrynInteractiveWidgets.buildVerificationBadgeView(this@MediaHubActivity, vReport, isLight, density)?.let {
+                        interactiveWidgetsContainer.addView(it)
+                    }
+                    OrynInteractiveWidgets.tryBuildSequenceDiagramCard(this@MediaHubActivity, cleanAnswerText, isLight, density)?.let {
+                        interactiveWidgetsContainer.addView(it)
+                    }
+                    OrynInteractiveWidgets.tryBuildChecklistBudgetCard(this@MediaHubActivity, cleanAnswerText, isLight, density, tripCheckedItems)?.let {
+                        interactiveWidgetsContainer.addView(it)
+                    }
+                    OrynInteractiveWidgets.tryBuildComparisonSliderCard(this@MediaHubActivity, cleanAnswerText, isLight, density)?.let {
+                        interactiveWidgetsContainer.addView(it)
+                    }
+                    interactiveWidgetsContainer.visibility = if (interactiveWidgetsContainer.childCount > 0) View.VISIBLE else View.GONE
                 }
 
                 // 6. Smooth Non-Intrusive Text Reveal (keeps viewport anchored with the question + supports Pause/Stop)
@@ -31549,11 +31651,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 pushUnique(lbl, "${m.groupValues[2]}/${m.groupValues[3]}", "#334155")
             }
         }
+        // Only allow generic "<Word> <pct>%" rating chips for genuine rating/review keywords — never nutrition tables
+        // (prevents bogus "VA 5% · FA 14% · PR 2% · CA 12%" badges on food items like Vada Pav!)
+        val allowedPctAuthorities = setOf(
+            "rt", "tomatometer", "audience", "critics", "fresh", "popcornmeter", "verified",
+            "rating", "score", "users", "user", "approval", "metacritic", "rotten", "tomatoes",
+            "google", "imdb", "letterboxd", "mal"
+        )
         Regex("""\b([A-Za-z][A-Za-z0-9+.]{2,16})\s*[:\-·]?\s*(\d{1,3})\s*%""", RegexOption.IGNORE_CASE).findAll(clean).forEach { m ->
             val lbl = canonicalAuthority(m.groupValues[1])
             val lblLow = lbl.lowercase(Locale.ROOT)
             val pct = m.groupValues[2].toIntOrNull() ?: return@forEach
-            if (pct in 1..100 && lblLow !in nonAuthorityLabels) {
+            if (pct in 1..100 && lblLow in allowedPctAuthorities) {
                 pushUnique(lbl, "$pct%", "#334155")
             }
         }

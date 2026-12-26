@@ -23098,7 +23098,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isInternalUrl = pageSourceUrl.contains("fokk_start.html") || pageSourceUrl.contains("fokk_about.html") || pageSourceUrl.startsWith("file://") || pageSourceUrl.isBlank()
                 val isInternalTitle = pageSourceHost.contains("fokk") || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
                 val qRendLower = question.lowercase(Locale.ROOT)
-                val pageHasDeixisInQ = Regex("""\b(this|that|it|above|page|article|post|video|clip|song|track|guy|him|her|these|those|summarize|summary|takeaways?|lyrics?|who\s+is|other\s+hits?|other\s+songs?)\b""").containsMatchIn(qRendLower)
+                val pageHasDeixisInQ = Regex("""\b(?:this|that|above|page|article|post|video|clip|song|track|guy|him|her|these|those|summarize|summary|takeaways?|lyrics?|other\s+hits?|other\s+songs?|who\s+is\s+(?:this|that|he|she|the\s+(?:guy|man|woman|player|person|creator|poster)))\b""").containsMatchIn(qRendLower)
                 val titleOverlapWords = title.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }.toSet()
                 val qWordsRend = qRendLower.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }
                 val sharesPageTopic = qWordsRend.any { it in titleOverlapWords }
@@ -29225,15 +29225,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 // topic, catalog, or how-to) must never inherit the active page or the previous turn.
                 val hasOwnCatalogRequest = Regex("""\b(?:(?:any\s+)?(?:other|more|all|popular|best|top|famous|greatest|iconic|latest|new)\s+(?:(?:best|top|popular|famous|greatest|iconic|hit|latest|new)\s+)?(?:songs?|tracks?|hits?|singles?|movies?|films?|books?|albums?|episodes?|series|shows?)|songs?\s+(?:from|in|of)|movies?\s+(?:from|in|of)|discography|filmography|tracklist|watch\s+order|playlist)\b""").containsMatchIn(qLower) &&
                     !Regex("""\b(?:this|that|the)\s+(?:artist|singer|vocalist|band|creator|director|actor|actress|author|composer|channel)\b|\b(?:his|her|their)\b""").containsMatchIn(qLower)
-                val hasOwnStandaloneTopic = qContentTokens.count { !pageHayLower.contains(it) } >= 2 &&
-                    Regex("""\b(?:how\s+to|steps?|guide|tutorial|install|setup|vs\.?|versus|compare|comparison|who\s+is|what\s+is|when\s+was|where\s+is|best|top|popular|recommend)\b""").containsMatchIn(qLower)
+                val hasOwnStandaloneTopic = (qContentTokens.count { !pageHayLower.contains(it) } >= 2 &&
+                    Regex("""\b(?:how\s+to|steps?|guide|tutorial|install|setup|vs\.?|versus|compare|comparison|who\s+(?:is|was|are|were|wrote|invented|won|created|directed|built|discovered)|what\s+(?:is|are|was|were|causes?)|when\s+(?:was|did)|where\s+is|why\s+(?:is|are|do|does|did)|best|top|popular|recommend|explain|define|convert|calculate|write|translate|weather|price|recipe|meaning)\b""").containsMatchIn(qLower)) ||
+                    (!hasAnyPageDeixis && qContentTokens.isNotEmpty() && qContentTokens.none { pageHayLower.contains(it) } &&
+                        Regex("""^\s*(?:why|when|where|who|what|explain|define|convert|calculate|solve|write|translate|recommend|suggest|compare|build|create|code|debug|recipe|weather)\b""").containsMatchIn(qLower))
                 val isShortEntitylessPageFollowUp = !isInternalOrHomePage &&
                     !hasUnrelatedExternalEntities &&
                     !hasOwnCatalogRequest &&
                     !hasOwnStandaloneTopic &&
                     !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
                     (isShortFollowUpPattern ||
-                        (prevTurnWasPageAnchored && qTokens.size <= 14 && qContentTokens.size <= 4) ||
+                        (prevTurnWasPageAnchored && qTokens.size <= 14 && qContentTokens.size <= 4 && (qContentTokens.isEmpty() || qContentTokens.any { pageHayLower.contains(it) })) ||
                         (isSocialOrMediaPage && qTokens.size <= 14 && Regex("""\b(?:who|what|where|when|why|how|lyrics?|story|narrate|retell|scene|ending|plot|explain|character|happened|mean|means|meaning|going|went|context)\b""").containsMatchIn(qLower)))
                 val isPageLocalCue = !isInternalOrHomePage &&
                     !hasUnrelatedExternalEntities &&
@@ -30076,31 +30078,54 @@ open class MediaHubActivity : AppCompatActivity() {
                         !isOpenEndedAdvisoryTurn &&
                         (queryPlan.scope == "WEB_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
 
+                    val isSocialPostAttach = attachPage && !isInternalOrHomePage && FokkSearchAggregator.isSocialDomain(sourceHost)
+                    val postHasEmbeddedVisual = pageCtx.contains("Has Embedded Media: yes", ignoreCase = true) ||
+                        pageCtx.contains("Visual Description:", ignoreCase = true) ||
+                        isSocialPostAttach
                     val shouldExtractSearchFromImage = shouldRunWebSearch && !base64Img.isNullOrBlank() &&
-                        (if (queryPlan.isPlannedByLlm) {
-                            queryPlan.needsPageFrame && (attachedBmp != null || queryPlan.searchQueries.isEmpty())
-                        } else {
-                            !isStrictPageLocalRequest && !isPureReasoningOrCreative &&
-                                (attachedBmp != null ||
-                                    remainingMeaningfulWords.size <= 2 ||
-                                    ((isGenericSocialTitle || FokkSearchAggregator.isSocialDomain(sourceHost)) && extractedPageClaimQuery.length < 36))
-                        })
+                        !isStrictPageLocalRequest && !isPureReasoningOrCreative && (
+                            (isSocialPostAttach && postHasEmbeddedVisual) ||
+                                (if (queryPlan.isPlannedByLlm) {
+                                    queryPlan.needsPageFrame && (attachedBmp != null || queryPlan.searchQueries.isEmpty())
+                                } else {
+                                    attachedBmp != null ||
+                                        remainingMeaningfulWords.size <= 2 ||
+                                        ((isGenericSocialTitle || FokkSearchAggregator.isSocialDomain(sourceHost)) && extractedPageClaimQuery.length < 36)
+                                })
+                            )
 
-                    val imageClaimQuery = if (shouldExtractSearchFromImage) {
-                        FokkAiEngine.extractSearchQueryFromImage(
-                            context = this@MediaHubActivity,
-                            imageBase64 = base64Img!!,
-                            userQuery = cleanQuery,
-                            pageTitle = if (attachPage) queryPlan.anchorTitle.ifBlank { title } else "",
-                            pageHost = if (attachPage) sourceHost else "",
-                            pageTextHint = if (attachPage) cleanPageCtxForSearch.take(300) else ""
-                        )
-                    } else ""
+                    val (imageClaimQuery, imageVisibleClues) = if (shouldExtractSearchFromImage) {
+                        if (isSocialPostAttach) {
+                            FokkAiEngine.inspectSocialPostVisual(
+                                context = this@MediaHubActivity,
+                                imageBase64 = base64Img!!,
+                                userQuery = cleanQuery,
+                                pageTitle = if (attachPage) queryPlan.anchorTitle.ifBlank { title } else "",
+                                pageHost = if (attachPage) sourceHost else "",
+                                pageTextHint = if (attachPage) FokkSearchAggregator.extractFocalSocialCaption(cleanPageCtxForSearch).ifBlank { cleanPageCtxForSearch.take(300) } else ""
+                            )
+                        } else {
+                            Pair(
+                                FokkAiEngine.extractSearchQueryFromImage(
+                                    context = this@MediaHubActivity,
+                                    imageBase64 = base64Img!!,
+                                    userQuery = cleanQuery,
+                                    pageTitle = if (attachPage) queryPlan.anchorTitle.ifBlank { title } else "",
+                                    pageHost = if (attachPage) sourceHost else "",
+                                    pageTextHint = if (attachPage) cleanPageCtxForSearch.take(300) else ""
+                                ),
+                                ""
+                            )
+                        }
+                    } else Pair("", "")
 
                     val effectivePlannedQueries = when {
                         !shouldRunWebSearch -> emptyList()
+                        queryPlan.isPlannedByLlm && queryPlan.searchQueries.isNotEmpty() ->
+                            if (imageClaimQuery.isNotBlank()) (queryPlan.searchQueries + imageClaimQuery).distinctBy { it.lowercase(Locale.ROOT) }.take(3) else queryPlan.searchQueries
+                        imageClaimQuery.isNotBlank() && attachPage && extractedPageClaimQuery.isNotBlank() ->
+                            listOf(extractedPageClaimQuery, imageClaimQuery).distinctBy { it.lowercase(Locale.ROOT) }.take(3)
                         imageClaimQuery.isNotBlank() -> listOf(imageClaimQuery)
-                        queryPlan.isPlannedByLlm && queryPlan.searchQueries.isNotEmpty() -> queryPlan.searchQueries
                         queryPlan.searchQueries.isNotEmpty() && remainingMeaningfulWords.isNotEmpty() -> queryPlan.searchQueries
                         attachPage && extractedPageClaimQuery.isNotBlank() && !isStrictPageLocalRequest -> listOf(extractedPageClaimQuery)
                         searchQuery.isNotBlank() && remainingMeaningfulWords.isNotEmpty() -> listOf(searchQuery)
@@ -30154,7 +30179,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
 
                     lastTurnAttachedPage = attachPage
-                    val effectivePageContext = when {
+                    val baseEffectivePageContext = when {
                         !attachPage -> ""
                         queryPlan.isPlannedByLlm -> enrichedPageCtx
                         isCatalogOrExternalFollowUp && typedFollowUpQuery.isNotBlank() ->
@@ -30162,6 +30187,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         isEntityCatalogExpansion && expandedCreatorName.isNotBlank() ->
                             "Creator identified from active page: $expandedCreatorName (Page title: $cleanPageTopic)\nINSTRUCTION: Answer the user's request for more works by $expandedCreatorName using retrieved live sources—do NOT restrict the answer to only the single item on the current page."
                         else -> enrichedPageCtx
+                    }
+                    val effectivePageContext = if (attachPage && imageVisibleClues.isNotBlank()) {
+                        "${baseEffectivePageContext.trim()}\n\nVisible Image Clues (from screenshot/frame): $imageVisibleClues".trim()
+                    } else {
+                        baseEffectivePageContext
                     }
                     // Pro Feature: "Ask My Memory" — automatically enrich Oryn AI with relevant Epoch snapshots
                     val isProActive = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
@@ -30298,21 +30328,28 @@ open class MediaHubActivity : AppCompatActivity() {
                         Pair(clarificationAnswer, emptyList())
                     } else {
                         latestSearchSources = searchSources
-                        val priorTurnSources = chatSession.turns.takeLast(2)
-                            .flatMap { it.sources }
-                            .filter { it.url.isNotBlank() }
-                            .distinctBy { it.url.lowercase(Locale.ROOT) }
-                            .take(5)
-                            .map {
-                                CorroboratedSource(
-                                    title = it.title,
-                                    url = it.url,
-                                    domain = it.domain,
-                                    snippet = it.snippet,
-                                    sourceType = it.sourceType,
-                                    timestamp = it.timestamp
-                                )
-                            }
+                        val isTopicContinuationNow = if (queryPlan.isPlannedByLlm) {
+                            queryPlan.isContinuation
+                        } else {
+                            !FokkAiEngine.isNewTopicTurn(cleanQuery, historySnapshot)
+                        }
+                        val priorTurnSources = if (isTopicContinuationNow) {
+                            chatSession.turns.takeLast(2)
+                                .flatMap { it.sources }
+                                .filter { it.url.isNotBlank() }
+                                .distinctBy { it.url.lowercase(Locale.ROOT) }
+                                .take(5)
+                                .map {
+                                    CorroboratedSource(
+                                        title = it.title,
+                                        url = it.url,
+                                        domain = it.domain,
+                                        snippet = it.snippet,
+                                        sourceType = it.sourceType,
+                                        timestamp = it.timestamp
+                                    )
+                                }
+                        } else emptyList()
                         FokkAiEngine.queryInteractiveResearch(
                             context = this@MediaHubActivity,
                             userQuery = cleanQuery,
@@ -30504,8 +30541,19 @@ open class MediaHubActivity : AppCompatActivity() {
                             t.startsWith("Video Title:", ignoreCase = true)
                     }
                     .joinToString("\n").trim()
+                val isUnrelatedTopicInTurn = isSocialOrVideoSite && lastAiPageContext.isNotBlank() && run {
+                    val pageLow = "$title\n${lastAiPageContext.take(1500)}".lowercase(Locale.ROOT)
+                    val qLowCheck = cleanQuery.lowercase(Locale.ROOT)
+                    val hasRef = Regex("""\b(?:this|that|these|those|it|its|above|post|tweet|thread|video|clip|photo|image|screenshot|picture|caption|he|she|they|him|her|them|his|their)\b""").containsMatchIn(qLowCheck)
+                    val qToks = qLowCheck.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) && it !in setOf("what", "when", "where", "which", "explain", "describe", "tell", "give", "show", "write", "about") }
+                    !hasRef && qToks.size >= 2 && qToks.none { pageLow.contains(it) }
+                }
                 val isSparseSocialPost = isSocialOrVideoSite && bodyTextWithoutMetaHeaders.length < 240
-                val wantsVisibleVisual = attachedBmp == null && !isInternalNow && (
+                val socialHasEmbeddedMedia = isSocialOrVideoSite && (
+                    lastAiPageContext.contains("Has Embedded Media: yes", ignoreCase = true) ||
+                        lastAiPageContext.contains("Visual Description:", ignoreCase = true)
+                    )
+                val wantsVisibleVisual = attachedBmp == null && !isInternalNow && !isUnrelatedTopicInTurn && (
                     Regex(
                         """\b(?:this|the|that|above)\s+(?:image|photo|picture|pic|screenshot|screen|chart|graph|diagram|meme|frame|scene|clip|post|video|person|character|object|table|slide)\b""",
                         RegexOption.IGNORE_CASE
@@ -30514,7 +30562,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         """\b(?:what(?:'s|\s+is)\s+(?:shown|in\s+(?:this|the)|happening)|shown\s+here|on\s+(?:this\s+page|screen)|visual|infographic|chart|graph|diagram|slide|bulletin|narrate|describe\s+the\s+scene|looks?\s+like|wearing|holding|in\s+the\s+background)\b""",
                         RegexOption.IGNORE_CASE
                     ).containsMatchIn(cleanQuery) ||
-                    (isSparseSocialPost && !Regex("""\b(?:lyrics?|discography|filmography|release\s+date|birthday|age|net\s+worth)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery))
+                    ((isSparseSocialPost || socialHasEmbeddedMedia) && !Regex("""\b(?:lyrics?|discography|filmography|release\s+date|birthday|age|net\s+worth)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanQuery))
                 )
                 if (wantsVisibleVisual) {
                     val preCaptured = if (lastAiPageSnapshotUrl == activeUrl) lastAiPageSnapshotBitmap else null
@@ -35327,6 +35375,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (focal) {
                             var authorEl = focal.querySelector('[data-testid="User-Name"]');
                             var authorTxt = authorEl ? (authorEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
+                            var handleMatch = authorTxt.match(/@([A-Za-z0-9_]{1,20})/);
+                            var focalHandle = handleMatch ? handleMatch[1].toLowerCase() : '';
+                            var acctLabelEl = focal.querySelector('[aria-label*="Parody" i], [aria-label*="Commentary" i], [aria-label*="Fan account" i], [data-testid*="badge" i]');
+                            var acctLabelTxt = acctLabelEl ? (acctLabelEl.getAttribute('aria-label') || acctLabelEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
+                            var hasMediaCount = focal.querySelectorAll('[data-testid="tweetPhoto"], [data-testid="videoPlayer"], video').length;
                             var timeEl = focal.querySelector('time[datetime]');
                             var timeTxt = timeEl ? (timeEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
                             var timeIso = timeEl ? (timeEl.getAttribute('datetime') || '').trim() : '';
@@ -35348,20 +35401,32 @@ open class MediaHubActivity : AppCompatActivity() {
                                 .map(function(el){ return (el.getAttribute('aria-label') || '').trim(); })
                                 .filter(function(a){ return a.length > 4; });
                             if (mediaAria.length > 0) texts.push('Media Label: ' + mediaAria.slice(0, 2).join('; '));
-                            var replyTexts = Array.from(tweets)
-                                .filter(function(tw){ return tw !== focal; })
-                                .slice(0, 3)
-                                .map(function(tw){
-                                    var rAuth = (tw.querySelector('[data-testid="User-Name"]') || {}).innerText || '';
-                                    var rTxt = (tw.querySelector('[data-testid="tweetText"]') || {}).innerText || '';
-                                    rAuth = rAuth.replace(/\s+/g, ' ').trim();
-                                    rTxt = rTxt.replace(/\s+/g, ' ').trim();
-                                    return rTxt.length >= 4 ? ((rAuth ? rAuth.split('@')[0].trim() + ': ' : '') + rTxt.substring(0, 220)) : '';
-                                })
-                                .filter(Boolean);
+                            // Partition other tweets on the page into: (a) same-author thread continuation (merged as part
+                            // of the focal post — often contains the real source link/correction!) vs. (b) stranger replies.
+                            var selfThreadTexts = [];
+                            var replyTexts = [];
+                            Array.from(tweets).forEach(function(tw) {
+                                if (tw === focal) return;
+                                var rAuthEl = tw.querySelector('[data-testid="User-Name"]');
+                                var rAuth = rAuthEl ? (rAuthEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
+                                var rHandleMatch = rAuth.match(/@([A-Za-z0-9_]{1,20})/);
+                                var rHandle = rHandleMatch ? rHandleMatch[1].toLowerCase() : '';
+                                var rTxt = ((tw.querySelector('[data-testid="tweetText"]') || {}).innerText || '').replace(/\s+/g, ' ').trim();
+                                var rCard = ((tw.querySelector('[data-testid="card.wrapper"]') || {}).innerText || '').replace(/\s+/g, ' ').trim();
+                                var combined = rTxt + (rCard && rTxt.indexOf(rCard) === -1 ? (' [Link: ' + rCard.substring(0, 140) + ']') : '');
+                                if (combined.length < 4) return;
+                                if (focalHandle && rHandle && rHandle === focalHandle && selfThreadTexts.length < 4) {
+                                    selfThreadTexts.push(combined.substring(0, 360));
+                                } else if (replyTexts.length < 3) {
+                                    replyTexts.push((rAuth ? rAuth.split('@')[0].trim() + ': ' : '') + combined.substring(0, 220));
+                                }
+                            });
+                            if (selfThreadTexts.length > 0) texts.push('Author Thread Continuation (same account @' + focalHandle + '):\n- ' + selfThreadTexts.join('\n- '));
                             if (replyTexts.length > 0) texts.push('Unverified User Replies (may be jokes, memes, sarcasm, or about OTHER people — NEVER treat as facts about the post subject):\n- ' + replyTexts.join('\n- '));
                             var parts = [];
                             if (authorTxt) parts.push('Author: ' + authorTxt);
+                            if (acctLabelTxt && /(?:parody|commentary|fan|satire|spoof|unofficial)/i.test(acctLabelTxt)) parts.push('Account Type Signal: ' + acctLabelTxt);
+                            if (hasMediaCount > 0) parts.push('Has Embedded Media: yes (' + hasMediaCount + ')');
                             if (postedLine) parts.push('Posted: ' + postedLine);
                             if (texts.length > 0) parts.push(texts.join('\n\n'));
                             else parts.push('[Visual / media post with little or no caption text]');
@@ -35416,8 +35481,35 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (igFocal) {
                             var igAuthorEl = igFocal.querySelector('header a[href^="/"], a[role="link"][href^="/"]');
                             var igAuthorTxt = igAuthorEl ? (igAuthorEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
+                            var igHandleNorm = igAuthorTxt.replace(/^@/, '').toLowerCase();
                             if (igAuthorTxt && igAuthorTxt.length <= 48 && !/^(explore|reels|home|messages|notifications|create|profile|more)$/i.test(igAuthorTxt)) {
                                 igParts.push('Account: @' + igAuthorTxt.replace(/^@/, ''));
+                            }
+                            var igMediaCount = igFocal.querySelectorAll('video, img[src]').length;
+                            if (igMediaCount > 0) igParts.push('Has Embedded Media: yes (' + igMediaCount + ')');
+                            // Threads same-author thread continuation merge vs. stranger replies
+                            if (host.indexOf('threads.') !== -1 && igHandleNorm) {
+                                var thContainers = Array.from(document.querySelectorAll('[data-pressable-container="true"]'));
+                                var thSelf = [];
+                                var thReplies = [];
+                                thContainers.forEach(function(c) {
+                                    if (c === igFocal) return;
+                                    var cAuthEl = c.querySelector('a[href^="/@"]');
+                                    var cAuth = cAuthEl ? (cAuthEl.getAttribute('href') || '').replace(/^\/@/, '').split('/')[0].toLowerCase() : '';
+                                    var cTxt = Array.from(c.querySelectorAll('span[dir="auto"]'))
+                                        .filter(function(el){ return !el.closest('header, button, [role="button"], nav'); })
+                                        .map(function(el){ return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
+                                        .filter(function(t){ return t.length >= 8 && !/^(like|reply|repost|share|translate|more|\d+\s*[hwdms]?)$/i.test(t); })
+                                        .join(' ');
+                                    if (cTxt.length < 8) return;
+                                    if (cAuth && cAuth === igHandleNorm && thSelf.length < 4) {
+                                        thSelf.push(cTxt.substring(0, 340));
+                                    } else if (thReplies.length < 3) {
+                                        thReplies.push((cAuth ? '@' + cAuth + ': ' : '') + cTxt.substring(0, 200));
+                                    }
+                                });
+                                if (thSelf.length > 0) igParts.push('Author Thread Continuation (same account @' + igHandleNorm + '):\n- ' + thSelf.join('\n- '));
+                                if (thReplies.length > 0) igParts.push('Unverified User Replies (may be jokes, memes, sarcasm, or about OTHER people — NEVER treat as facts about the post subject):\n- ' + thReplies.join('\n- '));
                             }
                             var igLinkEl = igFocal.querySelector('a[href*="/p/"], a[href*="/reel/"]');
                             if (igLinkEl && igLinkEl.getAttribute('href')) {

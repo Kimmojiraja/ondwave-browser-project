@@ -10,8 +10,8 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.CheckBox
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
-import android.widget.SeekBar
 import android.widget.TextView
 import com.adshield.app.engine.FokkDeterministicVerifier
 import java.util.Locale
@@ -21,7 +21,7 @@ import kotlin.math.roundToInt
  * Native, zero-WebView interactive mini-widgets for Oryn AI answers:
  *  1) Tappable Sequence / Flow Diagram Card (replaces broken ASCII+emoji boxes)
  *  2) Checkable Trip & Budget Tracker Card with live currency conversion
- *  3) Priority-Slider Comparison Card that dynamically re-ranks options as you drag
+ *  3) 1-Tap Trade-Off Decision Card (only shown when options actually trade wins)
  */
 object OrynInteractiveWidgets {
 
@@ -567,9 +567,10 @@ object OrynInteractiveWidgets {
     }
 
     /**
-     * Widget 3: Interactive Priority-Slider Comparison Card.
-     * Parses Markdown comparison tables (| Aspect | A | B |) with >= 3 comparable numeric/scored rows
-     * and lets the user drag sliders to re-rank options live.
+     * Widget 3: Interactive Trade-Off Decision Card (replaces clunky SeekBar sliders).
+     * Parses Markdown comparison tables (| Aspect | A | B |) with >= 2 comparable numeric rows.
+     * ONLY renders when there is a GENUINE trade-off (at least two different options each lead on
+     * at least one metric) — never clutters sweep verdicts where one option wins every row!
      */
     fun tryBuildComparisonSliderCard(
         context: Context,
@@ -581,41 +582,58 @@ object OrynInteractiveWidgets {
         val sepRx = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
         fun splitRow(l: String): List<String> = l.trim().trim('|').split("|").map { it.replace("**", "").trim() }
 
+        data class CompDim(
+            val label: String,
+            val rawCells: List<String>,
+            val normScores: List<Double>,
+            val winnerIdx: Int
+        )
+
         var optNames: List<String> = emptyList()
-        val dims = mutableListOf<Pair<String, List<Double>>>()
+        val dims = mutableListOf<CompDim>()
+        val nonComparableRx = Regex("""(?i)\b(?:year|released?|release\s+date|date|founded|launched|born|age|season|episode|chapter|rank|id|model\s+no)\b""")
         var i = 0
         while (i + 2 < lines.size) {
             if (lines[i].contains("|") && sepRx.matches(lines[i + 1])) {
                 val headers = splitRow(lines[i])
                 if (headers.size in 3..4) {
-                    val tempDims = mutableListOf<Pair<String, List<Double>>>()
+                    val tempDims = mutableListOf<CompDim>()
                     var r = i + 2
                     while (r < lines.size && lines[r].contains("|") && lines[r].trim().isNotEmpty()) {
                         if (!sepRx.matches(lines[r])) {
                             val cells = splitRow(lines[r])
                             if (cells.size >= headers.size) {
                                 val dimName = cells[0].replace(Regex("""\[\d+]"""), "").trim()
-                                val lowerIsBetter = Regex("""(?i)\b(?:price|cost|weight|latency|time|budget)\b""").containsMatchIn(dimName)
-                                val vals = (1 until headers.size).mapNotNull { c ->
-                                    val cleaned = cells[c].replace(Regex("""\[[^\]]*]|[,$€£₹¥₩]"""), "").trim()
-                                    Regex("""~?(\d+(?:\.\d+)?)""").find(cleaned)?.groupValues?.get(1)?.toDoubleOrNull()
-                                }
-                                if (dimName.isNotBlank() && vals.size == headers.size - 1 && vals.max() > vals.min()) {
-                                    val lo = vals.min()
-                                    val hi = vals.max()
-                                    val norm = vals.map { v ->
-                                        val frac = (v - lo) / (hi - lo)
-                                        if (lowerIsBetter) 1.0 - frac else frac
+                                if (dimName.isNotBlank() && !nonComparableRx.containsMatchIn(dimName)) {
+                                    val lowerIsBetter = Regex("""(?i)\b(?:price|cost|weight|latency|time|budget|fee|mass|thickness)\b""").containsMatchIn(dimName)
+                                    val rawClean = (1 until headers.size).map { c ->
+                                        cells[c].replace(Regex("""\[\d+]"""), "").trim()
                                     }
-                                    tempDims.add(dimName.take(22) to norm)
+                                    val vals = rawClean.mapNotNull { rc ->
+                                        val cleaned = rc.replace(Regex("""\[[^\]]*]|[,$€£₹¥₩]"""), "").trim()
+                                        Regex("""~?(\d+(?:\.\d+)?)""").find(cleaned)?.groupValues?.get(1)?.toDoubleOrNull()
+                                    }
+                                    if (vals.size == headers.size - 1 && vals.max() > vals.min()) {
+                                        val lo = vals.min()
+                                        val hi = vals.max()
+                                        val norm = vals.map { v ->
+                                            val frac = (v - lo) / (hi - lo)
+                                            if (lowerIsBetter) 1.0 - frac else frac
+                                        }
+                                        val winnerIdx = norm.indices.maxByOrNull { norm[it] } ?: 0
+                                        tempDims.add(CompDim(dimName.take(22), rawClean.map { it.take(26) }, norm, winnerIdx))
+                                    }
                                 }
                             }
                         }
                         r++
                     }
-                    if (tempDims.size >= 2) {
-                        optNames = headers.drop(1).map { it.replace(Regex("""\[\d+]"""), "").trim().take(24) }
-                        dims.addAll(tempDims.take(3))
+                    val distinctWinners = tempDims.map { it.winnerIdx }.toSet()
+                    // Genuine trade-off gate: skip completely when one option sweeps every row!
+                    if (tempDims.size >= 2 && distinctWinners.size >= 2) {
+                        // Keep full header (up to 64 chars) so "Captain America: Civil War" never slices to "Civil W"
+                        optNames = headers.drop(1).map { it.replace(Regex("""\[\d+]"""), "").trim().take(64) }
+                        dims.addAll(tempDims.take(4))
                         break
                     }
                 }
@@ -628,12 +646,29 @@ object OrynInteractiveWidgets {
         val cardStroke = if (isLight) "#CBD5E1" else "#1E2D45"
         val titleCol = if (isLight) "#0F172A" else "#F8FAFC"
         val mutedCol = if (isLight) "#475569" else "#94A3B8"
+        val chipIdleBg = if (isLight) "#E2E8F0" else "#172033"
+        val chipIdleText = if (isLight) "#334155" else "#CBD5E1"
         val accentHex = if (isLight) "#4F46E5" else "#818CF8"
+        val winBarHex = if (isLight) "#10B981" else "#34D399"
+        val loseBarHex = if (isLight) "#CBD5E1" else "#263349"
+
+        fun shortenWinnerLabel(raw: String): String {
+            val stripped = raw.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()
+            if (stripped.length <= 22) return stripped
+            val afterColon = stripped.substringAfter(":", "").trim()
+            if (afterColon.length in 4..22) return afterColon
+            val compactGen = stripped.replace(Regex("""\s+Carbon\s+""", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("""\s+Gen\s+(\d+)""", RegexOption.IGNORE_CASE), " G$1")
+            if (compactGen.length <= 22) return compactGen
+            val cut = compactGen.take(22)
+            return cut.substringBeforeLast(" ").ifBlank { cut }
+        }
+        val shortOpts = optNames.map(::shortenWinnerLabel)
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             background = roundedBg(cardBg, cardStroke, 14f * density, (1f * density).toInt())
-            setPadding((12 * density).toInt(), (11 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+            setPadding((12 * density).toInt(), (11 * density).toInt(), (12 * density).toInt(), (11 * density).toInt())
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
@@ -647,12 +682,16 @@ object OrynInteractiveWidgets {
             gravity = Gravity.CENTER_VERTICAL
         }
         topRow.addView(TextView(context).apply {
-            text = "TUNE YOUR PRIORITY"
+            text = "TAP WHAT MATTERS MOST"
             textSize = 9.8f
             letterSpacing = 0.06f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor(accentHex))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (8 * density).toInt()
+            }
         })
         val winnerBadge = TextView(context).apply {
             textSize = 10.6f
@@ -660,8 +699,7 @@ object OrynInteractiveWidgets {
             setTextColor(Color.WHITE)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-            maxWidth = (186 * density).toInt()
-            setPadding((9 * density).toInt(), (3 * density).toInt(), (9 * density).toInt(), (3 * density).toInt())
+            setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
             background = GradientDrawable().apply {
                 cornerRadius = 999f
                 setColor(Color.parseColor(accentHex))
@@ -670,74 +708,171 @@ object OrynInteractiveWidgets {
         topRow.addView(winnerBadge)
         card.addView(topRow)
 
-        fun shortenWinnerLabel(raw: String): String {
-            val stripped = raw.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()
-            if (stripped.length <= 20) return stripped
-            val afterColon = stripped.substringAfter(":", "").trim()
-            if (afterColon.length in 5..20) return afterColon
-            val compactGen = stripped.replace(Regex("""\s+Carbon\s+""", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("""\s+Gen\s+(\d+)""", RegexOption.IGNORE_CASE), " G$1")
-            if (compactGen.length <= 22) return compactGen
-            val cut = compactGen.take(20)
-            return cut.substringBeforeLast(" ").ifBlank { cut }
+        val chipScroll = HorizontalScrollView(context).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { topMargin = (8 * density).toInt(); bottomMargin = (8 * density).toInt() }
         }
+        val chipRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        chipScroll.addView(chipRow)
+        card.addView(chipScroll)
 
-        val weights = IntArray(dims.size) { 5 }
-        fun recomputeWinner() {
-            val totalW = weights.sum().coerceAtLeast(1).toDouble()
-            val scores = optNames.indices.map { oi ->
-                var acc = 0.0
-                dims.forEachIndexed { di, (_, norms) ->
-                    acc += (weights[di] / totalW) * norms[oi]
+        val detailBox = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        card.addView(detailBox)
+
+        // Index -1 = Balanced overall wins; 0..dims.lastIndex = single tapped trade-off metric
+        var selectedIdx = -1
+        val chipViews = mutableMapOf<Int, TextView>()
+
+        fun renderSelection() {
+            chipViews.forEach { (idx, tv) ->
+                val active = idx == selectedIdx
+                tv.setTextColor(if (active) Color.WHITE else Color.parseColor(chipIdleText))
+                tv.background = GradientDrawable().apply {
+                    cornerRadius = 999f
+                    setColor(Color.parseColor(if (active) accentHex else chipIdleBg))
                 }
-                oi to acc
-            }.sortedByDescending { it.second }
-            val top = scores[0]
-            val second = scores[1]
-            winnerBadge.text = if (kotlin.math.abs(top.second - second.second) < 0.04) {
-                "Close tie"
-            } else {
-                "Pick: ${shortenWinnerLabel(optNames[top.first])}"
             }
-        }
-
-        dims.forEachIndexed { di, (dimLabel, _) ->
-            val labelRow = LinearLayout(context).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(0, (6 * density).toInt(), 0, 0)
-            }
-            labelRow.addView(TextView(context).apply {
-                text = dimLabel
-                textSize = 11.8f
-                setTypeface(null, Typeface.BOLD)
-                setTextColor(Color.parseColor(titleCol))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
-            val wValTv = TextView(context).apply {
-                text = "5/10"
-                textSize = 10.6f
-                typeface = Typeface.MONOSPACE
-                setTextColor(Color.parseColor(mutedCol))
-            }
-            labelRow.addView(wValTv)
-            card.addView(labelRow)
-
-            card.addView(SeekBar(context).apply {
-                max = 10
-                progress = 5
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(sb: SeekBar?, p: Int, fromUser: Boolean) {
-                        weights[di] = p
-                        wValTv.text = "$p/10"
-                        recomputeWinner()
+            detailBox.removeAllViews()
+            if (selectedIdx < 0) {
+                val winCounts = IntArray(optNames.size) { oi -> dims.count { it.winnerIdx == oi } }
+                val bestCount = winCounts.maxOrNull() ?: 0
+                val leaders = winCounts.indices.filter { winCounts[it] == bestCount }
+                winnerBadge.text = if (leaders.size == 1) "Pick: ${shortOpts[leaders[0]]}" else "Trade-off tie"
+                optNames.indices.forEach { oi ->
+                    val wonLabels = dims.filter { it.winnerIdx == oi }.map { it.label }
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = if (oi == 0) 0 else (7 * density).toInt() }
                     }
-                    override fun onStartTrackingTouch(sb: SeekBar?) {}
-                    override fun onStopTrackingTouch(sb: SeekBar?) {}
-                })
-            })
+                    val head = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    head.addView(TextView(context).apply {
+                        text = shortOpts[oi]
+                        textSize = 11.8f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(titleCol))
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    head.addView(TextView(context).apply {
+                        text = if (wonLabels.isNotEmpty()) "${winCounts[oi]}/${dims.size} wins · ${wonLabels.joinToString(", ")}" else "0/${dims.size} wins"
+                        textSize = 10.6f
+                        setTextColor(Color.parseColor(mutedCol))
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    row.addView(head)
+                    val track = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        background = roundedBg(loseBarHex, loseBarHex, 999f, 0)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (6 * density).toInt()
+                        ).apply { topMargin = (4 * density).toInt() }
+                    }
+                    val frac = (winCounts[oi].toFloat() / dims.size.toFloat()).coerceIn(0.08f, 1f)
+                    track.addView(View(context).apply {
+                        background = roundedBg(if (oi in leaders) winBarHex else accentHex, if (oi in leaders) winBarHex else accentHex, 999f, 0)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, frac)
+                    })
+                    if (frac < 1f) {
+                        track.addView(View(context).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - frac)
+                        })
+                    }
+                    row.addView(track)
+                    detailBox.addView(row)
+                }
+            } else {
+                val dim = dims[selectedIdx]
+                winnerBadge.text = "Best: ${shortOpts[dim.winnerIdx]}"
+                optNames.indices.forEach { oi ->
+                    val isWin = oi == dim.winnerIdx
+                    val row = LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = if (oi == 0) 0 else (7 * density).toInt() }
+                    }
+                    val head = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    head.addView(TextView(context).apply {
+                        text = if (isWin) "${shortOpts[oi]}  ·  Winner" else shortOpts[oi]
+                        textSize = 11.8f
+                        setTypeface(null, if (isWin) Typeface.BOLD else Typeface.NORMAL)
+                        setTextColor(Color.parseColor(if (isWin) winBarHex else titleCol))
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    })
+                    head.addView(TextView(context).apply {
+                        text = dim.rawCells[oi]
+                        textSize = 11.2f
+                        setTypeface(null, if (isWin) Typeface.BOLD else Typeface.NORMAL)
+                        setTextColor(Color.parseColor(if (isWin) titleCol else mutedCol))
+                    })
+                    row.addView(head)
+                    val barFrac = (0.18f + 0.82f * dim.normScores[oi].toFloat()).coerceIn(0.18f, 1f)
+                    val track = LinearLayout(context).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        background = roundedBg(loseBarHex, loseBarHex, 999f, 0)
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (6 * density).toInt()
+                        ).apply { topMargin = (4 * density).toInt() }
+                    }
+                    track.addView(View(context).apply {
+                        background = roundedBg(if (isWin) winBarHex else accentHex, if (isWin) winBarHex else accentHex, 999f, 0)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, barFrac)
+                    })
+                    if (barFrac < 1f) {
+                        track.addView(View(context).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f - barFrac)
+                        })
+                    }
+                    row.addView(track)
+                    detailBox.addView(row)
+                }
+            }
         }
-        recomputeWinner()
+
+        val allChips = listOf(-1 to "Balanced") + dims.mapIndexed { idx, d -> idx to d.label }
+        allChips.forEach { (idx, label) ->
+            val tv = TextView(context).apply {
+                text = label
+                textSize = 11f
+                setTypeface(null, Typeface.BOLD)
+                setPadding((11 * density).toInt(), (5 * density).toInt(), (11 * density).toInt(), (5 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (6 * density).toInt() }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    selectedIdx = idx
+                    renderSelection()
+                }
+            }
+            chipViews[idx] = tv
+            chipRow.addView(tv)
+        }
+
+        renderSelection()
         return card
     }
 }

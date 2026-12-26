@@ -456,15 +456,16 @@ object FokkSearchAggregator {
 
     /**
      * Strips metadata headers (Author, Posted, replies, URLs, hashtags) from an extracted social
-     * post context so downstream search & entity grounding focus strictly on the focal caption.
+     * post context while keeping any same-author thread continuation inside the focal caption.
      */
     fun extractFocalSocialCaption(rawContext: String): String {
         if (rawContext.isBlank()) return ""
         val stopIdx = rawContext.indexOf("Unverified User Replies", ignoreCase = true)
         val body = if (stopIdx >= 0) rawContext.substring(0, stopIdx) else rawContext
-        val skipLineRx = Regex("""^(?:(?:author|posted|posted-by-account|channel|link card|community note|visual description|media label|active page context|attached document)\s*:|(?:views?|replies|reposts?|likes?|bookmarks?|translate post|see translation|see more|show more|read more|relevant|view quotes|follow|following|followers)\s*$)""", RegexOption.IGNORE_CASE)
+        val skipLineRx = Regex("""^(?:(?:author|posted|posted-by-account|channel|link card|community note|visual description|media label|account type signal|has embedded media|author thread continuation|visible image clues|active page context|attached document)\s*:?|(?:views?|replies|reposts?|likes?|bookmarks?|translate post|see translation|see more|show more|read more|relevant|view quotes|follow|following|followers)\s*$)""", RegexOption.IGNORE_CASE)
         val lines = body.lines()
             .map { it.trim() }
+            .map { if (it.startsWith("- ")) it.removePrefix("- ").trim() else it }
             .filter { line ->
                 line.length >= 8 &&
                     !skipLineRx.containsMatchIn(line) &&
@@ -474,7 +475,51 @@ object FokkSearchAggregator {
             }
             .map { it.replace(Regex("""https?://\S+"""), " ").replace(Regex("""@\w+"""), " ").replace(Regex("""#\S+"""), " ").replace(Regex("""\s+"""), " ").trim() }
             .filter { it.length >= 8 }
-        return lines.take(4).joinToString(" ").trim().take(420)
+        return lines.take(5).joinToString(" ").trim().take(520)
+    }
+
+    /**
+     * Universally detects parody, satire, meme, commentary, or unofficial fan-account framing from
+     * account headers, platform labels, subreddit/flair hints, and explicit caption hashtags —
+     * avoids falsely matching serious news articles that merely discuss satire or parody claims.
+     */
+    fun detectSocialAccountNature(
+        pageContext: String,
+        pageTitle: String = "",
+        pageHost: String = "",
+        pageUrl: String = ""
+    ): String? {
+        val hLow = pageHost.lowercase(Locale.ROOT)
+        if (!isSocialDomain(hLow) && !pageContext.contains("Account Type Signal:", ignoreCase = true)) return null
+        val cueRx = Regex(
+            """\b(?:parody(?:\s+account)?|satire|satirical|spoof|meme\s+account|meme\s+page|fan\s+account|fan\s+page|unofficial\s+fan|not\s+affiliated|commentary\s+account|shitpost(?:ing)?|circlejerk|troll\s+account|joke\s+account|fake\s+account|humor\s+account|humour\s+account)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val authorLines = Regex("""(?im)^(?:Author|Account|Account Type Signal|Posted-By-Account)\s*:\s*([^\n]+)$""")
+            .findAll(pageContext)
+            .map { it.groupValues[1].trim() }
+            .toList()
+        for (line in authorLines) {
+            cueRx.find(line)?.let { m ->
+                return "Account label/name contains '${m.value}' — treat as likely parody, satire, commentary, or unofficial fan content rather than an official/verified statement."
+            }
+        }
+        if (hLow.contains("reddit.com")) {
+            val uLow = pageUrl.lowercase(Locale.ROOT)
+            if (Regex("""/r/(?:[a-z0-9_]*(?:circlejerk|okbuddy|memes?|dankmemes|shitpost|funny|satire)[a-z0-9_]*)/""").containsMatchIn(uLow)) {
+                return "Subreddit is a humor/meme/satire community — verify any factual claim independently before treating it as real news."
+            }
+            if (Regex("""\[(?:satire|parody|meme|shitpost|humor|humour|joke|fake)\]""", RegexOption.IGNORE_CASE).containsMatchIn("$pageTitle $pageContext")) {
+                return "Post carries a humor/satire/meme flair — do not explain jokes literally as real news."
+            }
+        }
+        val stopIdx = pageContext.indexOf("Unverified User Replies", ignoreCase = true)
+        val focalBody = if (stopIdx >= 0) pageContext.substring(0, stopIdx) else pageContext
+        val tagMatch = Regex("""#(?:parody|satire|satirical|shitpost|sarcasm|meme|spoof|joke)\b""", RegexOption.IGNORE_CASE).find(focalBody)
+        if (tagMatch != null) {
+            return "Focal post includes '${tagMatch.value}' — treat it as likely humor, sarcasm, or satire unless primary sources confirm otherwise."
+        }
+        return null
     }
 
     /**

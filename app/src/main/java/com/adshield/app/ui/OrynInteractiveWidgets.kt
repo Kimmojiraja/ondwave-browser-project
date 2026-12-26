@@ -320,16 +320,57 @@ object OrynInteractiveWidgets {
         if (dayMatches.size < 2 || dayMatches.size > 10) return null
 
         data class DayItem(val title: String, val sym: String, val low: Double, val high: Double)
+        fun extractDayBudget(slice: String): Triple<String, Double, Double> {
+            // 1. Explicit daily budget line (EN/ES/FR/KR/JP currencies incl. NZ$/AU$)
+            val costM = Regex("""(?i)(?:estimated\s+daily\s+cost|daily\s+(?:cost|budget)|budget|예산|予算|presupuesto)[^\n]{0,20}?(?:(?:NZ|AU)?([$£€₹¥₩]))\s*([\d,]+(?:\.\d+)?)(?:\s*[–\-—~to]+\s*(?:(?:NZ|AU)?[$£€₹¥₩])?\s*([\d,]+(?:\.\d+)?))?""").find(slice)
+            if (costM != null) {
+                val sym = costM.groupValues[1]
+                val lo = costM.groupValues[2].replace(",", "").toDoubleOrNull() ?: 0.0
+                val hi = costM.groupValues[3].replace(",", "").toDoubleOrNull() ?: lo
+                if (lo > 0.0) return Triple(sym, lo, hi)
+            }
+            // 2. Korean "만 원" / "원" inline item sums (e.g. "1만~1.5만 원", "3,000~5,000 원")
+            val krManRx = Regex("""(\d+(?:\.\d+)?)\s*만(?:\s*[~–\-—]\s*(\d+(?:\.\d+)?)\s*만)?\s*원""")
+            val krWonRx = Regex("""([\d,]{3,})\s*(?:[~–\-—]\s*([\d,]{3,}))?\s*원""")
+            val krManHits = krManRx.findAll(slice).toList()
+            val krWonHits = krWonRx.findAll(slice).toList()
+            if (krManHits.isNotEmpty() || krWonHits.isNotEmpty()) {
+                var loSum = 0.0
+                var hiSum = 0.0
+                krManHits.forEach { m ->
+                    val lo = (m.groupValues[1].toDoubleOrNull() ?: 0.0) * 10000.0
+                    val hi = (m.groupValues[2].toDoubleOrNull()?.times(10000.0)) ?: lo
+                    loSum += lo; hiSum += hi
+                }
+                krWonHits.forEach { m ->
+                    val lo = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: 0.0
+                    val hi = m.groupValues[2].replace(",", "").toDoubleOrNull() ?: lo
+                    if (lo in 500.0..5_000_000.0) { loSum += lo; hiSum += hi }
+                }
+                if (loSum > 0.0) return Triple("₩", loSum, hiSum)
+            }
+            // 3. Japanese "円" inline item sums (e.g. "1,400円", "1,000~2,000円")
+            val jpYenRx = Regex("""([\d,]{3,})\s*(?:[~–\-—]\s*([\d,]{3,}))?\s*円""")
+            val jpHits = jpYenRx.findAll(slice).toList()
+            if (jpHits.isNotEmpty()) {
+                var loSum = 0.0
+                var hiSum = 0.0
+                jpHits.forEach { m ->
+                    val lo = m.groupValues[1].replace(",", "").toDoubleOrNull() ?: 0.0
+                    val hi = m.groupValues[2].replace(",", "").toDoubleOrNull() ?: lo
+                    if (lo in 100.0..500_000.0) { loSum += lo; hiSum += hi }
+                }
+                if (loSum > 0.0) return Triple("¥", loSum, hiSum)
+            }
+            return Triple("", 0.0, 0.0)
+        }
         val days = mutableListOf<DayItem>()
         for (i in dayMatches.indices) {
             val title = dayMatches[i].groupValues[1].trim()
             val start = dayMatches[i].range.last + 1
             val end = if (i + 1 < dayMatches.size) dayMatches[i + 1].range.first else markdown.length
             val slice = markdown.substring(start, end)
-            val costM = Regex("""(?i)(?:estimated\s+daily\s+cost|daily\s+(?:cost|budget)|budget)[^\n]{0,20}?([$£€₹¥₩])\s*([\d,]+(?:\.\d+)?)(?:\s*[–\-—to]+\s*[$£€₹¥₩]?\s*([\d,]+(?:\.\d+)?))?""").find(slice)
-            val sym = costM?.groupValues?.get(1).orEmpty()
-            val lo = costM?.groupValues?.get(2)?.replace(",", "")?.toDoubleOrNull() ?: 0.0
-            val hi = costM?.groupValues?.get(3)?.replace(",", "")?.toDoubleOrNull() ?: lo
+            val (sym, lo, hi) = extractDayBudget(slice)
             days.add(DayItem(title, sym, lo, hi))
         }
         val baseSym = days.firstOrNull { it.sym.isNotBlank() }?.sym ?: "$"

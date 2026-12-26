@@ -243,11 +243,15 @@ object FokkSearchAggregator {
         "arxiv.org", "ieee.org", "acm.org", "sciencedirect.com",
         "springer.com", "wiley.com", "nber.org", "oecd.org",
         "worldbank.org", "imf.org",
-        // Official Technical Standards, Docs & Travel Guides
+        // Official Technical Standards, Docs, Payments & Global Travel/Architecture/Cinema Guides
         "rfc-editor.org", "datatracker.ietf.org", "developer.mozilla.org",
         "docs.python.org", "kotlinlang.org", "nps.gov",
+        "npci.org.in", "rbi.org.in", "support.apple.com", "developer.apple.com",
         "nationalgeographic.com", "lonelyplanet.com", "japan-guide.com",
-        "earthtrekkers.com", "visitseoul.net", "english.visitkorea.or.kr",
+        "tabelog.com", "livejapan.com", "gotokyo.org", "timeout.jp", "matcha-jp.com",
+        "earthtrekkers.com", "visitseoul.net", "english.visitkorea.or.kr", "english.seoul.go.kr",
+        "sagradafamilia.org", "alhambra-patronato.es", "spain.info", "barcelonaturisme.com",
+        "cnc.fr", "cinematheque.fr", "allocine.fr", "telerama.fr", "cahiersducinema.com",
         // Film, Music & Entertainment Reference
         "imdb.com", "rottentomatoes.com", "metacritic.com", "boxofficemojo.com",
         "the-numbers.com", "rollingstone.com", "billboard.com", "pitchfork.com",
@@ -397,7 +401,8 @@ object FokkSearchAggregator {
     fun isLowAuthorityBlogDomain(domain: String): Boolean {
         val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
         return d.endsWith(".blogspot.com") || d.endsWith(".tistory.com") || d.endsWith(".wordpress.com") ||
-            d == "blogspot.com" || d == "tistory.com" || d == "tumblr.com"
+            d == "blogspot.com" || d == "tistory.com" || d == "tumblr.com" ||
+            Regex("""(?:^|-)tickets?\.""").containsMatchIn(d)
     }
 
     fun isSocialDomain(domain: String): Boolean {
@@ -468,6 +473,15 @@ object FokkSearchAggregator {
             d.contains("techcrunch.com") -> "TechCrunch"
             d.contains("arstechnica.com") -> "Ars Technica"
             d.contains("wikipedia.org") -> "Wikipedia"
+            d.contains("sagradafamilia.org") -> "Sagrada Familia"
+            d.contains("alhambra-patronato.es") -> "Alhambra"
+            d.contains("npci.org.in") -> "NPCI"
+            d.contains("support.apple.com") -> "Apple Support"
+            d.contains("tabelog.com") -> "Tabelog"
+            d.contains("livejapan.com") -> "Live Japan"
+            d.contains("gotokyo.org") -> "Go Tokyo"
+            d.contains("timeout.jp") -> "Time Out Tokyo"
+            d.contains("matcha-jp.com") -> "MATCHA"
             d.contains("wikidata.org") -> "Wikidata"
             d.contains("hollywoodreporter.com") -> "Hollywood Reporter"
             d.contains("rottentomatoes.com") -> "Rotten Tomatoes"
@@ -1851,12 +1865,16 @@ object FokkSearchAggregator {
                     "tmz.com", "dailymail.co.uk", "thesun.co.uk", "pagesix.com", "mirror.co.uk",
                     "fandom.com", "reddit.com", "quora.com", "x.com", "twitter.com", "instagram.com", "tiktok.com"
                 )
+                val isSocialPost = src.sourceType == "SOCIAL" || normDomain in setOf("instagram.com", "tiktok.com", "linkedin.com")
                 when {
                     isPrimaryOrWire -> score += 60
                     isCrowdsourcedRef -> score += if (isCurrentStatusOrRelationship || isNewsIntent || isLiveTodayIntent) -15 else 45
                     isTabloidOrSpeculation -> score -= if (isCurrentStatusOrRelationship || isNewsIntent) 25 else 5
                     isLowAuthorityBlogDomain(normDomain) -> score -= 28
                     isReputableDomain(normDomain) -> score += 35
+                }
+                if (isSocialPost && (isGuideOrListIntent || Regex("""\b(compare|difference|food|street\s+food|itinerary|architecture)\b|ストリートフード|旅行|맛집|여행""").containsMatchIn(qLower))) {
+                    score -= 30
                 }
                 if (isReferenceFactQuery) {
                     val isOfficialOrRef = src.sourceType in setOf("ENCYCLOPEDIA", "FACT_DB") ||
@@ -4118,22 +4136,27 @@ object FokkSearchAggregator {
             "price", "prices", "latest price", "recommended intake", "adult", "adults",
             "facts", "information", "overview", "comparison", "news", "breaking news"
         )
+        val shortTokenRx = Regex("""^(?:[a-z]+\d+|\d+[a-z]+)$""")
+        fun isValidVisualEntity(cand: String): Boolean {
+            val cl = cand.lowercase(Locale.ROOT)
+            if (cand.length > 60 || visualStopWords.contains(cl) || abstractVisualTopics.contains(cl) || isFunctionalStopWord(cl)) return false
+            val hasNonAsciiWord = cand.any { it.code > 127 && it.isLetter() }
+            return cand.length >= 3 || (cand.length == 2 && (hasNonAsciiWord || shortTokenRx.matches(cl)))
+        }
         val queries = entities
             .map { it.replace(Regex("""[*_`"]"""), "").trim() }
-            .filter { cand ->
-                val cl = cand.lowercase(Locale.ROOT)
-                cand.length in 3..60 && !visualStopWords.contains(cl) &&
-                    !abstractVisualTopics.contains(cl) && !isFunctionalStopWord(cl)
-            }
+            .filter(::isValidVisualEntity)
             .distinctBy { it.lowercase(Locale.ROOT) }
             .take(5)
             .ifEmpty {
                 val cleaned = fallbackTitle
-                    .replace(Regex("""[^a-zA-Z0-9\s\-']"""), " ")
+                    .replace(Regex("""[^\p{L}\p{N}\s\-']"""), " ")
                     .split(Regex("\\s+"))
                     .filter { w ->
                         val wl = w.lowercase(Locale.ROOT)
-                        w.length >= 4 && !visualStopWords.contains(wl) && !isFunctionalStopWord(wl)
+                        val hasCjk = w.any { it.code in 0x3040..0x9FFF || it.code in 0xAC00..0xD7AF }
+                        ((w.length >= 4) || (w.length >= 2 && (hasCjk || shortTokenRx.matches(wl)))) &&
+                            !visualStopWords.contains(wl) && !isFunctionalStopWord(wl)
                     }
                     .take(4)
                     .joinToString(" ")
@@ -4147,14 +4170,25 @@ object FokkSearchAggregator {
         if (queries.isEmpty()) return@withContext emptyList()
 
         val normalizedHint = contextHint.trim().lowercase(Locale.ROOT)
+        val wikiLang = detectWikiLang("${queries.joinToString(" ")} $fallbackTitle $contextText")
         coroutineScope {
             val deferreds = queries.map { q ->
-                val searchQ = if (normalizedHint.isNotBlank() && !q.lowercase(Locale.ROOT).contains(normalizedHint)) {
+                val searchQ = if (normalizedHint.isNotBlank() && wikiLang == "en" && !q.lowercase(Locale.ROOT).contains(normalizedHint)) {
                     "$q $normalizedHint"
                 } else q
                 async {
-                    val items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText)
-                    if (items.isEmpty() && searchQ != q) fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText) else items
+                    var items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)
+                    if (items.isEmpty() && searchQ != q) {
+                        items = fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)
+                    }
+                    if (items.isEmpty() && wikiLang != "en") {
+                        val enQ = if (normalizedHint.isNotBlank() && !q.lowercase(Locale.ROOT).contains(normalizedHint)) "$q $normalizedHint" else q
+                        items = fetchSingleWikipediaVisual(enQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = "en")
+                        if (items.isEmpty() && enQ != q) {
+                            items = fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = "en")
+                        }
+                    }
+                    items
                 }
             }
             val seenImages = mutableSetOf<String>()
@@ -4198,16 +4232,25 @@ object FokkSearchAggregator {
             "audio", "artist", "artists", "singer", "productions", "universal", "records", "group",
             "part", "chapter", "season", "episode"
         )
+        val shortTokenRx = Regex("""^(?:[a-z]+\d+|\d+[a-z]+)$""")
+        val hasCjkEntity = entityQuery.any { it.code in 0x3040..0x9FFF || it.code in 0xAC00..0xD7AF || it.code in 0x0900..0x097F }
         val entityTokens = entityQuery.lowercase(Locale.ROOT)
-            .split(Regex("""[^a-z0-9]+"""))
-            .filter { it.length >= 3 && !genericSkip.contains(it) && !isFunctionalStopWord(it) }
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { tok ->
+                val isCjkTok = tok.any { it.code in 0x3040..0x9FFF || it.code in 0xAC00..0xD7AF || it.code in 0x0900..0x097F }
+                ((tok.length >= 3) || (tok.length == 2 && (isCjkTok || shortTokenRx.matches(tok)))) &&
+                    !genericSkip.contains(tok) && !isFunctionalStopWord(tok)
+            }
             .distinct()
         if (entityTokens.isEmpty()) return false
 
-        val titleTokens = cleanTitle.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
+        val titleTokens = cleanTitle.split(Regex("""[^\p{L}\p{N}]+""")).filter { tok ->
+            val isCjkTok = tok.any { it.code in 0x3040..0x9FFF || it.code in 0xAC00..0xD7AF || it.code in 0x0900..0x097F }
+            tok.length >= 3 || (tok.length == 2 && (isCjkTok || shortTokenRx.matches(tok)))
+        }.distinct()
         val titleTokenSet = titleTokens.toSet()
         val exactHits = entityTokens.count { tok ->
-            titleTokenSet.contains(tok) || (tok.length >= 5 && cleanTitle.contains(tok))
+            titleTokenSet.contains(tok) || ((tok.length >= 5 || (hasCjkEntity && tok.length >= 2)) && cleanTitle.contains(tok))
         }
         // Strict multi-token fidelity: for <= 3 token queries (e.g., an artist's "First Last" or 2-3 word title),
         // require ALL entity tokens so a single shared first/last name never returns the wrong person/work.
@@ -4226,7 +4269,7 @@ object FokkSearchAggregator {
 
         // Guard against homonym/substring collisions & ungrounded extra title words (e.g. "Animal" -> "Animal Control", "Telusa" -> "Nenu Meeku Telusa?")
         val contextLow = "$entityQuery $contextText".lowercase(Locale.ROOT)
-        val contextTokSet = contextLow.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+        val contextTokSet = contextLow.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 2 }.toSet()
         val extraTitleTokens = titleTokens.filter { tok ->
             !entityTokens.contains(tok) && !genericSkip.contains(tok) && !isFunctionalStopWord(tok)
         }
@@ -4234,21 +4277,20 @@ object FokkSearchAggregator {
             tok !in contextTokSet && !contextLow.contains(tok)
         }
         // Single-token titles must never accept ANY ungrounded extra noun (fixes "Animal" -> "Animal Control" and first-name collisions).
-        if (entityTokens.size == 1 && (ungroundedExtras >= 1 || extraTitleTokens.size >= 2)) {
+        if (!hasCjkEntity && entityTokens.size == 1 && (ungroundedExtras >= 1 || extraTitleTokens.size >= 2)) {
             return false
         }
-        if (ungroundedExtras >= 2) return false
+        if (!hasCjkEntity && ungroundedExtras >= 2) return false
         // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Conditional win" -> logic sentence)
         val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel") ||
             Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|cricket)\b""").containsMatchIn(contextLow)
         if (queryIsMediaOrSports && Regex("""\b(?:software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|unit of|legal term|village in|municipality in)\b""").containsMatchIn(descLow)) {
             return false
         }
-        // Universal homonym guard: for ANY single-word entity query, require its encyclopedia
+        // Universal homonym guard: for ANY single-word Latin entity query, require its encyclopedia
         // description or title disambiguator to share at least one meaningful topic/domain stem
-        // with the surrounding context (blocks unrelated homonyms across every domain without
-        // hardcoded entity lists, while matching word forms like "orbit"/"orbiting" or "TV"/"television").
-        if (entityTokens.size == 1 && contextText.isNotBlank() && descLow.isNotBlank()) {
+        // with the surrounding context (skip for CJK where words don't space-tokenize like English).
+        if (!hasCjkEntity && entityTokens.size == 1 && contextText.isNotBlank() && descLow.isNotBlank()) {
             val parenLow = Regex("""\(([^)]+)\)\s*$""").find(candidateTitle)?.groupValues?.get(1).orEmpty().lowercase(Locale.ROOT)
             val topicNoise = setOf("the", "and", "for", "with", "from", "official", "part", "chapter", "video", "audio")
             fun normalizeTopicStem(raw: String): String {
@@ -4328,13 +4370,24 @@ object FokkSearchAggregator {
         return true
     }
 
+    internal fun detectWikiLang(text: String): String = when {
+        text.any { it.code in 0x3040..0x30FF } -> "ja"
+        text.any { it.code in 0xAC00..0xD7AF } -> "ko"
+        text.any { it.code in 0x0900..0x097F } -> "hi"
+        Regex("""[¿¡ñ]|(?i)\b(?:compara|arquitectura|cu[aá]l|conviene|d[oó]nde|c[oó]mo|viaje|ciudad|palacio)\b""").containsMatchIn(text) -> "es"
+        Regex("""(?i)\b(?:explique|diff[eé]rence|entre|fran[cç]aise|cin[eé]ma|courant|pourquoi|comment|histoire|voyage)\b""").containsMatchIn(text) -> "fr"
+        Regex("""[äöüß]|(?i)\b(?:warum|erkl[aä]re|zwischen|deutschland|punkte|vorteil|nachteil|heizung)\b""").containsMatchIn(text) -> "de"
+        else -> "en"
+    }
+
     private fun fetchSingleWikipediaVisual(
         query: String,
         originalEntity: String = query,
         contextHint: String = "",
-        contextText: String = ""
+        contextText: String = "",
+        wikiLang: String = "en"
     ): List<VisualEvidenceItem> {
-        val cacheKey = "${query.lowercase(Locale.ROOT)}|${contextHint.lowercase(Locale.ROOT)}"
+        val cacheKey = "$wikiLang|${query.lowercase(Locale.ROOT)}|${contextHint.lowercase(Locale.ROOT)}"
         wikiVisualCache[cacheKey]?.let { cached ->
             if (cached.isEmpty()) return emptyList()
             val verifiedCached = cached.filter {
@@ -4352,11 +4405,12 @@ object FokkSearchAggregator {
         var conn: HttpURLConnection? = null
         try {
             val encoded = Uri.encode(query)
-            val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=4&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=540&format=json"
+            val host = "$wikiLang.wikipedia.org"
+            val apiUrl = "https://$host/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=5&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=720&format=json"
             conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
-                connectTimeout = 2200
-                readTimeout = 2400
+                connectTimeout = 2800
+                readTimeout = 3000
             }
             if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                 val text = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
@@ -4410,7 +4464,7 @@ object FokkSearchAggregator {
                         contextText = contextText
                     )
                     if (title.isNotBlank() && thumb.startsWith("http") && !wrongSense && !isGenericIconOrDisambig && titleMatches) {
-                        val pageUrl = "https://en.wikipedia.org/wiki/" + Uri.encode(title.replace(' ', '_'))
+                        val pageUrl = "https://$host/wiki/" + Uri.encode(title.replace(' ', '_'))
                         results.add(
                             VisualEvidenceItem(
                                 title = title,

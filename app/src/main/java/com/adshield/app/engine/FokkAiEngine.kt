@@ -827,8 +827,9 @@ object FokkAiEngine {
         // Collapse stray spaces before punctuation (e.g. "seasons .", "2015 [1] .")
         s = s.replace(Regex("""([A-Za-z0-9)"'\]]) +([.,;!?])(?=\s|$)"""), "$1$2")
         s = s.replace(Regex("""(\[\d+])\s+([.,;!?])(?=\s|$)"""), "$1$2")
-        // Normalize Unicode arrow separators (→) mixed into bullet lines without touching code snippets
-        s = s.replace(Regex("""(?m)^(\s*(?:[•*\-]|\d+\.)\s+[^`\n]+?)\s*→\s*"""), "$1: ")
+        // Normalize Unicode arrow separators (→) ONLY after a short bold label ("- **Topic** → detail"),
+        // never corrupting inline directional/tasting arrows ("경복궁 → 창덕궁", "甘い → しょっぱい").
+        s = s.replace(Regex("""(?m)^(\s*(?:[•*\-]|\d+\.)\s+\*\*[^*`\n]{2,40}\*\*)\s*→\s*"""), "$1: ")
         // Clean trailing standalone citation bracket dumps like "[1] [2] [3] [4] [5]"
         s = s.replace(Regex("""(?m)^\s*(?:\[\d+\]\s*){2,}${'$'}"""), "")
         // Strip redundant trailing "Source:" / "Sources:" / "References:" footer paragraphs (UI already renders source chips)
@@ -887,8 +888,9 @@ object FokkAiEngine {
         cleaned = cleaned.replace(Regex("""(?s)(?:\\n\\s*(?:[-*_]{2,}|#{1,4})\\s*)+$"""), "").trim()
         cleaned = cleaned.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
         cleaned = cleaned.replace(Regex("""\n{3,}"""), "\n\n")
-        // Drop near-duplicate summary paragraphs while keeping headings, tables, lists, and closing Bottom Line
+        // Drop near-duplicate summary paragraphs & duplicate comparison sections while keeping headings, tables, lists, and closing Bottom Line
         cleaned = deduplicateParagraphs(cleaned)
+        cleaned = deduplicateSections(cleaned)
         // Break overly dense 4+ sentence mobile walls of text into scannable 2-sentence paragraphs
         cleaned = splitLongProseParagraphs(cleaned)
         // Drop any remaining unpaired bold marker ("**Status: ...", "Fact-Check**") outside code blocks
@@ -1020,6 +1022,54 @@ object FokkAiEngine {
             }
         }
         return kept.joinToString("\n\n").ifBlank { text }
+    }
+
+    /**
+     * Drops duplicate ### sections that repeat the same comparison dimension under a slightly
+     * reworded heading (e.g. "Security" followed later by "Security Comparison", or "Acceptance
+     * Outside India" followed by "Global Acceptance"). Never touches Day 1..N or Verdict sections.
+     */
+    internal fun deduplicateSections(text: String): String {
+        val headingRx = Regex("""(?m)^(#{2,4})\s+(.+?)\s*$""")
+        val matches = headingRx.findAll(text).toList()
+        if (matches.size < 2) return text
+        val genericHeadingWords = setOf(
+            "comparison", "compared", "compare", "overview", "summary", "details", "global",
+            "outside", "india", "key", "main", "general", "section", "vs", "versus", "and",
+            "the", "of", "in", "for", "with"
+        )
+        fun headingKey(raw: String): Set<String> = raw.lowercase(Locale.ROOT)
+            .replace(Regex("""[*_`:#]"""), " ")
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 && it !in genericHeadingWords }
+            .toSet()
+
+        val prefix = text.substring(0, matches.first().range.first)
+        val out = StringBuilder(prefix)
+        val seenSections = mutableListOf<Pair<Set<String>, Set<String>>>()
+        for (i in matches.indices) {
+            val hMatch = matches[i]
+            val hText = hMatch.groupValues[2].trim()
+            val end = if (i + 1 < matches.size) matches[i + 1].range.first else text.length
+            val sectionChunk = text.substring(hMatch.range.first, end)
+            val body = text.substring(hMatch.range.last + 1, end)
+            val hLow = hText.lowercase(Locale.ROOT)
+            val isProtected = Regex("""^(?:day\s+\d+|the\s+verdict|verdict|final\s+verdict|step|credits|timeline)\b""").containsMatchIn(hLow) ||
+                body.contains("```") || body.contains("|---")
+            val hKey = headingKey(hText)
+            val bodyToks = body.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }.toSet()
+            val isDup = !isProtected && hKey.isNotEmpty() && bodyToks.size >= 6 && seenSections.any { (prevH, prevB) ->
+                val hOverlap = hKey.count { it in prevH }
+                val sameTopicHeading = hKey == prevH || (hOverlap >= 1 && hOverlap == minOf(hKey.size, prevH.size))
+                val bodyOverlap = bodyToks.count { it in prevB }.toDouble() / minOf(bodyToks.size, prevB.size).coerceAtLeast(1)
+                sameTopicHeading && bodyOverlap >= 0.42
+            }
+            if (!isDup) {
+                out.append(sectionChunk)
+                if (hKey.isNotEmpty() && bodyToks.size >= 6) seenSections.add(hKey to bodyToks)
+            }
+        }
+        return out.toString().replace(Regex("""\n{3,}"""), "\n\n").trim().ifBlank { text }
     }
 
     /**
@@ -3142,8 +3192,8 @@ object FokkAiEngine {
             append("  • RELEASE-YEAR ACCURACY: For recent, upcoming, or delayed films, shows, games, albums, or products, copy the release year strictly from the live retrieved sources—never rely on older memory if sources report a newer or updated date.\n")
             append("  • NO DUPLICATE LISTS: Never emit the same credits/facts bullet list twice in one answer.\n")
             append("  • ADAPTIVE LAYOUT: Pick only the visual structure that fits the question (numbered list for rankings/steps, compact 2–4 column table for comparisons, concise bullets for parallel facts, short prose for direct answers). Never return a dense wall of unbroken prose when structured items help scanning, and never add unneeded `### Verdict` or `### At a Glance` filler sections.\n")
-            append("  • COMPARISON VERDICT & NO-DUPLICATION LOCK: In any comparison or recommendation, your verdict MUST strictly match the exact prices/specs shown in the table (flag sale/discounted/refurbished outliers explicitly — never call a pricier option 'cheaper' than a discounted alternative!). NEVER substitute an earlier/different installment or sequel (e.g., comparing Part 2 when the user asked for Part 3) — if the requested edition lacks retrieved details, state that gap plainly rather than swapping releases. Never repeat the same caveat or quote verbatim across opening and closing paragraphs. Never emit unnamed vague claims like 'a country-level case reported...' — always name the country, study, or organization and attach its `[n]` citation. For film, hardware, or product comparisons, verify exact technical format/capture specs accurately and put all asked metrics in the side-by-side table.\n")
-            append("  • MEDIA, MUSIC, DATE & UNIFORM FIELDS LOCK: For 'best movies/shows/books of the last N years', pick widely acclaimed, high-rated works rather than settling for obscure low-rated entries from a single snippet. For song breakdowns asking about 'meaning and style', explain lyrical themes and emotional meaning FIRST (not synth forum presets!). NEVER invent fake song titles, misattribute artists, or name wrong lead instruments. Reject viral social-media myths and folk etymologies as fact (especially from social posts—verify real origins and exact technical specs such as digital vs. film camera formats, or omit unverified specs). For food/travel lists, keep every dish's name, taste, price, market, neighborhood/zone (never conflate distant neighborhoods or opposite sides of a city/state such as North vs. South), and transit station/exit strictly bound to THAT exact dish/day — never blend two items or swap locations. When the user requests specific fields (e.g. price, runtime, crowd level, market), provide them consistently on EVERY item (never only on one item), include a compact approximate daily budget range (e.g. `~\$45–\$65 est.` or local currency) on multi-day travel itineraries unless the user says no budget, verify that daily budget items sum cleanly to your stated total, and compare every event date against today's device date ($fullDateTimeStr) — never call a past event 'ongoing'.\n")
+            append("  • COMPARISON VERDICT & NO-DUPLICATION LOCK: In any comparison or recommendation, your verdict MUST strictly match the exact prices/specs shown in the table (flag sale/discounted/refurbished outliers explicitly — never call a pricier option 'cheaper' than a discounted alternative!). NEVER substitute an earlier/different installment or sequel (e.g., comparing Part 2 when the user asked for Part 3) — if the requested edition lacks retrieved details, state that gap plainly rather than swapping releases. Cover EVERY comparison dimension ONCE (never emit both `Security` and `Security Comparison` or repeat the same facts twice!). Never cross-contaminate features of side B onto side A (e.g. never describe a bank-account/VPA rail as card-number tokenization). Never emit unnamed vague claims like 'a country-level case reported...' — always name the country, study, or organization and attach its `[n]` citation. For film, hardware, or product comparisons, verify exact technical format/capture specs accurately and put all asked metrics in the side-by-side table.\n")
+            append("  • MEDIA, MUSIC, DATE & UNIFORM FIELDS LOCK: Match EVERY section heading (never print English `Context`, `Key Numbers`, or `Analysis` inside a Japanese, Korean, Spanish, French, or German response!) and never open with robotic meta-phrases like 'explicitly stated in the source' / 'ソースに明記された'. For 'best movies/shows/books of the last N years', pick widely acclaimed, high-rated works rather than settling for obscure low-rated entries from a single snippet. For song breakdowns asking about 'meaning and style', explain lyrical themes and emotional meaning FIRST (not synth forum presets!). NEVER invent fake song titles, misattribute artists, or name wrong lead instruments. Reject viral social-media myths and folk etymologies as fact (especially from social posts—verify real origins and exact technical specs such as digital vs. film camera formats, or omit unverified specs). For food/travel lists, keep every dish's name, taste, price, market, neighborhood/zone (never conflate distant cities like Granada vs. Barcelona as same-day stops, distant neighborhoods, or wrong station names such as `광장동` vs. `광장시장` or `연신내역` vs. `홍대입구역`), and transit station/exit strictly bound to THAT exact dish/day — never blend two items or swap locations. When the user requests specific fields (e.g. price, runtime, crowd level, market), provide them consistently on EVERY item (never only on one item), include a compact approximate daily budget range (e.g. `~\$45–\$65 est.` or local currency) on multi-day travel itineraries unless the user says no budget, verify that daily budget items sum cleanly to your stated total, and compare every event date against today's device date ($fullDateTimeStr) — never call a past event 'ongoing'.\n")
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources—never invent `[1]` or source bracket tags.\n")
             } else {
@@ -4816,7 +4866,9 @@ object FokkAiEngine {
         failureReason: InferenceFailureReason
     ): String {
         val sb = StringBuilder()
-        val isRecommendationQuery = Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|movies?|series|shows?|films?|books?|apps?|tools?|places?)\b""")
+        val isCompareOrExplainQuery = Regex("""\b(compare|comparison|difference|diff[eé]rence|explique|explain|vs\.?|versus|why|how|pourquoi|comment|warum|compara)\b|どうやって|왜|차이""")
+            .containsMatchIn(qLower)
+        val isRecommendationQuery = !isCompareOrExplainQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|apps?|tools?|places?)\b""")
             .containsMatchIn(qLower)
 
         fun truncateCleanly(text: String, maxLen: Int): String {
@@ -4835,9 +4887,9 @@ object FokkAiEngine {
                 .filter { it.length >= 3 }
                 .distinctBy { it.lowercase(Locale.ROOT) }
                 .joinToString("|") { Regex.escape(it) }
-            val cleanTitle = if (suffixTerms.isNotBlank()) {
+            val cleanTitle = (if (suffixTerms.isNotBlank()) {
                 rawTitle.replace(Regex("""\s*[-–—|]\s*(?:$suffixTerms)\s*$""", RegexOption.IGNORE_CASE), "").trim().ifBlank { rawTitle }
-            } else rawTitle
+            } else rawTitle).replace(Regex("""\s*[-–—|]\s*#+\s*$"""), "").trim()
 
             var snippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
                 .replace(Regex("""\((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\)"""), "")
@@ -4856,7 +4908,7 @@ object FokkAiEngine {
         }
 
         val extractedPicks = linkedMapOf<String, String>() // Title -> optional short note
-        val nonPickHeadings = Regex("""(?i)^(?:by\s+|entertainment|lifestyle|movies|series|shows|bollywood|hollywood|(?:the\s+)?(?:\d+\s+)?(?:best|top|new|upcoming|ott|watch|discover|read|related|featured|trending|reviews?|features?)\b)""")
+        val nonPickHeadings = Regex("""(?i)^(?:by\s+|entertainment|lifestyle|movies|series|shows|bollywood|hollywood|actualit[eé]s\s+similaires|lire\s+aussi|voir\s+aussi|menu|newsletter|inscription|see\s+also|related|(?:the\s+)?(?:\d+\s+)?(?:best|top|new|upcoming|ott|watch|discover|read|related|featured|trending|reviews?|features?)\b)""")
 
         if (isRecommendationQuery) {
             orderedSources.forEach { src ->
@@ -4882,10 +4934,11 @@ object FokkAiEngine {
                         if (cleanItem.length in 3..68 &&
                             wordCount <= 8 &&
                             !cleanItem.contains("http", ignoreCase = true) &&
+                            !cleanItem.endsWith("?") &&
                             !nonPickHeadings.containsMatchIn(cleanItem) &&
                             (Regex("""^\d+[.)]\s+|\(\d{4}""").containsMatchIn(part) || wordCount >= 2)
                         ) {
-                            extractedPicks.putIfAbsent(cleanItem, "Featured pick via ${FokkSearchAggregator.cleanPublisherName(src.domain)} $cite")
+                            extractedPicks.putIfAbsent(cleanItem, "${FokkSearchAggregator.cleanPublisherName(src.domain)} $cite")
                         }
                         if (extractedPicks.size >= 8) break
                     }
@@ -4909,11 +4962,11 @@ object FokkAiEngine {
         }
 
         if (extractedPicks.isNotEmpty()) {
-            sb.append("### Top Picks Highlighted Across Live Sources\n")
+            sb.append("### Highlights from Retrieved Sources\n")
             extractedPicks.entries.take(8).forEach { (title, note) ->
-                sb.append("- **$title:** $note\n")
+                sb.append("- **$title** — $note\n")
             }
-            sb.append("\n### Curated Guides & References\n")
+            sb.append("\n### References\n")
             orderedSources.take(4).forEach { src ->
                 val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
                 val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
@@ -4964,7 +5017,9 @@ object FokkAiEngine {
             InferenceFailureReason.AUTH_ERROR, InferenceFailureReason.NO_KEY -> {
                 sb.append("\n> Cloud AI key is missing or invalid. Add a free Google Gemini or Groq key via **(+)** to enable full generative answers.")
             }
-            else -> {}
+            else -> {
+                sb.append("\n> Full AI synthesis was temporarily unavailable for this request, so only cleaned web excerpts are shown above. Tap to retry.")
+            }
         }
 
         return sb.toString()

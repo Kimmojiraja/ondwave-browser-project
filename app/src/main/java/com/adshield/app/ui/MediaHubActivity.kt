@@ -8952,6 +8952,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     !hostLower.startsWith("ip186269007.")
                 val isSameSitePlayerAsset = !isCrossSiteRequest && !isAdScript &&
                     !cleanUrlPath.contains("/ad/") && !cleanUrlPath.contains("/ads/") &&
+                    !cleanUrlPath.contains("/ad_") && !cleanUrlPath.contains("/ads_") &&
+                    !cleanUrlPath.contains("/ad-") && !cleanUrlPath.contains("/preroll") &&
+                    !cleanUrlPath.contains("/advideo") && !cleanUrlPath.contains("/ad-video") &&
+                    !cleanUrlPath.contains("/ad_video") && !cleanUrlPath.contains("/outstream") &&
+                    !cleanUrlPath.contains("/instream") && !cleanUrlPath.contains("/interstitial") &&
+                    !cleanUrlPath.contains("/promo") && !cleanUrlPath.contains("/sponsor") &&
                     !urlStr.contains("popunder") && !urlStr.contains("popup") &&
                     !urlStr.contains("banner") && !cleanUrlPath.contains("/vast") && !cleanUrlPath.contains("/vpaid") &&
                     (cleanUrlPath.contains("/video") || cleanUrlPath.contains("/stream") || cleanUrlPath.contains("/hls") || cleanUrlPath.contains("/dash"))
@@ -8960,11 +8966,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     cleanUrlPath.contains("/ad_break") ||
                     cleanUrlPath.contains("/vpaid") ||
                     cleanUrlPath.contains("/preroll") ||
+                    cleanUrlPath.contains("/outstream") ||
+                    cleanUrlPath.contains("/advideo") ||
+                    cleanUrlPath.contains("/ad-video") ||
+                    cleanUrlPath.contains("/ad_video") ||
                     (hostLower.contains("xhamster") && (cleanUrlPath.contains("/ad/") || cleanUrlPath.contains("/ad_") || cleanUrlPath.contains("/ads/")))
 
-                // Brave-first decision order: evaluate native adblock-rust FIRST so EasyList/uAssets @@ unbreak
-                // rules always win over fallback heuristics (prevents broken news videos & missing logos).
-                val braveDecision = if (!isMediaRequest && !isVideoCdnMedia && !isSameSitePlayerAsset) {
+                // Evaluate the native filter engine FIRST across media & rotating CDN requests too
+                // (5s pre-roll .mp4/.m3u8 ads & animated video banners bypass non-media-only checks).
+                // EasyList/uAssets @@ unbreak rules still win, and core streaming hosts stay exempt.
+                val braveDecision = if (!isStreamingHost(host) && !isSameSitePlayerAsset) {
                     AdShieldApp.instance.braveEngine.checkNetworkRequest(
                         url = requestUrl ?: "",
                         sourceUrl = pageUrl ?: "",
@@ -8982,7 +8993,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 val isBraveException = braveDecision?.exception == true
 
-                if (!isBraveException && (isVastAdNetworkHost || (!isMediaRequest && !isVideoCdnMedia && !isSameSitePlayerAsset && isVastOrPrerollPath))) {
+                if (!isBraveException && (isVastAdNetworkHost || (!isSameSitePlayerAsset && isVastOrPrerollPath))) {
                     recordFilteredRequest(view, host)
                     return createBlockedResourceResponse(urlStr, originHeader)
                 }
@@ -9760,7 +9771,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val isMedia = urlLower.contains("videoplayback") ||
                             urlLower.endsWith(".mp4") || urlLower.endsWith(".webm") ||
                             urlLower.endsWith(".m3u8") || urlLower.endsWith(".mpd")
-                        if (isMedia) return null
+                        if (isMedia && isStreamingHost(hostLower)) return null
                         // Do not break Meta/Instagram/Facebook/X/Reddit login SDKs or API calls in Service Workers
                         if (isSocialAppHost(refererHost) || isSocialInfrastructureHost(hostLower)) {
                             if (isDedicatedAdOrTrackerHost(hostLower)) {
@@ -9772,11 +9783,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             hostLower.endsWith("googlevideo.com") || hostLower.endsWith("ytimg.com") ||
                             hostLower.endsWith("ggpht.com") || hostLower.endsWith("gstatic.com") ||
                             hostLower == "accounts.google.com" || hostLower == "apis.google.com"
-                        if (!isCoreYtHost) {
+                        if (!isCoreYtHost && !isStreamingHost(hostLower)) {
+                            val swType = if (isMedia) "video/mp4" else (request.requestHeaders["Accept"] ?: "")
                             val decision = AdShieldApp.instance.braveEngine.checkNetworkRequest(
                                 url = reqUrl,
                                 sourceUrl = refererUrl.ifBlank { reqUrl },
-                                mimeOrType = request.requestHeaders["Accept"] ?: ""
+                                mimeOrType = swType
                             )
                             if (decision.matched) {
                                 return createBlockedResourceResponse(reqUrl)
@@ -22137,7 +22149,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     text = cleanDisplay
                     setTextColor(Color.parseColor(if (isLight) "#334155" else "#F1F5F9"))
                     textSize = 13.5f
-                    setLineSpacing(2.5f * density, 1f)
+                    setLineSpacing(3.0f * density, 1.08f)
+                    maxLines = 4
+                    includeFontPadding = true
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
 
@@ -23371,23 +23385,40 @@ open class MediaHubActivity : AppCompatActivity() {
                     protectedCardCode.add(m.value)
                     "\n__FOKK_UI_CODE_${idxCode}__\n"
                 }
+                val protectedCardInline = mutableListOf<String>()
+                val answerWithAllCodeShield = Regex("""`([^`\n]+)`""").replace(answerWithCodeShield) { m ->
+                    val idxCode = protectedCardInline.size
+                    protectedCardInline.add(m.value)
+                    "__FOKK_UI_INLINE_${idxCode}__"
+                }
                 var cleanAnswerTextPre = FokkAiEngine.cleanDropCaps(
-                    stripEmojis(answerWithCodeShield)
+                    stripEmojis(answerWithAllCodeShield)
                         .replace(Regex("""(?is)\n*SUGGESTED_FOLLOWUPS\s*:?.*$"""), "")
                         .replace(Regex("""(?is)###\s*CORROBORATING SOURCES.*?(?=###|$)"""), "")
                         .replace(Regex("""(?m)^\d+\.\s*\*\*.*?\*\*\s*\([^)]*\)\s*\[https?://[^\]]*\]\s*$"""), "")
                         .trim()
                 )
+                val cleanCopyAndSpeechShielded = cleanAnswerTextPre
+                    .replace(Regex("""\\([*_\[\]#~`])"""), "$1")
+                    .replace(Regex("""\s*\[\d+]"""), "")
+                    .replace(Regex("""[ \t]{2,}"""), " ")
+                    .trim()
+                protectedCardInline.forEachIndexed { idxCode, codeSpan ->
+                    cleanAnswerTextPre = cleanAnswerTextPre.replace("__FOKK_UI_INLINE_${idxCode}__", codeSpan)
+                }
                 protectedCardCode.forEachIndexed { idxCode, codeBlock ->
                     cleanAnswerTextPre = cleanAnswerTextPre.replace("__FOKK_UI_CODE_${idxCode}__", codeBlock)
                 }
                 val cleanAnswerText = cleanAnswerTextPre.trim()
 
-                val cleanCopyAndSpeechText = cleanAnswerText
-                    .replace(Regex("""\\([*_\[\]#~`])"""), "$1")
-                    .replace(Regex("""\s*\[\d+]"""), "")
-                    .replace(Regex("""[ \t]{2,}"""), " ")
-                    .trim()
+                var cleanCopyAndSpeechText = cleanCopyAndSpeechShielded
+                protectedCardInline.forEachIndexed { idxCode, codeSpan ->
+                    cleanCopyAndSpeechText = cleanCopyAndSpeechText.replace("__FOKK_UI_INLINE_${idxCode}__", codeSpan.trim('`'))
+                }
+                protectedCardCode.forEachIndexed { idxCode, codeBlock ->
+                    cleanCopyAndSpeechText = cleanCopyAndSpeechText.replace("__FOKK_UI_CODE_${idxCode}__", codeBlock)
+                }
+                cleanCopyAndSpeechText = cleanCopyAndSpeechText.trim()
 
                 var splitTopMarkdown: String? = null
                 var splitBotMarkdown: String? = null
@@ -23457,11 +23488,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isShortYesNoOrOriginQuestion =
                     Regex("""^\s*(?:is|are|was|were|does|did|do|can|has|have)\s+(?:he|she|it|they|this|that|there)\b""").containsMatchIn(qModeLower) ||
                     Regex("""\b(?:from\s+which|where\s+is\s+(?:he|she)|is\s+(?:he|she)\s+from|native\s+of|hometown|born\s+in|how\s+old|what\s+age|nationality|any\s+other\s+hits?|other\s+hits?|other\s+songs?)\b""").containsMatchIn(qModeLower)
+                val hasConcreteVisualSubject = Regex("""\b(?:photos?|images?|pictures?|pics|posters?|videos?|trailer|trips?|travel|itinerar(?:y|ies)|destinations?|cities|city|parks?|museums?|temples?|hotels?|restaurants?|places?|landmarks?|products?|headphones?|phones?|laptops?|cars?|cameras?|watches?|shoes?|batter(?:y|ies)|ev|evs|compare|comparison|vs\.?|versus)\b""").containsMatchIn(qModeLower)
                 val isNonVisualOrUnverifiedQuery =
                     isShortYesNoOrOriginQuestion ||
                     turnCognitiveMode == com.adshield.app.engine.CognitiveMode.MATH_LOGIC ||
                     turnCognitiveMode == com.adshield.app.engine.CognitiveMode.CODE_TECHNICAL ||
-                    (turnCognitiveMode == com.adshield.app.engine.CognitiveMode.ADVISORY_CREATIVE && !Regex("""\b(?:photos?|images?|pictures?|pics|posters?|videos?|trailer)\b""").containsMatchIn(qModeLower)) ||
+                    (turnCognitiveMode == com.adshield.app.engine.CognitiveMode.ADVISORY_CREATIVE && !hasConcreteVisualSubject) ||
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.LYRICS_SHEET ||
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.QUICK_DIRECT_FACT ||
                     answerFormatMode == FokkAiEngine.AnswerFormatMode.LIVE_DATA_SNAPSHOT ||
@@ -23490,10 +23522,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     "songmeanings.com", "lyricfind.com", "musixmatch.com"
                 )
                 val queryHasSportsIntent = FokkSearchAggregator.isSportsIntentQuery(cleanIntentQuestion)
+                val queryWantsShopping = Regex("""\b(?:buy|shop|store|order|deal|coupon|cart)\b""").containsMatchIn(qModeLower)
+                val queryWantsSocial = Regex("""\b(?:facebook|instagram|reddit|tweet|tiktok|post|reel)\b""").containsMatchIn(qModeLower)
+                // Keep hero images editorial/high-res first (skip login-wall social icons when non-social sources exist)
                 val filteredImgSources = allSources.filter { src ->
                     if (src.domain.contains("youtube.com", true) || src.domain.contains("youtu.be", true)) return@filter false
                     val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
                     if (lowValueGraphicDomains.any { d -> domLow == d || domLow.endsWith(".$d") }) return@filter false
+                    if (!queryWantsSocial && (domLow.contains("facebook.com") || domLow.contains("instagram.com"))) return@filter false
+                    if (!queryWantsShopping && FokkSearchAggregator.isEcommerceOrStoreResult(src.title, src.url, domLow)) return@filter false
+                    if (FokkSearchAggregator.isLikelyForeignLanguageResult(src.title, src.snippet, cleanIntentQuestion)) return@filter false
                     if (!queryHasSportsIntent && FokkSearchAggregator.isSportsOnlyDomain(domLow)) return@filter false
                     if (!FokkSearchAggregator.isCandidateRelevantToQuery(imgRelevanceAnchor, src.title, src.snippet, src.sourceType)) {
                         return@filter false
@@ -23502,6 +23540,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     val overlap = topicAnchorTokens.count { t -> Regex("""\b${Regex.escape(t)}\b""").containsMatchIn(hay) }
                     val isCited = src in citedSearchSet
                     isCited || overlap >= 2
+                }.sortedByDescending { src ->
+                    val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                    (if (FokkSearchAggregator.isReputableDomain(domLow)) 4 else 0) +
+                        (if (FokkSearchAggregator.isLowAuthorityBlogDomain(domLow)) -3 else 0) +
+                        (if (src in citedSearchSet) 2 else 0) +
+                        (if (src.sourceType == "NEWS" || src.sourceType == "ENCYCLOPEDIA") 1 else 0)
                 }
                 val imgCandidates = if (!isNonVisualOrUnverifiedQuery && (isExplicitVisualStripQuery || citedSearchSet.isNotEmpty())) {
                     filteredImgSources
@@ -23655,7 +23699,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         val isHistoricalOrAbstractComparison = answerFormatMode == FokkAiEngine.AnswerFormatMode.COMPARISON_VERDICT &&
                             !isExplicitVisualStripQuery &&
-                            !Regex("""\b(movie|movies|film|films|series|show|shows|phone|phones|laptop|laptops|car|cars|product|products|watch|camera|headphone|gpu|cpu|player|players|actor|actress|cast|poster|banner|photo|photos|image|images)\b""").containsMatchIn(qModeLower)
+                            !Regex("""\b(movies?|films?|series|shows?|phones?|smartphones?|tablets?|laptops?|cars?|evs?|vehicles?|bikes?|scooters?|products?|watch(?:es)?|cameras?|headphones?|earbuds?|earphones?|speakers?|monitors?|tvs?|consoles?|gpus?|cpus?|batter(?:y|ies)|players?|actors?|actress(?:es)?|cast|posters?|banners?|photos?|images?|places?|cities|parks?|destinations?|hotels?|restaurants?)\b""").containsMatchIn(qModeLower)
                         val visualFallbackDeferred: kotlinx.coroutines.Deferred<List<com.adshield.app.engine.VisualEvidenceItem>>? =
                             if ((isExplicitVisualStripQuery || isMovieOrSongVisual) && !isNonVisualOrUnverifiedQuery && !isHistoricalOrAbstractComparison) {
                                 async<List<com.adshield.app.engine.VisualEvidenceItem>> {
@@ -23672,11 +23716,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                             "january", "february", "march", "april", "may", "june",
                                             "july", "august", "september", "october", "november", "december"
                                         )
+                                        val isMetaPageTitle = Regex("""\b(?:filmography|discography|bibliography|videography|list\s+of\s+awards|awards\s+and\s+nominations)\b""", RegexOption.IGNORE_CASE)
                                         val verifiedNames = verifiedFactSources.map { src ->
                                             src.title.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "")
                                                 .replace(Regex("""\s*\(Entity Record\)\s*$""", RegexOption.IGNORE_CASE), "")
                                                 .trim()
-                                        }
+                                        }.filterNot { isMetaPageTitle.containsMatchIn(it) }
                                         val markedNames = Regex("""(?:\*\*([^*\n]{3,52}?)\*\*|\*([^*\n]{3,52}?)\*)""")
                                             .findAll(cleanAnswerText.take(1800))
                                             .mapNotNull { m ->
@@ -23710,10 +23755,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         !(words.size == 1 && (visualStopTokens.contains(words[0]) || FokkSearchAggregator.isFunctionalStopWord(words[0])))
                                                 }.toList()
                                         }
-                                        val rawCombinedNames = (verifiedNames + FokkSearchAggregator.extractComparisonEntities(cleanIntentQuestion) +
+                                        val compEntsFirst = FokkSearchAggregator.extractComparisonEntities(cleanIntentQuestion)
+                                            .filterNot { isMetaPageTitle.containsMatchIn(it) }
+                                        val rawCombinedNames = (
+                                            (if (answerFormatMode == FokkAiEngine.AnswerFormatMode.COMPARISON_VERDICT) compEntsFirst + verifiedNames else verifiedNames + compEntsFirst) +
                                             (if (isSingleSongAboutQ) markedNames.take(2) else markedNames) + capitalizedTopicNames)
                                             .map { it.trim() }
-                                            .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in visualStopTokens }
+                                            .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in visualStopTokens && !isMetaPageTitle.containsMatchIn(it) }
                                             .distinctBy { it.lowercase(Locale.ROOT) }
                                         // Never pass a bare single first-name/word if a full multi-word proper name containing it exists
                                         val multiWordNames = rawCombinedNames.filter { it.contains(' ') }
@@ -24711,9 +24759,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             val numStr = href.removePrefix("fokkcite://")
                             val idx = (numStr.toIntOrNull() ?: 1) - 1
                             val citedSource = searchSources.getOrNull(idx) ?: allSources.getOrNull(idx)
-                            // Compact circular numbered source badge (keeps reading flow airy; tap opens full source preview)
-                            if (citedSource != null && urlSpan in firstCiteSpans) {
-                                val badgeChar = numStr.ifBlank { "1" }
+                            // Compact circular numbered source badge — cap display label cleanly to cited index within visible bounds
+                            val inBoundsCite = citedSource != null && idx in 0 until maxOf(allSources.size, searchSources.size)
+                            val badgeChar = if (numStr.isNotBlank() && (numStr.toIntOrNull() ?: 0) <= maxOf(searchSources.size, 1)) numStr else "1"
+                            if (inBoundsCite && citedSource != null && urlSpan in firstCiteSpans && (numStr.toIntOrNull() ?: 999) <= searchSources.size) {
                                 ssb.replace(start, end, badgeChar)
                                 if (start > 0 && ssb[start - 1] == ' ') {
                                     ssb.replace(start - 1, start, "\u00A0")
@@ -26278,6 +26327,27 @@ open class MediaHubActivity : AppCompatActivity() {
                                     })
                                     addOrynImageRimOverlay(thumbBox, 10f, isLight)
                                     row.addView(thumbBox)
+                                } else if (displayRows.any { it.bmp != null }) {
+                                    val fallbackBadge = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 10 * density
+                                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121A2B"))
+                                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#1F2B42"))
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams((82 * density).toInt(), (58 * density).toInt()).apply {
+                                            marginStart = (12 * density).toInt()
+                                        }
+                                    }
+                                    val pubInitial = FokkSearchAggregator.cleanPublisherName(dom.ifBlank { item.subtitle }).trim().take(2).uppercase(Locale.ROOT).ifBlank { "WEB" }
+                                    fallbackBadge.addView(TextView(this@MediaHubActivity).apply {
+                                        text = pubInitial
+                                        textSize = 13f
+                                        typeface = orynTypeface(bold = true, mono = true)
+                                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                                        gravity = Gravity.CENTER
+                                        layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                    })
+                                    row.addView(fallbackBadge)
                                 }
                                 mediaRowsContainer.addView(row)
                             }
@@ -26602,28 +26672,45 @@ open class MediaHubActivity : AppCompatActivity() {
                         return Triple("", emptyList(), "media")
                     }
                     val isHistoryQuery = Regex("""\b(history|origin|when was|released|19\d\d|20[01]\d|classic|retrospective|throwback)\b""").containsMatchIn(qMetaLower)
+                    val wantsShoppingCard = Regex("""\b(buy|shop|store|order|deal|coupon|cart)\b""").containsMatchIn(qMetaLower)
                     val curYearInt = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
                     val webCands = allSources.filter { src ->
                         val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
                         val tsYear = Regex("""\b(19\d\d|20\d\d)\b""").find(src.timestamp)?.groupValues?.get(1)?.toIntOrNull()
                         val isStaleCoverage = !isHistoryQuery && tsYear != null && tsYear < (curYearInt - 1)
+                        val isSocialPost = FokkSearchAggregator.isSocialDomain(domLow)
+                        val isEmptySocialStub = isSocialPost && (
+                            src.title.trim().length < 18 ||
+                            src.snippet.trim().length < 28 ||
+                            Regex("""^(?:facebook|instagram|reddit|x|twitter|threads|tiktok|linkedin)$""", RegexOption.IGNORE_CASE).matches(src.title.trim())
+                        )
                         src.url.startsWith("http") &&
                             src.url != pageSourceUrl &&
                             !domLow.contains("wikipedia.org") &&
                             !domLow.contains("wikidata.org") &&
                             !domLow.contains("youtube.com") &&
                             !domLow.contains("youtu.be") &&
-                            !domLow.contains("facebook.com") &&
+                            !isEmptySocialStub &&
+                            (wantsShoppingCard || !FokkSearchAggregator.isEcommerceOrStoreResult(src.title, src.url, domLow)) &&
+                            !FokkSearchAggregator.isLikelyForeignLanguageResult(src.title, src.snippet, cleanIntentQuestion) &&
                             !isStaleCoverage &&
                             src.title.length >= 12 &&
                             (queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(domLow)) &&
                             FokkSearchAggregator.isCandidateRelevantToQuery(discoveryRelevanceAnchor, src.title, src.snippet, src.sourceType)
+                    }.sortedByDescending { src ->
+                        val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                        (if (FokkSearchAggregator.isReputableDomain(domLow)) 5 else 0) +
+                            (if (FokkSearchAggregator.isSocialDomain(domLow)) -2 else 0) +
+                            (if (FokkSearchAggregator.isLowAuthorityBlogDomain(domLow)) -4 else 0) +
+                            (if (domLow.endsWith(".gov") || domLow.endsWith(".edu")) 4 else 0) +
+                            (if (src.sourceType == "NEWS") 2 else 0) +
+                            (if (src.timestamp.isNotBlank()) 1 else 0)
                     }.distinctBy {
                         it.domain.lowercase(Locale.ROOT).removePrefix("www.")
                     }.take(4)
 
                     if (webCands.size >= 2 && (isNewsDiscovery || isSocialPlatform || !isInternalTitle || allSources.size >= 3)) {
-                        val sem = java.util.concurrent.Semaphore(3)
+                        val sem = java.util.concurrent.Semaphore(4)
                         val items = coroutineScope {
                             webCands.map { src ->
                                 async {
@@ -26634,12 +26721,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                         var bmp = aiInlineBitmapCache.get(src.url)?.takeIf { !it.isRecycled }
                                         if (bmp == null) {
                                             var imgUrl = aiResolvedImageUrlCache[src.url].orEmpty()
+                                            val mobileChromeUa = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
                                             if (imgUrl.isBlank()) {
                                                 runCatching {
                                                     val c = (java.net.URL(src.url).openConnection() as java.net.HttpURLConnection).apply {
-                                                        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-                                                        setRequestProperty("Accept", "text/html")
-                                                        connectTimeout = 2000; readTimeout = 2200
+                                                        instanceFollowRedirects = true
+                                                        setRequestProperty("User-Agent", mobileChromeUa)
+                                                        setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                                                        connectTimeout = 2800; readTimeout = 3200
                                                     }
                                                     val head = c.inputStream.bufferedReader().use { br ->
                                                         val buf = CharArray(32000); var tot = 0
@@ -26657,6 +26746,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         ?.groupValues?.getOrNull(1)?.trim().orEmpty()
                                                     imgUrl = when {
                                                         raw.startsWith("http") -> raw
+                                                        raw.startsWith("//") -> "https:$raw"
                                                         raw.startsWith("/") || raw.startsWith("./") -> runCatching { java.net.URL(java.net.URL(src.url), raw).toString() }.getOrDefault("")
                                                         else -> ""
                                                     }
@@ -26664,9 +26754,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                             if (FokkSearchAggregator.isReliableVisualImageUrl(imgUrl)) {
                                                 aiResolvedImageUrlCache[src.url] = imgUrl
-                                                val fetched = decodeSampledOrynBitmap(imgUrl, maxW = 480, maxH = 320, connectMs = 2200, readMs = 2200, ua = "ondwaveBrowser/3.3")
+                                                val fetched = decodeSampledOrynBitmap(imgUrl, maxW = 480, maxH = 320, connectMs = 2800, readMs = 3200, ua = mobileChromeUa)
                                                 val aspectOk = fetched != null && (maxOf(fetched.width, fetched.height).toFloat() / minOf(fetched.width, fetched.height).coerceAtLeast(1)) <= 3.2f
-                                                if (fetched != null && fetched.width >= 220 && fetched.height >= 120 && aspectOk) {
+                                                if (fetched != null && fetched.width >= 200 && fetched.height >= 110 && aspectOk) {
                                                     aiInlineBitmapCache.put(src.url, fetched)
                                                     bmp = fetched
                                                 }
@@ -27798,7 +27888,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 val displaySources = run {
                     val relevantAll = allSources.filter { s ->
                         val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
-                        queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(d)
+                        val domainAllowed = queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(d)
+                        val isEmptySocialStub = FokkSearchAggregator.isSocialDomain(d) && (
+                            (s.snippet.isBlank() && s.title.trim().length < 18) ||
+                            Regex("""^(?:facebook|instagram|reddit|x|twitter|threads|tiktok|linkedin)$""", RegexOption.IGNORE_CASE).matches(s.title.trim())
+                        )
+                        val langAllowed = !FokkSearchAggregator.isLikelyForeignLanguageResult(s.title, s.snippet, cleanIntentQuestion)
+                        val storeAllowed = queryWantsShopping || !FokkSearchAggregator.isEcommerceOrStoreResult(s.title, s.url, d)
+                        domainAllowed && !isEmptySocialStub && langAllowed && storeAllowed
                     }
                     if (citedSearchSet.isNotEmpty()) {
                         val pageSrc = relevantAll.filter { it.url == pageSourceUrl && pageSourceUrl.isNotBlank() }
@@ -27809,11 +27906,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         relevantAll
                     }
                 }
-                val distinctDisplaySources = displaySources.distinctBy {
+                val distinctDisplaySources = displaySources.sortedByDescending { s ->
+                    val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                    (if (s in citedSearchSet) 10 else 0) +
+                        (if (FokkSearchAggregator.isReputableDomain(d)) 4 else 0) +
+                        (if (FokkSearchAggregator.isSocialDomain(d)) -1 else 0) +
+                        (if (FokkSearchAggregator.isLowAuthorityBlogDomain(d)) -3 else 0)
+                }.distinctBy {
                     FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
                 }
                 val visibleSourceCards = distinctDisplaySources.take(6)
                 sourcesLabel.text = when {
+                    distinctDisplaySources.size > visibleSourceCards.size -> "Sources · ${visibleSourceCards.size} of ${distinctDisplaySources.size} · Swipe →"
                     visibleSourceCards.size > 1 -> "Sources · ${visibleSourceCards.size} shown · Swipe →"
                     visibleSourceCards.size == 1 -> "Source"
                     else -> "Sources"
@@ -31020,6 +31124,88 @@ open class MediaHubActivity : AppCompatActivity() {
         return out.toString()
     }
 
+    private fun toUnicodeSuperscript(raw: String): String {
+        val map = mapOf(
+            '0' to '⁰', '1' to '¹', '2' to '²', '3' to '³', '4' to '⁴',
+            '5' to '⁵', '6' to '⁶', '7' to '⁷', '8' to '⁸', '9' to '⁹',
+            '+' to '⁺', '-' to '⁻', '=' to '⁼', '(' to '⁽', ')' to '⁾',
+            'n' to 'ⁿ', 'i' to 'ⁱ'
+        )
+        return if (raw.all { it in map }) raw.map { map[it] ?: it }.joinToString("") else "^$raw"
+    }
+
+    private fun toUnicodeSubscript(raw: String): String {
+        val map = mapOf(
+            '0' to '₀', '1' to '₁', '2' to '₂', '3' to '₃', '4' to '₄',
+            '5' to '₅', '6' to '₆', '7' to '₇', '8' to '₈', '9' to '₉',
+            '+' to '₊', '-' to '₋', '=' to '₌', '(' to '₍', ')' to '₎',
+            'a' to 'ₐ', 'e' to 'ₑ', 'h' to 'ₕ', 'i' to 'ᵢ', 'j' to 'ⱼ',
+            'k' to 'ₖ', 'l' to 'ₗ', 'm' to 'ₘ', 'n' to 'ₙ', 'o' to 'ₒ',
+            'p' to 'ₚ', 'r' to 'ᵣ', 's' to 'ₛ', 't' to 'ₜ', 'u' to 'ᵤ',
+            'v' to 'ᵥ', 'x' to 'ₓ'
+        )
+        return if (raw.all { it in map }) raw.map { map[it] ?: it }.joinToString("") else "_$raw"
+    }
+
+    private fun convertLatexFormula(expr: String): String {
+        var f = expr.trim()
+        // Resolve nested \text{...}, \mathrm{...}, \mathbf{...}
+        repeat(2) {
+            f = f.replace(Regex("""\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^{}]+)\}"""), "$1")
+        }
+        // Resolve \frac{a}{b} (supports 1 level of nested braces via repeat)
+        repeat(3) {
+            f = f.replace(Regex("""\\frac\{([^{}]+)\}\{([^{}]+)\}""")) { m ->
+                val num = m.groupValues[1].trim()
+                val den = m.groupValues[2].trim()
+                val n = if (num.any { it in "+- " } && !(num.startsWith("(") && num.endsWith(")"))) "($num)" else num
+                val d = if (den.any { it in "+- " } && !(den.startsWith("(") && den.endsWith(")"))) "($den)" else den
+                "$n / $d"
+            }
+        }
+        // Resolve \sqrt{x}
+        repeat(2) {
+            f = f.replace(Regex("""\\sqrt\{([^{}]+)\}""")) { m -> "√(${m.groupValues[1].trim()})" }
+        }
+        val symbolMap = listOf(
+            "\\times" to "×", "\\cdot" to "·", "\\div" to "÷", "\\pm" to "±", "\\mp" to "∓",
+            "\\approx" to "≈", "\\leq" to "≤", "\\le" to "≤", "\\geq" to "≥", "\\ge" to "≥",
+            "\\neq" to "≠", "\\ne" to "≠", "\\infty" to "∞", "\\rightarrow" to "→", "\\to" to "→",
+            "\\Delta" to "Δ", "\\delta" to "δ", "\\theta" to "θ", "\\alpha" to "α",
+            "\\beta" to "β", "\\gamma" to "γ", "\\sigma" to "σ", "\\lambda" to "λ",
+            "\\omega" to "ω", "\\mu" to "μ", "\\pi" to "π", "\\left" to "", "\\right" to "",
+            "\\quad" to " ", "\\," to " ", "\\;" to " ", "\\%" to "%"
+        )
+        for ((k, v) in symbolMap) {
+            f = f.replace(k, v)
+        }
+        // Superscripts & subscripts (braced then single char)
+        f = f.replace(Regex("""\^\{([^{}]+)\}""")) { m -> toUnicodeSuperscript(m.groupValues[1].trim()) }
+        f = f.replace(Regex("""\^([0-9ni])""")) { m -> toUnicodeSuperscript(m.groupValues[1]) }
+        f = f.replace(Regex("""_\{([^{}]+)\}""")) { m -> toUnicodeSubscript(m.groupValues[1].trim()) }
+        f = f.replace(Regex("""_([0-9aehijklmnoprstuvx])""")) { m -> toUnicodeSubscript(m.groupValues[1]) }
+        f = f.replace(Regex("""[{}]"""), "")
+        return f.replace(Regex("""[ \t]{2,}"""), " ").trim()
+    }
+
+    private fun formatLatexMathInProse(text: String): String {
+        var out = text
+        // Display math blocks: $$...$$ and \[...\]
+        out = Regex("""(?s)\$\$(.+?)\$\$""").replace(out) { m -> "\n${convertLatexFormula(m.groupValues[1])}\n" }
+        out = Regex("""(?s)\\\[(.+?)\\\]""").replace(out) { m -> "\n${convertLatexFormula(m.groupValues[1])}\n" }
+        // Inline math: \(...\)
+        out = Regex("""\\\((.+?)\\\)""").replace(out) { m -> convertLatexFormula(m.groupValues[1]) }
+        // Inline math: $...$ (strictly ignore currency prices like "$20" or "$399.99 ... $229")
+        out = Regex("""(?<!\\|\$)\$(?!\s)([^\n$]{1,90}?)(?<!\s)\$(?!\d)""").replace(out) { m ->
+            val inner = m.groupValues[1]
+            val looksLikeMath = inner.contains('\\') || inner.contains('_') || inner.contains('^') ||
+                inner.contains('=') || Regex("""^[a-zA-Z][0-9']?$""").matches(inner.trim()) ||
+                (inner.any { it.isLetter() } && inner.any { it in "+-*/()" })
+            if (looksLikeMath) convertLatexFormula(inner) else m.value
+        }
+        return out
+    }
+
     private fun formatMarkdownToSpanned(markdown: String, keepCitationAnchors: Boolean = false): CharSequence {
         val isLight = isAppInLightMode()
         val boldColor = if (isLight) "#0F172A" else "#F8FAFC"
@@ -31029,8 +31215,23 @@ open class MediaHubActivity : AppCompatActivity() {
         val mutedColor = if (isLight) "#64748B" else "#94A3B8"
         val bodyColor = if (isLight) "#1E293B" else "#E2E8F0"
 
+        // Shield fenced code blocks & inline backtick spans BEFORE LaTeX, HTML, bracket, and exponent transforms
+        val mdFences = mutableListOf<String>()
+        var protectedMd = Regex("""(?s)```[a-zA-Z0-9_-]*\n?(.*?)```""").replace(markdown) { m ->
+            val idxF = mdFences.size
+            mdFences.add(m.value)
+            "\n__FOKK_MD_FENCE_${idxF}__\n"
+        }
+        val mdInlines = mutableListOf<String>()
+        protectedMd = Regex("""`([^`\n]+)`""").replace(protectedMd) { m ->
+            val idxI = mdInlines.size
+            mdInlines.add(m.groupValues[1])
+            "__FOKK_MD_INLINE_${idxI}__"
+        }
+        protectedMd = formatLatexMathInProse(protectedMd)
+
         // Strip any raw unescaped HTML tags & normalize lenticular/named source citations before rendering
-        val sanitized = markdown
+        val sanitized = protectedMd
             .replace(Regex("""(?i)<(a|font|script|style|iframe|object|embed|svg|div|span|p|br|table|tr|td|th)\b[^>]*>"""), " ")
             .replace(Regex("""(?i)</(a|font|script|style|iframe|object|embed|svg|div|span|p|br|table|tr|td|th)>"""), " ")
             .replace(Regex("""【(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?(\d+)(?:†[^】]*)?】""", RegexOption.IGNORE_CASE), "[$1]")
@@ -31115,7 +31316,9 @@ open class MediaHubActivity : AppCompatActivity() {
             // Uniform clean neutral bullets & numbered lists with crisp half-line breathing gap
             .replace(Regex("""(?m)^[ \t]*[•*\-▸‣][ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>[[FOKK_SP]]")
             .replace(Regex("""(?m)^[ \t]*(\d+)\.[ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>[[FOKK_SP]]")
-            .replace(Regex("""\^(\d+)"""), "[$1]")
+            // Convert mathematical exponents like v^2 / 10^8 to Unicode superscripts — NEVER hijack them as [2] citation pills!
+            .replace(Regex("""([A-Za-z0-9)\]])\^(\d+)""")) { m -> "${m.groupValues[1]}${toUnicodeSuperscript(m.groupValues[2])}" }
+            .replace(Regex("""\^(\d+)""")) { m -> toUnicodeSuperscript(m.groupValues[1]) }
             .replace("^", "")
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)"""), "<a href=\"$2\"><font color=\"$accentColor\">$1</font></a>")
             .let { h ->
@@ -31133,6 +31336,17 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""\[\[FOKK_SP]](?:\s|<br>)*$"""), "")
             .replace(Regex("""(<br>)+(?:\[\[FOKK_H[123]]][^\[<]+\[\[/FOKK_H]])\s*(?:<br>)*$"""), "")
             .replace(Regex("""(<br>){3,}"""), "<br><br>")
+
+        // Restore shielded inline backticks and fenced code blocks HTML-escaped cleanly inside <tt>
+        fun escapeHtmlInline(raw: String): String = raw.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+        mdInlines.forEachIndexed { idxI, code ->
+            html = html.replace("__FOKK_MD_INLINE_${idxI}__", "<tt><font color=\"$codeColor\">${escapeHtmlInline(code)}</font></tt>")
+        }
+        mdFences.forEachIndexed { idxF, block ->
+            val inner = Regex("""(?s)^```[a-zA-Z0-9_-]*\n?(.*?)```$""").find(block)?.groupValues?.getOrNull(1) ?: block.trim('`')
+            val codeHtml = escapeHtmlInline(inner).replace("\n", "<br>")
+            html = html.replace("__FOKK_MD_FENCE_${idxF}__", "<br><tt><font color=\"$codeColor\">$codeHtml</font></tt><br>")
+        }
 
         val spanned = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             android.text.Html.fromHtml(html, android.text.Html.FROM_HTML_MODE_COMPACT)
@@ -31800,10 +32014,17 @@ open class MediaHubActivity : AppCompatActivity() {
         val seenBulletKeys = mutableSetOf<String>()
         var orderedListCounter = 0
         var lastSectionNum = 0
+        var lastCodeOrQuoteAfterOrdered = false
 
         fun addToTarget(v: View, isCalloutGroup: Boolean = false) {
             if (!isCalloutGroup) activeCalloutGroupCard = null
-            if (v.tag != "oryn_ordered_item") orderedListCounter = 0
+            if (v.tag == "oryn_code_or_quote") {
+                // Keep ordered-list sequence alive across code blocks & quotes so 1. [code] 1. [code] 1. [code] 4. renders 1, 2, 3, 4!
+                lastCodeOrQuoteAfterOrdered = orderedListCounter > 0 || lastSectionNum > 0
+            } else if (v.tag != "oryn_ordered_item" && v.tag != "oryn_ordered_section") {
+                orderedListCounter = 0
+                lastCodeOrQuoteAfterOrdered = false
+            }
             target.addView(v)
         }
 
@@ -32021,12 +32242,16 @@ open class MediaHubActivity : AppCompatActivity() {
             if (pendingSpecialSection !in setOf("RANKED_CARDS", "HORIZONTAL_PICKS", "BAR_CHART", "INFO_ROWS")) {
                 pendingSpecialSection = ""
             }
+            val isFocusLead = Regex("""^\*(?:Focus|Theme|Note)\s*:""").containsMatchIn(blockText)
             val tv = makeStyledTv(renderSpanned(blockText), 15.1f).apply {
                 setLineSpacing(4.4f * density, 1.35f)
                 layoutParams = LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { bottomMargin = (14 * density).toInt() }
+                ).apply {
+                    if (isFocusLead && target.childCount > 0) topMargin = (10 * density).toInt()
+                    bottomMargin = (14 * density).toInt()
+                }
             }
             addToTarget(tv)
         }
@@ -32064,7 +32289,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 val codeText = codeSb.toString()
 
                 val codeCard = LinearLayout(this@MediaHubActivity).apply {
+                    tag = "oryn_code_or_quote"
                     orientation = LinearLayout.VERTICAL
+                    clipToOutline = true
                     background = android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = 12 * density
                         setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#0A101D"))
@@ -32091,6 +32318,58 @@ open class MediaHubActivity : AppCompatActivity() {
                     setTextColor(mutedCol)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
+                val codeLines = codeText.lines()
+                val isLongCode = codeLines.size > 16
+                var isExpandedCode = !isLongCode
+                var isWrapMode = false
+                fun currentCodeSlice(): String = if (isExpandedCode || !isLongCode) codeText else codeLines.take(14).joinToString("\n")
+                val codeTv = TextView(this@MediaHubActivity).apply {
+                    text = currentCodeSlice()
+                    textSize = 12.6f
+                    typeface = orynTypeface(mono = true)
+                    setLineSpacing(2.5f * density, 1.24f)
+                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
+                    setTextIsSelectable(true)
+                    setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                }
+                val codeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                    isHorizontalScrollBarEnabled = true
+                    isScrollbarFadingEnabled = false
+                    isFillViewport = false
+                }.also { attachHorizontalTouchGuard(it) }
+                codeScroll.addView(codeTv)
+                val wrappedCodeContainer = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                }
+                val wrapToggleTv = TextView(this@MediaHubActivity).apply {
+                    text = "Wrap"
+                    textSize = 11f
+                    setTypeface(null, Typeface.BOLD)
+                    setTextColor(mutedCol)
+                    setPadding((8 * density).toInt(), (2 * density).toInt(), (8 * density).toInt(), (2 * density).toInt())
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        isWrapMode = !isWrapMode
+                        text = if (isWrapMode) "Scroll" else "Wrap"
+                        setTextColor(if (isWrapMode) Color.parseColor(if (isLight) "#0284C7" else "#38BDF8") else mutedCol)
+                        (codeTv.parent as? ViewGroup)?.removeView(codeTv)
+                        if (isWrapMode) {
+                            codeTv.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                            wrappedCodeContainer.addView(codeTv)
+                            codeScroll.visibility = View.GONE
+                            wrappedCodeContainer.visibility = View.VISIBLE
+                        } else {
+                            codeTv.layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                            codeScroll.addView(codeTv)
+                            wrappedCodeContainer.visibility = View.GONE
+                            codeScroll.visibility = View.VISIBLE
+                        }
+                    }
+                }
+                topHeader.addView(wrapToggleTv)
                 topHeader.addView(TextView(this@MediaHubActivity).apply {
                     text = "Copy"
                     textSize = 11f
@@ -32105,21 +32384,30 @@ open class MediaHubActivity : AppCompatActivity() {
                         Toast.makeText(this@MediaHubActivity, "Code copied", Toast.LENGTH_SHORT).show()
                     }
                 })
-                val codeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                    isHorizontalScrollBarEnabled = true
-                    isScrollbarFadingEnabled = false
-                }.also { attachHorizontalTouchGuard(it) }
-                codeScroll.addView(TextView(this@MediaHubActivity).apply {
-                    text = codeText
-                    textSize = 12.6f
-                    typeface = orynTypeface(mono = true)
-                    setLineSpacing(2.5f * density, 1.24f)
-                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
-                    setTextIsSelectable(true)
-                    setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
-                })
                 codeCard.addView(topHeader)
                 codeCard.addView(codeScroll)
+                codeCard.addView(wrappedCodeContainer)
+                if (isLongCode) {
+                    codeCard.addView(View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                        setBackgroundColor(borderCol)
+                    })
+                    codeCard.addView(TextView(this@MediaHubActivity).apply {
+                        text = "Show all ${codeLines.size} lines ▾"
+                        textSize = 11.4f
+                        typeface = orynTypeface(semibold = true)
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        gravity = Gravity.CENTER
+                        setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (8 * density).toInt())
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            isExpandedCode = !isExpandedCode
+                            codeTv.text = currentCodeSlice()
+                            text = if (isExpandedCode) "Collapse code ▴" else "Show all ${codeLines.size} lines ▾"
+                        }
+                    })
+                }
                 addToTarget(codeCard)
                 hasTextSinceLastVisual = false
                 continue
@@ -32155,6 +32443,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             borderCol
                         }
                         val quoteCard = LinearLayout(this@MediaHubActivity).apply {
+                            tag = "oryn_code_or_quote"
                             orientation = LinearLayout.VERTICAL
                             background = android.graphics.drawable.GradientDrawable().apply {
                                 cornerRadius = 12 * density
@@ -32343,12 +32632,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             val cleanH = hText.replace(Regex("""\*\*"""), "").trim()
                             hRow.addView(TextView(this@MediaHubActivity).apply {
                                 text = cleanH
-                                textSize = 12f
+                                textSize = 11.8f
                                 typeface = orynTypeface(semibold = true)
                                 letterSpacing = -0.004f
                                 setTextColor(titleCol)
-                                setSingleLine(true)
-                                maxLines = 1
+                                setSingleLine(false)
+                                maxLines = 2
+                                setLineSpacing(1.4f * density, 1.06f)
                                 ellipsize = android.text.TextUtils.TruncateAt.END
                                 val startPad = if (hIdx == 0) 2 else hPadPx
                                 setPadding(startPad, (8 * density).toInt(), hPadPx, (9 * density).toInt())
@@ -32392,7 +32682,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val cellRaw = rCells.getOrElse(cIdx) { "—" }.ifBlank { "—" }
                                 val plainCellLen = cellRaw.replace(Regex("""\[[^\]]*]|\*\*|==|__"""), "").trim().length
                                 val isScoreOrScalar = Regex("""^\d+\s*[-–—:/]\s*\d+$|^[~£€$₹]?\d+(?:\.\d+)?%?$""").matches(cellRaw.replace("**", "").trim())
-                                val keepSingleLine = if (isCompactCols) isScoreOrScalar || plainCellLen <= 11 else plainCellLen <= 20
+                                val keepSingleLine = if (isCompactCols) {
+                                    isScoreOrScalar || (cIdx > 0 && plainCellLen <= 10)
+                                } else plainCellLen <= 18
                                 val startPad = if (cIdx == 0) 2 else hPadPx
                                 val metricMax = colMaxMetrics.getOrElse(cIdx) { 0.0 }
                                 val cellMetric = if (metricMax > 0.0) parseLeadingMetric(cellRaw) else null
@@ -33592,20 +33884,33 @@ open class MediaHubActivity : AppCompatActivity() {
                     ).apply { bottomMargin = (12 * density).toInt() }
                 }
                 if (isNumbered) {
-                    val isNumberedSectionLead = Regex("""^\*\*[^*]{2,90}\*\*$""").matches(contentRaw)
+                    val isNumberedSectionLead = Regex("""^\*\*[^*]{2,90}\*\*(?:\s*\([^)\n]{2,42}\))?$""").matches(contentRaw)
                     val parsedNum = numPrefix.toIntOrNull()
-                    val displayNum = if (isNumberedSectionLead) {
+                    val displayNum = if (lastCodeOrQuoteAfterOrdered && (lastSectionNum > 0 || orderedListCounter > 0)) {
+                        val prevSeq = maxOf(lastSectionNum, orderedListCounter)
+                        val nextSeq = if (parsedNum != null && parsedNum > prevSeq) parsedNum else prevSeq + 1
+                        lastSectionNum = nextSeq
+                        orderedListCounter = nextSeq
+                        lastCodeOrQuoteAfterOrdered = false
+                        row.tag = "oryn_ordered_section"
+                        nextSeq
+                    } else if (isNumberedSectionLead) {
                         lastSectionNum = when {
-                            parsedNum == 1 -> 1
+                            parsedNum == 1 && !lastCodeOrQuoteAfterOrdered -> 1
                             lastSectionNum > 0 && parsedNum != null && parsedNum > lastSectionNum -> parsedNum
-                            parsedNum != null && parsedNum > 0 -> parsedNum
+                            parsedNum != null && parsedNum > 0 && lastSectionNum == 0 -> parsedNum
                             else -> lastSectionNum + 1
                         }
                         orderedListCounter = 0
+                        lastCodeOrQuoteAfterOrdered = false
                         row.tag = "oryn_ordered_section"
                         lastSectionNum
                     } else {
-                        orderedListCounter++
+                        orderedListCounter = when {
+                            parsedNum != null && parsedNum > orderedListCounter && orderedListCounter > 0 -> parsedNum
+                            else -> orderedListCounter + 1
+                        }
+                        lastCodeOrQuoteAfterOrdered = false
                         row.tag = "oryn_ordered_item"
                         orderedListCounter
                     }

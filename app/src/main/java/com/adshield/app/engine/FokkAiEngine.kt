@@ -455,35 +455,37 @@ object FokkAiEngine {
                 append("EARLIER SESSION DIGEST (Turns 1–${olderTurns.size}, gist only):\n").append(olderDigest).append('\n')
             }
             val turnOffset = olderTurns.size
-            recentTurns.forEachIndexed { idx, (q, a) ->
-                val turnNum = turnOffset + idx + 1
-                val cleanQ = q.trim().replace(Regex("""\s+"""), " ").take(600)
-                if (cleanQ.isNotBlank()) {
-                    append("Turn $turnNum User: ").append(cleanQ).append('\n')
-                }
-                val cleanA = a.trim()
-                    .replace(Regex("""(?m)^\s*#{1,6}\s*"""), "")
-                    .replace(Regex("""\[\d+\]"""), "")
-                    .replace(Regex("""[*_`>|]"""), " ")
-                    .replace(Regex("""\s+"""), " ")
-                    .trim()
-                if (cleanA.isNotBlank()) {
-                    val items = extractCompactTurnEntities(a)
-                    val distFromEnd = recentTurns.lastIndex - idx
-                    val limit = when {
-                        distFromEnd == 0 -> 1100
-                        distFromEnd <= 3 -> 400
-                        else -> 260
+            if (!startsNewTopic) {
+                recentTurns.forEachIndexed { idx, (q, a) ->
+                    val turnNum = turnOffset + idx + 1
+                    val cleanQ = q.trim().replace(Regex("""\s+"""), " ").take(600)
+                    if (cleanQ.isNotBlank()) {
+                        append("Turn $turnNum User: ").append(cleanQ).append('\n')
                     }
-                    append("Turn $turnNum Assistant (gist only, not evidence): ").append(cleanA.take(limit))
-                    if (items.isNotEmpty() && (cleanA.length > limit || distFromEnd <= 3)) {
-                        append(" [Key items: ").append(items.take(10).mapIndexed { i, it -> "${i + 1}. $it" }.joinToString(", ")).append("]")
+                    val cleanA = a.trim()
+                        .replace(Regex("""(?m)^\s*#{1,6}\s*"""), "")
+                        .replace(Regex("""\[\d+\]"""), "")
+                        .replace(Regex("""[*_`>|]"""), " ")
+                        .replace(Regex("""\s+"""), " ")
+                        .trim()
+                    if (cleanA.isNotBlank()) {
+                        val items = extractCompactTurnEntities(a)
+                        val distFromEnd = recentTurns.lastIndex - idx
+                        val limit = when {
+                            distFromEnd == 0 -> 1100
+                            distFromEnd <= 3 -> 400
+                            else -> 260
+                        }
+                        append("Turn $turnNum Assistant (gist only, not evidence): ").append(cleanA.take(limit))
+                        if (items.isNotEmpty() && (cleanA.length > limit || distFromEnd <= 3)) {
+                            append(" [Key items: ").append(items.take(10).mapIndexed { i, it -> "${i + 1}. $it" }.joinToString(", ")).append("]")
+                        }
+                        append('\n')
                     }
-                    append('\n')
                 }
             }
             if (startsNewTopic) {
-                append("\nNEW-TOPIC LOCK (CRITICAL): The Current question below starts a NEW topic. Earlier topic entities, names, and facts are unrelated—ignore them (while still honoring any sticky style/language/budget preference unless changed). Earlier topics: ").append(priorTopics).append(".\n")
+                append("\nNEW-TOPIC LOCK (CRITICAL): The Current question below starts a COMPLETELY NEW topic. Ignore ALL earlier topics, formatting constraints, task instructions (e.g. 'backup indoor option', 'daily budget', 'table columns'), entities, names, and facts from previous turns — answer ONLY what the Current question asks. Earlier topic labels (for reference only, do not reuse): ").append(priorTopics).append(".\n")
             }
             append("\nTASK RULE: Answer ONLY the Current question below directly and completely. If the Current question is a clarification (e.g. 'I mean X') for the immediately preceding turn, apply it to that immediately preceding question only—do NOT re-answer earlier completed turns.\n")
             append("GROUNDING & HELPFULNESS LOCK: NEVER invent fake live scores, breaking events, exact quotes, or unverified stats, ratings, prices, or dates. For recommendations, comparisons, or evergreen topics, combine retrieved facts with clearly framed general knowledge—and if a specific requested figure or live fact is missing from the sources, say so plainly in one concise natural sentence instead of guessing or writing robotic refusal blocks.\n")
@@ -747,13 +749,19 @@ object FokkAiEngine {
         if (raw.isBlank()) return ""
         var s = stripDegenerateRepetitionLoop(raw)
         s = s.replace(Regex("(?s)<think>.*?</think>"), "")
-        // Shield fenced code blocks (```...```) before any prose/markdown sanitization so
-        // operators like `*`, empty calls `()`, `#` comments, and indentation stay 100% intact.
+        // Shield fenced code blocks (```...```) AND inline code spans (`...`) before any prose/markdown
+        // sanitization so operators like `*`, brackets `my_list[i]`, slices `[:]`, comments, and indentation stay 100% intact.
         val protectedCodeBlocks = mutableListOf<String>()
         s = Regex("""(?s)```[^\n]*\n.*?(?:```|$)|```[^`\n]+```""").replace(s) { m ->
             val idx = protectedCodeBlocks.size
             protectedCodeBlocks.add(m.value)
             "\n__FOKK_CODE_BLOCK_${idx}__\n"
+        }
+        val protectedInlineCode = mutableListOf<String>()
+        s = Regex("""`([^`\n]+)`""").replace(s) { m ->
+            val idx = protectedInlineCode.size
+            protectedInlineCode.add(m.value)
+            "__FOKK_INLINE_CODE_${idx}__"
         }
         // If a model leaked chain-of-thought before an explicit "Answer Formulation:" / "Final Answer:" section, keep only the final answer
         val finalMarker = Regex("""(?is)\b(?:Answer Formulation|Final Answer|Final Response)\s*:\s*""").find(s)
@@ -763,8 +771,9 @@ object FokkAiEngine {
         // Strip leaked mid-response scratchpad / self-debating reasoning lines
         s = s.replace(Regex("""(?im)^(?:\*{0,2}|#{1,4}\s*)(?:thinking process|here'?s a thinking process|correction/refinement[^\n]*|re-evaluating the source claim|alternative interpretation|most likely scenario|hypothesis|answer formulation)\*{0,2}:?.*(?:\r?\n|$)"""), "")
         s = s.replace(Regex("""(?im)^(?:No,\s*wait\.|Wait,\s+(?:let's|the\s+source|what|is|if)|Let's\s+(?:re-verify|check\s+the\s+math|check\s+if)|Given\s+the\s+strict\s+instruction\b).*$(?:\r?\n)?"""), "")
-        // Strip trailing empty/orphan headings at the very end (e.g. "### What you can do next" with nothing below)
-        s = s.replace(Regex("""(?m)(?:\r?\n)+(?:#{1,4}\s+[^\n]+|\*\*[^*\n]{2,60}\*\*)\s*$"""), "")
+        // Strip trailing empty/orphan heading ONLY at the very end of the entire response (\z, NOT multiline $!)
+        // Previously (?m)...$ deleted EVERY mid-answer ### heading & standalone **Bold** heading (Day 1/2/3, dish names, section splits)!
+        s = s.replace(Regex("""(?:\r?\n)+(?:#{1,4}\s+[^\n]+|\*\*[^*\n]{2,60}\*\*)\s*\z"""), "")
         s = s.replace(Regex("(?is)^(\\*\\*)?thinking process:?(\\*\\*)?.*?\n\n"), "")
         s = s.replace(Regex("(?is)^(\\*\\*)?here('s| is) a thinking process:?(\\*\\*)?.*?\n\n"), "")
         s = s.replace(Regex("(?is)^we need (to )?answer as fokk ai.*?(\n\n|$)"), "")
@@ -806,8 +815,8 @@ object FokkAiEngine {
         // Strip robotic self-certification/credibility brag boilerplate (start of line or mid-paragraph)
         s = s.replace(Regex("""(?i)\s*(?:Credibility:\s*)?All\s+(?:listed|mentioned)\s+\w+\s+are\s+(?:verified|confirmed)\s+via[^.\n]*\.?(?:\s*No\s+(?:unverified|speculative)\s+[^.\n]*\.?)?"""), "")
         s = s.replace(Regex("""(?i)\s*All\s+(?:listed|mentioned)\s+\w+\s+are\s+confirmed\s+via\s+verified\s+sources?[—–\-,\s]*no\s+speculative\s+rankings?\s+included\.?"""), "")
-        // Strip trailing multi-line follow-up bullets ending in "|" if leaked outside SUGGESTED_FOLLOWUPS
-        s = s.replace(Regex("""(?m)(?:\r?\n\s*[-*•]\s*[^\n]+\|\s*)+$"""), "")
+        // Strip trailing multi-line follow-up bullets ending in "|" ONLY at very end of response (\z)
+        s = s.replace(Regex("""(?:\r?\n\s*[-*•]\s*[^\n]+\|\s*)+\z"""), "")
         // Fix orphan bullet dots/numbers followed by a newline ("•\nRumour:" -> "- Rumour:") and strip bare empty bullets
         s = s.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
         s = s.replace(Regex("""(?m)^[ \t]*[-*•▸‣][ \t]*$(?:\r?\n)?"""), "")
@@ -888,8 +897,11 @@ object FokkAiEngine {
             else if (Regex("""\*\*""").findAll(line).count() % 2 == 1) line.replace("**", "")
             else line
         }
-        // Apply overconfidence scrubber as final prose pass, then restore fenced code blocks verbatim
+        // Apply overconfidence scrubber as final prose pass, then restore inline + fenced code verbatim
         cleaned = stripOverconfidenceMarkers(cleaned)
+        protectedInlineCode.forEachIndexed { idx, span ->
+            cleaned = cleaned.replace("__FOKK_INLINE_CODE_${idx}__", span)
+        }
         protectedCodeBlocks.forEachIndexed { idx, block ->
             cleaned = cleaned.replace("__FOKK_CODE_BLOCK_${idx}__", block)
         }
@@ -1375,6 +1387,12 @@ object FokkAiEngine {
         if (!isActivePageOrVideoQuery && !isDatedPremiseSupported(query, sources, pageContext)) return unverifiedDatedPremiseReply()
 
         val q = query.lowercase(Locale.ROOT)
+        // Generative itineraries, travel budgets, schedules, and planning estimates legitimately produce
+        // approximate cost/time ranges not verbatim in retrieved snippets — never silently delete those
+        // lines (or empty out Day 1/2/3 headings above them!). Still validate quotes & internal consistency.
+        val isPlanningOrEstimateQuery = !isActivePageOrVideoQuery &&
+            !Regex("""\b(?:right now|live|today'?s|current\s+(?:price|rate|stock|exchange)|fact[\s-]?check|verify|score)\b""").containsMatchIn(q) &&
+            Regex("""\b(?:itinerary|plan\s+a|day[\s-]+trip|\d+[\s-]*days?\s+(?:trip|in|to|itinerary|budget)|budget\s+trip|travel\s+plan|meal\s+plan|workout\s+plan|study\s+plan|schedule|roadmap|recipe|estimated?\s+(?:daily\s+)?costs?)\b""").containsMatchIn(q)
         val requiresLiveEvidence = cognitiveMode == CognitiveMode.FACTUAL_GROUNDED && !isActivePageOrVideoQuery &&
             Regex("""\b(?:right now|today|yesterday|live|current(?:ly)?|latest)\b""").containsMatchIn(q) &&
             Regex("""\b(?:price|rate|stock|currency|exchange|score|weather|news|speech|transfer|rumou?r)\b""").containsMatchIn(q)
@@ -1384,6 +1402,18 @@ object FokkAiEngine {
         // Without external web sources (e.g. coding, math, general knowledge), only run consistency checks.
         if (sources.isEmpty() && pageContext.isBlank()) {
             return applyNumericConsistencyGate(answer)
+        }
+        // Shield fenced code blocks so numeric literals, quotes, and lines inside code are never stripped
+        val gateCodeBlocks = mutableListOf<String>()
+        val shieldedAnswer = Regex("""(?s)```[^\n]*\n.*?(?:```|$)|```[^`\n]+```""").replace(answer) { m ->
+            val idx = gateCodeBlocks.size
+            gateCodeBlocks.add(m.value)
+            "\n__FOKK_GATE_CODE_${idx}__\n"
+        }
+        fun restoreGateCode(text: String): String {
+            var res = text
+            gateCodeBlocks.forEachIndexed { i, b -> res = res.replace("__FOKK_GATE_CODE_${i}__", b) }
+            return res
         }
 
         val allEvidence = buildString {
@@ -1407,9 +1437,10 @@ object FokkAiEngine {
         var droppedNumericLine = false
 
         val cleanedLines = mutableListOf<String>()
-        for (rawLine in answer.lines()) {
+        for (rawLine in shieldedAnswer.lines()) {
             val trimmed = rawLine.trim()
             if (trimmed.isBlank() || trimmed.startsWith("#") || trimmed.startsWith("SUGGESTED_") ||
+                trimmed.startsWith("__FOKK_GATE_CODE_") ||
                 tableSepRx.matches(trimmed) || (trimmed.startsWith("|") && trimmed.endsWith("|") && !trimmed.any(Char::isDigit))
             ) {
                 cleanedLines.add(rawLine)
@@ -1417,18 +1448,21 @@ object FokkAiEngine {
             }
 
             // 1. Strip unsupported parenthetical conversions/estimates while keeping the sourced core figure
+            //    (skip on generative planning/budget itineraries so "~$45–$65" / "¥1,200" estimates survive!)
             var workingLine = rawLine
-            workingLine = parenConversionRx.replace(workingLine) { m ->
-                val inner = m.groupValues[1]
-                val innerMeasured = numericEvidenceTokens(inner, includeBareNumbers = false)
-                val hasUnsupported = innerMeasured.any { tok -> tok !in allMeasuredNumbers }
-                if (innerMeasured.isNotEmpty() && hasUnsupported) {
-                    strippedUnsupportedConversion = true
-                    ""
-                } else {
-                    m.value
-                }
-            }.replace(Regex("""[ \t]{2,}"""), " ")
+            if (!isPlanningOrEstimateQuery) {
+                workingLine = parenConversionRx.replace(workingLine) { m ->
+                    val inner = m.groupValues[1]
+                    val innerMeasured = numericEvidenceTokens(inner, includeBareNumbers = false)
+                    val hasUnsupported = innerMeasured.any { tok -> tok !in allMeasuredNumbers }
+                    if (innerMeasured.isNotEmpty() && hasUnsupported) {
+                        strippedUnsupportedConversion = true
+                        ""
+                    } else {
+                        m.value
+                    }
+                }.replace(Regex("""[ \t]{2,}"""), " ")
+            }
 
             // 2. Check remaining measured numbers and long direct quotes against retrieved evidence
             val remainingMeasured = numericEvidenceTokens(workingLine, includeBareNumbers = false)
@@ -1491,11 +1525,15 @@ object FokkAiEngine {
                 majorEventPatterns.any { (claimRx, evidenceRx) ->
                     claimRx.containsMatchIn(workingLine) && !evidenceRx.containsMatchIn(allEvidence)
                 }
-            val shouldDrop = hasUnverifiedQuote ||
-                hasUnsupportedPrice ||
-                hasUnsupportedOversOrWkt ||
-                hasUnsupportedMatchScore ||
-                (unsupportedMeasured.isNotEmpty() && (highRiskLine.containsMatchIn(workingLine) || unsupportedMeasured.size >= 2))
+            val shouldDrop = if (isPlanningOrEstimateQuery) {
+                hasUnverifiedQuote
+            } else {
+                hasUnverifiedQuote ||
+                    hasUnsupportedPrice ||
+                    hasUnsupportedOversOrWkt ||
+                    hasUnsupportedMatchScore ||
+                    (unsupportedMeasured.isNotEmpty() && (highRiskLine.containsMatchIn(workingLine) || unsupportedMeasured.size >= 2))
+            }
 
             if (shouldDrop) {
                 droppedNumericLine = true
@@ -1654,7 +1692,7 @@ object FokkAiEngine {
             prunedLines.add(tablePrunedLines[i])
         }
 
-        val safeBody = prunedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim()
+        val safeBody = restoreGateCode(prunedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim())
         val consistentBody = applyNumericConsistencyGate(safeBody)
 
         if (consistentBody.length >= 24) return consistentBody
@@ -2863,8 +2901,9 @@ object FokkAiEngine {
         val sectionDiscipline = if (mode == AnswerFormatMode.LYRICS_SHEET || mode == AnswerFormatMode.QUICK_DIRECT_FACT) {
             ""
         } else {
-            "  • MULTI-PART SECTION & HEADING RULE: Whenever the question asks for two or more distinct parts (e.g., background/details AND recommendations, overview AND pros/cons, facts AND examples, history AND current status), give EACH distinct part its own clear, topic-specific `###` heading—never replace a heading with an italic parenthetical note like `(Ranked by...)`. NEVER merge factual attributes and separate recommendations or follow-up items into one flat bullet list. Keep unranked bullet groups concise (3–6 bullets per section) before starting the next `###` heading or prose transition.\n" +
-                "  • SINGLE-ENTRY LIST & HONESTY RULE: When presenting a ranked or counted list (e.g. 'Top N' or 'N best ...'), deliver the requested count when possible as numbered single-entry lines (`1. **Exact Title (Year)** — concise verified details`) rather than splitting the title and its metadata into two separate bullets. Never invent exact ratings, chart peaks, prices, dates, or scores not present in the sources (omit unverified numeric fields cleanly). NEVER emit robotic meta-brag lines like 'Credibility: All listed items are verified...' or 'no speculative rankings included'.\n"
+            "  • MULTI-PART SECTION & HEADING RULE: Whenever the question asks for two or more distinct parts (e.g., background/details AND recommendations, day-by-day itineraries like `### Day 1 — Friday`, peer-reviewed evidence vs. company trials vs. criticisms, diagram/steps AND analogy, history AND code fix), give EACH distinct part its own clear, topic-specific `###` heading — never omit requested section headers or replace a heading with an italic parenthetical note like `(Ranked by...)`. NEVER merge factual attributes and separate recommendations or follow-up items into one flat bullet list. Keep unranked bullet groups concise (3–6 bullets per section) before starting the next `###` heading or prose transition.\n" +
+                "  • SINGLE-ENTRY LIST, NO STUBS & HONESTY RULE: When presenting a ranked or counted list (e.g. 'Top N' or 'N best ...'), deliver the requested count when possible as numbered single-entry lines (`1. **Exact Title (Year)** — concise verified details`) rather than splitting the title and its metadata into two separate bullets, and NEVER leave an empty stub bullet (a name with no explanation). When giving ratings/crowd levels/scores in a ranked list, keep the same scale consistently across every entry (e.g. `6/10`, `9/10` for all items). Distinguish specific trail/hike names from scenic drives or road corridors, and flag seasonal safety/closure hazards. Never invent exact live ratings, chart peaks, prices, dates, or scores not present in the sources (for planning/budget itineraries, clearly label approximate ranges like `~\$45–\$60 est.`). NEVER emit self-congratulatory subtitles or meta-brag lines like '(all verified from live sources)', 'Credibility: All listed items are verified...', or 'no speculative rankings included'.\n" +
+                "  • MOBILE DIAGRAM, MATH & VERIFICATION RULE: NEVER draw ASCII-art box diagrams with emojis or vertical `|` bars inside fenced code blocks (emojis break alignment on mobile); instead render handshakes, flows, or sequences as clean numbered steps (`1. **Message (Sender → Receiver)** — crisp explanation`) and do NOT duplicate the exact same numbered list twice. Double-check technical protocol ordering and roles (e.g., who signs a certificate vs. handshake transcript, server vs. client message order). For math/physics derivations, verify EVERY number in your prose and summary table directly against the formula/code output — zero arithmetic discrepancies. Prefer primary peer-reviewed papers or official specs over 'cited by Wikipedia'.\n"
         }
         return baseBlueprint + sectionDiscipline
     }
@@ -2978,11 +3017,11 @@ object FokkAiEngine {
             append("8. QUOTE ACCURATELY: Place quotation marks ONLY around exact verbatim text from the page or sources. Never paraphrase inside quotes or complete truncated `...` quotes from memory.\n")
             when (effectiveCognitiveMode) {
                 CognitiveMode.MATH_LOGIC -> {
-                    append("9. CLARITY & STEP-BY-STEP RIGOR (MATH & LOGIC MODE): Lead with the exact final result clearly highlighted, followed by a clean, concise step-by-step derivation using every number and condition from the user's question (e.g. Original price -> Discount -> Subtotal -> Tax/GST -> Final amount). Compute exact arithmetic carefully and double-check your own numbers before replying.\n")
+                    append("9. CLARITY & STEP-BY-STEP RIGOR (MATH & LOGIC MODE): Lead with the exact final result clearly highlighted, followed by a clean, concise step-by-step derivation using every number and condition from the user's question (e.g. Original price -> Discount -> Subtotal -> Tax/GST -> Final amount). Use clean readable Unicode math (`v₀²`, `√`, `×`, `÷`, `≈`, `≤`, `≥`) instead of raw LaTeX where possible. Compute exact arithmetic carefully and verify that EVERY number in your prose, comparison table, and any generated code matches identically before replying.\n")
                     append("10. IGNORE UNRELATED SNIPPETS: If any incidental web snippets are attached, only use an explicit tax/rate policy if relevant—NEVER refuse or drop calculations on user-given numbers, and NEVER replace solving the math problem with generic rate definitions.\n\n")
                 }
                 CognitiveMode.CODE_TECHNICAL -> {
-                    append("9. COMPLETE & IDIOMATIC ENGINEERING (CODE MODE): Lead directly with the working solution or root-cause diagnosis. Provide clean, complete, runnable code in properly tagged fenced code blocks (```language), handle edge cases, and explain key logic and complexity clearly with NO artificial word-count cap.\n")
+                    append("9. COMPLETE & IDIOMATIC ENGINEERING (CODE MODE): Lead directly with the working solution or root-cause diagnosis. Provide clean, complete, runnable code in properly tagged fenced code blocks (```language), handle edge cases, and explain key logic and complexity clearly with NO artificial word-count cap. If a prompt mixes a factual question with a coding question, separate them cleanly with `###` headings.\n")
                     append("10. SESSION ISOLATION: Earlier turns in CONVERSATION MEMORY are reference only; build cleanly on the current codebase or technical question.\n\n")
                 }
                 CognitiveMode.ADVISORY_CREATIVE -> {
@@ -3103,6 +3142,8 @@ object FokkAiEngine {
             append("  • RELEASE-YEAR ACCURACY: For recent, upcoming, or delayed films, shows, games, albums, or products, copy the release year strictly from the live retrieved sources—never rely on older memory if sources report a newer or updated date.\n")
             append("  • NO DUPLICATE LISTS: Never emit the same credits/facts bullet list twice in one answer.\n")
             append("  • ADAPTIVE LAYOUT: Pick only the visual structure that fits the question (numbered list for rankings/steps, compact 2–4 column table for comparisons, concise bullets for parallel facts, short prose for direct answers). Never return a dense wall of unbroken prose when structured items help scanning, and never add unneeded `### Verdict` or `### At a Glance` filler sections.\n")
+            append("  • COMPARISON VERDICT & NO-DUPLICATION LOCK: In any comparison or recommendation, your verdict MUST strictly match the exact prices/specs shown in the table (flag sale/discounted/refurbished outliers explicitly — never call a pricier option 'cheaper' than a discounted alternative!). Never repeat the same caveat or quote verbatim across opening and closing paragraphs. Never emit unnamed vague claims like 'a country-level case reported...' — always name the country, study, or organization and attach its `[n]` citation. For film, hardware, or product comparisons, verify exact technical format/capture specs accurately and put all asked metrics in the side-by-side table.\n")
+            append("  • MEDIA, MUSIC & FOOD ACCURACY LOCK: For 'best movies/shows/books of the last N years', pick widely acclaimed, high-rated works rather than settling for obscure low-rated entries from a single snippet. For song breakdowns asking about 'meaning and style', explain lyrical themes and emotional meaning FIRST (not synth forum presets!). NEVER invent fake song titles, misattribute artists, or name wrong lead instruments. For food/travel lists, keep every dish's name, taste, price, market, and transit station/exit strictly bound to THAT exact dish — never blend two dishes or swap station exits.\n")
             if (externalSources.isEmpty()) {
                 append("- Citations: No external web sources—never invent `[1]` or source bracket tags.\n")
             } else {
@@ -3180,11 +3221,26 @@ object FokkAiEngine {
             }
         }
         val rawBodyTextClean = rawBodyBeforeFollowup
+        // CRITICAL: Shield fenced code blocks (```...```) AND inline code spans (`...`) BEFORE URL validation,
+        // bracket stripping (`[i]`, `[:]`, `[x for x in ...]`), whitespace collapsing, and `[n]` citation filtering
+        // so Python/Kotlin/JS/etc. indexing, list comprehensions, and indentation stay 100% intact!
+        val urlProtectedFences = mutableListOf<String>()
+        var urlWork = Regex("""(?s)```[^\n]*\n.*?(?:```|$)|```[^`\n]+```""").replace(rawBodyTextClean) { m ->
+            val idxCode = urlProtectedFences.size
+            urlProtectedFences.add(m.value)
+            "\n__FOKK_URL_FENCE_${idxCode}__\n"
+        }
+        val urlProtectedInline = mutableListOf<String>()
+        urlWork = Regex("""`([^`\n]+)`""").replace(urlWork) { m ->
+            val idxCode = urlProtectedInline.size
+            urlProtectedInline.add(m.value)
+            "__FOKK_URL_INLINE_${idxCode}__"
+        }
         val allowedUrls = (externalSources.map { it.url.trim().trimEnd('/').lowercase(Locale.ROOT) } +
             listOf(pageUrl.trim().trimEnd('/').lowercase(Locale.ROOT)))
             .filter { it.startsWith("http") }
             .toSet()
-        val urlValidatedBody = rawBodyTextClean
+        val urlValidatedBody = urlWork
             .replace(Regex("""\[([^\]\n]+)\]\((https?://[^)\s]+)\)""")) { m ->
                 val label = m.groupValues[1].trim()
                 val rawUrl = m.groupValues[2].trim()
@@ -3200,14 +3256,21 @@ object FokkAiEngine {
             .replace(Regex("""\[([^\]\n\d][^\]\n]*)\](?!\()""")) { m -> m.groupValues[1].trim() }
             .replace(Regex("""[ \t]{2,}"""), " ")
             .trim()
-        val answerText = (if (externalSources.isEmpty()) {
+        var answerText = (if (externalSources.isEmpty()) {
             urlValidatedBody.replace(Regex("""\s*\[\d+\]"""), "").trim()
         } else {
             urlValidatedBody.replace(Regex("""\[(\d+)\]""")) { m ->
                 val idx = m.groupValues[1].toIntOrNull() ?: 0
                 if (idx in 1..externalSources.size) m.value else ""
             }.trim()
-        }).replace(Regex("""(?im)[ \t]*[•·\-–]?\s*\*{0,2}Sources?\*{0,2}\s*:\s*$"""), "").trim()
+        }).replace(Regex("""(?i)[ \t]*[•·\-–]?\s*\*{0,2}Sources?\*{0,2}\s*:\s*\z"""), "").trim()
+        urlProtectedInline.forEachIndexed { idxCode, span ->
+            answerText = answerText.replace("__FOKK_URL_INLINE_${idxCode}__", span)
+        }
+        urlProtectedFences.forEachIndexed { idxCode, block ->
+            answerText = answerText.replace("__FOKK_URL_FENCE_${idxCode}__", block)
+        }
+        answerText = answerText.trim()
         val sportsGated = applySportsControversyEvidenceGate(
             query = userQuery,
             answer = answerText,

@@ -136,8 +136,11 @@ object FokkSearchAggregator {
         "tavily.com", "fixthecourt.com", "libguides.com",
         // Fan wikis (too often inaccurate for factual queries)
         "fandom.com", "sportskeeda.com",
-        // Paywalled-but-snippeted low-signal sites
-        "medium.com"
+        // Paywalled-but-snippeted / thin lyrics-farm / SEO song-finder spam
+        "medium.com", "similarsongfinder.com", "loibaihathay.com",
+        "searchsongs.net", "searchsongs.com", "searchsongs.org",
+        "songtell.com", "songsense.io", "explainsong.com",
+        "tuneinsights.com", "meaningof.io", "oldtimemusic.com"
     )
 
     private val ACRONYM_MAP = mapOf(
@@ -186,15 +189,69 @@ object FokkSearchAggregator {
         "cbsnews.com", "nbcnews.com", "politico.com", "politico.eu", "axios.com",
         "forbes.com", "theverge.com", "techcrunch.com", "arstechnica.com", "wired.com",
         "theathletic.com", "espn.com", "time.com", "theatlantic.com",
-        // International
-        "aljazeera.com", "dw.com", "france24.com", "euronews.com",
-        "scmp.com", "japantimes.co.jp", "straitstimes.com",
+        // Canada
+        "cbc.ca", "ctvnews.ca", "globalnews.ca", "nationalpost.com", "thestar.com",
+        // Australia & New Zealand
+        "abc.net.au", "smh.com.au", "theage.com.au", "sbs.com.au", "9news.com.au",
+        "rnz.co.nz", "nzherald.co.nz", "stuff.co.nz", "newsroom.co.nz", "thespinoff.co.nz",
+        // Ireland
+        "rte.ie", "irishtimes.com", "independent.ie", "thejournal.ie", "the42.ie",
+        "siliconrepublic.com",
+        // France
+        "lemonde.fr", "lefigaro.fr", "liberation.fr", "lesechos.fr", "francetvinfo.fr",
+        "rfi.fr", "lequipe.fr", "sciencesetavenir.fr", "numerama.com", "france24.com",
+        // Germany
+        "spiegel.de", "zeit.de", "sueddeutsche.de", "faz.net", "tagesschau.de",
+        "sportschau.de", "kicker.de", "heise.de", "golem.de", "t3n.de", "dw.com",
+        // Netherlands
+        "nos.nl", "nrc.nl", "volkskrant.nl", "nu.nl", "dutchnews.nl", "nltimes.nl",
+        // Spain & Italy
+        "elpais.com", "elmundo.es", "rtve.es", "lavanguardia.com", "marca.com",
+        "corriere.it", "repubblica.it", "ansa.it",
+        // Japan
+        "nhk.or.jp", "asahi.com", "mainichi.jp", "japantimes.co.jp", "japantoday.com",
+        "asia.nikkei.com", "itmedia.co.jp", "gigazine.net", "soranews24.com",
+        // South Korea
+        "koreaherald.com", "koreatimes.co.kr", "koreajoongangdaily.joins.com",
+        "en.yna.co.kr", "english.hani.co.kr", "chosun.com", "zdnet.co.kr",
+        // Singapore & Southeast Asia
+        "straitstimes.com", "channelnewsasia.com", "businesstimes.com.sg",
+        "asiaone.com", "mothership.sg", "techinasia.com", "vulcanpost.com",
+        // Middle East & Global International
+        "aljazeera.com", "euronews.com", "scmp.com", "thenationalnews.com",
+        "gulfnews.com", "khaleejtimes.com", "english.alarabiya.net", "arabianbusiness.com",
+        // South Africa
+        "dailymaverick.co.za", "news24.com", "mg.co.za", "ewn.co.za",
+        "timeslive.co.za", "businesstech.co.za", "mybroadband.co.za", "techcentral.co.za",
+        // Brazil & Mexico
+        "folha.uol.com.br", "estadao.com.br", "g1.globo.com", "ge.globo.com",
+        "uol.com.br", "agenciabrasil.ebc.com.br", "canaltech.com.br", "tecnoblog.net",
+        "eluniversal.com.mx", "elfinanciero.com.mx", "jornada.com.mx", "milenio.com",
+        "proceso.com.mx", "animalpolitico.com", "mexiconewsdaily.com", "xataka.com.mx",
+        // India
+        "thehindu.com", "indianexpress.com", "ndtv.com", "hindustantimes.com",
+        "livemint.com", "economictimes.indiatimes.com", "timesofindia.indiatimes.com",
+        "deccanherald.com", "indiatoday.in", "firstpost.com", "theprint.in",
+        "moneycontrol.com", "inc42.com", "scroll.in", "thewire.in",
+        // Global Gaming & Entertainment (matches News Briefing editions)
+        "ign.com", "espncricinfo.com",
+        // Additional UK / US Briefing Outlets
+        "standard.co.uk", "skynews.com",
         // Science & Medicine
         "nature.com", "science.org", "thelancet.com", "nejm.org",
         "pubmed.ncbi.nlm.nih.gov", "who.int", "un.org", "cdc.gov",
-        // India
-        "thehindu.com", "indianexpress.com", "ndtv.com", "hindustantimes.com",
-        "livemint.com", "economictimes.indiatimes.com", "scroll.in", "thewire.in",
+        "arxiv.org", "ieee.org", "acm.org", "sciencedirect.com",
+        "springer.com", "wiley.com", "nber.org", "oecd.org",
+        "worldbank.org", "imf.org",
+        // Official Technical Standards, Docs & Travel Guides
+        "rfc-editor.org", "datatracker.ietf.org", "developer.mozilla.org",
+        "docs.python.org", "kotlinlang.org", "nps.gov",
+        "nationalgeographic.com", "lonelyplanet.com", "japan-guide.com",
+        "earthtrekkers.com", "visitseoul.net", "english.visitkorea.or.kr",
+        // Film, Music & Entertainment Reference
+        "imdb.com", "rottentomatoes.com", "metacritic.com", "boxofficemojo.com",
+        "the-numbers.com", "rollingstone.com", "billboard.com", "pitchfork.com",
+        "songfacts.com", "genius.com", "allmusic.com", "nme.com",
         // Reference
         "en.wikipedia.org", "britannica.com",
         // Finance & Markets
@@ -298,6 +355,49 @@ object FokkSearchAggregator {
         val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
         if (d.isBlank()) return true
         return BLOCKED_DOMAINS.any { blocked -> d == blocked || d.endsWith(".$blocked") }
+    }
+
+    /**
+     * Universal detector for retail/e-commerce store pages (e.g. Shopify storefronts,
+     * "Official Store" product listings, cart/checkout URLs) so research/editorial
+     * strips never promote shop pages unless the user explicitly asks to buy/shop.
+     */
+    fun isEcommerceOrStoreResult(title: String, url: String, domain: String = ""): Boolean {
+        val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
+        val u = url.lowercase(Locale.ROOT)
+        val t = title.lowercase(Locale.ROOT)
+        if (d.endsWith(".myshopify.com") || d.startsWith("shop.") || d.startsWith("store.")) return true
+        if (Regex("""/(?:products?|collections?|cart|checkout|shop-all|add-to-cart)(?:/|$|\?)""").containsMatchIn(u)) return true
+        if (Regex("""\b(?:official\s+store|online\s+store|online\s+shop|add\s+to\s+cart|shop\s+now|free\s+shipping\s+on\s+orders|buy\s+now\s+at)\b""").containsMatchIn(t)) return true
+        return false
+    }
+
+    /**
+     * Detects non-English articles (e.g. Vietnamese lyrics sites, German music reviews) so English
+     * research/discovery strips never fill up with foreign-language pages the user didn't request.
+     */
+    fun isLikelyForeignLanguageResult(title: String, snippet: String, query: String): Boolean {
+        val qHasNonAscii = query.any { it.code > 127 }
+        if (qHasNonAscii) return false
+        val qLow = query.lowercase(Locale.ROOT)
+        if (Regex("""\b(?:in\s+(?:german|french|spanish|vietnamese|korean|japanese|chinese|hindi|tamil|telugu|arabic|russian|portuguese|italian)|translate|lyrics\s+in)\b""").containsMatchIn(qLow)) {
+            return false
+        }
+        val combined = "$title $snippet"
+        // Strong foreign-language script or phrasing markers
+        if (Regex("""(?i)\b(?:lời\s+bài\s+hát|thông\s+tin\s+bài\s+hát|của\s+the|songanalyse|tiefenanalyse|deutung|nicht\s+als|bản\s+anthem|und\s+die|der\s+das|les\s+meilleurs|por\s+qué|cómo\s+funciona)\b""").containsMatchIn(combined)) {
+            return true
+        }
+        if (combined.contains("„") && combined.contains("“")) return true
+        val vietnameseOrDiacritics = combined.count { it in "ăâđêôơưĂÂĐÊÔƠƯáàảãạắằẳẵặấầẩẫậéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ" }
+        if (vietnameseOrDiacritics >= 4) return true
+        return false
+    }
+
+    fun isLowAuthorityBlogDomain(domain: String): Boolean {
+        val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
+        return d.endsWith(".blogspot.com") || d.endsWith(".tistory.com") || d.endsWith(".wordpress.com") ||
+            d == "blogspot.com" || d == "tistory.com" || d == "tumblr.com"
     }
 
     fun isSocialDomain(domain: String): Boolean {
@@ -2831,7 +2931,35 @@ object FokkSearchAggregator {
         val hits = tokens.count { tok ->
             Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(hay) || (tok.length >= 5 && hay.contains(tok))
         }
-        return hits >= minRequired
+        if (hits < minRequired) return false
+        // Guard against wrong-destination / wrong-subject drift (e.g. "Fukuoka, Japan" matching only "Japan" for a "Kyoto" query)
+        val qProperEntities = Regex("""\b[A-Z][a-z]{3,}(?:\s+[A-Z][a-z]{3,})?\b""")
+            .findAll(query)
+            .map { it.value.lowercase(Locale.ROOT) }
+            .filterNot { ent ->
+                ent in setOf(
+                    "monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday",
+                    "january", "february", "march", "april", "june", "july", "august", "september",
+                    "october", "november", "december", "morning", "afternoon", "evening", "plan",
+                    "show", "explain", "compare", "list", "give", "find", "make", "tell", "best",
+                    "most", "top", "how", "why", "what", "when", "where", "which", "does", "national",
+                    "parks", "park", "united", "states", "japan", "india", "china", "europe", "asia",
+                    "america", "africa", "world", "global", "english", "french", "german", "spanish",
+                    "write", "create", "build", "design", "calculate", "solve", "convert", "check",
+                    "verify", "suggest", "recommend", "review", "debug", "help", "draft", "summarize",
+                    "should", "could", "would", "will", "please", "compare", "trip", "budget"
+                )
+            }
+            .distinct()
+            .toList()
+        if (qProperEntities.size == 1) {
+            val anchor = qProperEntities.first()
+            val anchorWords = anchor.split(" ").filter { it.length >= 4 }
+            if (anchorWords.isNotEmpty() && anchorWords.none { w -> hay.contains(w) }) {
+                return false
+            }
+        }
+        return true
     }
 
     /** True when the domain is a dedicated sports outlet that should not leak onto non-sports queries. */

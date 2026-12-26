@@ -25,16 +25,22 @@ object OrynStructuredBlocks {
         val where: String = "",
         val subtitle: String = "",
         val why: String = "",
-        val sourceIndex: Int = 0
+        val sourceIndex: Int = 0,
+        val ratings: List<Pair<String, String>> = emptyList()
     ) {
         fun toFormattedMeta(isWatchable: Boolean): String {
             val parts = mutableListOf<String>()
-            val rSrcClean = ratingSource.trim()
-            val rValClean = ratingValue.trim()
-            if (rSrcClean.isNotBlank() && rValClean.isNotBlank()) {
-                val rLow = rSrcClean.lowercase(Locale.ROOT)
-                val allowed = !isWatchable || rLow in CANONICAL_CINEMA_AUTHORITIES
-                if (allowed) parts.add("$rSrcClean $rValClean")
+            val allRatings = if (ratings.isNotEmpty()) ratings else {
+                if (ratingSource.isNotBlank() && ratingValue.isNotBlank()) listOf(ratingSource to ratingValue) else emptyList()
+            }
+            for ((rSrc, rVal) in allRatings.take(3)) {
+                val rSrcClean = rSrc.trim()
+                val rValClean = rVal.trim()
+                if (rSrcClean.isNotBlank() && rValClean.isNotBlank()) {
+                    val rLow = rSrcClean.lowercase(Locale.ROOT)
+                    val allowed = !isWatchable || rLow in CANONICAL_CINEMA_AUTHORITIES
+                    if (allowed) parts.add("$rSrcClean $rValClean")
+                }
             }
             if (where.isNotBlank()) parts.add("Stream: $where")
             if (!isWatchable && subtitle.isNotBlank()) parts.add(subtitle)
@@ -63,7 +69,7 @@ object OrynStructuredBlocks {
     private const val MAX_ENTITIES = 10
     private const val MAX_KPIS = 6
 
-    private val CANONICAL_CINEMA_AUTHORITIES = setOf("imdb", "rt", "mc", "letterboxd", "mal")
+    private val CANONICAL_CINEMA_AUTHORITIES = setOf("imdb", "rt", "mc", "letterboxd", "mal", "tmdb")
     private val WATCHABLE_KINDS = setOf("movie", "film", "series", "show", "tv", "anime", "documentary")
 
     private val DATA_BLOCK_RX = Regex("""(?is)\n*[ \t]*```oryn-data[ \t]*\r?\n(.*?)(?:```|$)""")
@@ -75,6 +81,9 @@ object OrynStructuredBlocks {
         """(?i)(subscribe\s+to\s+our|sign\s+up\s+for\s+our|accept\s+(?:all\s+)?cookies|privacy\s+policy|all\s+rights\s+reserved|follow\s+us\s+on|download\s+our\s+app|advertisement|read\s+more\s*:|terms\s+of\s+service|we\s+use\s+cookies)"""
     )
     private val BYLINE_NOISE_RX = Regex("""(?i)\b(?:author|written\s+by|editor|byline|staff\s+writer|published\s+by)\s*:""")
+    private val VAGUE_SUBTITLE_RX = Regex(
+        """(?i)\b(?:meaningful\s+themes?|engaging\s+film|gripping\s+narrative|worth\s+watching|must[\s-]?watch|top\s+pick|unique\s+twist|critical\s+acclaim|emotional\s+depth|strong\s+action|listed\s+among|top\s+lists?|awaited|highly[\s-]?rated|notable\s+film|crowd\s+pleaser)\b"""
+    )
 
     private val STRUCTURED_QUERY_TRIGGER_RX = Regex(
         """(?i)\b(?:best|top|recommend|watch|watchlist|movies?|films?|series|shows?|anime|songs?|tracks?|soundtrack|books?|novels?|games?|products?|phones?|laptops?|cars?|bikes?|cameras?|headphones?|restaurants?|places?|hotels?|compare|versus|vs\.?|specs?|standings?|rankings?|leaders?|stats?|box\s+office|ratings?|prices?|under\s+\$?\d+|releases?|upcoming)\b"""
@@ -129,9 +138,9 @@ object OrynStructuredBlocks {
         } else {
             "Set `src` to 0."
         }
-        return "\n- OPTIONAL TYPED DATA ENVELOPE (for card rendering): Right before `SUGGESTED_FOLLOWUPS:`, when listing 2+ concrete entities (movies/series/songs/books/games/products/places/athletes) or 2+ short numeric metrics, append ONE compact valid JSON block inside ```` ```oryn-data ```` matching your prose EXACTLY (omit unconfirmed fields — never invent ratings, never include article authors):\n" +
+        return "\n- OPTIONAL TYPED DATA ENVELOPE (for card rendering): Right before `SUGGESTED_FOLLOWUPS:`, when listing 2+ concrete entities (movies/series/songs/books/games/products/places/athletes) or 2+ short numeric metrics, append ONE compact valid JSON block inside ```` ```oryn-data ```` matching your prose EXACTLY (omit unconfirmed fields — never invent ratings, never include article authors). Include up to 2–3 verified popular trusted rating sources when present in retrieved data (e.g. `IMDb`/`RT`/`MC`/`Letterboxd` for films, `Goodreads` for books, `OpenCritic`/`IGN`/`Steam` for games, `GSMArena`/`RTINGS`/`PCMag` for tech, `TripAdvisor`/`Yelp`/`Google` for places, `Trustpilot`/`G2` for apps):\n" +
             "  ```oryn-data\n" +
-            "  {\"entities\":[{\"title\":\"Exact Title\",\"year\":\"2026\",\"kind\":\"movie\",\"rating_source\":\"IMDb\",\"rating\":\"7.8/10\",\"where\":\"Netflix\",\"subtitle\":\"Genre or Artist\",\"why\":\"Short 1-line summary\",\"src\":1}],\"kpis\":[{\"label\":\"Short Label\",\"value\":\"335.84 Cr\",\"src\":1}]}\n" +
+            "  {\"entities\":[{\"title\":\"Exact Title\",\"year\":\"2026\",\"kind\":\"movie\",\"ratings\":[{\"source\":\"IMDb\",\"value\":\"7.8/10\"},{\"source\":\"RT\",\"value\":\"86%\"}],\"where\":\"Netflix\",\"subtitle\":\"Genre or Artist\",\"why\":\"Short 1-line summary\",\"src\":1}],\"kpis\":[{\"label\":\"Short Label\",\"value\":\"335.84 Cr\",\"src\":1}]}\n" +
             "  ```\n" +
             "  ($srcRule Only include `entities` and/or `kpis` that genuinely apply; keep KPI `value` under 34 chars.)\n"
     }
@@ -172,22 +181,39 @@ object OrynStructuredBlocks {
                     val kind = obj.optString("kind", "item").trim().lowercase(Locale.ROOT).ifBlank { "item" }
                     val isWatchable = kind in WATCHABLE_KINDS
 
+                    val validatedRatings = mutableListOf<Pair<String, String>>()
+                    val seenAuthLow = mutableSetOf<String>()
+                    fun tryAddRating(rawSrc: String, rawVal: String) {
+                        if (validatedRatings.size >= 3) return
+                        val normSrc = canonicalRatingAuthority(rawSrc)
+                        val scoreOk = rawVal.isNotBlank() &&
+                            Regex("""^\d{1,3}(?:\.\d{1,2})?\s*(?:/\s*(?:5|10|100)|%)?$""").matches(rawVal)
+                        val allowed = normSrc.isNotBlank() && scoreOk &&
+                            (!isWatchable || normSrc.lowercase(Locale.ROOT) in CANONICAL_CINEMA_AUTHORITIES)
+                        if (allowed && seenAuthLow.add(normSrc.lowercase(Locale.ROOT))) {
+                            validatedRatings.add(normSrc to formatCanonicalScore(normSrc, rawVal))
+                        }
+                    }
+                    val ratingsArr = obj.optJSONArray("ratings")
+                    if (ratingsArr != null) {
+                        for (ri in 0 until minOf(ratingsArr.length(), 6)) {
+                            val ro = ratingsArr.optJSONObject(ri) ?: continue
+                            tryAddRating(ro.optString("source", "").trim(), ro.optString("value", "").trim())
+                        }
+                    }
                     val rawRSrc = obj.optString("rating_source", "").trim()
                     val rawRVal = obj.optString("rating", "").trim()
-                    val normRSrc = canonicalRatingAuthority(rawRSrc)
-                    val scoreValid = rawRVal.isNotBlank() &&
-                        Regex("""^\d{1,3}(?:\.\d{1,2})?\s*(?:/\s*(?:5|10|100)|%)?$""").matches(rawRVal)
-                    val ratingAllowed = normRSrc.isNotBlank() && scoreValid &&
-                        (!isWatchable || normRSrc.lowercase(Locale.ROOT) in CANONICAL_CINEMA_AUTHORITIES)
-                    val finalRSrc = if (ratingAllowed) normRSrc else ""
-                    val finalRVal = if (ratingAllowed) formatCanonicalScore(normRSrc, rawRVal) else ""
+                    if (rawRSrc.isNotBlank() && rawRVal.isNotBlank()) tryAddRating(rawRSrc, rawRVal)
+                    val finalRSrc = validatedRatings.firstOrNull()?.first.orEmpty()
+                    val finalRVal = validatedRatings.firstOrNull()?.second.orEmpty()
 
                     val whereRaw = obj.optString("where", "").trim()
                     val where = if (whereRaw.length in 2..36 && !whereRaw.contains('?') && !BYLINE_NOISE_RX.containsMatchIn(whereRaw)) {
                         whereRaw
                     } else ""
                     val subRaw = obj.optString("subtitle", "").trim()
-                    val subtitle = if (subRaw.length in 2..56 && !BYLINE_NOISE_RX.containsMatchIn(subRaw)) subRaw else ""
+                    val subBad = isWatchable && VAGUE_SUBTITLE_RX.containsMatchIn(subRaw)
+                    val subtitle = if (!subBad && subRaw.length in 2..56 && !BYLINE_NOISE_RX.containsMatchIn(subRaw)) subRaw else ""
                     val whyRaw = obj.optString("why", "").trim()
                     val why = if (whyRaw.length >= 10 && Regex("""\p{L}{3,}""").containsMatchIn(whyRaw) && !BYLINE_NOISE_RX.containsMatchIn(whyRaw)) {
                         whyRaw.take(180)
@@ -197,7 +223,7 @@ object OrynStructuredBlocks {
 
                     val dedupKey = "${title.lowercase(Locale.ROOT)}|$year"
                     if (seenTitles.add(dedupKey)) {
-                        entities.add(OrynEntityRecord(title, year, kind, finalRSrc, finalRVal, where, subtitle, why, srcIdx))
+                        entities.add(OrynEntityRecord(title, year, kind, finalRSrc, finalRVal, where, subtitle, why, srcIdx, validatedRatings))
                     }
                 }
             }
@@ -234,6 +260,29 @@ object OrynStructuredBlocks {
             low == "mc" || low.contains("metacritic") || low.contains("metascore") -> "MC"
             low == "lb" || low.contains("letterboxd") -> "Letterboxd"
             low == "mal" || low.contains("myanimelist") -> "MAL"
+            low == "tmdb" || low.contains("themoviedb") -> "TMDB"
+            low == "goodreads" || low == "gr" -> "Goodreads"
+            low == "storygraph" -> "StoryGraph"
+            low == "opencritic" -> "OpenCritic"
+            low == "ign" -> "IGN"
+            low == "gamespot" -> "GameSpot"
+            low == "steam" -> "Steam"
+            low == "gsmarena" -> "GSMArena"
+            low == "rtings" -> "RTINGS"
+            low == "dxomark" -> "DXOMARK"
+            low == "pcmag" -> "PCMag"
+            low == "cnet" -> "CNET"
+            low == "techradar" -> "TechRadar"
+            low == "tripadvisor" -> "TripAdvisor"
+            low == "yelp" -> "Yelp"
+            low == "zomato" -> "Zomato"
+            low == "booking" || low == "booking.com" -> "Booking"
+            low == "google" || low == "google reviews" -> "Google"
+            low == "trustpilot" -> "Trustpilot"
+            low == "g2" -> "G2"
+            low == "capterra" -> "Capterra"
+            low == "app store" -> "App Store"
+            low == "google play" || low == "play store" -> "Google Play"
             else -> raw.trim().take(16)
         }
     }
@@ -242,10 +291,10 @@ object OrynStructuredBlocks {
         val clean = rawVal.replace(" ", "")
         if (clean.contains("/") || clean.contains("%")) return clean
         return when (authority) {
-            "IMDb", "MAL" -> "$clean/10"
-            "Letterboxd" -> "$clean/5"
-            "MC" -> "$clean/100"
-            "RT" -> "$clean%"
+            "IMDb", "MAL", "IGN", "GameSpot", "GSMArena", "RTINGS" -> "$clean/10"
+            "Letterboxd", "Goodreads", "StoryGraph", "TripAdvisor", "Yelp", "Trustpilot", "G2", "Zomato", "Google", "App Store", "Google Play" -> "$clean/5"
+            "MC", "OpenCritic", "DXOMARK" -> "$clean/100"
+            "RT", "TMDB", "Steam" -> "$clean%"
             else -> clean
         }
     }

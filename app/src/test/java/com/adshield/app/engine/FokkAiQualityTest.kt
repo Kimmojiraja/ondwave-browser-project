@@ -1290,7 +1290,7 @@ class FokkAiQualityTest {
             {
               "entities": [
                 {"title": "Karuppu", "year": "2026", "kind": "movie", "rating_source": "IMDb", "rating": "6.5", "where": "Netflix", "why": "Action drama praised for lead performance.", "src": 1},
-                {"title": "Fake Blog Film", "year": "2026", "kind": "movie", "rating_source": "BI", "rating": "7.0/10", "where": "Author: Jane Doe", "why": "4", "src": 99},
+                {"title": "Fake Blog Film", "year": "2026", "kind": "movie", "rating_source": "BI", "rating": "7.0/10", "where": "Author: Jane Doe", "subtitle": "meaningful themes", "why": "4", "src": 99},
                 {"title": "The Bride (2026)", "year": "2026", "kind": "movie", "rating_source": "IMDb", "rating": "5.6/10", "where": "Prime Video", "why": "Gothic horror directed by Maggie Gyllenhaal.", "src": 2}
               ],
               "kpis": [
@@ -1308,6 +1308,7 @@ class FokkAiQualityTest {
         // Non-canonical rating authority, out-of-range source, byline, and stray numeric premise are dropped cleanly
         assertEquals("", payload.entities[1].ratingSource)
         assertEquals("", payload.entities[1].where)
+        assertEquals("", payload.entities[1].subtitle)
         assertEquals("", payload.entities[1].why)
         assertEquals(0, payload.entities[1].sourceIndex)
         // Only crisp short KPI survives
@@ -1336,5 +1337,29 @@ class FokkAiQualityTest {
         )
         val reranked = OrynStructuredBlocks.rerankSourcesByQueryPassages("William Gallas William Saliba Arsenal", sources)
         assertTrue(reranked.first().snippet.startsWith("William Gallas"))
+    }
+
+    @Test
+    fun `OrynStructuredBlocks supports multi-source trusted ratings across movies, books, games, and places`() {
+        val raw = """
+            ```oryn-data
+            {
+              "entities": [
+                {"title": "Sample Film", "year": "2026", "kind": "movie", "ratings": [{"source": "IMDb", "value": "8.4"}, {"source": "Rotten Tomatoes", "value": "92%"}, {"source": "Metacritic", "value": "78"}, {"source": "BI", "value": "7.0/10"}], "where": "Netflix", "src": 1},
+                {"title": "Sample Book", "year": "2025", "kind": "book", "ratings": [{"source": "Goodreads", "value": "4.3"}], "subtitle": "Fiction", "src": 1},
+                {"title": "Sample Game", "year": "2026", "kind": "game", "ratings": [{"source": "OpenCritic", "value": "88"}, {"source": "IGN", "value": "9"}], "subtitle": "PC, PS5", "src": 1},
+                {"title": "Sample Cafe", "kind": "place", "ratings": [{"source": "TripAdvisor", "value": "4.6"}, {"source": "Google", "value": "4.5"}], "subtitle": "Tokyo", "src": 1}
+              ]
+            }
+            ```
+        """.trimIndent()
+        val (_, payload) = OrynStructuredBlocks.parseAndStrip(raw, maxSourceIdx = 1)
+        assertEquals(4, payload.entities.size)
+        // Movie keeps top 3 canonical cinema ratings (IMDb, RT, MC) and drops BI blog score
+        assertEquals("IMDb 8.4/10 · RT 92% · MC 78/100 · Stream: Netflix", payload.entities[0].toFormattedMeta(isWatchable = true))
+        // Non-movie categories keep their own popular trusted rating authorities
+        assertEquals("Goodreads 4.3/5 · Fiction", payload.entities[1].toFormattedMeta(isWatchable = false))
+        assertEquals("OpenCritic 88/100 · IGN 9/10 · PC, PS5", payload.entities[2].toFormattedMeta(isWatchable = false))
+        assertEquals("TripAdvisor 4.6/5 · Google 4.5/5 · Tokyo", payload.entities[3].toFormattedMeta(isWatchable = false))
     }
 }

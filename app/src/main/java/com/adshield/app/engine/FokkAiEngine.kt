@@ -3271,7 +3271,8 @@ object FokkAiEngine {
                     append("\nEVIDENCE DEPTH WARNING: $headlineOnlySources of ${externalSources.size} retrieved source(s) contain only a headline or short snippet. Treat those as leads, not full articles. Do not invent details from them, but do NOT turn this into a refusal or a 'sources not provided' reply: answer fully from the page content, sources with full excerpts, and stable general knowledge for evergreen facts; mention only the single specific gap briefly when it matters.\n")
                 }
                 append("\nLIVE WEB SOURCES:\n")
-                externalSources.forEachIndexed { i, s ->
+                val rerankedPromptSources = OrynStructuredBlocks.rerankSourcesByQueryPassages(userQuery, externalSources)
+                rerankedPromptSources.forEachIndexed { i, s ->
                     val typeTag = when (s.sourceType) {
                         "NEWS" -> "[News]"
                         "SOCIAL" -> "[Social]"
@@ -3331,6 +3332,7 @@ object FokkAiEngine {
                 append("- Citations (MANDATORY): Label every key factual claim, bullet, numbered/ranked entry (movies, books, products, events, news), and table row backed by a retrieved source with its matching tag (`[1]`, `[2]`) tucked right before punctuation with zero space (e.g. `...in 2026[1].`). NEVER omit inline `[n]` tags when listing titles or figures drawn from retrieved sources, and NEVER use a `[n]` tag as a grammatical noun, subject, object, or possessive (never write `[2] confirms...`, `by [2]`, or `[2]'s`)—name the source, study, or report in plain words and place `[n]` at the end of the clause. Avoid repeating the same tag twice in one sentence or spamming `[1][2][3]` clusters on filler words. Never write raw domain brackets or trailing `Sources:` footers.\n")
             }
             append("- Typography: ZERO emojis. Bold key names, creators, titles, awards, and dates where helpful for rapid scanning; use **only** plain clean `- **Exact Title (Year)** — ...` bullet leads when listing works. ALWAYS name each recommended or discussed item explicitly inside its own entry—never describe an unnamed entry only as 'this film', 'this pick', or 'it'.\n")
+            append(OrynStructuredBlocks.promptInstructionForQuery(userQuery, externalSources.isNotEmpty(), externalSources.size))
             append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`).")
         }
 
@@ -3391,7 +3393,11 @@ object FokkAiEngine {
         if (wasCancelled && cleanAnswer.isBlank()) {
             return@withContext Pair("", emptyList())
         }
-        val (rawBodyBeforeFollowupInit, splitFollowUpBlock) = splitFollowUpsFromAnswer(cleanAnswer)
+        val (rawBodyBeforeDataInit, splitFollowUpBlock) = splitFollowUpsFromAnswer(cleanAnswer)
+        val (rawBodyBeforeFollowupInit, structuredPayload) = OrynStructuredBlocks.parseAndStrip(rawBodyBeforeDataInit, externalSources.size)
+        if (!structuredPayload.isEmpty) {
+            OrynStructuredBlocks.storePayload(userQuery, structuredPayload)
+        }
         var rawBodyBeforeFollowup = rawBodyBeforeFollowupInit
         var implicitFollowUpRaw = ""
         if (splitFollowUpBlock.isBlank()) {

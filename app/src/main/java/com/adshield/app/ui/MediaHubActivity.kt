@@ -27514,13 +27514,32 @@ open class MediaHubActivity : AppCompatActivity() {
                         } else merged
                     }
 
+                    // Prefer typed single-source-of-truth ```oryn-data entity records when present
+                    // (prose title == card title == year == canonical IMDb rating == streaming platform).
+                    val structuredEntities = com.adshield.app.engine.OrynStructuredBlocks
+                        .getPayload(cleanIntentQuestion)?.entities.orEmpty()
+                    val structuredCandidates = structuredEntities.mapNotNull { ent ->
+                        if (ent.title.length !in 2..80) return@mapNotNull null
+                        val titleWithYear = if (ent.year.isNotBlank() && !ent.title.contains(ent.year)) {
+                            "${ent.title} (${ent.year})"
+                        } else ent.title
+                        val isWatchableEnt = ent.kind in setOf("movie", "film", "series", "show", "tv", "anime", "documentary") || isMovieListQuery
+                        val formattedMeta = ent.toFormattedMeta(isWatchable = isWatchableEnt)
+                        val lineArt = if (isSongListQuery) ent.subtitle else ""
+                        ExtractedMediaCandidate(titleWithYear, lineArt, formattedMeta, ent.why)
+                    }
                     // Drop meta bullets such as "Status:", "Update:" or "Verdict:" so only real titles survive
-                    val showcasePairs = extractedPairs.filter { cand ->
+                    val regexShowcasePairs = extractedPairs.filter { cand ->
                         val t = cand.rawTitle.replace(Regex("""^[*_`\s]+|[*_`\s]+$"""), "").trim()
                         if (t.length !in 2..80 || t.endsWith(".")) return@filter false
                         val isMetaWord = Regex("""(?i)^(status|update|updates|premiere|world premiere|release|release date|plot|story|theme|themes|cast|reviews?|reception|verdict|awards?|trailer|leak|leaks|rumou?rs?|news|report|details|info|background|production|budget|box office|streaming|where to watch|watch|rating|ratings|score|scores|summary|overview|key points?|highlights?|timeline|context|analysis|gameplay|features?|specs?|price|availability|launch|origin|history|synopsis|premise|the good|the bad|bottom line|final verdict|episodes?|seasons?|note|notes)$""")
                             .matches(t.trimEnd(':', ' ', '.'))
                         !isMetaWord && t.split(Regex("""\s+""")).size >= 2 || (!isMetaWord && t.length >= 4)
+                    }
+                    val showcasePairs = if (structuredCandidates.size >= 2 || (structuredCandidates.size == 1 && regexShowcasePairs.isEmpty())) {
+                        structuredCandidates
+                    } else {
+                        regexShowcasePairs
                     }
                     if (showcasePairs.isNotEmpty() && (showcasePairs.size >= 2 || hasExplicitShowcaseNoun || questionMentionsTitleCasedName || isComparisonDisplay)) {
                         val hintStopWords = setOf(
@@ -30690,7 +30709,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                             liveStreamTv = tv
                                             scrollToTurnTop(turnContainer, smooth = true)
                                         }
-                                        liveStreamTv?.text = formatMarkdownToSpanned(partial)
+                                        val visibleStreamText = com.adshield.app.engine.OrynStructuredBlocks.stripStreamingDataBlock(partial)
+                                        liveStreamTv?.text = formatMarkdownToSpanned(visibleStreamText)
                                     }
                                 }
                             }

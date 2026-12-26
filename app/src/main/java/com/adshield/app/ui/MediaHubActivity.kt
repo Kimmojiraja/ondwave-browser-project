@@ -14709,7 +14709,14 @@ open class MediaHubActivity : AppCompatActivity() {
             else -> Regex("""\b(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)(?:\s+\d{4})?)\b""", RegexOption.IGNORE_CASE)
                 .find(ts)?.groupValues?.get(1).orEmpty()
                 .ifBlank {
-                    if (Regex("""^\d{4}-\d{2}-\d{2}""").containsMatchIn(ts)) ts.take(10) else ""
+                    val isoM = Regex("""^(\d{4})-(\d{2})-(\d{2})""").find(ts)
+                    if (isoM != null) {
+                        val months = arrayOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+                        val y = isoM.groupValues[1]
+                        val mIdx = (isoM.groupValues[2].toIntOrNull() ?: 0) - 1
+                        val d = isoM.groupValues[3].trimStart('0').ifBlank { "1" }
+                        if (mIdx in 0..11) "$d ${months[mIdx]} $y" else ts.take(10)
+                    } else ""
                 }
         }
     }
@@ -25743,9 +25750,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 val qMetaLower = cleanIntentLower
                 val ansMetaLower = cleanAnswerText.lowercase(Locale.ROOT)
                 val prevQMetaLower = actualPrevUserQuestion.lowercase(Locale.ROOT)
+                val isSingleWorkReviewQ = Regex("""\b(?:is\s+(?:this|it|that)\s+(?:movie|film|show|series|book|game|song|app)\s+(?:worth|good)|worth\s+(?:a\s+)?watch(?:ing)?|should\s+i\s+watch)\b""").containsMatchIn(qMetaLower)
                 val isVerificationOrFactCheckQ = Regex("""\b(?:real\s+or\s+fake|fake\s+or\s+real|is\s+(?:this|it)\s+(?:true|real|fake|ai|edited|photoshopped|legit|confirmed|accurate|a\s+hoax|misleading)|fact[\s-]?check|missing\s+context|debunk|verify|hoax|rumou?r|ai[\s-]?generated|manipulated|doctored|out\s+of\s+context)\b""").containsMatchIn(qMetaLower)
                 val answerLooksLikeTracklist = Regex("""(?im)^(?:#{1,4}\s*.*?(?:tracklist|soundtrack|discography|songs?)|.*?\b(?:full\s+tracklist|full\s+soundtrack|songs?\s+list|discography)\b)""").containsMatchIn(cleanAnswerText)
-                val answerHasMediaClues = !isVerificationOrFactCheckQ && Regex("""\b(?:directed\s+by|starring|screenplay|box\s+office|theatrical|runtime|episodes?|seasons?|spin-?off|imdb|rotten\s+tomatoes|animated\s+feature|live-?action|filmography|blockbuster|imax|trilogy|film\s+saga|movie\s+series|adaptation|filming|published\s+in\s+(?:19|20)\d{2}\s+by|novel\s+by)\b""").containsMatchIn(ansMetaLower)
+                val answerHasMediaClues = !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && Regex("""\b(?:directed\s+by|starring|screenplay|box\s+office|theatrical|runtime|episodes?|seasons?|spin-?off|imdb|rotten\s+tomatoes|animated\s+feature|live-?action|filmography|blockbuster|imax|trilogy|film\s+saga|movie\s+series|adaptation|filming|published\s+in\s+(?:19|20)\d{2}\s+by|novel\s+by)\b""").containsMatchIn(ansMetaLower)
                 val rawComparisonDisplay = Regex("""\b(vs\.?|versus|compare|comparison|which\s+(?:is\s+|one\s+is\s+)?(?:best|better)|better\s+than)\b""").containsMatchIn(qMetaLower)
                 val extractedCompEntities = if (rawComparisonDisplay) {
                     FokkSearchAggregator.extractComparisonEntities(cleanIntentQuestion).take(3)
@@ -25768,7 +25776,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     FokkSearchAggregator.isOpenEndedMusicRequest(cleanIntentQuestion)
                 val isSeriesHintQuery = Regex("""\b(series|tv\s*shows?|web\s+series|seasons?|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
                 val isMovieContextFromText = !isVerificationOrFactCheckQ && Regex("""\b(?:film|movie|series|tv\s*show|season|seasons|episodes|director|cast|imax|blockbuster|starring|box\s+office|theatrical|trailer|cinemat|imdb|rotten\s+tomatoes|streaming)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
-                val isMovieListQuery = !isVerificationOrFactCheckQ && !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ && !isPageOrVideoTakeawayQ && (
+                val isMovieListQuery = !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ && !isPageOrVideoTakeawayQ && (
                     Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?|rom-?coms?|romantic|horror|sci-?fi|action|banners?|posters?|franchise|trilogy|saga|sequels?|prequels?|installments?|watch\s+order|parts?|anime|animated|k-?drama|kdrama|sitcom|documentar(?:y|ies)|cinema|ott|netflix|prime\s+video|hotstar|director|filmography)\b""").containsMatchIn(qMetaLower) ||
                     answerHasMediaClues
                 )
@@ -25795,7 +25803,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val hasTitledLineInAnswer = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*[^*\n]{2,80}\*\*|[^\n]{2,80}\(\d{4}(?:[–-](?:\d{4}|present))?\))""")
                     .findAll(cleanAnswerText).count() >= 2
                 val isTravelOrItineraryPrompt = Regex("""\b(?:itinerary|\d+[\s-]*days?\s+(?:trip|road\s+trip|in|to)|road\s+trip|travel\s+plan|day[\s-]+trip|weekend\s+in|street\s+foods?|estimated\s+daily\s+budget)\b""").containsMatchIn(qMetaLower)
-                val showcaseEligible = !isVerificationOrFactCheckQ && !isTravelOrItineraryPrompt && !answerIsClarification && !isPageOrVideoTakeawayQ && !isOpenEndedMusicTurn && (
+                val showcaseEligible = !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && !isTravelOrItineraryPrompt && !answerIsClarification && !isPageOrVideoTakeawayQ && !isOpenEndedMusicTurn && (
                     isComparisonDisplay ||
                         hasExplicitShowcaseNoun ||
                         isMovieListQuery ||
@@ -27179,7 +27187,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isHistoryQuery = Regex("""\b(history|origin|when was|released|19\d\d|20[01]\d|classic|retrospective|throwback)\b""").containsMatchIn(qMetaLower)
                     val wantsShoppingCard = Regex("""\b(buy|shop|store|order|deal|coupon|cart)\b""").containsMatchIn(qMetaLower)
                     val curYearInt = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                    val webCands = allSources.filter { src ->
+                    val isBreakingTodayQ = Regex("""\b(?:today|tonight|breaking\s+news|biggest\s+news|right\s+now|top\s+stories\s+today)\b""").containsMatchIn(qMetaLower)
+                    val genericAggregatorTitleRx = Regex("""(?i)^(?:top|latest|breaking)\s+(?:world\s+|global\s+)?news\s+today\b|\|\s*read\s+top\s+news\b""")
+                    val rawWebCands = allSources.filter { src ->
                         val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
                         val tsYear = Regex("""\b(19\d\d|20\d\d)\b""").find(src.timestamp)?.groupValues?.get(1)?.toIntOrNull()
                         val isStaleCoverage = !isHistoryQuery && tsYear != null && tsYear < (curYearInt - 1)
@@ -27196,13 +27206,36 @@ open class MediaHubActivity : AppCompatActivity() {
                             !domLow.contains("youtube.com") &&
                             !domLow.contains("youtu.be") &&
                             !isEmptySocialStub &&
+                            !genericAggregatorTitleRx.containsMatchIn(src.title) &&
                             (wantsShoppingCard || !FokkSearchAggregator.isEcommerceOrStoreResult(src.title, src.url, domLow)) &&
                             !FokkSearchAggregator.isLikelyForeignLanguageResult(src.title, src.snippet, cleanIntentQuestion) &&
                             !isStaleCoverage &&
                             src.title.length >= 12 &&
                             (queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(domLow)) &&
                             FokkSearchAggregator.isCandidateRelevantToQuery(cleanIntentQuestion.ifBlank { discoveryRelevanceAnchor }, src.title, src.snippet, src.sourceType)
-                    }.sortedByDescending { src ->
+                    }
+                    // On "breaking news today", prefer articles from the last 21 days when >= 2 exist (drops 3-month-old Sep stories in Dec)
+                    val freshWindowCands = if (isBreakingTodayQ && isNewsDiscovery) {
+                        val nowMs = System.currentTimeMillis()
+                        val recent = rawWebCands.filter { src ->
+                            val parsed = FokkSearchAggregator.parseSourceTimestampMs(src.timestamp)
+                            parsed == null || (nowMs - parsed) <= 21L * 86_400_000L
+                        }
+                        if (recent.size >= 2) recent else rawWebCands
+                    } else rawWebCands
+                    // Prefer entity-matching articles on specific named-entity queries so unrelated transfer/news roundups don't dominate
+                    val focalQueryTerms = Regex("""\b[A-Z][a-z]{3,}(?:\s+[A-Z][a-z]{1,})?\b""").findAll(cleanIntentQuestion)
+                        .map { it.value.lowercase(Locale.ROOT) }
+                        .filter { it !in setOf("what", "which", "when", "where", "who", "how", "why", "today", "news", "latest", "breaking", "reported", "approach", "signing", "would", "could", "should", "about") }
+                        .toList()
+                    val entityScopedCands = if (!isBreakingTodayQ && focalQueryTerms.isNotEmpty()) {
+                        val matched = freshWindowCands.filter { src ->
+                            val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                            focalQueryTerms.any { hay.contains(it) }
+                        }
+                        if (matched.size >= 2) matched else freshWindowCands
+                    } else freshWindowCands
+                    val webCands = entityScopedCands.sortedByDescending { src ->
                         val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
                         (if (FokkSearchAggregator.isReputableDomain(domLow)) 5 else 0) +
                             (if (FokkSearchAggregator.isSocialDomain(domLow)) -2 else 0) +
@@ -27589,7 +27622,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val regexShowcasePairs = extractedPairs.filter { cand ->
                         val t = cand.rawTitle.replace(Regex("""^[*_`\s]+|[*_`\s]+$"""), "").trim()
                         if (t.length !in 2..80 || t.endsWith(".")) return@filter false
-                        val isMetaWord = Regex("""(?i)^(status|update|updates|premiere|world premiere|release|release date|plot|story|theme|themes|cast|reviews?|reception|verdict|awards?|trailer|leak|leaks|rumou?rs?|news|report|details|info|background|production|budget|box office|streaming|where to watch|watch|rating|ratings|score|scores|summary|overview|key points?|highlights?|timeline|context|analysis|gameplay|features?|specs?|price|availability|launch|origin|history|synopsis|premise|the good|the bad|bottom line|final verdict|episodes?|seasons?|note|notes)$""")
+                        val isMetaWord = Regex("""(?i)^(status|update|updates|premiere|world premiere|release|release date|plot|story|theme|themes|cast|reviews?|reception|verdict|awards?|trailer|leak|leaks|rumou?rs?|news|report|details|info|background|production|budget|box office|streaming|where to watch|watch|rating|ratings|score|scores|summary|overview|key points?|highlights?|timeline|context|analysis|gameplay|features?|specs?|price|availability|launch|origin|history|synopsis|premise|the good|the bad|bottom line|final verdict|episodes?|seasons?|note|notes|critic consensus|audience consensus|watch it for|avoid if|skip if|for you if|best for(?: fans)?|visual style|lead performance|emotional core|pacing|storytelling|direction|cinematography|screenplay|acting|dialogue|soundtrack|pros|cons|final thoughts|key verdict|why watch|should you watch|standouts?|strengths?|weaknesses?|key context|loan focus|competition|action[/\s-]*thriller pace|[\w\s/'-]{0,16}\bpace)$""")
                             .matches(t.trimEnd(':', ' ', '.'))
                         !isMetaWord && t.split(Regex("""\s+""")).size >= 2 || (!isMetaWord && t.length >= 4)
                     }
@@ -28219,6 +28252,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             // Rescue theatrical poster og:image / twitter:image from top verified canonical hit when iTunes & Wikipedia had no artwork
                                                             if (isWatchableList && artUrl.isBlank() && rescuedPosterUrl.isBlank()) {
                                                                 val canonicalHitRx = Regex("""(?:^|\.)(?:imdb|themoviedb|rottentomatoes|letterboxd|myanimelist|wikipedia)\.""")
+                                                                val excludedCodeHostRx = Regex("""(?:^|\.)(?:github|gitlab|bitbucket|stackoverflow|stackexchange|npmjs|pypi|codepen|jsfiddle)\.""")
                                                                 val orderedHits = verifiedHits.sortedByDescending { h ->
                                                                     val d = h.domain.lowercase(Locale.ROOT)
                                                                     when {
@@ -28227,7 +28261,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                         !FokkSearchAggregator.isSocialDomain(d) -> 1
                                                                         else -> 0
                                                                     }
-                                                                }.filter { !FokkSearchAggregator.isSocialDomain(it.domain.lowercase(Locale.ROOT)) }.take(2)
+                                                                }.filter { h ->
+                                                                    val d = h.domain.lowercase(Locale.ROOT)
+                                                                    !FokkSearchAggregator.isSocialDomain(d) && !excludedCodeHostRx.containsMatchIn(d)
+                                                                }.take(2)
                                                                 for (candHit in orderedHits) {
                                                                     if (rescuedPosterUrl.isNotBlank()) break
                                                                     runCatching {
@@ -28260,7 +28297,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                         }
                                                                         if (resolvedImg.startsWith("http") &&
                                                                             FokkSearchAggregator.isReliableVisualImageUrl(resolvedImg) &&
-                                                                            !Regex("""(?i)(favicon|logo|avatar|placeholder|default-share|sprite|badge|1x1|\.svg)""").containsMatchIn(resolvedImg)
+                                                                            !Regex("""(?i)(favicon|logo|avatar|placeholder|default[-_]?(?:share|poster|img|image)?|sprite|badge|1x1|no[-_]?image|empty|fallback|blank|tomato[-_]?empty|opengraph\.githubassets|\.svg)""").containsMatchIn(resolvedImg)
                                                                         ) {
                                                                             rescuedPosterUrl = resolvedImg
                                                                         }

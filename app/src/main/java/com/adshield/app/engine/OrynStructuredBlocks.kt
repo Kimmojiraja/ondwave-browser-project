@@ -84,6 +84,9 @@ object OrynStructuredBlocks {
     private val VAGUE_SUBTITLE_RX = Regex(
         """(?i)\b(?:meaningful\s+themes?|engaging\s+film|gripping\s+narrative|worth\s+watching|must[\s-]?watch|top\s+pick|unique\s+twist|critical\s+acclaim|emotional\s+depth|strong\s+action|listed\s+among|top\s+lists?|awaited|highly[\s-]?rated|notable\s+film|crowd\s+pleaser)\b"""
     )
+    private val RUBRIC_TITLE_RX = Regex(
+        """(?i)^(?:critic\s+consensus|audience\s+consensus|watch\s+it\s+for|avoid\s+if|skip\s+if|for\s+you\s+if|best\s+for(?:\s+fans)?|visual\s+style|lead\s+performance|emotional\s+core|pacing|storytelling|direction|cinematography|screenplay|acting|dialogue|soundtrack|pros|cons|final\s+thoughts|key\s+verdict|the\s+verdict|why\s+watch|should\s+you\s+watch|bottom\s+line|highlights|takeaways|key\s+context|loan\s+focus|competition|action[/\s-]*thriller\s+pace|status|update|overview|summary)$"""
+    )
 
     private val STRUCTURED_QUERY_TRIGGER_RX = Regex(
         """(?i)\b(?:best|top|recommend|watch|watchlist|movies?|films?|series|shows?|anime|songs?|tracks?|soundtrack|books?|novels?|games?|products?|phones?|laptops?|cars?|bikes?|cameras?|headphones?|restaurants?|places?|hotels?|compare|versus|vs\.?|specs?|standings?|rankings?|leaders?|stats?|box\s+office|ratings?|prices?|under\s+\$?\d+|releases?|upcoming)\b"""
@@ -175,7 +178,7 @@ object OrynStructuredBlocks {
                         .replace(Regex("""[*_`"]+"""), "")
                         .replace(Regex("""\s*\(\d{4}\)\s*$"""), "")
                         .trim()
-                    if (title.length !in 2..84 || BYLINE_NOISE_RX.containsMatchIn(title)) continue
+                    if (title.length !in 2..84 || BYLINE_NOISE_RX.containsMatchIn(title) || RUBRIC_TITLE_RX.matches(title.trimEnd(':', ' ', '.'))) continue
                     val yearRaw = obj.optString("year", "").trim()
                     val year = Regex("""\b(19\d\d|20[0-3]\d)\b""").find(yearRaw)?.groupValues?.get(1).orEmpty()
                     val kind = obj.optString("kind", "item").trim().lowercase(Locale.ROOT).ifBlank { "item" }

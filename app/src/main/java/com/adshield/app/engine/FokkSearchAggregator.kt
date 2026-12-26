@@ -751,7 +751,16 @@ object FokkSearchAggregator {
                 } else {
                     d
                 }
-                root.replaceFirstChar { it.uppercase() }
+                root.split(Regex("""[-_]+"""))
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ") { w ->
+                        val wLow = w.lowercase(Locale.ROOT)
+                        if (w.length == 2 && w.all { it.isLetter() } && wLow !in setOf("go", "my", "to", "in", "on", "of", "by", "at", "up", "no")) {
+                            w.uppercase(Locale.ROOT)
+                        } else {
+                            w.replaceFirstChar { it.uppercase() }
+                        }
+                    }
             }
         }
     }

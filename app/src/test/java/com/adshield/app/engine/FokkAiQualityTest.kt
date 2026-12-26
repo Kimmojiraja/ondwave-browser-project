@@ -885,6 +885,9 @@ class FokkAiQualityTest {
         )
         assertEquals("Goatravel", FokkSearchAggregator.cleanPublisherName("goatravel.wordpress.com"))
         assertEquals("Sagrada Familia", FokkSearchAggregator.cleanPublisherName("sagradafamilia.org"))
+        assertEquals("UN", FokkSearchAggregator.cleanPublisherName("un.org"))
+        assertEquals("SI", FokkSearchAggregator.cleanPublisherName("si.com"))
+        assertEquals("Business Standard", FokkSearchAggregator.cleanPublisherName("business-standard.com"))
         assertTrue(FokkSearchAggregator.isLowAuthorityBlogDomain("alhambra-granada-tickets.com"))
         assertFalse(FokkSearchAggregator.isLowAuthorityBlogDomain("alhambra-patronato.es"))
 
@@ -1348,7 +1351,10 @@ class FokkAiQualityTest {
                 {"title": "Sample Film", "year": "2026", "kind": "movie", "ratings": [{"source": "IMDb", "value": "8.4"}, {"source": "Rotten Tomatoes", "value": "92%"}, {"source": "Metacritic", "value": "78"}, {"source": "BI", "value": "7.0/10"}], "where": "Netflix", "src": 1},
                 {"title": "Sample Book", "year": "2025", "kind": "book", "ratings": [{"source": "Goodreads", "value": "4.3"}], "subtitle": "Fiction", "src": 1},
                 {"title": "Sample Game", "year": "2026", "kind": "game", "ratings": [{"source": "OpenCritic", "value": "88"}, {"source": "IGN", "value": "9"}], "subtitle": "PC, PS5", "src": 1},
-                {"title": "Sample Cafe", "kind": "place", "ratings": [{"source": "TripAdvisor", "value": "4.6"}, {"source": "Google", "value": "4.5"}], "subtitle": "Tokyo", "src": 1}
+                {"title": "Sample Cafe", "kind": "place", "ratings": [{"source": "TripAdvisor", "value": "4.6"}, {"source": "Google", "value": "4.5"}], "subtitle": "Tokyo", "src": 1},
+                {"title": "Critic Consensus", "kind": "movie", "ratings": [{"source": "IMDb", "value": "8.5"}], "src": 1},
+                {"title": "Watch it for", "kind": "movie", "src": 1},
+                {"title": "Visual Style", "kind": "movie", "src": 1}
               ]
             }
             ```

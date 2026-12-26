@@ -107,32 +107,49 @@ class BraveAdblockEngine(private val context: Context) {
         val processTag = runCatching { AdShieldApp.instance.currentProcessTag() }.getOrDefault("main")
         val cacheFile = File(context.cacheDir, "${CACHE_FILE_PREFIX}_${processTag}.bin")
         val stampFile = File(context.cacheDir, "${CACHE_FILE_PREFIX}_${processTag}.stamp")
+        val sharedCacheFile = File(context.cacheDir, "${CACHE_FILE_PREFIX}_shared.bin")
+        val sharedStampFile = File(context.cacheDir, "${CACHE_FILE_PREFIX}_shared.stamp")
+        val mainFallbackCache = File(context.cacheDir, "${CACHE_FILE_PREFIX}_main.bin")
+        val mainFallbackStamp = File(context.cacheDir, "${CACHE_FILE_PREFIX}_main.stamp")
         val updatedFile = FilterListUpdater.rulesFile(context)
         val updatedStamp = if (updatedFile.isFile && updatedFile.length() > 1_000_000L) {
             "${updatedFile.lastModified()}:${updatedFile.length()}"
         } else "bundled"
         val currentStamp = AdShieldApp.computeApkBuildStamp(context) + "|" + updatedStamp
-        val cacheMatchesBuild = !forceRecompile && stampFile.isFile &&
-            runCatching { stampFile.readText().trim() == currentStamp }.getOrDefault(false)
+        fun stampMatches(f: File): Boolean =
+            f.isFile && runCatching { f.readText().trim() == currentStamp }.getOrDefault(false)
 
-        if (!cacheMatchesBuild && cacheFile.exists()) {
-            Log.i(TAG, "Rules changed; purging stale Brave engine binary cache")
-            cacheFile.delete()
-        }
-
+        // Reuse the shared (or already-compiled main-process) binary cache across BOTH the main and
+        // :private_browser processes so Incognito starts with all ~140k rules in <20ms instead of
+        // recompiling from scratch and timing out (which let every adult/VAST ad slip through!).
+        val cacheSources = listOf(
+            sharedCacheFile to sharedStampFile,
+            cacheFile to stampFile,
+            mainFallbackCache to mainFallbackStamp
+        )
         var loadedFromCache = false
-        if (cacheMatchesBuild && cacheFile.exists() && cacheFile.length() > 0) {
-            try {
-                loadedFromCache = instance.deserializeFrom(cacheFile)
-                if (loadedFromCache) {
-                    Log.d(TAG, "Successfully deserialized Brave engine cache (${cacheFile.length()} bytes)")
+        if (!forceRecompile) {
+            for ((srcBin, srcStamp) in cacheSources) {
+                if (stampMatches(srcStamp) && srcBin.isFile && srcBin.length() > 0L) {
+                    try {
+                        loadedFromCache = instance.deserializeFrom(srcBin)
+                        if (loadedFromCache) {
+                            Log.d(TAG, "Deserialized Brave engine cache from ${srcBin.name} (${srcBin.length()} bytes)")
+                            break
+                        }
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Cache deserialization failed for ${srcBin.name}", e)
+                        if (srcBin == cacheFile) {
+                            runCatching { cacheFile.delete() }
+                            runCatching { stampFile.delete() }
+                        }
+                    }
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Cache deserialization failed, recompiling from rules", e)
-                cacheFile.delete()
-                runCatching { stampFile.delete() }
-                loadedFromCache = false
             }
+        }
+        if (!loadedFromCache && cacheFile.exists() && !stampMatches(stampFile)) {
+            Log.i(TAG, "Rules changed; purging stale Brave engine binary cache")
+            runCatching { cacheFile.delete() }
         }
 
         if (!loadedFromCache) {
@@ -199,25 +216,28 @@ class BraveAdblockEngine(private val context: Context) {
             ruleCount = rules
             Log.d(TAG, "Loaded $rules rules into Brave adblock-rust engine (length: ${rulesText.length})")
 
-            // Serialize compiled engine atomically per process for fast subsequent starts.
+            // Serialize compiled engine atomically into the shared cache so BOTH main and :private_browser
+            // processes immediately deserialize full ~140k rules + VAST/adult filters on cold start.
             if (rules > 0) {
+                val targetBin = if (processTag == "main" || !sharedCacheFile.exists()) sharedCacheFile else cacheFile
+                val targetStamp = if (targetBin == sharedCacheFile) sharedStampFile else stampFile
                 try {
-                    val tmpCache = File(context.cacheDir, "${cacheFile.name}.tmp")
-                    val tmpStamp = File(context.cacheDir, "${stampFile.name}.tmp")
+                    val tmpCache = File(context.cacheDir, "${targetBin.name}.${processTag}.tmp")
+                    val tmpStamp = File(context.cacheDir, "${targetStamp.name}.${processTag}.tmp")
                     instance.serializeTo(tmpCache)
                     tmpStamp.writeText(currentStamp)
-                    if (tmpCache.length() > 0L && tmpCache.renameTo(cacheFile)) {
-                        if (!tmpStamp.renameTo(stampFile)) {
-                            stampFile.writeText(currentStamp)
+                    if (tmpCache.length() > 0L && tmpCache.renameTo(targetBin)) {
+                        if (!tmpStamp.renameTo(targetStamp)) {
+                            targetStamp.writeText(currentStamp)
                             tmpStamp.delete()
                         }
-                        Log.d(TAG, "Serialized Brave engine to cache (${cacheFile.length()} bytes)")
+                        Log.d(TAG, "Serialized Brave engine to ${targetBin.name} (${targetBin.length()} bytes)")
                     } else {
                         tmpCache.delete()
                         tmpStamp.delete()
                     }
                 } catch (e: Exception) {
-                    runCatching { stampFile.delete() }
+                    runCatching { targetStamp.delete() }
                     Log.w(TAG, "Failed to serialize Brave engine cache", e)
                 }
             }
@@ -311,7 +331,7 @@ class BraveAdblockEngine(private val context: Context) {
     companion object {
         private const val TAG = "BraveAdblockEngine"
         private const val CACHE_FILE_PREFIX = "adblock_rust_v5_hybrid_resources"
-        private const val INITIALIZATION_WAIT_MS = 2500L
+        private const val INITIALIZATION_WAIT_MS = 8000L
 
         private val FALLBACK_ALLOW_DECISION = BlockDecision(
             matched = false,

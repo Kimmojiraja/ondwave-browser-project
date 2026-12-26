@@ -8494,6 +8494,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         updateUrlBar(displayUrl, loadingTab?.title)
                     }
                 }
+                cancelBlankPageRecoveryCheck(view)
+                prepareDocumentStartPageScripts(view, pageUrl)
                 injectAdblockScript(view, pageUrl)
             }
 
@@ -8751,7 +8753,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 if (loadedTab?.isOfflineReader != true && !isBenchmarkPage) {
+                    prepareDocumentStartPageScripts(view, pageUrl)
                     injectAdblockScript(view, pageUrl)
+                    scheduleBlankPageRecoveryCheck(view, pageUrl)
                     // Web Speech API polyfill on Google Search so the page's mic button works in Android WebView
                     injectWebSpeechPolyfillIfGoogle(view, pageUrl)
                     val fokkoHost = pageUrl?.let { runCatching { Uri.parse(it).host?.lowercase(Locale.ROOT) }.getOrNull() }
@@ -9029,10 +9033,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     return false
                 }
 
-                // Infer resource type cleanly when WebView sends generic Accept: */* (improves $script/$image/$stylesheet/$media accuracy)
+                // Infer resource type cleanly when WebView sends generic Accept: */* (improves $script/$image/$stylesheet/$media/$xhr accuracy)
+                val looksLikeXhrOrApi = acceptHeader.contains("application/json") ||
+                    cleanUrlPath.contains("/api/") ||
+                    cleanUrlPath.contains("/graphql") ||
+                    cleanUrlPath.endsWith("/resolve") ||
+                    cleanUrlPath.contains("/geoip") ||
+                    cleanUrlPath.endsWith(".json")
                 val inferredTypeHint = when {
                     acceptHeader.isNotBlank() && acceptHeader != "*/*" -> acceptHeader
                     isMediaRequest -> "video/mp4"
+                    looksLikeXhrOrApi -> "application/json"
                     cleanUrlPath.endsWith(".js") || cleanUrlPath.endsWith(".mjs") -> "application/javascript"
                     cleanUrlPath.endsWith(".css") -> "text/css"
                     cleanUrlPath.endsWith(".woff2") || cleanUrlPath.endsWith(".woff") || cleanUrlPath.endsWith(".ttf") || cleanUrlPath.endsWith(".otf") -> "font/woff2"
@@ -9104,6 +9115,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     !cleanUrlPath.contains("/ad/") && !cleanUrlPath.contains("/ads/") &&
                     !cleanUrlPath.contains("/ad_") && !cleanUrlPath.contains("/ads_") &&
                     !cleanUrlPath.contains("/ad-") && !cleanUrlPath.contains("/preroll") &&
+                    !cleanUrlPath.contains("/spot/") && !cleanUrlPath.contains("/spots/") &&
                     !cleanUrlPath.contains("/advideo") && !cleanUrlPath.contains("/ad-video") &&
                     !cleanUrlPath.contains("/ad_video") && !cleanUrlPath.contains("/outstream") &&
                     !cleanUrlPath.contains("/instream") && !cleanUrlPath.contains("/interstitial") &&
@@ -9113,25 +9125,39 @@ open class MediaHubActivity : AppCompatActivity() {
                     (cleanUrlPath.contains("/video") || cleanUrlPath.contains("/stream") || cleanUrlPath.contains("/hls") || cleanUrlPath.contains("/dash"))
                 val isVastOrPrerollPath = cleanUrlPath.contains("/vast") && !cleanUrlPath.endsWith(".js") ||
                     urlStr.contains("/vast?") ||
+                    VAST_QUERY_PARAM_RX.containsMatchIn(urlStr) ||
                     cleanUrlPath.contains("/ad_break") ||
                     cleanUrlPath.contains("/vpaid") ||
                     cleanUrlPath.contains("/preroll") ||
                     cleanUrlPath.contains("/outstream") ||
                     cleanUrlPath.contains("/advideo") ||
                     cleanUrlPath.contains("/ad-video") ||
-                    cleanUrlPath.contains("/ad_video") ||
-                    (hostLower.contains("xhamster") && (cleanUrlPath.contains("/ad/") || cleanUrlPath.contains("/ad_") || cleanUrlPath.contains("/ads/")))
+                    cleanUrlPath.contains("/ad_video")
 
                 // Evaluate the native filter engine FIRST across media & rotating CDN requests too
                 // (5s pre-roll .mp4/.m3u8 ads & animated video banners bypass non-media-only checks).
                 // EasyList/uAssets @@ unbreak rules still win, and core streaming hosts stay exempt.
-                val braveDecision = if (!isStreamingHost(host) && !isSameSitePlayerAsset) {
+                val rawBraveDecision = if (!isStreamingHost(host) && !isSameSitePlayerAsset) {
                     AdShieldApp.instance.braveEngine.checkNetworkRequest(
                         url = requestUrl ?: "",
                         sourceUrl = pageUrl ?: "",
                         mimeOrType = inferredTypeHint
                     )
                 } else null
+                // Android WebView omits X-Requested-With on fetch()/XHR and sends Accept: */*, which can
+                // cause EasyList/uAssets @@...$xhr,1p unbreak rules (e.g. geoip/config APIs on news sites)
+                // to miss! Re-check with "xmlhttprequest" before blocking 1p API calls on ANY site.
+                val braveDecision = if (rawBraveDecision?.matched == true && !isCrossSiteRequest &&
+                    !isAdScript && !isVastAdNetworkHost &&
+                    (acceptHeader.isBlank() || acceptHeader == "*/*" || looksLikeXhrOrApi)
+                ) {
+                    val xhrCheck = AdShieldApp.instance.braveEngine.checkNetworkRequest(
+                        url = requestUrl ?: "",
+                        sourceUrl = pageUrl ?: "",
+                        mimeOrType = "xmlhttprequest"
+                    )
+                    if (xhrCheck.exception || !xhrCheck.matched) xhrCheck else rawBraveDecision
+                } else rawBraveDecision
                 if (braveDecision?.matched == true) {
                     recordFilteredRequest(view, host)
                     val redirectUrl = braveDecision.redirect
@@ -10382,7 +10408,11 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun createBlockedResourceResponse(urlStr: String, originHeader: String? = null): WebResourceResponse {
         val cleanPath = urlStr.substringBefore('?').substringBefore('#')
         val expectsJson = urlStr.contains("/youtubei/") || urlStr.contains("/api/stats/ads") ||
-            urlStr.contains(".json") || urlStr.contains("format=json") || urlStr.contains("output=json")
+            urlStr.contains(".json") || urlStr.contains("format=json") || urlStr.contains("output=json") ||
+            ((cleanPath.contains("/api/") || cleanPath.contains("/graphql") || cleanPath.endsWith("/resolve")) &&
+                !cleanPath.endsWith(".js") && !cleanPath.endsWith(".css") &&
+                !cleanPath.endsWith(".png") && !cleanPath.endsWith(".jpg") && !cleanPath.endsWith(".gif") && !cleanPath.endsWith(".webp") &&
+                !cleanPath.contains("/vast") && !cleanPath.contains("/vmap"))
         val isVmap = !expectsJson && !cleanPath.endsWith(".js") && (
             cleanPath.contains("/vmap") || urlStr.contains("output=xml_vmap") || urlStr.contains("vmap=1")
         )
@@ -10393,12 +10423,15 @@ open class MediaHubActivity : AppCompatActivity() {
             urlStr.contains("pubads.g.doubleclick.net/gampad/ads")
         )
         val isJson = expectsJson
-        val isPixelImage = !isVast && !isVmap && !isJson && (
+        val isSvg = !isVast && !isVmap && !isJson && cleanPath.endsWith(".svg")
+        val isPixelImage = !isVast && !isVmap && !isJson && !isSvg && (
             cleanPath.endsWith(".gif") || cleanPath.endsWith(".png") ||
             cleanPath.endsWith(".jpg") || cleanPath.endsWith(".jpeg") ||
-            cleanPath.endsWith(".webp") || urlStr.contains("/pixel") || urlStr.contains("/beacon")
+            cleanPath.endsWith(".webp") || cleanPath.endsWith(".avif") ||
+            urlStr.contains("/pixel") || urlStr.contains("/beacon")
         )
-        val isJs = !isVast && !isVmap && !isJson && !isPixelImage && (cleanPath.endsWith(".js") || urlStr.contains(".js?") || urlStr.contains("ima3"))
+        val isJs = !isVast && !isVmap && !isJson && !isSvg && !isPixelImage && (cleanPath.endsWith(".js") || urlStr.contains(".js?") || urlStr.contains("ima3"))
+        val isCss = !isVast && !isVmap && !isJson && !isSvg && !isPixelImage && !isJs && (cleanPath.endsWith(".css") || urlStr.contains(".css?"))
         if (isPixelImage) {
             return WebResourceResponse(
                 "image/gif",
@@ -10412,13 +10445,17 @@ open class MediaHubActivity : AppCompatActivity() {
         val mimeType = when {
             isVmap || isVast -> "application/xml"
             isJson -> "application/json"
+            isSvg -> "image/svg+xml"
             isJs -> "application/javascript"
+            isCss -> "text/css"
             else -> "text/plain"
         }
         val emptyPayload = when {
             isVmap -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?><vmap:VMAP xmlns:vmap=\"http://www.iab.net/videosuite/vmap\" version=\"1.0\"></vmap:VMAP>"
             isVast -> "<?xml version=\"1.0\" encoding=\"UTF-8\"?><VAST version=\"3.0\"></VAST>"
             isJson -> "{}"
+            isSvg -> "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+            isCss -> ""
             urlStr.contains("imasdk.googleapis.com") || urlStr.contains("ima3") ->
                 "(function(){var n=function(){},g=window.google=window.google||{};if(!g.ima){g.ima={VERSION:'3.600.0',OmidAccessMode:{FULL:'full',DOMAIN:'domain',LIMITED:'limited'},UiElements:{AD_ATTRIBUTION:'adAttribution',COUNTDOWN:'countdown'},AdDisplayContainer:function(){this.initialize=n;this.destroy=n;},AdsLoader:function(){var l={};this.addEventListener=function(e,cb){(l[e]=l[e]||[]).push(cb);};this.removeEventListener=n;this.contentComplete=n;this.destroy=n;this.getSettings=function(){return{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setNumRedirects:n,setPlayerType:n,setPlayerVersion:n,setAutoPlayAdBreaks:n};};this.requestAds=function(req){var ctx=(req&&req.userRequestContext)||null;var ev={getUserRequestContext:function(){return ctx;},getError:function(){return{getErrorCode:function(){return 1009;},getVastErrorCode:function(){return 303;},getMessage:function(){return 'No ad';},getType:function(){return 'adLoadError';},getInnerError:function(){return null;}};}};var cbs=l.adError||[];if(cbs.length){setTimeout(function(){for(var i=0;i<cbs.length;i++){try{cbs[i](ev);}catch(_){}}},10);}};},AdsRequest:function(){this.adTagUrl='';this.userRequestContext=null;this.setAdWillAutoPlay=n;this.setAdWillPlayMuted=n;this.setContinuousPlayback=n;},AdsRenderingSettings:function(){},AdsManagerLoadedEvent:{Type:{ADS_MANAGER_LOADED:'adsManagerLoaded'}},AdErrorEvent:{Type:{AD_ERROR:'adError'}},AdEvent:{Type:{ALL_ADS_COMPLETED:'allAdsCompleted',COMPLETE:'complete',CONTENT_PAUSE_REQUESTED:'contentPauseRequested',CONTENT_RESUME_REQUESTED:'contentResumeRequested',LOADED:'loaded',STARTED:'started',SKIPPED:'skipped'}},ViewMode:{NORMAL:'normal',FULLSCREEN:'fullscreen'},ImaSdkSettings:{VpaidMode:{ENABLED:2,INSECURE:1,DISABLED:0}},settings:{setVpaidMode:n,setDisableCustomPlaybackForIOS10Plus:n,setLocale:n,setPlayerType:n,setPlayerVersion:n,setAutoPlayAdBreaks:n},dai:{api:{StreamManager:function(){this.addEventListener=n;this.removeEventListener=n;this.requestStream=n;this.reset=n;this.getCuePoints=function(){return[];};this.contentTimeForStreamTime=function(t){return t;};this.streamTimeForContentTime=function(t){return t;};},VODStreamRequest:function(){},LiveStreamRequest:function(){},StreamEvent:{Type:{LOADED:'loaded',STARTED:'started',COMPLETE:'complete',ERROR:'error',CUEPOINTS_CHANGED:'cuepointsChanged'}}}}};}})();"
             urlStr.contains("adsbygoogle") -> "(function(){window.adsbygoogle=window.adsbygoogle||[];window.adsbygoogle.loaded=true;})();"
@@ -10454,13 +10491,19 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isAuthOrChallengeUrl(pageUrl)) return
         val isSocial = isSocialAppHost(pageHost)
 
-        // Inject Brave adblock-rust cosmetic CSS & scriptlets if document-start script wasn't already attached
+        // Inject Brave adblock-rust cosmetic CSS & scriptlets whenever document-start script wasn't
+        // already registered for THIS EXACT page origin (fixes redirects/mirror domains like
+        // xhamster.com -> xhamster42.desi where docStartPageHandlers held the old origin!).
         val isYt = pageUrl?.contains("youtube.com") == true || pageUrl?.contains("youtu.be") == true
-        if (pageUrl != null && !isYt && !isSocial && !pageUrl.startsWith("file:///android_asset/") && !docStartPageHandlers.containsKey(webView)) {
+        val currentOriginRule = originRuleForUrl(pageUrl)
+        val hasMatchingDocStartCosmetics = currentOriginRule != null &&
+            docStartPageState[webView]?.startsWith("$currentOriginRule|") == true &&
+            docStartPageHandlers.containsKey(webView)
+        if (pageUrl != null && !isYt && !isSocial && !pageUrl.startsWith("file:///android_asset/") && !hasMatchingDocStartCosmetics) {
             val cosmetic = AdShieldApp.instance.braveEngine.getCosmeticResources(pageUrl)
             if (cosmetic != null) {
                 if (cosmetic.selectors.isNotEmpty()) {
-                    val cssRules = cosmetic.css().replace("\\", "\\\\").replace("`", "\\`")
+                    val quotedCss = org.json.JSONObject.quote(cosmetic.css())
                     val cosmeticJs = """
                         (function() {
                             var el = document.getElementById('fokk-shield-cosmetic');
@@ -10469,7 +10512,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 el.id = 'fokk-shield-cosmetic';
                                 (document.head || document.documentElement).appendChild(el);
                             }
-                            el.textContent = `$cssRules`;
+                            el.textContent = $quotedCss;
                         })();
                     """.trimIndent()
                     webView.evaluateJavascript(cosmeticJs, null)
@@ -10506,13 +10549,13 @@ open class MediaHubActivity : AppCompatActivity() {
         val isWebHttp = pageUrl?.startsWith("http://") == true || pageUrl?.startsWith("https://") == true
         if (isFokkoAi && isWebHttp && fokkoScript.isNotEmpty()) {
             if (fokkoCss.isNotEmpty()) {
-                val cssSafe = fokkoCss.replace("\\", "\\\\").replace("`", "\\`")
+                val quotedFokkoCss = org.json.JSONObject.quote(fokkoCss)
                 val injectCssJs = """
                     (function() {
                         if (!document.getElementById('fokko-ai-css')) {
                             var s = document.createElement('style');
                             s.id = 'fokko-ai-css';
-                            s.textContent = `$cssSafe`;
+                            s.textContent = $quotedFokkoCss;
                             (document.head || document.documentElement).appendChild(s);
                         }
                     })();
@@ -10595,8 +10638,83 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private val shieldPauseHintShownHosts = mutableSetOf<String>()
+    private val blankPageCheckRunnables = java.util.WeakHashMap<WebView, Runnable>()
     private var activeShieldPauseBanner: View? = null
     private val shieldPauseDismissRunnable = Runnable { dismissShieldPauseBanner() }
+
+    private fun cancelBlankPageRecoveryCheck(webView: WebView?) {
+        if (webView == null) return
+        blankPageCheckRunnables.remove(webView)?.let { mainHandler.removeCallbacks(it) }
+    }
+
+    /**
+     * Universal safety net for ANY website (known or completely unknown):
+     * If a page finishes loading with Shields ON and stays genuinely blank after SPA hydration,
+     * offer a 1-tap "Pause Shield" pill ONLY when Shields blocked requests or hid a large body block.
+     */
+    private fun scheduleBlankPageRecoveryCheck(webView: WebView?, pageUrl: String?) {
+        if (webView == null || pageUrl.isNullOrBlank()) return
+        cancelBlankPageRecoveryCheck(webView)
+        if (!pageUrl.startsWith("http://", ignoreCase = true) && !pageUrl.startsWith("https://", ignoreCase = true)) return
+        if (isHomePageUrl(pageUrl) || isAuthOrChallengeUrl(pageUrl) || isBenchmarkUrl(pageUrl) || !isShieldEnabledFor(pageUrl)) return
+        val host = runCatching { Uri.parse(pageUrl).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return
+        if (host.contains("youtube.com") || host.contains("youtu.be") || isSocialAppHost(host)) return
+        val site = registrableDomain(host)
+        if (site in shieldPauseHintShownHosts) return
+
+        val checkRunnable = Runnable {
+            blankPageCheckRunnables.remove(webView)
+            if (isFinishing || isDestroyed || activeWebView !== webView) return@Runnable
+            val currentUrl = webView.url.orEmpty()
+            val curHost = runCatching { Uri.parse(currentUrl).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return@Runnable
+            if (registrableDomain(curHost) != site || !isShieldEnabledFor(currentUrl) || site in shieldPauseHintShownHosts) return@Runnable
+            val tabBlocked = (tabs.firstOrNull { it.webView === webView }?.filteredRequests ?: 0) > 0 ||
+                synchronized(filteredCountLock) { (pendingFilteredCounts[webView] ?: 0) > 0 }
+            val probeJs = """
+                (function() {
+                    try {
+                        if (document.readyState !== 'complete') return 'wait';
+                        if (document.querySelector('meta[http-equiv="refresh" i]')) return 'ok';
+                        var b = document.body;
+                        if (!b) return 'blank';
+                        if (((b.innerText || '').trim().length) >= 15) return 'ok';
+                        var els = b.querySelectorAll('img,video,canvas,svg,iframe,input,textarea,button,form');
+                        for (var i = 0; i < els.length && i < 60; i++) {
+                            var el = els[i];
+                            var r = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+                            if (!r) continue;
+                            var tag = (el.tagName || '').toLowerCase();
+                            if ((tag === 'input' || tag === 'textarea' || tag === 'button' || tag === 'form') && r.width > 20 && r.height > 16) return 'ok';
+                            if (r.width >= 80 && r.height >= 40) return 'ok';
+                        }
+                        var hiddenLarge = false;
+                        var kids = b.children || [];
+                        for (var j = 0; j < kids.length && j < 40; j++) {
+                            var c = kids[j];
+                            if ((c.textContent || '').trim().length > 120) {
+                                var cs = window.getComputedStyle ? window.getComputedStyle(c) : null;
+                                if (cs && (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0')) {
+                                    hiddenLarge = true;
+                                    break;
+                                }
+                            }
+                        }
+                        return hiddenLarge ? 'blank_hidden' : 'blank';
+                    } catch (e) {
+                        return 'ok';
+                    }
+                })();
+            """.trimIndent()
+            webView.evaluateJavascript(probeJs) { rawResult ->
+                val status = rawResult?.trim('"') ?: return@evaluateJavascript
+                if (status == "blank_hidden" || (status == "blank" && tabBlocked)) {
+                    showShieldPauseBanner(webView, "Page looks blank? Pause Shield", durationMs = 9000L)
+                }
+            }
+        }
+        blankPageCheckRunnables[webView] = checkRunnable
+        mainHandler.postDelayed(checkRunnable, 2200L)
+    }
 
     private fun dismissShieldPauseBanner() {
         mainHandler.removeCallbacks(shieldPauseDismissRunnable)
@@ -10608,13 +10726,17 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showShieldPauseBannerForStalledVideo(sourceWebView: WebView?) {
+        showShieldPauseBanner(sourceWebView, "Video stuck? Pause Shield", durationMs = 6500L)
+    }
+
+    private fun showShieldPauseBanner(sourceWebView: WebView?, message: String, durationMs: Long = 6500L) {
         if (isFinishing || isDestroyed) return
         val wv = activeWebView ?: return
         if (sourceWebView != null && sourceWebView !== wv) return
         val curUrl = wv.url.orEmpty()
         if (curUrl.isBlank() || isHomePageUrl(curUrl) || !isShieldEnabledFor(curUrl)) return
         val host = runCatching { Uri.parse(curUrl).host?.lowercase(Locale.ROOT) }.getOrNull() ?: return
-        if (host.contains("youtube.com") || host.contains("youtu.be") || isSocialAppHost(host) || !isNewsOrPublisherHost(host)) return
+        if (host.contains("youtube.com") || host.contains("youtu.be") || isSocialAppHost(host)) return
         val site = registrableDomain(host)
         if (!shieldPauseHintShownHosts.add(site)) return
 
@@ -10639,7 +10761,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         val label = TextView(this).apply {
-            text = "Video stuck? Pause Shield"
+            text = message
             setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
             textSize = 12.5f
             setTypeface(null, Typeface.NORMAL)
@@ -10697,7 +10819,7 @@ open class MediaHubActivity : AppCompatActivity() {
         rootContainer.addView(pill, lp)
         activeShieldPauseBanner = pill
         pill.animate().alpha(1f).translationY(0f).setDuration(200L).start()
-        mainHandler.postDelayed(shieldPauseDismissRunnable, 6500L)
+        mainHandler.postDelayed(shieldPauseDismissRunnable, durationMs)
     }
 
     private fun isNewsOrPublisherHost(host: String): Boolean {
@@ -27862,26 +27984,28 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 it.label in setOf("Stream", "Price", "Where", "Record", "Stat", "League", "Club", "Author", "Founded")
                                             }
                                             val isWatchableList = isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)
-                                            // Enrich whenever ratings OR streaming/category-specific chips are missing (never skip just because Runtime is present!)
+                                            // Enrich ALL up to 10 watchable movie/series cards so ratings never show on only 2 of 10 cards!
                                             val metaSlot = if (!isSongListQuery &&
                                                 (!hasScoreChip || (isWatchableList && !hasWatchOrKeyChip) || combinedChips.isEmpty()) &&
                                                 cleanSearchTitle.length >= 2
                                             ) metaEnrichBudget.incrementAndGet() else Int.MAX_VALUE
-                                            val needsLiveMetaEnrich = metaSlot <= 7
+                                            val needsLiveMetaEnrich = metaSlot <= (if (isWatchableList) 10 else 7)
                                             val liveMetaDeferred = if (needsLiveMetaEnrich) {
                                                 async {
                                                     val qCtx = "$qMetaLower ${ansMetaLower.take(300)}"
                                                     val facetHint = when {
-                                                        isWatchableList -> "rating where to watch streaming"
+                                                        // Single canonical authority query for films/series (IMDb rating first!)
+                                                        isWatchableList -> "imdb rating"
                                                         Regex("""\b(games?|gaming|ps5|xbox|nintendo|pc\s+game|steam|video\s+game|apps?|software)\b""").containsMatchIn(qCtx) -> "review score platform price"
-                                                        isBookListQuery -> "rating author"
+                                                        isBookListQuery -> "goodreads rating author"
                                                         Regex("""\b(restaurants?|cafes?|hotels?|places?|visit|travel|attractions?|food|dishes?)\b""").containsMatchIn(qCtx) -> "rating price location"
                                                         Regex("""\b(phones?|laptops?|cars?|bikes?|watches?|headphones?|cameras?|products?|buy|best\s+.*under|specs?|compare)\b""").containsMatchIn(qCtx) -> "review score price specs"
                                                         Regex("""\b(match|league|player|athlete|team|club|champion|tournament|season|stats?|record|goals?|runs?|wickets?|wins?|fights?)\b""").containsMatchIn(qCtx) -> "stats record league"
                                                         else -> "key facts stats"
                                                     }
-                                                    val metaQuery = listOf(cleanSearchTitle, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
-                                                    val cacheKey = "oryn_meta3:${metaQuery.lowercase(Locale.ROOT)}"
+                                                    val metaTitleClean = cleanSearchTitle.replace(Regex("""[:–—\-]+"""), " ").replace(Regex("""\s+"""), " ").trim()
+                                                    val metaQuery = listOf(metaTitleClean, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
+                                                    val cacheKey = "oryn_meta4:${metaQuery.lowercase(Locale.ROOT)}"
                                                     val cached = aiApiResponseCache[cacheKey]
                                                     if (!cached.isNullOrBlank()) return@async cached
                                                     val entToks = cleanSearchTitle.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
@@ -27929,32 +28053,41 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             val seenScoreAuthorities = mutableSetOf<String>()
                                                             val seenRawScoreVals = mutableSetOf<String>()
                                                             // 1. Explicitly named authorities & labeled chips first (e.g. "IMDb 7.7/10", "RT 90%", "Stream: Disney+")
+                                                            val canonicalCinemaAuths = setOf("imdb", "rt", "mc", "letterboxd", "mal")
                                                             val verifiedText = verifiedHits.joinToString(" · ") { "${it.title}. ${it.snippet}" }
                                                             extractOrynInfoChips(verifiedText).forEach { chip ->
                                                                 if (outParts.size < 6) {
                                                                     val isScore = chip.value.contains("/") || chip.value.contains("%")
+                                                                    val normAuth = chip.label.lowercase(Locale.ROOT)
+                                                                    // On movie/series lists NEVER mix random blog/news scores (like "BI 7.0/10") with IMDb!
+                                                                    if (isScore && isWatchableList && normAuth !in canonicalCinemaAuths) return@forEach
                                                                     if (isScore) {
                                                                         val normVal = chip.value.lowercase(Locale.ROOT).replace(" ", "")
-                                                                        val normAuth = chip.label.lowercase(Locale.ROOT)
                                                                         if (seenScoreAuthorities.add(normAuth) && seenRawScoreVals.add(normVal)) {
                                                                             outParts.add("${chip.label} ${chip.value}")
                                                                         }
                                                                     } else {
-                                                                        val formatted = if (chip.label in setOf("IMDb", "RT", "MC", "Letterboxd", "MAL")) {
+                                                                        val formatted = if (normAuth in canonicalCinemaAuths) {
                                                                             "${chip.label} ${chip.value}"
                                                                         } else "${chip.label}: ${chip.value}"
                                                                         outParts.add(formatted)
                                                                     }
                                                                 }
                                                             }
-                                                            // 2. Domain-attributed scores ONLY for genuinely new numeric values not attributed to another authority
+                                                            // 2. Domain-attributed scores: strictly canonical rating authorities ONLY for watchable movies/series!
                                                             val explicitAuthNearbyRx = Regex("""\b(?:imdb|rotten\s+tomatoes|tomatometer|metacritic|metascore|letterboxd|myanimelist|mal|tmdb|ign|gamespot|goodreads|common\s+sense)\b""", RegexOption.IGNORE_CASE)
                                                             val userReviewNoiseRx = Regex("""\b(?:user\s+review|i\s+give|i'd\s+give|my\s+rating|reviewer|gave\s+it)\b""", RegexOption.IGNORE_CASE)
                                                             for (vh in verifiedHits) {
-                                                                if (seenRawScoreVals.size >= 3 || outParts.size >= 6) break
+                                                                if (seenRawScoreVals.size >= 2 || outParts.size >= 6) break
                                                                 val dom = vh.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
-                                                                val isTrustedRatingDomain = FokkSearchAggregator.isReputableDomain(dom) ||
-                                                                    Regex("""(?:^|\.)(?:imdb|rottentomatoes|metacritic|letterboxd|themoviedb|tmdb|myanimelist|ign|gamespot|goodreads|commonsensemedia|rogerebert|trakt)\.""").containsMatchIn(dom)
+                                                                val isCanonicalMediaRatingDomain = Regex("""(?:^|\.)(?:imdb|rottentomatoes|metacritic|letterboxd|themoviedb|tmdb|myanimelist)\.""").containsMatchIn(dom)
+                                                                val isTrustedRatingDomain = if (isWatchableList) {
+                                                                    isCanonicalMediaRatingDomain
+                                                                } else {
+                                                                    FokkSearchAggregator.isReputableDomain(dom) ||
+                                                                        isCanonicalMediaRatingDomain ||
+                                                                        Regex("""(?:^|\.)(?:ign|gamespot|goodreads|commonsensemedia|rogerebert|trakt)\.""").containsMatchIn(dom)
+                                                                }
                                                                 if (!isTrustedRatingDomain) continue
                                                                 val pubName = FokkSearchAggregator.cleanPublisherName(dom)
                                                                 val pubLow = pubName.lowercase(Locale.ROOT)
@@ -28022,7 +28155,31 @@ open class MediaHubActivity : AppCompatActivity() {
                                     uniqueRows.any { it.bmp != null } -> rowsWithImages
                                     else -> emptyList()
                                 }
-                                val displayRows = if (isOpenEndedMusicTurn && rawDisplayRows.size == 1) emptyList() else rawDisplayRows
+                                // Enforce single consistent rating authority across movie/series strips (prefer IMDb!)
+                                // so cards never mix "IMDb 6.5/10 · BI 7.0/10" on one card and a different site on another.
+                                val displayRows = (if (isOpenEndedMusicTurn && rawDisplayRows.size == 1) emptyList() else rawDisplayRows).let { rows ->
+                                    if (!isMovieListQuery || rows.isEmpty()) rows else {
+                                        val authTokenRx = Regex("""^(IMDb|RT|MC|Letterboxd|MAL)\s+""")
+                                        val allAuths = rows.flatMap { r ->
+                                            r.meta.split(" · ").mapNotNull { part -> authTokenRx.find(part.trim())?.groupValues?.get(1) }
+                                        }
+                                        val dominantAuth = if (allAuths.contains("IMDb")) {
+                                            "IMDb"
+                                        } else {
+                                            allAuths.groupingBy { it }.eachCount().maxByOrNull { it.value }?.key
+                                        }
+                                        if (dominantAuth == null) rows else rows.map { r ->
+                                            val cleanMeta = r.meta.split(" · ").map { it.trim() }.filter { part ->
+                                                if (part.isBlank()) return@filter false
+                                                val mAuth = authTokenRx.find(part)?.groupValues?.get(1)
+                                                if (mAuth != null) return@filter mAuth == dominantAuth
+                                                // Drop stray non-canonical score tokens (e.g. "BI 7.0/10") from movie cards
+                                                !Regex("""\b\d(?:\.\d)?\s*/\s*(?:5|10)|\b\d{1,3}\s*/\s*100|\b\d{1,3}\s*%""").containsMatchIn(part)
+                                            }.joinToString(" · ")
+                                            r.copy(meta = cleanMeta)
+                                        }
+                                    }
+                                }
                                 if (displayRows.isNotEmpty()) {
                                     val stageTitle = when {
                                         isSongListQuery -> "Listen Next · ${displayRows.size}"
@@ -29987,13 +30144,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 val preCognitiveMode = FokkAiEngine.classifyCognitiveMode(cleanQuery, sourceHost, null, historySnapshot)
-                val isOpenEndedAdvisoryTurn = !isReferentialQuery &&
+                val currentYrStr = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR).toString()
+                val directTimeAnchorCue = Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year|this\s+season|this\s+month|this\s+week|so\s+far|202[5-9]|2030|latest|recent|new\s+releases?|upcoming)\b""").containsMatchIn(qLower)
+                val isContinuationFromHistory = historySnapshot.isNotEmpty() && !FokkAiEngine.isNewTopicTurn(cleanQuery, historySnapshot)
+                val prevTurnHadCurrentYear = isContinuationFromHistory && historySnapshot.takeLast(2).any { (prevQ, _) ->
+                    Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year|$currentYrStr)\b""", RegexOption.IGNORE_CASE).containsMatchIn(prevQ)
+                }
+                val hasTimeAnchoredCue = directTimeAnchorCue || prevTurnHadCurrentYear
+                val isOpenEndedAdvisoryTurn = !isReferentialQuery && !hasTimeAnchoredCue &&
                     FokkSearchAggregator.isOpenEndedDiscoveryOrAdviceQuery(cleanQuery)
                 val isMathOrCodePrompt = !isReferentialQuery && (
                     preCognitiveMode == com.adshield.app.engine.CognitiveMode.MATH_LOGIC ||
                         preCognitiveMode == com.adshield.app.engine.CognitiveMode.CODE_TECHNICAL
                     )
-                val needsLiveWeb = !isMathOrCodePrompt && (Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|context)\b""").containsMatchIn(qLower) ||
+                val needsLiveWeb = !isMathOrCodePrompt && (hasTimeAnchoredCue || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|context)\b""").containsMatchIn(qLower) ||
                     typedFollowUpQuery.isNotBlank() ||
                     (Regex("""\blast\b""").containsMatchIn(qLower) && Regex("""\b(?:scored?|goal|goals?|match|game|played|won)\b""").containsMatchIn(qLower)))
                 val isPureReasoningOrCreative = isMathOrCodePrompt || (!isReferentialQuery && !needsLiveWeb && (
@@ -30076,7 +30240,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         !isPureOcrImageQuery &&
                         !isMathOrCodePrompt &&
                         !isOpenEndedAdvisoryTurn &&
-                        (queryPlan.scope == "WEB_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
+                        (hasTimeAnchoredCue || queryPlan.scope == "WEB_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
 
                     val isSocialPostAttach = attachPage && !isInternalOrHomePage && FokkSearchAggregator.isSocialDomain(sourceHost)
                     val postHasEmbeddedVisual = pageCtx.contains("Has Embedded Media: yes", ignoreCase = true) ||
@@ -30119,7 +30283,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     } else Pair("", "")
 
-                    val effectivePlannedQueries = when {
+                    val baseEffectivePlannedQueries = when {
                         !shouldRunWebSearch -> emptyList()
                         queryPlan.isPlannedByLlm && queryPlan.searchQueries.isNotEmpty() ->
                             if (imageClaimQuery.isNotBlank()) (queryPlan.searchQueries + imageClaimQuery).distinctBy { it.lowercase(Locale.ROOT) }.take(3) else queryPlan.searchQueries
@@ -30129,8 +30293,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         queryPlan.searchQueries.isNotEmpty() && remainingMeaningfulWords.isNotEmpty() -> queryPlan.searchQueries
                         attachPage && extractedPageClaimQuery.isNotBlank() && !isStrictPageLocalRequest -> listOf(extractedPageClaimQuery)
                         searchQuery.isNotBlank() && remainingMeaningfulWords.isNotEmpty() -> listOf(searchQuery)
+                        hasTimeAnchoredCue -> listOf(
+                            cleanQuery.replace(Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year)\b""", RegexOption.IGNORE_CASE), currentYrStr)
+                                .let { if (!Regex("""\b20\d{2}\b""").containsMatchIn(it)) "$it $currentYrStr" else it }
+                                .replace(Regex("""\s+"""), " ").trim()
+                        )
                         else -> emptyList()
                     }
+                    // Resolve relative "this year" -> currentYrStr and carry year into immediate follow-ups like "What about South Indian movies"
+                    val effectivePlannedQueries = baseEffectivePlannedQueries.map { qStr ->
+                        val withYr = qStr.replace(Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year)\b""", RegexOption.IGNORE_CASE), currentYrStr)
+                        val carryYrNow = prevTurnHadCurrentYear && (if (queryPlan.isPlannedByLlm) queryPlan.isContinuation else isContinuationFromHistory)
+                        if (carryYrNow && !Regex("""\b20\d{2}\b""").containsMatchIn(withYr)) {
+                            "$withYr $currentYrStr".replace(Regex("""\s+"""), " ").trim()
+                        } else {
+                            withYr.replace(Regex("""\s+"""), " ").trim()
+                        }
+                    }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.take(3)
                     val effectiveSearchQuery = effectivePlannedQueries.firstOrNull().orEmpty()
                     val effectiveAnchorTitle = if (queryPlan.isPlannedByLlm) {
                         if (attachPage) queryPlan.anchorTitle.ifBlank { searchTopic } else ""
@@ -32242,8 +32421,6 @@ open class MediaHubActivity : AppCompatActivity() {
         if (ratio >= 2.2f) return true
         val cx = (w - 1).coerceAtLeast(0)
         val cy = (h - 1).coerceAtLeast(0)
-        val mx = w / 2
-        val my = h / 2
         return runCatching {
             val corners = listOf(
                 bmp.getPixel(0, 0),
@@ -32254,7 +32431,10 @@ open class MediaHubActivity : AppCompatActivity() {
             // Transparent-corner crests, club badges, shields, national emblems, and icons across ALL aspect ratios
             val transparentCorners = corners.count { Color.alpha(it) < 40 }
             if (transparentCorners >= 3) return@runCatching true
-            // Wide opaque wordmarks on light-neutral backgrounds
+            // Wide opaque wordmarks on light-neutral backgrounds (e.g. "Apple Pay").
+            // NOTE: Never apply opaque white-border detection to square/portrait images (breaks
+            // posters like Premalu that have a light outer frame around painted artwork — real
+            // crests/badges like FC Barcelona use transparent corners caught above!).
             val lightCorners = corners.count { px ->
                 val r = Color.red(px)
                 val g = Color.green(px)
@@ -32262,18 +32442,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 r >= 225 && g >= 225 && b >= 225 && (maxOf(r, g, b) - minOf(r, g, b)) <= 20
             }
             if (ratio >= 1.38f && lightCorners >= 3) return@runCatching true
-            // Square/near-square opaque crests/logos only when all 4 corners AND top/bottom midpoints are pure light-neutral
-            // (safe against white-backdrop studio portraits whose shoulders touch the bottom edge)
-            if (ratio in 0.72f..1.38f) {
-                val edgeSamples = corners + listOf(bmp.getPixel(mx, 0), bmp.getPixel(mx, cy), bmp.getPixel(0, my), bmp.getPixel(cx, my))
-                val pureWhiteCount = edgeSamples.count { px ->
-                    val r = Color.red(px)
-                    val g = Color.green(px)
-                    val b = Color.blue(px)
-                    r >= 238 && g >= 238 && b >= 238 && (maxOf(r, g, b) - minOf(r, g, b)) <= 12
-                }
-                if (pureWhiteCount >= 7) return@runCatching true
-            }
             false
         }.getOrDefault(false)
     }
@@ -41480,7 +41648,15 @@ open class MediaHubActivity : AppCompatActivity() {
             "mnaspm.com", "rmhfrtnd.com", "chaturbate.com", "highwebmedia.com", "mmcdn.com",
             "bongacams.com", "bngpt.com", "bongacash.com", "livejasmin.com", "dditscdn.com",
             "awempire.com", "jerkmate.com", "xlovecam.com", "flirt4free.com", "cam4.com",
-            "camsoda.com", "myfreecams.com", "parimatch.com", "pm-bet.com", "pmaffiliates.com",
+            "camsoda.com", "myfreecams.com", "xhamsterlive.com", "xhamstercams.com",
+            "strip.chat", "stripst.com", "myavlive.com", "bngtrak.com", "pipaffiliates.com",
+            "adsco.re", "acscdn.com", "adcash.com", "optnx.com", "propush.me", "notix.io",
+            "pushame.com", "exoclick.net", "tsyndicate.net", "magsrv.net", "pemsrv.net",
+            "realsrv.net", "adspyglass.net", "adtng.net", "juicyads.net", "juicyads.org",
+            "trafficstars.net", "traffichaus.net", "doublepimp.net", "twinrd.com",
+            "mobicow.net", "plugrush.net", "popcash.com", "admaven.net", "hilltopads.org",
+            "clickadu.net", "monetag.net", "propellerads.net", "adsterra.net",
+            "adultadworld.com", "ero-ads.com", "parimatch.com", "pm-bet.com", "pmaffiliates.com",
             "1xbet.com", "1x-bet.com", "1xlite.com", "melbet.com", "mostbet.com",
             "pin-up.bet", "pinupbet.com", "4rabet.com", "megapari.com", "linebet.com",
             "22bet.com", "betwinner.com", "betway.com", "dafabet.com", "10cric.com",
@@ -41523,6 +41699,7 @@ open class MediaHubActivity : AppCompatActivity() {
             "vidyard.com", "flowplayer.com", "springboardplatform.com"
         )
         private val IPV4_ADDRESS_REGEX = Regex("\\d{1,3}(\\.\\d{1,3}){3}")
+        private val VAST_QUERY_PARAM_RX = Regex("""[?&]vast=(?!0\b|false\b)""")
         // Includes India suffixes from the Mozilla Public Suffix List snapshot dated 2026-10-28
         // (MPL-2.0), plus common public and shared-hosting boundaries. This is not a full PSL.
         private val MULTI_LABEL_PUBLIC_SUFFIXES = setOf(

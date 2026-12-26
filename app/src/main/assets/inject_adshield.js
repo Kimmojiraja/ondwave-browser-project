@@ -1229,8 +1229,30 @@
         }
     }, true);
 
+    window.__fokk_setMediaDuck = function(ducked) {
+        const applyDuck = function(media) {
+            if (!media || media.ended) return;
+            try {
+                if (ducked) {
+                    if (media._fokkOrigVolume === undefined) {
+                        media._fokkOrigVolume = typeof media.volume === 'number' ? media.volume : 1.0;
+                    }
+                    if (!media.muted && media.volume > 0.2) {
+                        media.volume = Math.min(media._fokkOrigVolume, 0.18);
+                    }
+                } else if (media._fokkOrigVolume !== undefined) {
+                    media.volume = media._fokkOrigVolume;
+                    delete media._fokkOrigVolume;
+                }
+            } catch (e) {}
+        };
+        fokkBackgroundMedia.forEach(applyDuck);
+        document.querySelectorAll('audio, video').forEach(applyDuck);
+    };
+
     window.__fokk_pauseForFocusLoss = function() {
         window.__fokk_paused_by_focus = true;
+        window.__fokk_setMediaDuck(false);
         fokkBackgroundMedia.forEach(function(media) {
             if (!media.ended && !media._fokkUserPaused) {
                 media._fokkFocusPaused = true;

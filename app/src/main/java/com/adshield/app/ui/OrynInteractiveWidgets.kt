@@ -370,7 +370,23 @@ object OrynInteractiveWidgets {
             val start = dayMatches[i].range.last + 1
             val end = if (i + 1 < dayMatches.size) dayMatches[i + 1].range.first else markdown.length
             val slice = markdown.substring(start, end)
-            val (sym, lo, hi) = extractDayBudget(slice)
+            var (sym, lo, hi) = extractDayBudget(slice)
+            // Fallback: look up "Day N ... ~$150–$200" inside a separate Estimated Daily Budget summary section
+            if (lo <= 0.0) {
+                val dayNum = Regex("""\bDay\s+(\d+)\b""", RegexOption.IGNORE_CASE).find(title)?.groupValues?.get(1).orEmpty()
+                if (dayNum.isNotBlank()) {
+                    val splitBudRx = Regex("""(?im)^[^\n]{0,16}\bDay\s+$dayNum\b[^\n]{0,80}?~?\s*(?:(?:NZ|AU)?([$£€₹¥₩]))\s*([\d,]+(?:\.\d+)?)(?:\s*[–\-—~to]+\s*(?:(?:NZ|AU)?[$£€₹¥₩])?\s*([\d,]+(?:\.\d+)?))?""")
+                    splitBudRx.find(markdown)?.let { sm ->
+                        val sLo = sm.groupValues[2].replace(",", "").toDoubleOrNull() ?: 0.0
+                        val sHi = sm.groupValues[3].replace(",", "").toDoubleOrNull() ?: sLo
+                        if (sLo > 0.0) {
+                            sym = sm.groupValues[1]
+                            lo = sLo
+                            hi = sHi
+                        }
+                    }
+                }
+            }
             days.add(DayItem(title, sym, lo, hi))
         }
         val baseSym = days.firstOrNull { it.sym.isNotBlank() }?.sym ?: "$"
@@ -639,9 +655,12 @@ object OrynInteractiveWidgets {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         val winnerBadge = TextView(context).apply {
-            textSize = 11.2f
+            textSize = 10.6f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.WHITE)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = (186 * density).toInt()
             setPadding((9 * density).toInt(), (3 * density).toInt(), (9 * density).toInt(), (3 * density).toInt())
             background = GradientDrawable().apply {
                 cornerRadius = 999f
@@ -650,6 +669,18 @@ object OrynInteractiveWidgets {
         }
         topRow.addView(winnerBadge)
         card.addView(topRow)
+
+        fun shortenWinnerLabel(raw: String): String {
+            val stripped = raw.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()
+            if (stripped.length <= 20) return stripped
+            val afterColon = stripped.substringAfter(":", "").trim()
+            if (afterColon.length in 5..20) return afterColon
+            val compactGen = stripped.replace(Regex("""\s+Carbon\s+""", RegexOption.IGNORE_CASE), " ")
+                .replace(Regex("""\s+Gen\s+(\d+)""", RegexOption.IGNORE_CASE), " G$1")
+            if (compactGen.length <= 22) return compactGen
+            val cut = compactGen.take(20)
+            return cut.substringBeforeLast(" ").ifBlank { cut }
+        }
 
         val weights = IntArray(dims.size) { 5 }
         fun recomputeWinner() {
@@ -666,7 +697,7 @@ object OrynInteractiveWidgets {
             winnerBadge.text = if (kotlin.math.abs(top.second - second.second) < 0.04) {
                 "Close tie"
             } else {
-                "Pick: ${optNames[top.first]}"
+                "Pick: ${shortenWinnerLabel(optNames[top.first])}"
             }
         }
 

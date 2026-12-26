@@ -50,7 +50,7 @@
             android:name=".ui.MediaHubActivity"
             android:exported="true"
             android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:hardwareAccelerated="true"
             android:supportsPictureInPicture="true">
@@ -78,7 +78,7 @@
             android:process=":private_browser"
             android:exported="false"
             android:launchMode="singleTask"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode"
             android:windowSoftInputMode="adjustResize"
             android:hardwareAccelerated="true"
             android:supportsPictureInPicture="true" />

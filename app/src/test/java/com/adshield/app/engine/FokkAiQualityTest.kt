@@ -924,6 +924,11 @@ class FokkAiQualityTest {
                 contextText = "東京の浅草ストリートフード"
             )
         )
+
+        val bvsEnts = FokkSearchAggregator.extractComparisonEntities("Compare Batman v Superman and Captain America Civil War — box office, Rotten Tomatoes score, cinematography, and which aged better.")
+        assertEquals(2, bvsEnts.size)
+        assertTrue(bvsEnts[0].equals("Batman v Superman", ignoreCase = true))
+        assertTrue(bvsEnts[1].equals("Captain America Civil War", ignoreCase = true))
     }
 
     @Test

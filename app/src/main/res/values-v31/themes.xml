@@ -8,9 +8,9 @@
         <item name="android:windowBackground">@color/background_dark</item>
         <item name="android:fontFamily">@font/geist</item>
         <item name="fontFamily">@font/geist</item>
-        <!-- Light system theme splash: dark-metal logo on clean light #F8FAFC background -->
-        <item name="android:windowSplashScreenBackground">#F8FAFC</item>
-        <item name="android:windowSplashScreenIconBackgroundColor">#F8FAFC</item>
+        <!-- Light in-app/system theme splash: dark-metal logo on crisp white #FFFFFF background -->
+        <item name="android:windowSplashScreenBackground">#FFFFFF</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">#FFFFFF</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_logo_light_theme</item>
     </style>
 </resources>

@@ -1476,15 +1476,30 @@ object FokkSearchAggregator {
             .containsMatchIn(qLowerCheck)
         val isUpdateSeekingQuery = Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|just happened|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
             .containsMatchIn(qLowerCheck)
-        val isStrictLiveUpdateQuery = Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|scored|goal|goals|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|retentions?|injury|injuries|lineup|standings|2026|2027)\b""")
+        val isStrictLiveUpdateQuery = Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|scored|goal|goals|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|elections|vote|votes|voting|ballot|poll|polls|president|prime\s+minister|chancellor|minister|senate|congress|parliament|cabinet|policy|bill|law|supreme\s+court|court|ruling|verdict|indictment|arrest|arrested|charged|statement|announced|announcement|speech|press\s+conference|resign(?:ed|ation)?|fired|sacked|impeach(?:ed|ment)?|war|ceasefire|strike|attack|sanctions?|tariffs?|inflation|gdp|budget|economy|fed|interest\s+rate|summit|treaty|protest|protests|scandal|investigation|controversy|backlash|viral|trending|claim|claims|fact[\s-]?check|missing\s+context|debunk|outage|recall|ban|banned|deal|merger|acquisition|ipo|earnings|layoffs?|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|retentions?|injury|injuries|lineup|standings|2026|2027)\b""")
             .containsMatchIn(qLowerCheck) ||
-            (Regex("""\blast\b""").containsMatchIn(qLowerCheck) && Regex("""\b(?:scored?|goal|goals|match|game|played|won)\b""").containsMatchIn(qLowerCheck))
+            (Regex("""\blast\b""").containsMatchIn(qLowerCheck) && Regex("""\b(?:scored?|goal|goals|match|game|played|won|vote|election|speech|statement|meeting|quarter|week|month)\b""").containsMatchIn(qLowerCheck))
         val isPopularOrEvergreenQuery = Regex("""\b(popular|famous|best|top|greatest|legend|history|meaning|lyrics|recommend|movies?|songs?)\b""")
-            .containsMatchIn(qLowerCheck) && !Regex("""\b(breaking|score|scores|scored|goal|goals|match|weather|price|stock|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|2026|2027)\b""").containsMatchIn(qLowerCheck)
-        // A current social post is a request for current context even when the user's short
-        // follow-up does not repeat words such as "latest" or "today".
-        val isCurrentSocialPost = isSocialDomain(pageHost) && Regex("""\b(?:today|yesterday|hour|hours|min|minutes|just now)\b""", RegexOption.IGNORE_CASE)
-            .containsMatchIn(pagePublished)
+            .containsMatchIn(qLowerCheck) && !isStrictLiveUpdateQuery
+        // Social-media posts (X, Instagram, Threads, Reddit, Facebook, TikTok, Bluesky, LinkedIn) across ALL
+        // topics (politics, world news, economy, tech, sports, entertainment) are ALWAYS treated as freshness-
+        // critical by default — even when the post omits a timestamp — unless the post itself carries an explicit
+        // date older than 14 days or the user asks a clearly historical/evergreen question.
+        val isFeedSocialHost = isSocialDomain(pageHost) &&
+            !pageHost.contains("youtube.com", ignoreCase = true) &&
+            !pageHost.contains("youtu.be", ignoreCase = true)
+        val postDateMatch = Regex("""\b(\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4})\b""", RegexOption.IGNORE_CASE)
+            .find(pagePublished)?.value.orEmpty()
+        val parsedPostMs = if (postDateMatch.isNotBlank()) parseSourceTimestampMs(postDateMatch) else null
+        val agePostMs = if (parsedPostMs != null) System.currentTimeMillis() - parsedPostMs else null
+        val postIsExplicitlyOld = agePostMs != null && agePostMs > 14L * 24L * 3_600_000L
+        val postIsWithin14Days = agePostMs != null && agePostMs in (-24L * 3_600_000L)..(14L * 24L * 3_600_000L)
+        val isCurrentSocialPost = (isFeedSocialHost && !postIsExplicitlyOld) || (
+            isSocialDomain(pageHost) && (
+                postIsWithin14Days || Regex("""\b(?:today|yesterday|hour|hours|min|minutes|just now|\d+h|\d+m)\b""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(pagePublished)
+                )
+            )
         val requiresFreshEvidence = !isHistoricalQuery && !isPopularOrEvergreenQuery && (isStrictLiveUpdateQuery || isCurrentSocialPost)
         val isLiveTodayGlobal = requiresFreshEvidence || isUpdateSeekingQuery
         val cacheTtl = if (isLiveTodayGlobal) 90_000L else SEARCH_CACHE_TTL_MS
@@ -1926,7 +1941,8 @@ object FokkSearchAggregator {
                                 ageHours in 25L..72L -> 75
                                 ageHours in 73L..(24L * 7L) -> 35
                                 (isNewsIntent || isLiveTodayIntent) && ageHours > 24L * 180L -> -180
-                                isNewsIntent && ageHours > 24L * 21L -> -60
+                                (isNewsIntent || isLiveTodayIntent) && ageHours > 24L * 21L -> -95
+                                isLiveTodayIntent && ageHours > 24L * 7L -> -55
                                 else -> 0
                             }
                         }

@@ -1290,7 +1290,7 @@ class FokkAiQualityTest {
             {
               "entities": [
                 {"title": "Karuppu", "year": "2026", "kind": "movie", "rating_source": "IMDb", "rating": "6.5", "where": "Netflix", "why": "Action drama praised for lead performance.", "src": 1},
-                {"title": "Fake Blog Film", "year": "2026", "kind": "movie", "rating_source": "BI", "rating": "7.0/10", "where": "Author: Jane Doe", "why": "4", "src": 99},
+                {"title": "Fake Blog Film", "year": "2026", "kind": "movie", "rating_source": "BI", "rating": "7.0/10", "where": "Author: Jane Doe", "subtitle": "meaningful themes", "why": "4", "src": 99},
                 {"title": "The Bride (2026)", "year": "2026", "kind": "movie", "rating_source": "IMDb", "rating": "5.6/10", "where": "Prime Video", "why": "Gothic horror directed by Maggie Gyllenhaal.", "src": 2}
               ],
               "kpis": [
@@ -1308,6 +1308,7 @@ class FokkAiQualityTest {
         // Non-canonical rating authority, out-of-range source, byline, and stray numeric premise are dropped cleanly
         assertEquals("", payload.entities[1].ratingSource)
         assertEquals("", payload.entities[1].where)
+        assertEquals("", payload.entities[1].subtitle)
         assertEquals("", payload.entities[1].why)
         assertEquals(0, payload.entities[1].sourceIndex)
         // Only crisp short KPI survives

@@ -75,6 +75,9 @@ object OrynStructuredBlocks {
         """(?i)(subscribe\s+to\s+our|sign\s+up\s+for\s+our|accept\s+(?:all\s+)?cookies|privacy\s+policy|all\s+rights\s+reserved|follow\s+us\s+on|download\s+our\s+app|advertisement|read\s+more\s*:|terms\s+of\s+service|we\s+use\s+cookies)"""
     )
     private val BYLINE_NOISE_RX = Regex("""(?i)\b(?:author|written\s+by|editor|byline|staff\s+writer|published\s+by)\s*:""")
+    private val VAGUE_SUBTITLE_RX = Regex(
+        """(?i)\b(?:meaningful\s+themes?|engaging\s+film|gripping\s+narrative|worth\s+watching|must[\s-]?watch|top\s+pick|unique\s+twist|critical\s+acclaim|emotional\s+depth|strong\s+action|listed\s+among|top\s+lists?|awaited|highly[\s-]?rated|notable\s+film|crowd\s+pleaser)\b"""
+    )
 
     private val STRUCTURED_QUERY_TRIGGER_RX = Regex(
         """(?i)\b(?:best|top|recommend|watch|watchlist|movies?|films?|series|shows?|anime|songs?|tracks?|soundtrack|books?|novels?|games?|products?|phones?|laptops?|cars?|bikes?|cameras?|headphones?|restaurants?|places?|hotels?|compare|versus|vs\.?|specs?|standings?|rankings?|leaders?|stats?|box\s+office|ratings?|prices?|under\s+\$?\d+|releases?|upcoming)\b"""
@@ -187,7 +190,8 @@ object OrynStructuredBlocks {
                         whereRaw
                     } else ""
                     val subRaw = obj.optString("subtitle", "").trim()
-                    val subtitle = if (subRaw.length in 2..56 && !BYLINE_NOISE_RX.containsMatchIn(subRaw)) subRaw else ""
+                    val subBad = isWatchable && VAGUE_SUBTITLE_RX.containsMatchIn(subRaw)
+                    val subtitle = if (!subBad && subRaw.length in 2..56 && !BYLINE_NOISE_RX.containsMatchIn(subRaw)) subRaw else ""
                     val whyRaw = obj.optString("why", "").trim()
                     val why = if (whyRaw.length >= 10 && Regex("""\p{L}{3,}""").containsMatchIn(whyRaw) && !BYLINE_NOISE_RX.containsMatchIn(whyRaw)) {
                         whyRaw.take(180)

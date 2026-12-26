@@ -1240,4 +1240,41 @@ class FokkAiQualityTest {
         assertTrue(FokkSearchAggregator.isDerivativeRecording("Winter Song", "Various Artists", "Piano Tribute"))
         assertFalse(FokkSearchAggregator.isDerivativeRecording("Winter Song", "Original Singer", "Winter Album"))
     }
+
+    @Test
+    fun `ensureInlineCitations attaches matching tags only when model omitted them`() {
+        val sources = listOf(
+            CorroboratedSource(
+                title = "Top 10 Highest-Grossing South Indian Movies of 2026",
+                url = "https://cinematimes.example/top-2026",
+                domain = "cinematimes.example",
+                snippet = "Jana Nayagan collected 335.84 crore worldwide across Tamil markets."
+            ),
+            CorroboratedSource(
+                title = "Year Ender 2026 | Bethlehem Kudumba Unit",
+                url = "https://outlookindia.example/year-ender-2026",
+                domain = "outlookindia.example",
+                snippet = "Bethlehem Kudumba Unit earned 251.65 crore at the Malayalam box office."
+            )
+        )
+        val missingCites = """
+            Here are the top releases of 2026:
+
+            1. **Jana Nayagan (Tamil)** – 335.84 crore.
+            2. **Bethlehem Kudumba Unit (Malayalam)** – 251.65 crore.
+
+            ```kotlin
+            val sample = listOf(335.84, 251.65)
+            ```
+        """.trimIndent()
+        val cited = FokkAiEngine.ensureInlineCitations(missingCites, sources)
+        assertTrue(cited.contains("335.84 crore[1]."))
+        assertTrue(cited.contains("251.65 crore[2]."))
+        assertTrue(cited.contains("val sample = listOf(335.84, 251.65)"))
+        assertFalse(cited.contains("Here are the top releases of 2026:["))
+
+        val alreadyCited = "First fact holds[1]. Second fact also holds[2]."
+        assertEquals(alreadyCited, FokkAiEngine.ensureInlineCitations(alreadyCited, sources))
+        assertEquals(missingCites, FokkAiEngine.ensureInlineCitations(missingCites, emptyList()))
+    }
 }

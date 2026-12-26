@@ -856,6 +856,34 @@ class FokkAiQualityTest {
         assertEquals(2, compEnts.size)
         assertTrue(compEnts[0].equals("Moon Knight", ignoreCase = true))
         assertTrue(compEnts[1].equals("Daredevil", ignoreCase = true))
+
+        val f1Ents = FokkSearchAggregator.extractComparisonEntities("Compare movie f1 and Ford vs Ferrari — box office, IMDb rating, cinematography, and which one is better for an IMAX rewatch.")
+        assertEquals(2, f1Ents.size)
+        assertTrue(f1Ents[0].equals("F1", ignoreCase = true))
+        assertTrue(f1Ents[1].equals("Ford vs Ferrari", ignoreCase = true))
+
+        val rushEnts = FokkSearchAggregator.extractComparisonEntities("Compare Ford vs Ferrari and Rush")
+        assertEquals(2, rushEnts.size)
+        assertTrue(rushEnts[0].equals("Ford vs Ferrari", ignoreCase = true))
+        assertTrue(rushEnts[1].equals("Rush", ignoreCase = true))
+
+        assertFalse(
+            FokkSearchAggregator.isCandidateRelevantToQuery(
+                query = "Compare movie f1 and Ford vs Ferrari — box office, IMDb rating",
+                candidateTitle = "'F9' Speeds Past \$700 Million at Global Box Office",
+                candidateSnippet = "F9 (2021) Box Office: \$726.2M Gross",
+                sourceType = "NEWS"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isCandidateRelevantToQuery(
+                query = "Compare movie f1 and Ford vs Ferrari — box office, IMDb rating",
+                candidateTitle = "F1 (2025) Box Office & IMDb Rating",
+                candidateSnippet = "Joseph Kosinski directs Brad Pitt in F1.",
+                sourceType = "NEWS"
+            )
+        )
+        assertEquals("Goatravel", FokkSearchAggregator.cleanPublisherName("goatravel.wordpress.com"))
     }
 
     @Test

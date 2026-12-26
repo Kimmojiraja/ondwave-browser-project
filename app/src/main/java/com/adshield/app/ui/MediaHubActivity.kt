@@ -23767,9 +23767,20 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
                                         val compEntsFirst = FokkSearchAggregator.extractComparisonEntities(cleanIntentQuestion)
                                             .filterNot { isMetaPageTitle.containsMatchIn(it) }
+                                        val tableDishNames = if (isTravelItineraryVisual) {
+                                            val tblSkip = setOf("food", "dish", "item", "name", "day", "time", "market", "location", "hours", "peak", "price", "cost", "budget", "stop", "activity", "best", "metric", "category")
+                                            Regex("""(?m)^\|\s*\*{0,2}([A-Z][A-Za-z0-9 '&/\-]{2,42}?)\*{0,2}\s*\|""")
+                                                .findAll(cleanAnswerText)
+                                                .map { it.groupValues[1].trim() }
+                                                .filter { cand ->
+                                                    val firstW = cand.lowercase(Locale.ROOT).split(Regex("""\s+""")).firstOrNull().orEmpty()
+                                                    cand.length >= 4 && firstW !in tblSkip && !Regex("""^day\s+\d+""", RegexOption.IGNORE_CASE).containsMatchIn(cand)
+                                                }
+                                                .toList()
+                                        } else emptyList()
                                         val rawCombinedNames = (
                                             (if (answerFormatMode == FokkAiEngine.AnswerFormatMode.COMPARISON_VERDICT) compEntsFirst + verifiedNames else verifiedNames + compEntsFirst) +
-                                            (if (isSingleSongAboutQ) markedNames.take(2) else markedNames) + capitalizedTopicNames)
+                                            (if (isSingleSongAboutQ) markedNames.take(2) else markedNames) + tableDishNames + capitalizedTopicNames)
                                             .map { it.trim() }
                                             .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in visualStopTokens && !isMetaPageTitle.containsMatchIn(it) }
                                             .distinctBy { it.lowercase(Locale.ROOT) }
@@ -24792,16 +24803,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                     fullPub.length <= 10 -> fullPub
                                     else -> fullPub.split(" ").first().take(9)
                                 }.ifBlank { "Src" }
-                                val dotColorHex = when {
-                                    rawDom.contains("youtube.com") || rawDom.contains("youtu.be") -> "#EF4444"
-                                    rawDom.contains("instagram.com") -> "#E1306C"
-                                    rawDom.contains("reddit.com") -> "#FF4500"
-                                    rawDom.contains("imdb.com") -> "#F5C518"
-                                    rawDom.contains("rottentomatoes.com") -> "#FA320A"
-                                    rawDom.contains("wikipedia.org") -> "#94A3B8"
-                                    rawDom.contains("bbc.") -> "#B91C1C"
-                                    else -> if (isLight) "#0284C7" else "#38BDF8"
-                                }
                                 val badgeChar = shortChipLabel
                                 ssb.replace(start, end, badgeChar)
                                 if (start > 0 && ssb[start - 1] == ' ') {
@@ -24811,7 +24812,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val pillBg = Color.parseColor(if (isLight) "#F1F5F9" else "#162032")
                                 val pillStroke = Color.parseColor(if (isLight) "#CBD5E1" else "#2A3952")
                                 val pillFg = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
-                                val dotCol = Color.parseColor(dotColorHex)
                                 val pillSpan = object : android.text.style.ReplacementSpan() {
                                     private fun makeLabelPaint(paint: Paint): Paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                         color = pillFg
@@ -24820,7 +24820,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     override fun getSize(paint: Paint, t: CharSequence, s: Int, e: Int, fm: Paint.FontMetricsInt?): Int {
                                         val lp = makeLabelPaint(paint)
-                                        return (lp.measureText(badgeChar) + 17.5f * density).toInt()
+                                        return (lp.measureText(badgeChar) + 13.0f * density).toInt()
                                     }
                                     override fun draw(canvas: Canvas, t: CharSequence, s: Int, e: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
                                         val lp = makeLabelPaint(paint)
@@ -24835,11 +24835,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                             style = Paint.Style.STROKE
                                             strokeWidth = 0.75f * density
                                         })
-                                        val dotCx = rect.left + 6.0f * density
-                                        canvas.drawCircle(dotCx, cy, 2.3f * density, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dotCol })
                                         val lFm = lp.fontMetrics
                                         val textBaseY = cy - (lFm.ascent + lFm.descent) * 0.5f
-                                        canvas.drawText(badgeChar, rect.left + 10.6f * density, textBaseY, lp)
+                                        val textX = rect.centerX() - lp.measureText(badgeChar) * 0.5f
+                                        canvas.drawText(badgeChar, textX, textBaseY, lp)
                                     }
                                 }
                                 val claimPos = start.coerceIn(0, ssb.length)
@@ -25873,6 +25872,24 @@ open class MediaHubActivity : AppCompatActivity() {
                     val hairlineCol = Color.parseColor(if (isLight) "#E2E8F0" else "#172033")
                     val titleColNow = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
                     val subColNow = Color.parseColor(if (isLight) "#475569" else "#94A3B8")
+                    val openingLeadNorm = cleanAnswerText
+                        .replace(Regex("""[*_`#\[\]]"""), "")
+                        .lowercase(Locale.ROOT)
+                        .replace(Regex("""[^a-z0-9\s]"""), " ")
+                        .replace(Regex("""\s+"""), " ")
+                        .trim()
+                        .take(320)
+                    val openingLeadWords = openingLeadNorm.split(" ").filter { it.length >= 3 }.toSet()
+                    fun isPremiseDupOfLead(premise: String): Boolean {
+                        if (premise.length < 24 || openingLeadNorm.isBlank()) return false
+                        val pNorm = premise.lowercase(Locale.ROOT)
+                            .replace(Regex("""[^a-z0-9\s]"""), " ")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        if (pNorm.length >= 28 && openingLeadNorm.contains(pNorm.take(28))) return true
+                        val pWords = pNorm.split(" ").filter { it.length >= 3 }
+                        return pWords.size >= 5 && pWords.count { it in openingLeadWords }.toFloat() / pWords.size >= 0.72f
+                    }
 
                     when {
                         // LAYOUT A: Cinema / TV Showcase (Wide Banner Spotlight + Open Editorial Movie Rows with Real Rating & Streaming Logos)
@@ -25995,7 +26012,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         chipRow.setPadding(0, 0, 0, (6 * density).toInt())
                                         mediaRowsContainer.addView(chipRow)
                                     }
-                                    if (cleanPremise.isNotBlank()) {
+                                    if (cleanPremise.isNotBlank() && !isPremiseDupOfLead(cleanPremise)) {
                                         mediaRowsContainer.addView(TextView(this@MediaHubActivity).apply {
                                             text = cleanPremise
                                             textSize = 14.4f
@@ -26126,7 +26143,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     topBand.addView(infoCol)
                                     itemBlock.addView(topBand)
-                                    if (cleanPremise.isNotBlank()) {
+                                    if (cleanPremise.isNotBlank() && !isPremiseDupOfLead(cleanPremise)) {
                                         itemBlock.addView(TextView(this@MediaHubActivity).apply {
                                             text = cleanPremise
                                             textSize = 14.4f
@@ -26517,7 +26534,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     topBand.addView(infoCol)
                                     itemBlock.addView(topBand)
-                                    if (cleanPremise.isNotBlank()) {
+                                    if (cleanPremise.isNotBlank() && !isPremiseDupOfLead(cleanPremise)) {
                                         itemBlock.addView(TextView(this@MediaHubActivity).apply {
                                             text = cleanPremise
                                             textSize = 14.3f
@@ -31396,11 +31413,11 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("""\\(?=[#~`|>\-])"""), "")
             .replace(Regex("""(?m)^-{3,}\s*$"""), "")
             // Tag headings cleanly with sentinel tokens so we can apply crisp RelativeSizeSpan scales after Html.fromHtml
-            .replace(Regex("""(?m)^#{4,6}\s+(.*?)\r?\n?"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
-            .replace(Regex("""(?m)^###\s+(.*?)\r?\n?"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
-            .replace(Regex("""(?m)^##\s+(.*?)\r?\n?"""), "<br>[[FOKK_H2]]$1[[/FOKK_H]]<br>")
-            .replace(Regex("""(?m)^#\s+(.*?)\r?\n?"""), "<br>[[FOKK_H1]]$1[[/FOKK_H]]<br>")
-            .replace(Regex("""(?m)^&gt;\s+(.*?)\r?\n?"""), "<i><font color=\"$mutedColor\">$1</font></i><br>")
+            .replace(Regex("""(?m)^#{4,6}\s+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^###\s+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<br>[[FOKK_H3]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^##\s+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<br>[[FOKK_H2]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^#\s+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<br>[[FOKK_H1]]$1[[/FOKK_H]]<br>")
+            .replace(Regex("""(?m)^&gt;\s+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<i><font color=\"$mutedColor\">$1</font></i><br>")
             .replace(Regex("""\*\*(.+?)\*\*"""), "<b><font color=\"$boldColor\">$1</font></b>")
             .replace("**", "")
             .replace(Regex("""==([^=\n]{3,600}?)=="""), "[[FOKK_HL]]$1[[/FOKK_HL]]")
@@ -31416,8 +31433,8 @@ open class MediaHubActivity : AppCompatActivity() {
             // Collapse stray space before punctuation (e.g. "exit ." -> "exit.")
             .replace(Regex("""([A-Za-z0-9)"'\]]) +([.,;!?])(?=\s|$|<)"""), "$1$2")
             // Uniform clean neutral bullets & numbered lists with crisp half-line breathing gap
-            .replace(Regex("""(?m)^[ \t]*[•*\-▸‣][ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>[[FOKK_SP]]")
-            .replace(Regex("""(?m)^[ \t]*(\d+)\.[ \t]+(.*?)[ \t]*\r?\n?"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>[[FOKK_SP]]")
+            .replace(Regex("""(?m)^[ \t]*[•*\-▸‣][ \t]+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<font color=\"$mutedColor\">&#8226;</font>&nbsp; $1<br>[[FOKK_SP]]")
+            .replace(Regex("""(?m)^[ \t]*(\d+)\.[ \t]+([^\r\n]+?)[ \t]*(?:\r?\n|$)"""), "<font color=\"$bodyColor\">$1.</font>&nbsp; $2<br>[[FOKK_SP]]")
             // Convert mathematical exponents like v^2 / 10^8 to Unicode superscripts — NEVER hijack them as [2] citation pills!
             .replace(Regex("""([A-Za-z0-9)\]])\^(\d+)""")) { m -> "${m.groupValues[1]}${toUnicodeSuperscript(m.groupValues[2])}" }
             .replace(Regex("""\^(\d+)""")) { m -> toUnicodeSuperscript(m.groupValues[1]) }

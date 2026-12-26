@@ -26397,7 +26397,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                         chipRow.setPadding(0, 0, 0, (6 * density).toInt())
                                         mediaRowsContainer.addView(chipRow)
                                     }
-                                    if (cleanPremise.isNotBlank() && !isPremiseDupOfLead(cleanPremise)) {
+                                    val heroPremiseOk = cleanPremise.length >= 10 && Regex("""\p{L}{3,}""").containsMatchIn(cleanPremise)
+                                    if (heroPremiseOk && !isPremiseDupOfLead(cleanPremise)) {
                                         mediaRowsContainer.addView(TextView(this@MediaHubActivity).apply {
                                             text = cleanPremise
                                             textSize = 14.4f
@@ -26519,7 +26520,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         }
                                         infoCol.addView(metaRow)
                                     }
-                                    val logoChips = chips.filter { it.label != "Runtime" && it.label != "Cert" }
+                                    val logoChips = chips.filter { it.label != "Runtime" && it.label != "Cert" && it.label !in setOf("Author", "Publisher", "Org") }
                                     buildOrynChipRow(logoChips, isLight) { plat ->
                                         openStreamPlatformSearch(cleanTitle, item.yearTag, plat)
                                     }?.let { chipRow ->
@@ -26528,7 +26529,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     topBand.addView(infoCol)
                                     itemBlock.addView(topBand)
-                                    if (cleanPremise.isNotBlank() && !isPremiseDupOfLead(cleanPremise)) {
+                                    val rowPremiseOk = cleanPremise.length >= 10 && Regex("""\p{L}{3,}""").containsMatchIn(cleanPremise)
+                                    if (rowPremiseOk && !isPremiseDupOfLead(cleanPremise)) {
                                         itemBlock.addView(TextView(this@MediaHubActivity).apply {
                                             text = cleanPremise
                                             textSize = 14.4f
@@ -27659,6 +27661,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             val lookupSemaphore = java.util.concurrent.Semaphore(6)
                             val metaEnrichBudget = java.util.concurrent.atomic.AtomicInteger(0)
+                            val dominantAnswerYear = run {
+                                val openingYrs = Regex("""\b(202[0-9]|2030)\b""").findAll("$qMetaLower ${ansMetaLower.take(280)}")
+                                    .map { it.groupValues[1] }.toList()
+                                val distinctYrs = openingYrs.distinct()
+                                if (distinctYrs.size == 1) distinctYrs.first() else ""
+                            }
+                            val queryExplicitlyWantsSeries = Regex("""\b(series|tv\s*shows?|web\s+series|seasons?|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn(qMetaLower)
                             val prefersIndiaStore = isSongListQuery || Locale.getDefault().country.equals("IN", ignoreCase = true) ||
                                 Regex("""\b(hindi|telugu|tamil|malayalam|kannada|marathi|punjabi|bengali|bollywood|tollywood|kollywood|india|indian)\b""")
                                     .containsMatchIn("$qMetaLower ${ansMetaLower.take(800)}")
@@ -27669,6 +27678,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                         try {
                                             val extractedYearTag = Regex("""\((\d{4}(?:[–-](?:\d{4}|present))?)\)""").find(rawItem)?.groupValues?.get(1).orEmpty()
                                             val singleYearDigits = Regex("""\b(\d{4})\b""").find(extractedYearTag)?.groupValues?.get(1).orEmpty()
+                                            val itemIsSeries = queryExplicitlyWantsSeries ||
+                                                Regex("""\b(?:season\s*\d+|web\s+series|tv\s+series|tv\s+show|mini[\s-]?series|comedy\s+series|drama\s+series|sitcom)\b""", RegexOption.IGNORE_CASE)
+                                                    .containsMatchIn("$rawItem $rawPremise")
+                                            val effectiveItemEntity = when {
+                                                isSongListQuery -> "song"
+                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemIsSeries -> "tvSeason"
+                                                isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "movie"
+                                                else -> itunesEntity
+                                            }
                                             val cleanSearchTitle = rawItem
                                                 .replace(Regex("""\s*\([^)]*\)\s*"""), " ")
                                                 .replace("\"", "")
@@ -27748,9 +27766,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
 
                                             // Launch Wikipedia visual fallback in parallel when not strictly song audio preview
+                                            val itemTargetYear = singleYearDigits.ifBlank { dominantAnswerYear }
                                             val wikiSearchTerm = when {
-                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && singleYearDigits.isNotBlank() -> "$cleanSearchTitle $singleYearDigits film"
-                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && isSeriesHintQuery -> "$cleanSearchTitle TV series"
+                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemTargetYear.isNotBlank() && itemIsSeries -> "$cleanSearchTitle $itemTargetYear TV series"
+                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemTargetYear.isNotBlank() -> "$cleanSearchTitle $itemTargetYear film"
+                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemIsSeries -> "$cleanSearchTitle TV series"
                                                 isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "$cleanSearchTitle film"
                                                 isBookListQuery && !isMovieContextFromText -> "$cleanSearchTitle novel"
                                                 isSongListQuery && itemHint.isNotBlank() -> "$cleanSearchTitle $itemHint song"
@@ -27789,7 +27809,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                     descLow.contains("sentences of the form") || descLow.contains("propositional") ||
                                                                     descLow.contains("theorem") || descLow.contains("grammatical")
                                                                 )
-                                                            val inferredAnswerYear = singleYearDigits.ifBlank {
+                                                            val inferredAnswerYear = itemTargetYear.ifBlank {
                                                                 val rxDirect = Regex("""${Regex.escape(cleanSearchTitle)}(?:\s*:[^(\n]{1,42})?\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
                                                                 val rxPartial = Regex("""(?:\b[A-Z][^(\n]{0,36})?${Regex.escape(cleanSearchTitle)}(?:[^(\n]{0,36})?\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
                                                                 (rxDirect.find(cleanAnswerText) ?: rxPartial.find(cleanAnswerText))?.groupValues?.get(1).orEmpty()
@@ -27801,7 +27821,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             val badVisual = lt.endsWith(".svg") || lt.contains("disambig") || lt.contains("ambox") || lt.contains("placeholder") || descLow.contains("disambiguation")
                                                             if (thumb.startsWith("http") && !badVisual && !wrongMediaType && !wikiYearMismatch &&
                                                                 artTitleMatches(pTitle) &&
-                                                                FokkSearchAggregator.isWikipediaVisualTitleRelevant(cleanSearchTitle, pTitle, desc, if (isSeriesHintQuery) "series" else "", answerContextLow)
+                                                                FokkSearchAggregator.isWikipediaVisualTitleRelevant(cleanSearchTitle, pTitle, desc, if (itemIsSeries) "series" else "", answerContextLow)
                                                             ) {
                                                                 foundUrl = thumb
                                                                 foundDesc = desc
@@ -27817,12 +27837,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
 
                                             val entityCandidates = when {
-                                                itunesEntity == "tvSeason" -> listOf("tvSeason", "movie")
-                                                itunesEntity == "movie" -> listOf("movie", "tvSeason")
-                                                itunesEntity.isNotBlank() -> listOf(itunesEntity)
+                                                effectiveItemEntity == "tvSeason" -> listOf("tvSeason", "movie")
+                                                effectiveItemEntity == "movie" -> listOf("movie", "tvSeason")
+                                                effectiveItemEntity.isNotBlank() -> listOf(effectiveItemEntity)
                                                 else -> emptyList()
                                             }
-                                            val effectiveTargetYear = singleYearDigits.ifBlank {
+                                            val effectiveTargetYear = itemTargetYear.ifBlank {
                                                 val rxDirect = Regex("""${Regex.escape(cleanSearchTitle)}(?:\s*:[^(\n]{1,42})?\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
                                                 val rxPartial = Regex("""(?:\b[A-Z][^(\n]{0,36})?${Regex.escape(cleanSearchTitle)}(?:[^(\n]{0,36})?\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
                                                 (rxDirect.find(cleanAnswerText) ?: rxPartial.find(cleanAnswerText))?.groupValues?.get(1).orEmpty()
@@ -28054,12 +28074,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             val seenRawScoreVals = mutableSetOf<String>()
                                                             // 1. Explicitly named authorities & labeled chips first (e.g. "IMDb 7.7/10", "RT 90%", "Stream: Disney+")
                                                             val canonicalCinemaAuths = setOf("imdb", "rt", "mc", "letterboxd", "mal")
+                                                            val allowedWatchableMeta = canonicalCinemaAuths + setOf("stream", "runtime", "cert", "season")
                                                             val verifiedText = verifiedHits.joinToString(" · ") { "${it.title}. ${it.snippet}" }
                                                             extractOrynInfoChips(verifiedText).forEach { chip ->
                                                                 if (outParts.size < 6) {
                                                                     val isScore = chip.value.contains("/") || chip.value.contains("%")
                                                                     val normAuth = chip.label.lowercase(Locale.ROOT)
-                                                                    // On movie/series lists NEVER mix random blog/news scores (like "BI 7.0/10") with IMDb!
+                                                                    // On movie/series lists NEVER mix random blog/news scores (like "BI 7.0/10") or
+                                                                    // article bylines ("Author: Sagar Prajapati - Post") onto media cards!
+                                                                    if (isWatchableList && normAuth !in allowedWatchableMeta) return@forEach
                                                                     if (isScore && isWatchableList && normAuth !in canonicalCinemaAuths) return@forEach
                                                                     if (isScore) {
                                                                         val normVal = chip.value.lowercase(Locale.ROOT).replace(" ", "")
@@ -32813,11 +32836,13 @@ open class MediaHubActivity : AppCompatActivity() {
 
         fun addToTarget(v: View, isCalloutGroup: Boolean = false) {
             if (!isCalloutGroup) activeCalloutGroupCard = null
-            if (v.tag == "oryn_code_or_quote") {
-                // Keep ordered-list sequence alive across code blocks & quotes so 1. [code] 1. [code] 1. [code] 4. renders 1, 2, 3, 4!
+            if (v.tag == "oryn_code_or_quote" || v.tag == "oryn_bullet_item") {
+                // Keep ordered-list sequence alive across code blocks, quotes, and nested descriptor bullets
+                // so `1. Movie A • blurb  1. Movie B • blurb` renders cleanly as `1, 2, ...`!
                 lastCodeOrQuoteAfterOrdered = orderedListCounter > 0 || lastSectionNum > 0
             } else if (v.tag != "oryn_ordered_item" && v.tag != "oryn_ordered_section") {
                 orderedListCounter = 0
+                lastSectionNum = 0
                 lastCodeOrQuoteAfterOrdered = false
             }
             target.addView(v)
@@ -33208,72 +33233,92 @@ open class MediaHubActivity : AppCompatActivity() {
                 continue
             }
 
-            // 2.5 Quote / Lyric Stanza Block (> lines) -> Accent Left-Border Card (or clean indented text if back-to-back)
+            // 2.5 Quote / Lyric Stanza Block (> lines) -> Single Cohesive Card (merges blank-line-separated stanzas; never alternates boxed/unboxed!)
             if (trimmed.startsWith(">")) {
                 flushProseBuffer()
                 hasSeenHeadingOrCard = true
                 isFirstParagraphPending = false
                 pendingSpecialSection = ""
                 val qLines = mutableListOf<String>()
-                while (idx < lines.size && lines[idx].trim().startsWith(">")) {
-                    val rawQ = lines[idx].trim().removePrefix(">").let {
-                        if (it.startsWith(" ")) it.substring(1) else it
+                while (idx < lines.size) {
+                    val curTrim = lines[idx].trim()
+                    if (curTrim.startsWith(">")) {
+                        val rawQ = curTrim.removePrefix(">").let {
+                            if (it.startsWith(" ")) it.substring(1) else it
+                        }
+                        qLines.add(rawQ.trimEnd())
+                        idx++
+                    } else if (curTrim.isEmpty()) {
+                        // Merge consecutive `>` stanzas separated by blank lines into ONE cohesive lyric/quote card
+                        var peek = idx + 1
+                        while (peek < lines.size && lines[peek].trim().isEmpty()) peek++
+                        if (peek < lines.size && lines[peek].trim().startsWith(">")) {
+                            if (qLines.isNotEmpty() && qLines.last().isNotEmpty()) qLines.add("")
+                            idx = peek
+                        } else {
+                            break
+                        }
+                    } else {
+                        break
                     }
-                    qLines.add(rawQ.trimEnd())
-                    idx++
                 }
                 val qText = qLines.joinToString("\n").trim()
                 if (qText.isNotBlank()) {
+                    val nonEmptyQLines = qLines.filter { it.isNotBlank() }
                     val isLyricStanza = Regex("""(?im)^(?:\[?(?:verse|chorus|pre-chorus|bridge|outro|intro|hook)[^\]]*\]?|♪)""").containsMatchIn(qText) ||
-                        (qLines.size >= 3 && qLines.all { it.length <= 68 })
-                    if (hasTextSinceLastVisual) {
-                        val quoteBg = if (isLyricStanza) {
-                            Color.parseColor(if (isLight) "#ECFDF5" else "#0C1D18")
-                        } else {
-                            Color.parseColor(if (isLight) "#F1F5F9" else "#111827")
-                        }
-                        val quoteStroke = if (isLyricStanza) {
-                            Color.parseColor(if (isLight) "#A7F3D0" else "#1E3A2F")
-                        } else {
-                            borderCol
-                        }
-                        val quoteCard = LinearLayout(this@MediaHubActivity).apply {
-                            tag = "oryn_code_or_quote"
-                            orientation = LinearLayout.VERTICAL
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 12 * density
-                                setColor(quoteBg)
-                                setStroke((1 * density).toInt().coerceAtLeast(1), quoteStroke)
-                            }
-                            setPadding((14 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply {
-                                topMargin = (4 * density).toInt()
-                                bottomMargin = (10 * density).toInt()
-                            }
-                        }
-                        val qTv = makeStyledTv(renderSpanned(qText), if (isLyricStanza) 13.7f else 13.8f).apply {
-                            setLineSpacing(3.2f * density, 1.18f)
-                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                        }
-                        quoteCard.addView(qTv)
-                        addToTarget(quoteCard)
-                        hasTextSinceLastVisual = false
+                        (nonEmptyQLines.size >= 3 && nonEmptyQLines.all { it.length <= 72 })
+                    val quoteBg = if (isLyricStanza) {
+                        Color.parseColor(if (isLight) "#ECFDF5" else "#0C1D18")
                     } else {
-                        // Guard against back-to-back boxed visual stanzas: render as clean light indented lyric/quote lines
-                        val plainQuoteTv = makeStyledTv(renderSpanned(qText), 13.7f).apply {
-                            setLineSpacing(3.0f * density, 1.16f)
-                            setPadding((10 * density).toInt(), (2 * density).toInt(), (4 * density).toInt(), (8 * density).toInt())
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            )
-                        }
-                        addToTarget(plainQuoteTv)
-                        hasTextSinceLastVisual = true
+                        Color.parseColor(if (isLight) "#F1F5F9" else "#111827")
                     }
+                    val quoteStroke = if (isLyricStanza) {
+                        Color.parseColor(if (isLight) "#A7F3D0" else "#1E3A2F")
+                    } else {
+                        borderCol
+                    }
+                    val railHex = if (isLyricStanza) {
+                        if (isLight) "#059669" else "#34D399"
+                    } else {
+                        if (isLight) "#64748B" else "#94A3B8"
+                    }
+                    val quoteCard = LinearLayout(this@MediaHubActivity).apply {
+                        tag = "oryn_code_or_quote"
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.TOP
+                        isBaselineAligned = false
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 12 * density
+                            setColor(quoteBg)
+                            setStroke((1 * density).toInt().coerceAtLeast(1), quoteStroke)
+                        }
+                        setPadding((12 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply {
+                            topMargin = (4 * density).toInt()
+                            bottomMargin = (10 * density).toInt()
+                        }
+                    }
+                    // Uniform sleek accent bar inside every lyric/quote block so multi-stanza songs look unified
+                    quoteCard.addView(View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            (3 * density).toInt().coerceAtLeast(2),
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        ).apply { marginEnd = (11 * density).toInt() }
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 99f
+                            setColor(Color.parseColor(railHex))
+                        }
+                    })
+                    val qTv = makeStyledTv(renderSpanned(qText), 13.8f).apply {
+                        setLineSpacing(3.2f * density, 1.22f)
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    quoteCard.addView(qTv)
+                    addToTarget(quoteCard)
+                    hasTextSinceLastVisual = false
                 }
                 continue
             }
@@ -34175,7 +34220,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     while (look < lines.size && kpiPairs.size < 6) {
                         val bm = Regex("""^\s*(?:[•*\-▸‣]|(\d+)\.)\s+(.+)$""").find(lines[look]) ?: break
                         val lv = splitLabelValue(bm.groupValues[2].trim()) ?: break
-                        if (lv.second.length > 72) break
+                        // Narrow 142dp KPI tiles are strictly for crisp short metrics/labels — never full sentences that truncate mid-date!
+                        if (lv.second.length > 34 || lv.second.count { it == ' ' } > 5) break
                         kpiPairs.add(lv)
                         look++
                     }
@@ -34728,6 +34774,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     row.addView(badge)
                 } else {
+                    row.tag = "oryn_bullet_item"
                     // Open neutral bullet dot (replaces the old left-side blue vertical bar)
                     val dot = View(this@MediaHubActivity).apply {
                         layoutParams = LinearLayout.LayoutParams((4.5f * density).toInt().coerceAtLeast(3), (4.5f * density).toInt().coerceAtLeast(3)).apply {

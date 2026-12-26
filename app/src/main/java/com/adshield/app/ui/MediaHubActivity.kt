@@ -32168,7 +32168,7 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
         iv.setPadding(0, 0, 0, 0)
-        if (bmp.width >= (bmp.height * 1.18f)) {
+        if (bmp.width >= (bmp.height * 1.75f)) {
             iv.scaleType = ImageView.ScaleType.CENTER_CROP
             iv.setImageBitmap(bmp)
             return
@@ -35247,7 +35247,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     return rTxt.length >= 4 ? ((rAuth ? rAuth.split('@')[0].trim() + ': ' : '') + rTxt.substring(0, 220)) : '';
                                 })
                                 .filter(Boolean);
-                            if (replyTexts.length > 0) texts.push('Top Replies:\n- ' + replyTexts.join('\n- '));
+                            if (replyTexts.length > 0) texts.push('Unverified User Replies (may be jokes, memes, sarcasm, or about OTHER people — NEVER treat as facts about the post subject):\n- ' + replyTexts.join('\n- '));
                             var parts = [];
                             if (authorTxt) parts.push('Author: ' + authorTxt);
                             if (postedLine) parts.push('Posted: ' + postedLine);

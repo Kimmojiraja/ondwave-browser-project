@@ -405,7 +405,7 @@ object FokkSearchAggregator {
     fun isStalePastYearTitledArticle(title: String, url: String, currentYear: Int): Boolean {
         val hay = "$title $url"
         val retrospectiveRx = Regex(
-            """(?i)\b(?:year[\s-]+in[\s-]+review|top\s+stories\s+of|best\s+of|biggest\s+(?:news|stories)\s+of|look\s+back\s+at|highlights?\s+of|recap\s+of|in\s+review)\b[^0-9\n]{0,24}\b(20\d{2})\b|\b(20\d{2})\s+(?:year[\s-]+in[\s-]+review|in\s+review|highlights?\s+recap)\b"""
+            """(?i)\b(?:year[\s-]+in[\s-]+review|(?:best|top)\s+(?:(?:\d+\s+)?[\p{L}\-]+\s+){0,2}of|biggest\s+(?:[\p{L}\-]+\s+){0,2}of|look\s+back\s+at|highlights?\s+of|recap\s+of|in\s+review)\b[^0-9\n]{0,24}\b(20\d{2})\b|\b(20\d{2})\s+(?:year[\s-]+in[\s-]+review|in\s+review|highlights?\s+recap)\b"""
         )
         val retroMatch = retrospectiveRx.find(hay)
         if (retroMatch != null) {

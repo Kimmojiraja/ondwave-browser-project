@@ -162,7 +162,7 @@ object FokkAiEngine {
 
     private const val DEFAULT_CONNECT_TIMEOUT = 6000
     private const val DEFAULT_READ_TIMEOUT = 22000  // Increased for high-quality synthesis
-    private const val RESPONSE_CACHE_TTL_MS = 5 * 60 * 1000L
+    private const val RESPONSE_CACHE_TTL_MS = 45 * 60 * 1000L
     private const val ANALYSIS_CACHE_TTL_MS = 10 * 60 * 1000L
 
     // ── Confidence Tracking ──────────────────────────────────────────────────
@@ -598,6 +598,7 @@ object FokkAiEngine {
 
     private val GEMINI_MODELS = listOf(
         "gemini-2.5-flash",
+        "gemini-2.5-flash-lite",
         "gemini-2.0-flash",
         "gemini-2.0-flash-lite"
     )
@@ -660,8 +661,9 @@ object FokkAiEngine {
      * Persists or clears a user-provided API key (Gemini AIza..., Groq gsk_..., GitHub github_pat_..., or OpenRouter sk-or-...).
      */
     fun saveCustomApiKey(context: Context, rawKey: String) {
+        val cleaned = rawKey.replace(Regex("""[\r\n\t]+"""), "").trim().trim('"', '\'')
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
-        prefs.edit().putString("fokk_ai_api_key", rawKey.trim()).apply()
+        prefs.edit().putString("fokk_ai_api_key", cleaned).apply()
         lastInferenceFailureReason = InferenceFailureReason.NONE
         slotCooldownUntil.clear()
     }
@@ -3363,6 +3365,13 @@ object FokkAiEngine {
             return@withContext Pair(limitMsg, emptyList())
         }
         val safePartialTextCallback = if (shouldDelayStreamingUntilVerified(userQuery)) null else onPartialText
+        val modeMaxTokens = when {
+            allowDeepReasoning -> 8192
+            effectiveCognitiveMode == CognitiveMode.CONCEPT_TUTORIAL -> 4096
+            effectiveCognitiveMode == CognitiveMode.ADVISORY_CREATIVE -> 2048
+            OrynQueryRouter.isBroadNewsBriefQuery(userQuery, isSocialAttach = pageHost.isNotBlank() && FokkSearchAggregator.isSocialDomain(pageHost)) -> 1536
+            else -> 2560
+        }
         val rawAnswer = queryInferencePipeline(
             apiKey = apiKey,
             systemPrompt = systemPrompt,
@@ -3373,7 +3382,7 @@ object FokkAiEngine {
             explicitCustomKey = userCustomKey,
             requestControl = requestControl,
             onPartialText = safePartialTextCallback,
-            maxTokensOverride = 8192,
+            maxTokensOverride = modeMaxTokens,
             readTimeoutMs = if (allowDeepReasoning) 30000 else DEFAULT_READ_TIMEOUT,
             temperatureOverride = modeTemperature,
             isContinuationOverride = if (queryPlan?.isPlannedByLlm == true) queryPlan.isContinuation else null,
@@ -3787,11 +3796,9 @@ object FokkAiEngine {
             if (lastInferenceFailureReason == InferenceFailureReason.RATE_LIMITED ||
                 lastInferenceFailureReason == InferenceFailureReason.AUTH_ERROR
             ) {
-                markSlotCooldown(
-                    keySlotId,
-                    if (lastInferenceFailureReason == InferenceFailureReason.AUTH_ERROR) 401 else 429,
-                    ""
-                )
+                // Keep user-supplied BYOK cooldowns brief so fixing a key or transient spike recovers immediately.
+                val cdMs = if (lastInferenceFailureReason == InferenceFailureReason.AUTH_ERROR) 60_000L else 20_000L
+                slotCooldownUntil[keySlotId] = System.currentTimeMillis() + cdMs
             }
         }
 
@@ -4054,10 +4061,14 @@ object FokkAiEngine {
             else -> FAILOVER_MODELS
         }.distinct()
 
+        var skipPaidOpenRouter = false
         for (model in modelsToTry) {
             if (requestControl?.cancelled?.get() == true) return ""
-            val disableReasoning = if (allowDeepReasoning) false else (model != "openrouter/free" && !model.startsWith("google/gemma") && !model.startsWith("meta-llama/"))
+            val isFreeOrRouterModel = model.endsWith(":free") || model == "openrouter/free"
+            if (skipPaidOpenRouter && !isFreeOrRouterModel) continue
+            val disableReasoning = if (allowDeepReasoning) false else (!isFreeOrRouterModel && !model.startsWith("google/") && !model.startsWith("meta-llama/"))
             val imgForModel = if (model in VISION_MODELS || model.startsWith("google/gemini")) attachedImageBase64 else null
+            val effectiveMaxTok = if (isFreeOrRouterModel && skipPaidOpenRouter) minOf(maxTokensOverride, 2048) else maxTokensOverride
             val (resp, code, errText) = callOpenAiCompatibleEndpoint(
                 endpoint = "https://openrouter.ai/api/v1/chat/completions",
                 apiKey = key,
@@ -4070,7 +4081,7 @@ object FokkAiEngine {
                 isOpenRouter = true,
                 requestControl = requestControl,
                 onPartialText = onPartialText,
-                maxTokensOverride = maxTokensOverride,
+                maxTokensOverride = effectiveMaxTok,
                 readTimeoutMs = readTimeoutMs,
                 temperatureOverride = temperatureOverride,
                 isContinuationOverride = isContinuationOverride,
@@ -4080,8 +4091,19 @@ object FokkAiEngine {
                 lastUsedProviderLabel = "OpenRouter · $model"
                 return resp
             }
-            if (code == 401 || code == 403 || requestControl?.cancelled?.get() == true) break
-            if (code == 429 && errText.contains("free-models-per-day", true)) break
+            if (code == 401 || code == 403 || requestControl?.cancelled?.get() == true) {
+                if (code == 401 || code == 403) lastInferenceFailureReason = InferenceFailureReason.AUTH_ERROR
+                break
+            }
+            if (code == 402 || (code == 400 && errText.contains("credit", true))) {
+                skipPaidOpenRouter = true
+                lastInferenceFailureReason = InferenceFailureReason.RATE_LIMITED
+                continue
+            }
+            if (code == 429) {
+                lastInferenceFailureReason = InferenceFailureReason.RATE_LIMITED
+                if (errText.contains("free-models-per-day", true)) break
+            }
         }
         return ""
     }
@@ -4102,7 +4124,8 @@ object FokkAiEngine {
         readTimeoutMs: Int = DEFAULT_READ_TIMEOUT,
         temperatureOverride: Double = 0.15,
         isContinuationOverride: Boolean? = null,
-        allowDeepReasoning: Boolean = false
+        allowDeepReasoning: Boolean = false,
+        includeThinkingConfig: Boolean = true
     ): Pair<String, Boolean> {
         return try {
             val useStream = onPartialText != null
@@ -4137,7 +4160,7 @@ object FokkAiEngine {
                 put("generationConfig", JSONObject().apply {
                     put("temperature", temperatureOverride)
                     put("maxOutputTokens", maxTokensOverride)
-                    if (model.contains("2.5")) {
+                    if (includeThinkingConfig && model.contains("2.5")) {
                         val budget = when {
                             maxTokensOverride <= 512 -> 0
                             allowDeepReasoning -> 2048
@@ -4212,12 +4235,37 @@ object FokkAiEngine {
                     }
                     Pair(cleaned, false)
                 } else {
-                    when (code) {
-                        400, 401, 403 -> {
+                    val errBody = runCatching {
+                        conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
+                    }.getOrDefault("")
+                    val isInvalidKeyErr = errBody.contains("API_KEY_INVALID", ignoreCase = true) ||
+                        errBody.contains("API key not valid", ignoreCase = true) ||
+                        errBody.contains("API key expired", ignoreCase = true) ||
+                        errBody.contains("PERMISSION_DENIED", ignoreCase = true)
+                    if (code == 400 && includeThinkingConfig && model.contains("2.5") && !isInvalidKeyErr) {
+                        return callGeminiDirectApi(
+                            apiKey = apiKey,
+                            systemPrompt = systemPrompt,
+                            userQuery = userQuery,
+                            conversationHistory = conversationHistory,
+                            model = model,
+                            attachedImageBase64 = attachedImageBase64,
+                            requestControl = requestControl,
+                            onPartialText = onPartialText,
+                            maxTokensOverride = maxTokensOverride,
+                            readTimeoutMs = readTimeoutMs,
+                            temperatureOverride = temperatureOverride,
+                            isContinuationOverride = isContinuationOverride,
+                            allowDeepReasoning = allowDeepReasoning,
+                            includeThinkingConfig = false
+                        )
+                    }
+                    when {
+                        code == 401 || code == 403 || (code == 400 && isInvalidKeyErr) -> {
                             lastInferenceFailureReason = InferenceFailureReason.AUTH_ERROR
                             Pair("", true)
                         }
-                        429 -> {
+                        code == 429 -> {
                             lastInferenceFailureReason = InferenceFailureReason.RATE_LIMITED
                             Pair("", false)
                         }

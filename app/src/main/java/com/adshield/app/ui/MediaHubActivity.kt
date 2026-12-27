@@ -28574,8 +28574,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ||
                     FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.NO_KEY
                 ) {
+                    val hasUserKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
+                    val nudgeLabel = when {
+                        FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED && hasUserKey ->
+                            "Your API key hit a rate limit · Update key"
+                        FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ->
+                            "Free AI is busy · Add your own API key"
+                        else ->
+                            "Add or check your Gemini, Groq, or OpenRouter key"
+                    }
                     val keyBannerBtn = TextView(this@MediaHubActivity).apply {
-                        text = "Connect Free Gemini / Groq Key for Full AI Synthesis"
+                        text = nudgeLabel
                         setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
                         textSize = 12f
                         setTypeface(null, Typeface.BOLD)
@@ -30500,7 +30509,21 @@ open class MediaHubActivity : AppCompatActivity() {
                         needsFrame = !base64Img.isNullOrBlank(),
                         conversationHistory = historySnapshot
                     )
-                    val queryPlan = if (clarificationAnswer.isNotBlank() || isEpochDiagnosticUrl || isPureOcrImageQuery || (isMathOrCodePrompt && attachedBmp == null)) {
+                    val isSocialHostForTurn = !isInternalOrHomePage && FokkSearchAggregator.isSocialDomain(sourceHost)
+                    val turn1Route = com.adshield.app.engine.OrynQueryRouter.route(
+                        query = cleanQuery,
+                        isSocialAttach = isSocialHostForTurn
+                    )
+                    val canSkipPlanTurn = (isInternalOrHomePage || (!isReferentialQuery && !hasExplicitPageDeixis)) &&
+                        !isSocialHostForTurn &&
+                        historySnapshot.isEmpty() &&
+                        attachedBmp == null &&
+                        !isStrictPageLocalRequest &&
+                        (turn1Route.path == com.adshield.app.engine.OrynDataPath.NEWS_BRIEFING ||
+                            turn1Route.path == com.adshield.app.engine.OrynDataPath.HARDWARE_SPECS ||
+                            turn1Route.path == com.adshield.app.engine.OrynDataPath.TRAVEL_ITINERARY ||
+                            turn1Route.path == com.adshield.app.engine.OrynDataPath.MEDIA_CATALOG)
+                    val queryPlan = if (clarificationAnswer.isNotBlank() || isEpochDiagnosticUrl || isPureOcrImageQuery || (isMathOrCodePrompt && attachedBmp == null) || canSkipPlanTurn) {
                         fallbackPlan
                     } else {
                         FokkAiEngine.planTurn(

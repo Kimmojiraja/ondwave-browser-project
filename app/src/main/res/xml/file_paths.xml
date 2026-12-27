@@ -4,4 +4,6 @@
     <cache-path name="shared_images" path="shared_images/" />
     <external-cache-path name="external_update_apks" path="updates/" />
     <external-files-path name="external_download_apks" path="Download/" />
+    <external-path name="public_downloads" path="Download/" />
+    <files-path name="media_vault" path="media_vault/" />
 </paths>

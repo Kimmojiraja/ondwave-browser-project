@@ -299,6 +299,9 @@
         body.light-theme .home-live-sport-score-center {
             color: #0F172A !important;
         }
+        body.light-theme .home-live-sport-badge {
+            color: #047857 !important;
+        }
         body.light-theme .home-live-sport-league {
             color: #64748B !important;
         }
@@ -8505,7 +8508,7 @@
                 };
                 const top = document.createElement('div');
                 top.className = 'home-live-sport-top';
-                top.innerHTML = '<span class="home-live-sport-badge">&#9679; LIVE ' + (m.status || '') + '</span><span class="home-live-sport-league">' + (m.league || '') + '</span>';
+                top.innerHTML = '<span class="home-live-sport-badge">LIVE' + (m.status ? ' ' + m.status : '') + '</span><span class="home-live-sport-league">' + (m.league || '') + '</span>';
                 card.appendChild(top);
 
                 const matchup = document.createElement('div');

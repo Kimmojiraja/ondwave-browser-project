@@ -20049,7 +20049,7 @@ open class MediaHubActivity : AppCompatActivity() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(Color.parseColor(if (isLight) "#0F172A" else "#1E293B"))
-                setStroke(dp(1), Color.parseColor(if (isLight) "#334155" else "#38BDF8"))
+                setStroke(dp(1), Color.parseColor("#334155"))
             }
             elevation = 8f * d
             isClickable = true

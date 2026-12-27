@@ -16276,7 +16276,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val js = "if (typeof window.__fokkApplyHomePrefs === 'function') window.__fokkApplyHomePrefs($json);"
         tabs.forEach { tab ->
             if (isHomePageUrl(tab.url)) {
-                tab.webView.evaluateJavascript(js, null)
+                tab.webView?.evaluateJavascript(js, null)
             }
         }
     }

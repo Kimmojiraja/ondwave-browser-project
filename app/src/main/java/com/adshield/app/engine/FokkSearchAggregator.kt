@@ -388,13 +388,36 @@ object FokkSearchAggregator {
             return false
         }
         val combined = "$title $snippet"
-        // Strong foreign-language script or phrasing markers
-        if (Regex("""(?i)\b(?:lời\s+bài\s+hát|thông\s+tin\s+bài\s+hát|của\s+the|songanalyse|tiefenanalyse|deutung|nicht\s+als|bản\s+anthem|und\s+die|der\s+das|les\s+meilleurs|por\s+qué|cómo\s+funciona)\b""").containsMatchIn(combined)) {
+        // Strong foreign-language script or phrasing markers (general multilingual signals across ES/PT/FR/IT/DE/VI)
+        if (Regex("""(?i)\b(?:lời\s+bài\s+hát|thông\s+tin\s+bài\s+hát|của\s+the|songanalyse|tiefenanalyse|deutung|nicht\s+als|bản\s+anthem|und\s+die|der\s+das|les\s+meilleurs|por\s+qué|cómo\s+funciona|ciencia\s+ficci[oó]n|pel[ií]culas?|mejores\s+(?:pel[ií]culas?|series|juegos)|estrenos|tr[aá]iler\s+(?:en\s+espa[ñn]ol|oficial)|resumen\s+de|rese[ñn]a|cr[ií]tica\s+de|melhores\s+filmes?|nouveaut[eé]s|bande[\s-]annonce|meilleurs\s+films?|die\s+besten\s+filme?|filmkritik|ausblick)\b""").containsMatchIn(combined)) {
             return true
         }
         if (combined.contains("„") && combined.contains("“")) return true
-        val vietnameseOrDiacritics = combined.count { it in "ăâđêôơưĂÂĐÊÔƠƯáàảãạắằẳẵặấầẩẫậéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ" }
-        if (vietnameseOrDiacritics >= 4) return true
+        val foreignDiacritics = combined.count { it in "ăâđêôơưĂÂĐÊÔƠƯáàảãạắằẳẵặấầẩẫậéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵñÑçÇ" }
+        if (foreignDiacritics >= 4) return true
+        return false
+    }
+
+    /**
+     * Detects retrospective / past-year-titled articles (e.g. "Year in Review: Our Top Stories of 2024")
+     * even when a crawler or feed stamps them with a current-year date.
+     */
+    fun isStalePastYearTitledArticle(title: String, url: String, currentYear: Int): Boolean {
+        val hay = "$title $url"
+        val retrospectiveRx = Regex(
+            """(?i)\b(?:year[\s-]+in[\s-]+review|top\s+stories\s+of|best\s+of|biggest\s+(?:news|stories)\s+of|look\s+back\s+at|highlights?\s+of|recap\s+of|in\s+review)\b[^0-9\n]{0,24}\b(20\d{2})\b|\b(20\d{2})\s+(?:year[\s-]+in[\s-]+review|in\s+review|highlights?\s+recap)\b"""
+        )
+        val retroMatch = retrospectiveRx.find(hay)
+        if (retroMatch != null) {
+            val retroYr = (retroMatch.groupValues[1].ifBlank { retroMatch.groupValues[2] }).toIntOrNull()
+            if (retroYr != null && retroYr < currentYear && !Regex("""\b$currentYear\b""").containsMatchIn(title)) {
+                return true
+            }
+        }
+        val titleYears = Regex("""\b(20[0-2]\d)\b""").findAll(title).mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+        if (titleYears.isNotEmpty() && titleYears.none { it >= currentYear - 1 } && titleYears.all { it <= currentYear - 2 }) {
+            return true
+        }
         return false
     }
 
@@ -2242,6 +2265,11 @@ object FokkSearchAggregator {
                     if (recencyBoost == 0 && (haystack.contains("current") || haystack.contains("latest"))) {
                         recencyBoost = 15
                     }
+                }
+                if (isLiveTodayIntent && explicitRequestedYear == null && !isHistoricalQuery &&
+                    isStalePastYearTitledArticle(src.title, normUrl, currentYearNow)
+                ) {
+                    return
                 }
                 if ((isNewsIntent || isLiveTodayIntent || explicitRequestedYear != null) && !isHistoricalQuery) {
                     val targetYr = explicitRequestedYear ?: currentYearNow

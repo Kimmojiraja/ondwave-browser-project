@@ -21419,26 +21419,59 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.imgAiResumeLogo.imageTintList = null
             sheetBinding.imgWelcomeAiLogo.setImageResource(aiLogoRes)
             sheetBinding.imgWelcomeAiLogo.imageTintList = null
+            sheetBinding.layoutWelcomeAiHalo.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0F1624"))
+                setStroke(
+                    (1 * density).toInt().coerceAtLeast(1),
+                    Color.parseColor(if (isLight) "#E6EBF2" else "#1E2A40")
+                )
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                sheetBinding.layoutWelcomeAiHalo.elevation = if (isLight) 2f * density else 0f
+                sheetBinding.layoutAiComposerCard.elevation = if (isLight) 2.5f * density else 0f
+            }
+            fun applyComposerCardChrome(focused: Boolean) {
+                val strokeHex = when {
+                    isLight && focused -> "#94A3B8"
+                    isLight -> "#DCE3EE"
+                    focused -> "#3B4E6E"
+                    else -> "#222E44"
+                }
+                sheetBinding.layoutAiComposerCard.backgroundTintList = null
+                sheetBinding.layoutAiComposerCard.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.RECTANGLE
+                    cornerRadius = 26f * density
+                    setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0E1420"))
+                    setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
+                }
+            }
+            sheetBinding.editAiUserQuestion.setOnFocusChangeListener { _, hasFocus ->
+                applyComposerCardChrome(hasFocus)
+            }
             if (isLight) {
                 applyLightThemeToSheet(sheetBinding.root, sheetDialog)
-                val lightSheetBg = Color.parseColor("#FAF9F6")
+                val lightSheetBg = Color.parseColor("#F7F8FA")
+                sheetDialog.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(lightSheetBg)
+                sheetBinding.root.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiSummarySection.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiRealityAuditSection.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiChatSection.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiChatScrollHost.setBackgroundColor(lightSheetBg)
                 sheetBinding.scrollAiChatResponses.setBackgroundColor(lightSheetBg)
-                sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#F1F5F9"))
+                sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#EEF2F6"))
                 sheetBinding.textAiStickyQuestion.setTextColor(Color.parseColor("#475569"))
+                sheetBinding.textWelcomeAiTitle.setTextColor(Color.parseColor("#0F172A"))
+                sheetBinding.textWelcomeAiSubtitle.setTextColor(Color.parseColor("#64748B"))
                 sheetBinding.layoutAiComposerDock.setBackgroundColor(lightSheetBg)
-                sheetBinding.layoutAiComposerCard.backgroundTintList = null
-                sheetBinding.layoutAiComposerCard.setBackgroundResource(R.drawable.bg_ai_composer_light)
+                applyComposerCardChrome(false)
                 sheetBinding.layoutAiTopFixedArea.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
-                sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#E2E8F0"))
+                sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#E6EBF2"))
                 sheetBinding.editAiUserQuestion.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.editAiUserQuestion.setHintTextColor(Color.parseColor("#64748B"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
-                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#F1F5F9", "#CBD5E1")
+                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#F1F5F9", "#DCE3EE")
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
                 updateComposerSendButton()
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
@@ -21454,7 +21487,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnShareSummary.strokeWidth = (1 * density).toInt()
                 sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
-                val divColor = Color.parseColor("#E2E8F0")
+                val divColor = Color.parseColor("#E6EBF2")
                 sheetBinding.dividerAuditHero.setBackgroundColor(divColor)
                 sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
                 sheetBinding.dividerCounterPerspective.setBackgroundColor(divColor)
@@ -21462,24 +21495,27 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#0284C7"))
             } else {
-                val darkSheetBg = Color.parseColor("#06080D")
+                val darkSheetBg = Color.parseColor("#070A11")
+                sheetDialog.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(darkSheetBg)
                 sheetBinding.root.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiSummarySection.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiRealityAuditSection.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiChatSection.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiChatScrollHost.setBackgroundColor(darkSheetBg)
                 sheetBinding.scrollAiChatResponses.setBackgroundColor(darkSheetBg)
-                sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#0B111C"))
+                sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#0C1220"))
                 sheetBinding.textAiStickyQuestion.setTextColor(Color.parseColor("#94A3B8"))
+                sheetBinding.textWelcomeAiTitle.setTextColor(Color.parseColor("#F8FAFC"))
+                sheetBinding.textWelcomeAiSubtitle.setTextColor(Color.parseColor("#8B9AB0"))
                 sheetBinding.layoutAiComposerDock.setBackgroundColor(darkSheetBg)
-                sheetBinding.layoutAiComposerCard.backgroundTintList = null
-                sheetBinding.layoutAiComposerCard.setBackgroundResource(R.drawable.bg_ai_composer)
+                applyComposerCardChrome(false)
+                sheetBinding.layoutAiTopFixedArea.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
-                sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#131B29"))
+                sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#161F30"))
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#F8FAFC"))
                 sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#38BDF8"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
-                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#161F30", "#26344D")
+                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#141C2B", "#222E44")
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
                 updateComposerSendButton()
                 sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#161E2E"))
@@ -21492,7 +21528,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnShareSummary.strokeWidth = (1 * density).toInt()
                 sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#E2E8F0"))
                 sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
-                val divColor = Color.parseColor("#1E293B")
+                val divColor = Color.parseColor("#1A2333")
                 sheetBinding.dividerAuditHero.setBackgroundColor(divColor)
                 sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
                 sheetBinding.dividerCounterPerspective.setBackgroundColor(divColor)
@@ -22362,12 +22398,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            // Unboxed premium editorial prompt row renderer
+            // Unboxed modern prompt row renderer (featherlight tonal pill for welcome starters, crisp hairline row for follow-ups)
             fun renderPromptCard(
                 question: String,
                 container: LinearLayout,
                 switchToChat: Boolean,
-                queryOverride: String? = null
+                queryOverride: String? = null,
+                elevated: Boolean = false
             ) {
                 val cleanDisplay = question.trim()
                     .replace("**", "")
@@ -22387,14 +22424,32 @@ open class MediaHubActivity : AppCompatActivity() {
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    )
+                    ).apply {
+                        if (elevated) bottomMargin = (9 * density).toInt()
+                    }
                 }
 
                 val row = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setBackgroundResource(typedVal.resourceId)
-                    setPadding((4 * density).toInt(), (12 * density).toInt(), (4 * density).toInt(), (12 * density).toInt())
+                    if (elevated) {
+                        clipToOutline = true
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            cornerRadius = 16f * density
+                            setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0D1320"))
+                            setStroke(
+                                (1 * density).toInt().coerceAtLeast(1),
+                                Color.parseColor(if (isLight) "#E6EBF2" else "#1B2537")
+                            )
+                        }
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                            elevation = if (isLight) 1f * density else 0f
+                        }
+                        setPadding((16 * density).toInt(), (13 * density).toInt(), (14 * density).toInt(), (13 * density).toInt())
+                    } else {
+                        setBackgroundResource(typedVal.resourceId)
+                        setPadding((2 * density).toInt(), (12 * density).toInt(), (2 * density).toInt(), (12 * density).toInt())
+                    }
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
@@ -22407,43 +22462,39 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                val bulletTv = TextView(this@MediaHubActivity).apply {
-                    text = "•"
-                    setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
-                    textSize = 14f
-                    setPadding(0, 0, (8 * density).toInt(), 0)
-                }
-
                 val qTv = TextView(this@MediaHubActivity).apply {
                     text = cleanDisplay
-                    setTextColor(Color.parseColor(if (isLight) "#334155" else "#F1F5F9"))
-                    textSize = 13.5f
-                    setLineSpacing(3.0f * density, 1.08f)
+                    setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#F1F5F9"))
+                    textSize = if (elevated) 14f else 13.5f
+                    typeface = orynTypeface(medium = elevated)
+                    letterSpacing = -0.006f
+                    setLineSpacing(2.8f * density, 1.08f)
                     maxLines = 4
                     includeFontPadding = true
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
 
-                val chevronTv = TextView(this@MediaHubActivity).apply {
-                    text = "›"
-                    setTextColor(Color.parseColor("#64748B"))
-                    textSize = 18f
-                    setPadding((8 * density).toInt(), 0, (4 * density).toInt(), 0)
+                val arrowTv = TextView(this@MediaHubActivity).apply {
+                    text = if (elevated) "→" else "›"
+                    setTextColor(Color.parseColor(if (isLight) "#94A3B8" else "#64748B"))
+                    textSize = if (elevated) 15f else 18f
+                    setPadding((10 * density).toInt(), 0, (2 * density).toInt(), 0)
                 }
 
-                row.addView(bulletTv)
                 row.addView(qTv)
-                row.addView(chevronTv)
+                row.addView(arrowTv)
                 itemWrapper.addView(row)
 
-                val divider = View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        (0.75f * density).toInt().coerceAtLeast(1)
-                    )
-                    setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#172033"))
+                if (!elevated) {
+                    val divider = View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            (0.75f * density).toInt().coerceAtLeast(1)
+                        )
+                        setBackgroundColor(Color.parseColor(if (isLight) "#E6EBF2" else "#172033"))
+                    }
+                    itemWrapper.addView(divider)
                 }
-                itemWrapper.addView(divider)
 
                 container.addView(itemWrapper)
             }
@@ -22463,53 +22514,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.layoutFollowUpQuestions.visibility = View.VISIBLE
                 validQuestions.forEach { q ->
                     renderPromptCard(q, sheetBinding.layoutFollowUpQuestions, switchToChat = true)
-                }
-
-                // Dynamically upgrade Ask AI Welcome Starters with page-specific contextual inquiries + Smart Extract & Multi-Tab Compare
-                if (chatSession.turns.isEmpty()) {
-                    sheetBinding.layoutChatQuickPrompts.removeAllViews()
-                    validQuestions.forEach { q ->
-                        renderPromptCard(q, sheetBinding.layoutChatQuickPrompts, switchToChat = false)
-                    }
-                    val openWebTabs = tabs.filter { !isHomePageUrl(it.url) }.take(4)
-                    if (openWebTabs.size >= 2) {
-                        val cleanTabNames = openWebTabs.map { tabItem ->
-                            val host = runCatching { Uri.parse(tabItem.url).host }.getOrNull().orEmpty()
-                            val pub = if (host.isNotBlank()) FokkSearchAggregator.cleanPublisherName(host) else ""
-                            val shortTitle = tabItem.title.replace(Regex("""\s*[-–|]\s*[^-–|]+$"""), "").trim().take(24)
-                            if (pub.isNotBlank() && shortTitle.isNotBlank()) "$shortTitle ($pub)"
-                            else shortTitle.ifBlank { pub.ifBlank { "Tab" } }
-                        }
-                        val displayPrompt = "Compare my ${openWebTabs.size} open tabs: ${cleanTabNames.joinToString(" · ")}"
-                        val fullQueryPrompt = "Compare my ${openWebTabs.size} open tabs: " +
-                            openWebTabs.joinToString("; ") { "${it.title.take(55)} (${it.url})" }
-                        renderPromptCard(
-                            question = displayPrompt,
-                            container = sheetBinding.layoutChatQuickPrompts,
-                            switchToChat = false,
-                            queryOverride = fullQueryPrompt
-                        )
-                    }
-                    renderPromptCard(
-                        "Extract key facts, numbers, and dates from this page",
-                        sheetBinding.layoutChatQuickPrompts,
-                        switchToChat = false
-                    )
-                    renderPromptCard(
-                        "Extract Pricing, Plans & Costs as a structured breakdown",
-                        sheetBinding.layoutChatQuickPrompts,
-                        switchToChat = false
-                    )
-                    renderPromptCard(
-                        "Extract Technical Specs & Key Comparisons",
-                        sheetBinding.layoutChatQuickPrompts,
-                        switchToChat = false
-                    )
-                    renderPromptCard(
-                        "List Action Items, Deadlines & Next Steps",
-                        sheetBinding.layoutChatQuickPrompts,
-                        switchToChat = false
-                    )
                 }
             }
 
@@ -22652,64 +22656,20 @@ open class MediaHubActivity : AppCompatActivity() {
             makeSectionCollapsible(sheetBinding.textQuestionsLabel, sheetBinding.layoutFollowUpQuestions)
             makeSectionCollapsible(sheetBinding.textAiCorroborationStatus, sheetBinding.scrollAiSources)
 
-            // Populate Ask AI Welcome Quick Prompts (Platform & Content Aware)
+            // Populate Ask AI Welcome Prompts (3 universal, timeless starters across every page)
             sheetBinding.layoutChatQuickPrompts.removeAllViews()
-            val hLower = sourceHost.lowercase(Locale.ROOT)
-            val uLower = activeUrl.lowercase(Locale.ROOT)
-            val tLower = title.lowercase(Locale.ROOT)
-            val isHomeOrEmpty = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true)
-            val isMusicPage = hLower.contains("spotify") || hLower.contains("soundcloud") || hLower.contains("music.youtube") ||
-                ((hLower.contains("youtube") || hLower.contains("youtu.be")) && Regex("""\b(song|lyrics|official\s+video|music\s+video|audio|mv|ost|remix|cover|album|singer|featu?ring|ft\.?)\b""").containsMatchIn(tLower))
-            val isVideoPage = hLower.contains("youtube") || hLower.contains("youtu.be") || hLower.contains("vimeo") || hLower.contains("twitch")
-            val isSocialX = hLower == "x.com" || hLower.endsWith(".x.com") || hLower.contains("twitter.com") || hLower.contains("threads.net")
-            val isForumPage = hLower.contains("reddit.com") || hLower.contains("news.ycombinator.com") || hLower.contains("quora.com")
-            val isShoppingPage = hLower.contains("amazon.") || hLower.contains("flipkart.") || hLower.contains("ebay.") || hLower.contains("bestbuy.") || hLower.contains("walmart.") || hLower.contains("myntra.") || uLower.contains("/dp/") || uLower.contains("/product/")
-
-            val quickStarters = when {
-                isHomeOrEmpty -> listOf(
-                    "What is the biggest breaking news today?",
-                    "Latest live sports scores and match results",
-                    "Compare two products or topics in a table",
-                    "Explain a complex topic simply"
-                )
-                isMusicPage -> listOf(
-                    "What is this song about and who are the artists?",
-                    "Explain the lyrics, meaning, and themes of this track",
-                    "Summarize this video in 3 key takeaways",
-                    "Is this video clickbait or does it match its title?"
-                )
-                isVideoPage -> listOf(
-                    "Summarize this video in 3 key takeaways",
-                    "Fact-check the main claims made in this video",
-                    "Who is the creator and what is their main point?",
-                    "What are viewers and critics saying about this?"
-                )
-                isSocialX -> listOf(
-                    "What is the missing context behind this post?",
-                    "Who posted this and what is their track record?",
-                    "What are the main reactions and counter-arguments?"
-                )
-                isForumPage -> listOf(
-                    "What is the top consensus in this thread?",
-                    "Summarize the best advice and counter-arguments",
-                    "Are the claims in this post actually verified?",
-                    "Give me the TL;DR without scrolling"
-                )
-                isShoppingPage -> listOf(
-                    "What are the real pros, cons, and hidden catches?",
-                    "Check independent reviews — is this worth buying?",
-                    "Are there any red flags or common complaints?",
-                    "Compare this with top alternatives"
-                )
-                else -> listOf(
-                    "Give me the real answer without SEO fluff",
-                    "Fact-check the key claims and check for bias",
-                    "Who published this and what is the missing context?",
-                    "Summarize this page in 3 concise bullet points"
-                )
-            }
+            val quickStarters = listOf(
+                "Summarize the main points",
+                "Check facts and live updates",
+                "Explain this topic simply"
+            )
             quickStarters.forEach { starter ->
-                renderPromptCard(starter, sheetBinding.layoutChatQuickPrompts, switchToChat = false)
+                renderPromptCard(
+                    question = starter,
+                    container = sheetBinding.layoutChatQuickPrompts,
+                    switchToChat = false,
+                    elevated = true
+                )
             }
 
             // Button Listeners
@@ -23731,6 +23691,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 val selectedYtSource = allSources.firstOrNull { src ->
                     val isYtDomain = src.domain.contains("youtube.com", true) || src.domain.contains("youtu.be", true)
                     if (!isYtDomain) return@firstOrNull false
+                    if (FokkSearchAggregator.isLikelyForeignLanguageResult(src.title, src.snippet, cleanIntentQuestion)) {
+                        return@firstOrNull false
+                    }
                     val candYtId = Regex("""(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})""").find(src.url)?.groupValues?.getOrNull(1)
                     val isSameCurrentVideo = isSiteYouTube && (
                         src.url == pageSourceUrl ||
@@ -25750,10 +25713,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 val qMetaLower = cleanIntentLower
                 val ansMetaLower = cleanAnswerText.lowercase(Locale.ROOT)
                 val prevQMetaLower = actualPrevUserQuestion.lowercase(Locale.ROOT)
+                val hasExplicitMediaWordInQ = Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|franchise|trilogy|saga|anime|animated|k-?drama|kdrama|cinema|director|filmography)\b""").containsMatchIn(qMetaLower)
+                val isBreakingOrNewsQuery = !hasExplicitMediaWordInQ &&
+                    Regex("""\b(?:breaking\s+news|latest\s+news|top\s+(?:news|stories|headlines?)|news\s+today|headlines?\s+today|today'?s?\s+news|world\s+news|daily\s+news|current\s+events?|what\s+happened\s+today|news\s+updates?)\b""").containsMatchIn(qMetaLower)
                 val isSingleWorkReviewQ = Regex("""\b(?:is\s+(?:this|it|that)\s+(?:movie|film|show|series|book|game|song|app)\s+(?:worth|good)|worth\s+(?:a\s+)?watch(?:ing)?|should\s+i\s+watch)\b""").containsMatchIn(qMetaLower)
                 val isVerificationOrFactCheckQ = Regex("""\b(?:real\s+or\s+fake|fake\s+or\s+real|is\s+(?:this|it)\s+(?:true|real|fake|ai|edited|photoshopped|legit|confirmed|accurate|a\s+hoax|misleading)|fact[\s-]?check|missing\s+context|debunk|verify|hoax|rumou?r|ai[\s-]?generated|manipulated|doctored|out\s+of\s+context)\b""").containsMatchIn(qMetaLower)
                 val answerLooksLikeTracklist = Regex("""(?im)^(?:#{1,4}\s*.*?(?:tracklist|soundtrack|discography|songs?)|.*?\b(?:full\s+tracklist|full\s+soundtrack|songs?\s+list|discography)\b)""").containsMatchIn(cleanAnswerText)
-                val answerHasMediaClues = !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && Regex("""\b(?:directed\s+by|starring|screenplay|box\s+office|theatrical|runtime|episodes?|seasons?|spin-?off|imdb|rotten\s+tomatoes|animated\s+feature|live-?action|filmography|blockbuster|imax|trilogy|film\s+saga|movie\s+series|adaptation|filming|published\s+in\s+(?:19|20)\d{2}\s+by|novel\s+by)\b""").containsMatchIn(ansMetaLower)
+                val answerHasMediaClues = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && Regex("""\b(?:directed\s+by|starring|screenplay|box\s+office|theatrical|runtime|episodes?|tv\s+season|season\s+\d+|new\s+season|final\s+season|spin-?off|imdb|rotten\s+tomatoes|animated\s+feature|live-?action|filmography|blockbuster|imax|trilogy|film\s+saga|movie\s+series|adaptation|filming|published\s+in\s+(?:19|20)\d{2}\s+by|novel\s+by)\b""").containsMatchIn(ansMetaLower)
                 val rawComparisonDisplay = Regex("""\b(vs\.?|versus|compare|comparison|which\s+(?:is\s+|one\s+is\s+)?(?:best|better)|better\s+than)\b""").containsMatchIn(qMetaLower)
                 val extractedCompEntities = if (rawComparisonDisplay) {
                     FokkSearchAggregator.extractComparisonEntities(cleanIntentQuestion).take(3)
@@ -25765,18 +25731,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isComparisonDisplay = rawComparisonDisplay && !isSelfDirectorCompare && extractedCompEntities.size >= 2
                 val isPageOrVideoTakeawayQ = Regex("""\b(this\s+video|this\s+song|this\s+page|summarize|summary|key\s+takeaways?|takeaways?)\b""").containsMatchIn(qMetaLower) &&
                     !Regex("""\b(best|top|other|more|similar|recommend(?:ed|ations?)?|watchlist|compare|vs\.?|versus|list\s+of|movies\s+like|shows\s+like|songs\s+like)\b""").containsMatchIn(qMetaLower)
-                val hasExplicitMediaWordInQ = Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|franchise|trilogy|saga|anime|animated|k-?drama|kdrama|cinema|director|filmography)\b""").containsMatchIn(qMetaLower)
                 val isPhysicalPartsQ = !hasExplicitMediaWordInQ && !answerHasMediaClues &&
                     Regex("""\b(car|bike|motorcycle|engine|auto|automotive|spare|replacement|repair|laptop|pc|gpu|cpu|printer|tractor|machine|bicycle)\b""").containsMatchIn(qMetaLower)
-                val isSongListQuery = !isVerificationOrFactCheckQ && !isComparisonDisplay && !isPageOrVideoTakeawayQ && (
+                val isSongListQuery = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && !isComparisonDisplay && !isPageOrVideoTakeawayQ && (
                     Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|discography|lyrics?|singer|vocalist)\b""").containsMatchIn(qMetaLower) ||
                     (answerLooksLikeTracklist && (Regex("""\b(songs?|tracks?|albums?|soundtrack|tracklist|music|singer)\b""").containsMatchIn("$prevQMetaLower $title") || cleanAnswerText.contains("Composer", ignoreCase = true) || cleanAnswerText.contains("Singer", ignoreCase = true) || cleanAnswerText.contains("Vocalist", ignoreCase = true)))
                 )
                 val isOpenEndedMusicTurn = isSongListQuery &&
                     FokkSearchAggregator.isOpenEndedMusicRequest(cleanIntentQuestion)
-                val isSeriesHintQuery = Regex("""\b(series|tv\s*shows?|web\s+series|seasons?|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
-                val isMovieContextFromText = !isVerificationOrFactCheckQ && Regex("""\b(?:film|movie|series|tv\s*show|season|seasons|episodes|director|cast|imax|blockbuster|starring|box\s+office|theatrical|trailer|cinemat|imdb|rotten\s+tomatoes|streaming)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
-                val isMovieListQuery = !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ && !isPageOrVideoTakeawayQ && (
+                val isSeriesHintQuery = Regex("""\b(series|tv\s*shows?|web\s+series|tv\s+season|season\s+\d+|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
+                val isMovieContextFromText = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && Regex("""\b(?:film|movie|series|tv\s*show|tv\s+season|season\s+\d+|episodes|director|cast|imax|blockbuster|starring|box\s+office|theatrical|trailer|cinemat|imdb|rotten\s+tomatoes|streaming)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
+                val isMovieListQuery = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ && !isPageOrVideoTakeawayQ && (
                     Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?|rom-?coms?|romantic|horror|sci-?fi|action|banners?|posters?|franchise|trilogy|saga|sequels?|prequels?|installments?|watch\s+order|parts?|anime|animated|k-?drama|kdrama|sitcom|documentar(?:y|ies)|cinema|ott|netflix|prime\s+video|hotstar|director|filmography)\b""").containsMatchIn(qMetaLower) ||
                     answerHasMediaClues
                 )
@@ -25803,7 +25768,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val hasTitledLineInAnswer = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*[^*\n]{2,80}\*\*|[^\n]{2,80}\(\d{4}(?:[–-](?:\d{4}|present))?\))""")
                     .findAll(cleanAnswerText).count() >= 2
                 val isTravelOrItineraryPrompt = Regex("""\b(?:itinerary|\d+[\s-]*days?\s+(?:trip|road\s+trip|in|to)|road\s+trip|travel\s+plan|day[\s-]+trip|weekend\s+in|street\s+foods?|estimated\s+daily\s+budget)\b""").containsMatchIn(qMetaLower)
-                val showcaseEligible = !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && !isTravelOrItineraryPrompt && !answerIsClarification && !isPageOrVideoTakeawayQ && !isOpenEndedMusicTurn && (
+                val showcaseEligible = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && !isTravelOrItineraryPrompt && !answerIsClarification && !isPageOrVideoTakeawayQ && !isOpenEndedMusicTurn && (
                     isComparisonDisplay ||
                         hasExplicitShowcaseNoun ||
                         isMovieListQuery ||
@@ -26138,7 +26103,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 chipRow.setPadding(0, (7 * density).toInt(), 0, 0)
                                 infoSide.addView(chipRow)
                             }
-                            val cleanModalPremise = stripCardMarkup(stripOrynRatingMeta(item.premise))
+                            val cleanModalPremiseRaw = stripCardMarkup(stripOrynRatingMeta(item.premise))
+                            val cleanModalPremise = if (Regex("""(?i)^\s*(?:19|20)\d{2}(?:\s+[\p{L}\-]+){0,3}\s+(?:film|movie|documentary(?:\s+film)?|animated\s+film|series|tv\s+series|show|miniseries|novel|book|video\s+game|game|song|album)\s+(?:by|directed\s+by|written\s+by|created\s+by|from)\s+.{2,80}$""").matches(cleanModalPremiseRaw)) "" else cleanModalPremiseRaw
                             if (cleanModalPremise.isNotBlank()) {
                                 infoSide.addView(TextView(this@MediaHubActivity).apply {
                                     text = cleanModalPremise
@@ -26286,6 +26252,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (pNorm.length >= 28 && openingLeadNorm.contains(pNorm.take(28))) return true
                         val pWords = pNorm.split(" ").filter { it.length >= 3 }
                         return pWords.size >= 5 && pWords.count { it in openingLeadWords }.toFloat() / pWords.size >= 0.72f
+                    }
+                    fun isRedundantWikiBylinePremise(premise: String): Boolean {
+                        return premise.length <= 95 &&
+                            Regex("""(?i)^\s*(?:19|20)\d{2}(?:\s+[\p{L}\-]+){0,3}\s+(?:film|movie|documentary(?:\s+film)?|animated\s+film|series|tv\s+series|show|miniseries|novel|book|video\s+game|game|song|album)\s+(?:by|directed\s+by|written\s+by|created\s+by|from)\s+.{2,80}$""")
+                                .matches(premise.trim().trimEnd('.'))
                     }
 
                     when {
@@ -26541,7 +26512,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                         chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
                                         infoCol.addView(chipRow)
                                     }
-                                    val rowPremiseOk = cleanPremise.length >= 10 && Regex("""\p{L}{3,}""").containsMatchIn(cleanPremise)
+                                    val rowPremiseOk = cleanPremise.length >= 10 &&
+                                        Regex("""\p{L}{3,}""").containsMatchIn(cleanPremise) &&
+                                        !isRedundantWikiBylinePremise(cleanPremise)
                                     val isGenericFillerPremise = Regex("""(?i)^(?:listed\s+among|featured\s+in|another\s+highly|described\s+as\s+one|one\s+of\s+the\s+most)\b""").containsMatchIn(cleanPremise)
                                     var inlinePremiseShown = false
                                     if (actionChips.isNotEmpty()) {
@@ -26961,7 +26934,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                         chipRow.setPadding(0, (6 * density).toInt(), 0, 0)
                                         infoCol.addView(chipRow)
                                     }
-                                    val dPremiseOk = cleanPremise.length >= 10 && Regex("""\p{L}{3,}""").containsMatchIn(cleanPremise)
+                                    val dPremiseOk = cleanPremise.length >= 10 &&
+                                        Regex("""\p{L}{3,}""").containsMatchIn(cleanPremise) &&
+                                        !isRedundantWikiBylinePremise(cleanPremise)
                                     var dInlinePremiseShown = false
                                     if (dDetailChips.isNotEmpty()) {
                                         // Category-appropriate detail pills (Price / Where / Platform / Record / League / Author) fill the space below ratings
@@ -27192,7 +27167,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     val rawWebCands = allSources.filter { src ->
                         val domLow = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
                         val tsYear = Regex("""\b(19\d\d|20\d\d)\b""").find(src.timestamp)?.groupValues?.get(1)?.toIntOrNull()
-                        val isStaleCoverage = !isHistoryQuery && tsYear != null && tsYear < (curYearInt - 1)
+                        val isStaleCoverage = !isHistoryQuery && (
+                            (tsYear != null && tsYear < (curYearInt - 1)) ||
+                            (isBreakingTodayQ && FokkSearchAggregator.isStalePastYearTitledArticle(src.title, src.url, curYearInt))
+                        )
                         val isSocialPost = FokkSearchAggregator.isSocialDomain(domLow)
                         val isEmptySocialStub = isSocialPost && (
                             src.title.trim().length < 18 ||
@@ -27332,7 +27310,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     isSquareArt = discKind == "music",
                                     isComparisonCards = false,
                                     modalKind = discKind,
-                                    hideCollageIfCovered = discKind in setOf("news", "social", "web")
+                                    hideCollageIfCovered = false
                                 )
                             }
                         }
@@ -28337,7 +28315,48 @@ open class MediaHubActivity : AppCompatActivity() {
                                             if (bmp == null && rescuedArt.isNotBlank()) {
                                                 bmp = decodeSampledOrynBitmap(rescuedArt, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
                                             }
-                                            val effectiveMeta = listOf(baseMeta, preGroundedMeta, liveMeta)
+                                            fun extractProseRatingsForTitle(rawTitle: String, fullAnswer: String): String {
+                                                val cleanKey = rawTitle.replace(Regex("""\s*\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
+                                                if (cleanKey.length < 3 || fullAnswer.isBlank()) return ""
+                                                val escKey = Regex.escape(cleanKey)
+                                                val titleRx = Regex("""(?<![\p{L}\p{N}])$escKey(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+                                                val segments = fullAnswer
+                                                    .split(Regex("""\n+(?=\s*(?:[-*•▸‣]|\d+[.)]|#|\|))|\n{2,}"""))
+                                                    .filter { seg -> titleRx.containsMatchIn(seg) }
+                                                if (segments.isEmpty()) return ""
+                                                val picked = mutableListOf<String>()
+                                                val seenAuth = mutableSetOf<String>()
+                                                for (seg in segments) {
+                                                    val flat = seg.replace(Regex("""\*\*|\*|==|`"""), " ")
+                                                    val namedChips = extractOrynInfoChips(flat)
+                                                    for (c in namedChips) {
+                                                        val isSc = c.value.contains("/") || c.value.contains("%")
+                                                        if (isSc && seenAuth.add(c.label.lowercase(Locale.ROOT))) {
+                                                            picked.add("${c.label} ${c.value}")
+                                                        }
+                                                    }
+                                                    Regex("""(\d{1,3})\s*%\s*(?:on\s+|score\s+on\s+)?(?:Rotten\s+Tomatoes|Tomatometer)\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
+                                                        val pct = m.groupValues[1].toIntOrNull()
+                                                        if (pct != null && pct in 0..100 && seenAuth.add("rt")) picked.add("RT $pct%")
+                                                    }
+                                                    Regex("""(\d{1,3})\s*%\s*critic\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
+                                                        val pct = m.groupValues[1].toIntOrNull()
+                                                        if (pct != null && pct in 0..100 && seenAuth.add("rt")) picked.add("RT $pct%")
+                                                    }
+                                                    Regex("""(\d(?:\.\d)?\s*/\s*10)\s*(?:on\s+)?IMDb\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
+                                                        if (seenAuth.add("imdb")) picked.add("IMDb ${m.groupValues[1].replace(" ", "")}")
+                                                    }
+                                                    Regex("""(\d{1,3}\s*/\s*100)\s*(?:on\s+)?(?:Metacritic|Metascore|MC)\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
+                                                        if (seenAuth.add("mc")) picked.add("MC ${m.groupValues[1].replace(" ", "")}")
+                                                    }
+                                                    if (picked.size >= 3) break
+                                                }
+                                                return picked.take(3).joinToString(" · ")
+                                            }
+                                            val proseFallbackMeta = if (!isSongListQuery) {
+                                                extractProseRatingsForTitle(cleanSearchTitle, cleanAnswerText)
+                                            } else ""
+                                            val effectiveMeta = listOf(baseMeta, preGroundedMeta, liveMeta, proseFallbackMeta)
                                                 .filter { it.isNotBlank() }
                                                 .distinct()
                                                 .joinToString(" · ")
@@ -28413,8 +28432,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                                 if (displayRows.isNotEmpty()) {
+                                    val isMixedGamesAndMediaQ = isMovieListQuery &&
+                                        Regex("""\b(?:games?|video\s+games?)\b""").containsMatchIn(qMetaLower) &&
+                                        Regex("""\b(?:movies?|films?|series|shows?)\b""").containsMatchIn(qMetaLower)
                                     val stageTitle = when {
                                         isSongListQuery -> "Listen Next · ${displayRows.size}"
+                                        isMixedGamesAndMediaQ -> "Top Picks · ${displayRows.size}"
                                         isMovieListQuery -> "Watch & Stream · ${displayRows.size}"
                                         isRankingOrTopQuery -> "Top Picks · ${displayRows.size}"
                                         else -> "Explore Further · ${displayRows.size}"
@@ -28433,7 +28456,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 isSquareArt = isSquareArt,
                                                 isComparisonCards = isComparisonDisplay,
                                                 modalKind = modalType,
-                                                hideCollageIfCovered = !isComparisonDisplay
+                                                hideCollageIfCovered = (isMovieListQuery || isSongListQuery) && displayRows.count { it.bmp != null } >= 2
                                             )
                                         }
                                     }
@@ -28554,7 +28577,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     }
                     newsTextCol.addView(TextView(this@MediaHubActivity).apply {
-                        text = "Explore ondwave News"
+                        text = "Explore Ondwave News"
                         textSize = 13f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
@@ -28654,10 +28677,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                     } else emptySet()
 
+                    val srcYearNow = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
                     val relevantAll = allSources.filter { s ->
                         val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
                         val isActivePage = s.url == pageSourceUrl && pageSourceUrl.isNotBlank()
                         if (!asksAboutAuthorRend && !isActivePage && FokkSearchAggregator.isBareSocialProfileUrl(s.url)) {
+                            return@filter false
+                        }
+                        if (isBreakingOrNewsQuery && !isActivePage &&
+                            FokkSearchAggregator.isStalePastYearTitledArticle(s.title, s.url, srcYearNow)
+                        ) {
                             return@filter false
                         }
                         val domainAllowed = queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(d)
@@ -29411,146 +29440,117 @@ open class MediaHubActivity : AppCompatActivity() {
                     askAiQuestionFunc?.invoke(cleanQuery)
                 }
 
-                // Premium animated thinking indicator + instant Pause/Stop button
+                // Minimal modern open-canvas generating indicator (zero status text, zero rounded card)
                 val thinkingRow = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.START
+                    setPadding(0, (8 * density).toInt(), 0, (14 * density).toInt())
+                }
+
+                val thinkingTopRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, (6 * density).toInt(), 0, (10 * density).toInt())
                 }
 
                 val thinkingLogo = ImageView(this@MediaHubActivity).apply {
                     val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
                     setImageResource(currentAiLogo)
                     imageTintList = null
-                    layoutParams = LinearLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt()).apply {
-                        marginEnd = (10 * density).toInt()
+                    layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt()).apply {
+                        marginEnd = (12 * density).toInt()
                     }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 }
 
-                val statusPill = LinearLayout(this@MediaHubActivity).apply {
+                val waveDotsRow = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding((11 * density).toInt(), (6 * density).toInt(), (13 * density).toInt(), (6 * density).toInt())
+                }
+
+                val waveDotColor = Color.parseColor(if (isLight) "#475569" else "#94A3B8")
+                val dotAnimators = mutableListOf<android.animation.ObjectAnimator>()
+                for (di in 0 until 3) {
+                    val dot = View(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams((5.5f * density).toInt(), (5.5f * density).toInt()).apply {
+                            if (di < 2) marginEnd = (5.5f * density).toInt()
+                        }
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                            setColor(waveDotColor)
+                        }
+                        alpha = 0.35f
+                    }
+                    waveDotsRow.addView(dot)
+                    val waveAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(
+                        dot,
+                        android.animation.PropertyValuesHolder.ofFloat("translationY", 0f, -3.5f * density, 0f),
+                        android.animation.PropertyValuesHolder.ofFloat("alpha", 0.28f, 0.95f, 0.28f),
+                        android.animation.PropertyValuesHolder.ofFloat("scaleX", 0.85f, 1.12f, 0.85f),
+                        android.animation.PropertyValuesHolder.ofFloat("scaleY", 0.85f, 1.12f, 0.85f)
+                    ).apply {
+                        duration = 1050L
+                        startDelay = (di * 160L)
+                        repeatMode = ValueAnimator.RESTART
+                        repeatCount = ValueAnimator.INFINITE
+                        interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                        start()
+                    }
+                    dotAnimators.add(waveAnim)
+                }
+
+                val sweepTrackW = (112 * density).toInt()
+                val sweepBarH = (2.2f * density).toInt().coerceAtLeast(2)
+                val sweepTrack = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                    clipToOutline = true
+                    layoutParams = LinearLayout.LayoutParams(sweepTrackW, sweepBarH).apply {
+                        topMargin = (10 * density).toInt()
+                    }
                     background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#0F1A18"))
                         cornerRadius = 999f
-                        setStroke(
-                            (1 * density).toInt().coerceAtLeast(1),
-                            Color.parseColor(if (isLight) "#CBD5E1" else "#1E3530")
+                        setColor(Color.parseColor(if (isLight) "#E6EBF2" else "#161F30"))
+                    }
+                }
+                val sweepPillW = (44 * density).toInt()
+                val sweepPill = View(this@MediaHubActivity).apply {
+                    layoutParams = android.widget.FrameLayout.LayoutParams(sweepPillW, ViewGroup.LayoutParams.MATCH_PARENT)
+                    background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(
+                            Color.TRANSPARENT,
+                            Color.parseColor(if (isLight) "#64748B" else "#94A3B8"),
+                            Color.TRANSPARENT
                         )
-                    }
+                    ).apply { cornerRadius = 999f }
                 }
-
-                val statusDot = View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams((6 * density).toInt(), (6 * density).toInt()).apply {
-                        marginEnd = (8 * density).toInt()
-                    }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(Color.parseColor(if (isLight) "#059669" else "#34D399"))
-                    }
-                }
-
-                val thinkingTv = TextView(this@MediaHubActivity).apply {
-                    text = "Thinking..."
-                    setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
-                    textSize = 13.0f
-                    typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                    letterSpacing = 0.01f
-                }
-
-                statusPill.addView(statusDot)
-                statusPill.addView(thinkingTv)
+                sweepTrack.addView(sweepPill)
 
                 val pulseAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(
                     thinkingLogo,
-                    android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.84f),
-                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 0.94f),
-                    android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 0.94f)
+                    android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.72f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 0.93f),
+                    android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 0.93f)
                 ).apply {
-                    duration = 950L
-                    repeatMode = android.animation.ValueAnimator.REVERSE
-                    repeatCount = android.animation.ValueAnimator.INFINITE
+                    duration = 1100L
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
                     interpolator = android.view.animation.AccelerateDecelerateInterpolator()
                     start()
                 }
-                val dotAnim = android.animation.ObjectAnimator.ofPropertyValuesHolder(
-                    statusDot,
-                    android.animation.PropertyValuesHolder.ofFloat("alpha", 1f, 0.32f),
-                    android.animation.PropertyValuesHolder.ofFloat("scaleX", 1f, 0.78f),
-                    android.animation.PropertyValuesHolder.ofFloat("scaleY", 1f, 0.78f)
-                ).apply {
-                    duration = 820L
-                    repeatMode = android.animation.ValueAnimator.REVERSE
-                    repeatCount = android.animation.ValueAnimator.INFINITE
-                    interpolator = android.view.animation.AccelerateDecelerateInterpolator()
-                    start()
-                }
-                val shimmerBaseColor = Color.parseColor(if (isLight) "#64748B" else "#78859B")
-                val shimmerPeakColor = Color.parseColor(if (isLight) "#059669" else "#34D399")
-                val shimmerCoreColor = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
-                val shimmerAnim = ValueAnimator.ofFloat(-0.35f, 1.35f).apply {
-                    duration = 1550L
+                val sweepAnim = ValueAnimator.ofFloat(-sweepPillW.toFloat(), sweepTrackW.toFloat()).apply {
+                    duration = 1350L
                     repeatMode = ValueAnimator.RESTART
                     repeatCount = ValueAnimator.INFINITE
-                    interpolator = android.view.animation.LinearInterpolator()
+                    interpolator = android.view.animation.AccelerateDecelerateInterpolator()
                     addUpdateListener { va ->
-                        val w = thinkingTv.width.toFloat()
-                        if (w > 1f) {
-                            val progress = (va.animatedValue as? Float) ?: 0f
-                            val center = w * progress
-                            val span = (w * 0.45f).coerceAtLeast(36f * density)
-                            thinkingTv.paint.shader = android.graphics.LinearGradient(
-                                center - span,
-                                0f,
-                                center + span,
-                                0f,
-                                intArrayOf(shimmerBaseColor, shimmerPeakColor, shimmerCoreColor, shimmerPeakColor, shimmerBaseColor),
-                                floatArrayOf(0f, 0.30f, 0.50f, 0.70f, 1f),
-                                android.graphics.Shader.TileMode.CLAMP
-                            )
-                            thinkingTv.invalidate()
-                        }
+                        sweepPill.translationX = (va.animatedValue as? Float) ?: 0f
                     }
                     start()
                 }
-
-                val queryLow = cleanQuery.lowercase(Locale.ROOT)
-                val statusStages = when {
-                    Regex("""\b(?:football|soccer|player|nominee|ballon|fifa|goal|match)\b""").containsMatchIn(queryLow) ->
-                        listOf("Finding sports sources...", "Checking players...", "Ranking nominees...", "Drafting answer...")
-                    Regex("""\b(?:price|rate|currency|exchange|stock|market)\b""").containsMatchIn(queryLow) ->
-                        listOf("Fetching live rates...", "Comparing sources...", "Verifying values...", "Drafting answer...")
-                    Regex("""\b(?:water|intake|health|medical|hydration)\b""").containsMatchIn(queryLow) ->
-                        listOf("Finding health sources...", "Checking guidelines...", "Verifying amounts...", "Drafting answer...")
-                    Regex("""\b(?:capital|country|planet|mercury|history|timeline)\b""").containsMatchIn(queryLow) ->
-                        listOf("Finding facts...", "Checking sources...", "Verifying details...", "Drafting answer...")
-                    else ->
-                        listOf("Thinking...", "Checking live sources...", "Verifying details...", "Drafting answer...")
-                }
-                var stageIdx = 0
-                val stageHandler = Handler(Looper.getMainLooper())
-                var stageRunnable: Runnable? = null
                 fun stopThinkingUi() {
-                    stageRunnable?.let { stageHandler.removeCallbacks(it) }
                     pulseAnim.cancel()
-                    dotAnim.cancel()
-                    shimmerAnim.cancel()
+                    sweepAnim.cancel()
+                    dotAnimators.forEach { it.cancel() }
                 }
-                stageRunnable = Runnable {
-                    if (thinkingRow.parent == null || !sheetDialog.isShowing) {
-                        stopThinkingUi()
-                        return@Runnable
-                    }
-                    stageIdx = (stageIdx + 1) % statusStages.size
-                    thinkingTv.animate().alpha(0.25f).setDuration(140L).withEndAction {
-                        thinkingTv.text = statusStages[stageIdx]
-                        thinkingTv.animate().alpha(1f).setDuration(180L).start()
-                    }.start()
-                    stageRunnable?.let { stageHandler.postDelayed(it, 1300L) }
-                }
-                stageRunnable?.let { stageHandler.postDelayed(it, 1100L) }
                 thinkingRow.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
                     override fun onViewAttachedToWindow(v: View) {}
                     override fun onViewDetachedFromWindow(v: View) {
@@ -29558,8 +29558,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 })
 
-                thinkingRow.addView(thinkingLogo)
-                thinkingRow.addView(statusPill)
+                thinkingTopRow.addView(thinkingLogo)
+                thinkingTopRow.addView(waveDotsRow)
+                thinkingRow.addView(thinkingTopRow)
+                thinkingRow.addView(sweepTrack)
                 turnContainer.addView(thinkingRow)
                 sheetBinding.layoutAiChatResponses.addView(turnContainer)
 
@@ -31127,7 +31129,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 stickyQuestionBar.visibility = View.GONE
                 sheetBinding.scrollAiChatResponses.scrollTo(0, 0)
                 sheetBinding.layoutChatEmptyState.visibility = View.VISIBLE
-                sheetBinding.scrollAiQuickPromptChips.visibility = View.VISIBLE
+                sheetBinding.scrollAiQuickPromptChips.visibility = View.GONE
                 sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
                 switchAiMode(1)
                 Toast.makeText(this@MediaHubActivity, "Started new chat", Toast.LENGTH_SHORT).show()
@@ -31340,45 +31342,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 optDialog.show()
             }
 
-            // Quick-Action Prompt Chips (Strictly Zero Emojis)
-            val quickPrompts = listOf(
-                Pair("Key Takeaways", "What are the most critical takeaways from this page?"),
-                Pair("Fact Check", "Are the core claims here verified, and are there missing perspectives?"),
-                Pair("Extract Stats", "Extract all key figures, dates, percentages, and metrics mentioned."),
-                Pair("Explain Simply", "Explain this simply in everyday language without technical jargon."),
-                Pair("Who Wrote This", "Who is the author or publisher, and what is their stance or background?"),
-                Pair("Counter Perspectives", "What are the strongest counterarguments or alternate viewpoints on this topic?")
-            )
-
+            // Bottom quick-action chip strip removed for a cleaner composer
             sheetBinding.scrollAiQuickPromptChips.visibility = View.GONE
             sheetBinding.layoutChatScopeIndicator.visibility = View.GONE
-
             sheetBinding.layoutAiQuickPromptChips.removeAllViews()
-            for ((label, promptQuery) in quickPrompts) {
-                val chip = TextView(this@MediaHubActivity).apply {
-                    text = label
-                    setTextColor(Color.parseColor(if (isLight) "#334155" else "#E2E8F0"))
-                    textSize = 12f
-                    setTypeface(null, Typeface.BOLD)
-                    background = ContextCompat.getDrawable(
-                        this@MediaHubActivity,
-                        if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
-                    )
-                    setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { marginEnd = (8 * density).toInt() }
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener {
-                        switchAiMode(1)
-                        sheetBinding.editAiUserQuestion.setText(promptQuery)
-                        askAiQuestionFunc?.invoke(promptQuery)
-                    }
-                }
-                sheetBinding.layoutAiQuickPromptChips.addView(chip)
-            }
 
             // Context Scope Indicator (Item 3: This Page vs Universal Web)
             val isInternalScope = isHomePageUrl(activeUrl) || title.startsWith("New Tab", ignoreCase = true) || title.equals("Fokk", ignoreCase = true) || title.equals("Oryn AI", ignoreCase = true) || title.equals("TMB AI", ignoreCase = true) || sourceHost.isBlank()
@@ -33669,25 +33636,36 @@ open class MediaHubActivity : AppCompatActivity() {
                                     ViewGroup.LayoutParams.WRAP_CONTENT
                                 )
                             }
-                            val cardTitleRaw = rCells.getOrElse(0) { "" }.ifBlank { "—" }
+                            val c0Plain = rCells.getOrElse(0) { "" }.replace(Regex("""[*_`#\s]+"""), "").trim()
+                            val isRankColZero = headers.size >= 3 && Regex("""^\d{1,2}$""").matches(c0Plain)
+                            val cardTitleRaw = if (isRankColZero) {
+                                val c1 = rCells.getOrElse(1) { "" }.trim()
+                                if (c1.isNotBlank()) "$c0Plain. $c1" else "$c0Plain."
+                            } else {
+                                rCells.getOrElse(0) { "" }.ifBlank { "—" }
+                            }
                             rowCard.addView(makeStyledTv(renderSpanned(cardTitleRaw), 14.5f, isSemiBold = true).apply {
                                 setLineSpacing(2.2f * density, 1.12f)
                                 setPadding(0, 0, 0, (6 * density).toInt())
                             })
-                            for (cIdx in 1 until headers.size) {
+                            val startDetailIdx = if (isRankColZero) 2 else 1
+                            var renderedDetailCount = 0
+                            for (cIdx in startDetailIdx until headers.size) {
                                 val labelClean = headers[cIdx].replace("**", "").trim()
-                                val valRaw = rCells.getOrElse(cIdx) { "—" }.ifBlank { "—" }
+                                val valRaw = rCells.getOrElse(cIdx) { "" }.trim()
+                                if (valRaw.isBlank() || placeholderCellRegex.matches(valRaw)) continue
                                 rowCard.addView(TextView(this@MediaHubActivity).apply {
                                     text = labelClean.uppercase(Locale.ROOT)
                                     textSize = 9.8f
                                     typeface = orynTypeface(semibold = true)
                                     letterSpacing = 0.06f
                                     setTextColor(mutedCol)
-                                    setPadding(0, ((if (cIdx == 1) 2 else 7) * density).toInt(), 0, (1 * density).toInt())
+                                    setPadding(0, ((if (renderedDetailCount == 0) 2 else 7) * density).toInt(), 0, (1 * density).toInt())
                                 })
                                 rowCard.addView(makeStyledTv(renderSpanned(valRaw), 13.6f).apply {
                                     setLineSpacing(2.2f * density, 1.14f)
                                 })
+                                renderedDetailCount++
                             }
                             stackedWrap.addView(rowCard)
                         }

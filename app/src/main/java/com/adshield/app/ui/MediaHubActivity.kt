@@ -598,6 +598,9 @@ open class MediaHubActivity : AppCompatActivity() {
     private var pendingAiReturnState: AiSourceReturnState? = null
     private var pendingSportsDialog: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private var pendingSportsOriginalTabIndex: Int = -1
+    private var pendingPulseOriginalTabIndex: Int = -1
+    private var pendingPulseReturnCategory: String? = null
+    private var pendingPulseReturnScroll: Int = 0
     private var textToSpeech: TextToSpeech? = null
     private var isTtsReady = false
     private var pendingTtsText: String? = null
@@ -2844,9 +2847,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         else if (detectedSource.contains("Guardian", ignoreCase = true) && !detectedSource.contains("Mail", true)) detectedSource = "The Guardian"
                         else if (detectedSource.contains("Deutsche Welle", ignoreCase = true) || detectedSource.equals("DW", ignoreCase = true)) detectedSource = "DW News"
 
-                        val link = linkRegex.find(content)?.let {
-                            it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
-                        }?.trim().orEmpty()
+                        val link = decodeXmlEntities(
+                            linkRegex.find(content)?.let {
+                                it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
+                            }?.trim().orEmpty()
+                        )
                         val rawPubDate = pubDateRegex.find(content)?.groupValues?.get(1).orEmpty()
                         val relativeTime = formatRelativePubTime(rawPubDate)
                         var mediaUrl = mediaRegex.find(content)?.let {
@@ -4469,6 +4474,27 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openUrlInNewTab(url: String) {
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed && url.isNotBlank()) {
+                    activity.addNewTab(url, isPrivate = activity.activeTab?.isPrivate == true)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openNewsArticle(url: String, category: String, scrollY: Int) {
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed && url.isNotBlank()) {
+                    activity.pendingPulseOriginalTabIndex = activity.activeTabIndex
+                    activity.pendingPulseReturnCategory = category.ifBlank { "all" }
+                    activity.pendingPulseReturnScroll = scrollY.coerceAtLeast(0)
+                    activity.addNewTab(url, isPrivate = activity.activeTab?.isPrivate == true)
+                }
+            }
+        }
+
+        @JavascriptInterface
         fun getSearchSuggestions(query: String): String {
             val q = query.trim().lowercase(Locale.ROOT)
             if (q.isBlank()) return "[]"
@@ -5482,6 +5508,12 @@ open class MediaHubActivity : AppCompatActivity() {
             webView.settings.userAgentString = cleanMobileUa
         }
         pageUrlsByWebView[webView] = targetUrl
+        val parsedTargetHost = runCatching { Uri.parse(targetUrl).host }.getOrNull()
+        if (!parsedTargetHost.isNullOrBlank()) {
+            pageHostsByWebView[webView] = parsedTargetHost
+        } else {
+            pageHostsByWebView.remove(webView)
+        }
         setBridgeEnabled(webView, targetUrl)
         if (webView === activeWebView) {
             updateToolbarLayoutForUrl(targetUrl, animated = true)
@@ -10811,7 +10843,24 @@ open class MediaHubActivity : AppCompatActivity() {
             """.trimIndent()
             webView.evaluateJavascript(probeJs) { rawResult ->
                 val status = rawResult?.trim('"') ?: return@evaluateJavascript
-                if (status == "blank_hidden" || (status == "blank" && tabBlocked)) {
+                if (status == "wait" && !blankPageCheckRunnables.containsKey(webView)) {
+                    // Retry once if the document was still finishing hydration/scripts at the first check
+                    val retryRunnable = Runnable {
+                        blankPageCheckRunnables.remove(webView)
+                        if (isFinishing || isDestroyed || activeWebView !== webView) return@Runnable
+                        val retryUrl = webView.url.orEmpty()
+                        if (registrableDomain(runCatching { Uri.parse(retryUrl).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()) != site) return@Runnable
+                        if (!isShieldEnabledFor(retryUrl) || site in shieldPauseHintShownHosts) return@Runnable
+                        webView.evaluateJavascript(probeJs) { retryRes ->
+                            val rStatus = retryRes?.trim('"') ?: return@evaluateJavascript
+                            if (rStatus == "blank_hidden" || (rStatus == "blank" && tabBlocked)) {
+                                showShieldPauseBanner(webView, "Page looks blank? Pause Shield", durationMs = 9000L)
+                            }
+                        }
+                    }
+                    blankPageCheckRunnables[webView] = retryRunnable
+                    mainHandler.postDelayed(retryRunnable, 2500L)
+                } else if (status == "blank_hidden" || (status == "blank" && tabBlocked)) {
                     showShieldPauseBanner(webView, "Page looks blank? Pause Shield", durationMs = 9000L)
                 }
             }
@@ -37146,6 +37195,31 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!isFinishing && !isDestroyed) sportsDlg?.show()
                 }, 150L)
             }
+        } else if (pendingPulseReturnCategory != null) {
+            if (activeWebView?.canGoBack() == true) {
+                activeWebView?.goBack()
+            } else {
+                val cat = pendingPulseReturnCategory.orEmpty()
+                val scrollY = pendingPulseReturnScroll
+                val origIdx = pendingPulseOriginalTabIndex
+                pendingPulseReturnCategory = null
+                pendingPulseReturnScroll = 0
+                pendingPulseOriginalTabIndex = -1
+                if (tabs.size > 1 && activeTabIndex != origIdx) {
+                    closeTab(activeTabIndex)
+                } else if (origIdx in tabs.indices && activeTabIndex != origIdx) {
+                    switchToTab(origIdx)
+                }
+                mainHandler.postDelayed({
+                    if (!isFinishing && !isDestroyed) {
+                        val safeCat = org.json.JSONObject.quote(cat)
+                        activeWebView?.evaluateJavascript(
+                            "if (typeof window.__fokkRestorePulseBrief === 'function') window.__fokkRestorePulseBrief($safeCat, $scrollY);",
+                            null
+                        )
+                    }
+                }, 150L)
+            }
         } else {
             val currentUrl = activeWebView?.url?.takeIf { it.isNotBlank() } ?: activeTab?.url.orEmpty()
             // On Instagram Reels, first Back press reveals our command bar cleanly before leaving.
@@ -41510,8 +41584,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
                                         }
                                         setOnClickListener {
-                                            dialog.dismiss()
-                                            addNewTab(art.url, isPrivate = activeTab?.isPrivate == true)
+                                            openUrlFromSportsHub(art.url)
                                         }
                                     }
                                     val textCol = LinearLayout(this@MediaHubActivity).apply {

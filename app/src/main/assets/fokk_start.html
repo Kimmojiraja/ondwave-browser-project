@@ -5716,6 +5716,17 @@
         .command-actions-pod .tabs-badge-btn:hover .tab-badge-num {
             background: rgba(255, 255, 255, 0.12) !important;
         }
+        .command-actions-pod .ai-dock-btn .oryn-ai-mark {
+            width: 22px;
+            height: 22px;
+            object-fit: contain;
+            display: block;
+            pointer-events: none;
+            filter: brightness(0) invert(0.95);
+        }
+        body.light-theme:not(.incognito-stealth-mode) .command-actions-pod .ai-dock-btn .oryn-ai-mark {
+            filter: none;
+        }
         .command-actions-pod .menu-dots-btn svg,
         .command-actions-pod .menu-dots-btn svg circle {
             fill: currentColor !important;
@@ -6296,9 +6307,7 @@
                     </button>
 
                     <button class="command-icon-btn ai-dock-btn" id="commandAiBtn" onclick="triggerAiAction(event)" title="Oryn AI" aria-label="Open Oryn AI">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
-                            <path d="M12 2.5L21 20.5L12 16.4L3 20.5L12 2.5Z"/>
-                        </svg>
+                        <img class="oryn-ai-mark" src="oryn_ai_mark.png" alt="" draggable="false">
                     </button>
 
                     <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" onclick="toggleCommandMenu(event)" title="Options Menu" aria-label="Options Menu">

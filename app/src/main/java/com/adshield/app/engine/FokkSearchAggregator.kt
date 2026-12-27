@@ -4624,6 +4624,14 @@ object FokkSearchAggregator {
             "while", "although", "many", "most", "some", "critics", "analysts", "source",
             "sources", "french", "english", "british", "american", "indian", "spanish", "german",
             "bottom", "line", "story", "parts", "overview", "youtube", "wikipedia", "imdb",
+            "network", "channel", "studio", "director", "starring", "cast", "crew",
+            "producer", "writer", "creator", "platform", "streaming", "release", "runtime",
+            "episode", "episodes", "season", "seasons", "genre", "genres", "language",
+            "country", "budget", "rating", "ratings", "score", "status", "format",
+            "credits", "theme", "themes", "context", "strengths", "weaknesses", "verdict",
+            "summary", "details", "analysis", "timeline", "production", "conflict",
+            "dynamics", "specs", "camera", "battery", "display", "processor", "storage",
+            "performance",
             "january", "february", "march", "april", "may", "june",
             "july", "august", "september", "october", "november", "december"
         )
@@ -4635,7 +4643,9 @@ object FokkSearchAggregator {
             "water", "water intake", "daily water intake", "hydration", "health", "wellness",
             "physical activity", "exercise", "finance", "financial", "currency", "exchange rate",
             "price", "prices", "latest price", "recommended intake", "adult", "adults",
-            "facts", "information", "overview", "comparison", "news", "breaking news"
+            "facts", "information", "overview", "comparison", "news", "breaking news",
+            "air date", "us air date", "release date", "box office", "production details",
+            "scene context", "core conflict", "character dynamics", "key differences"
         )
         val shortTokenRx = Regex("""^(?:[a-z]+\d+|\d+[a-z]+)$""")
         fun isValidVisualEntity(cand: String): Boolean {

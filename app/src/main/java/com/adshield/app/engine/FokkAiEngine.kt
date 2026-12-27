@@ -897,6 +897,11 @@ object FokkAiEngine {
         // Fix orphan bullet dots/numbers followed by a newline ("•\nRumour:" -> "- Rumour:") and strip bare empty bullets
         s = s.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
         s = s.replace(Regex("""(?m)^[ \t]*[-*•▸‣][ \t]*$(?:\r?\n)?"""), "")
+        // Strip unmatched trailing "**" on lines without an opening "**" (e.g. "Breaking Bad (2008–2013)**")
+        s = s.replace(Regex("""(?m)^([^\r\n]*?)\*\*[ \t]*$""")) { m ->
+            val before = m.groupValues[1]
+            if (Regex("""\*\*""").findAll(before).count() % 2 == 0) before.trimEnd() else m.value
+        }
         // Normalize CJK lenticular & named citation brackets 【1】, 【1†L1-L4】, 【source-1】, [source-1] -> [1]
         s = s.replace(Regex("""【(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?(\d+)(?:†[^】]*)?】""", RegexOption.IGNORE_CASE), "[$1]")
         s = s.replace(Regex("""\[(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)(\d+)]""", RegexOption.IGNORE_CASE), "[$1]")

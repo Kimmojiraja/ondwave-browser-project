@@ -23,7 +23,9 @@ data class OrynCardDecision(
     val hasExplicitMediaWordInQ: Boolean,
     val hasExplicitShowcaseNoun: Boolean,
     val questionMentionsTitleCasedName: Boolean,
-    val showcaseEligible: Boolean
+    val showcaseEligible: Boolean,
+    val answerLooksLikeTracklist: Boolean,
+    val answerIsClarification: Boolean
 ) {
     /**
      * Single authoritative rule governing whether the hero visual gallery (`imgStripScroll`)
@@ -169,7 +171,9 @@ object OrynCardEligibility {
             hasExplicitMediaWordInQ = hasExplicitMediaWord,
             hasExplicitShowcaseNoun = hasExplicitShowcaseNoun,
             questionMentionsTitleCasedName = questionMentionsTitleCasedName,
-            showcaseEligible = showcaseEligible
+            showcaseEligible = showcaseEligible,
+            answerLooksLikeTracklist = answerLooksLikeTracklist,
+            answerIsClarification = answerIsClarification
         )
     }
 }

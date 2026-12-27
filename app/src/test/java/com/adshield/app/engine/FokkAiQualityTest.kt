@@ -1146,9 +1146,9 @@ class FokkAiQualityTest {
             answer = "Character A is killed in the opening act.\nRumors claim Character B dies later.\nThe film releases in 2026.",
             sources = officialListingOnly
         )
-        assertTrue(gated.contains("Character A is killed") && gated.contains("not verified in retrieved sources"))
-        assertFalse(gated.lineSequence().first { it.contains("Rumors claim") }.contains("not verified in retrieved sources"))
-        assertFalse(gated.lineSequence().first { it.contains("releases in 2026") }.contains("not verified in retrieved sources"))
+        assertTrue(gated.contains("Character A is killed") && gated.contains("*(unconfirmed)*"))
+        assertFalse(gated.lineSequence().first { it.contains("Rumors claim") }.contains("*(unconfirmed)*"))
+        assertFalse(gated.lineSequence().first { it.contains("releases in 2026") }.contains("*(unconfirmed)*"))
     }
 
     @Test

@@ -5569,33 +5569,230 @@
         }
 
         .start-command-card {
-            background: rgba(13, 20, 34, 0.64) !important;
-            backdrop-filter: blur(28px) saturate(185%) !important;
-            -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
-            border: 1px solid rgba(255, 255, 255, 0.18) !important;
-            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.15) !important;
+            width: 100% !important;
+            height: 44px !important;
+            min-height: 44px !important;
+            background: transparent !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            border: none !important;
+            box-shadow: none !important;
+            padding: 0 !important;
+            gap: 6px !important;
+            display: flex !important;
+            align-items: center !important;
+        }
+
+        .command-url-pod,
+        .command-actions-pod {
+            height: 44px;
+            min-height: 44px;
+            border-radius: 22px;
+            display: flex;
+            align-items: center;
+            box-sizing: border-box;
+            background: linear-gradient(180deg, rgba(32, 33, 39, 0.95), rgba(23, 24, 29, 0.95));
+            backdrop-filter: blur(22px) saturate(160%);
+            -webkit-backdrop-filter: blur(22px) saturate(160%);
+            border: 1px solid rgba(255, 255, 255, 0.11);
+            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+        }
+
+        .command-url-pod {
+            flex: 1;
+            min-width: 0;
+            padding: 0 6px 0 5px;
+            gap: 4px;
+        }
+
+        .command-actions-pod {
+            flex-shrink: 0;
+            padding: 0 5px 0 5px;
+            gap: 1px;
         }
 
         .start-command-card.expanded,
         .start-command-card:focus-within {
-            background: rgba(16, 23, 38, 0.84) !important;
-            border-color: rgba(255, 255, 255, 0.28) !important;
-            box-shadow: 0 14px 38px rgba(0, 0, 0, 0.52), inset 0 1px 0 rgba(255, 255, 255, 0.18) !important;
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+
+        .start-command-card.expanded .command-url-pod,
+        .start-command-card:focus-within .command-url-pod {
+            background: linear-gradient(180deg, rgba(36, 38, 46, 0.98), rgba(26, 28, 35, 0.98));
+            border-color: rgba(255, 255, 255, 0.20);
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.50);
         }
 
         body.light-theme .start-command-card {
-            background: rgba(255, 255, 255, 0.78) !important;
-            backdrop-filter: blur(28px) saturate(185%) !important;
-            -webkit-backdrop-filter: blur(28px) saturate(185%) !important;
-            border: 1px solid rgba(15, 23, 42, 0.10) !important;
-            box-shadow: 0 12px 32px rgba(15, 23, 42, 0.10), inset 0 1px 0 rgba(255, 255, 255, 0.90) !important;
+            background: transparent !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+
+        body.light-theme .command-url-pod,
+        body.light-theme .command-actions-pod {
+            background: rgba(255, 255, 255, 0.92);
+            border: 1px solid rgba(15, 23, 42, 0.10);
+            box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
+        }
+
+        body.light-theme .start-command-card.expanded .command-url-pod,
+        body.light-theme .start-command-card:focus-within .command-url-pod {
+            background: #FFFFFF;
+            border-color: rgba(15, 23, 42, 0.18);
         }
 
         body.incognito-stealth-mode .start-command-card,
         body.light-theme.incognito-stealth-mode .start-command-card {
-            background: rgba(22, 11, 34, 0.76) !important;
-            border: 1px solid rgba(168, 85, 247, 0.34) !important;
-            box-shadow: 0 12px 34px rgba(0, 0, 0, 0.60), inset 0 1px 0 rgba(233, 213, 255, 0.16) !important;
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+
+        body.incognito-stealth-mode .command-url-pod,
+        body.incognito-stealth-mode .command-actions-pod,
+        body.light-theme.incognito-stealth-mode .command-url-pod,
+        body.light-theme.incognito-stealth-mode .command-actions-pod {
+            background: linear-gradient(180deg, rgba(28, 16, 42, 0.94), rgba(20, 11, 32, 0.94));
+            border: 1px solid rgba(168, 85, 247, 0.34);
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.54);
+        }
+
+        .command-url-pod .engine-selector-capsule {
+            height: 30px !important;
+            padding: 0 6px !important;
+            gap: 3px !important;
+            border-radius: 15px !important;
+            background: rgba(255, 255, 255, 0.07) !important;
+            border: none !important;
+            flex-shrink: 0;
+        }
+        body.light-theme .command-url-pod .engine-selector-capsule {
+            background: rgba(15, 23, 42, 0.06) !important;
+        }
+        .command-url-pod .engine-logo-slot,
+        .command-url-pod .engine-logo-slot svg {
+            width: 18px !important;
+            height: 18px !important;
+        }
+        .command-url-pod .start-command-input {
+            font-size: 13.5px !important;
+            font-weight: 500 !important;
+            padding: 0 2px 0 4px !important;
+            letter-spacing: -0.01em;
+        }
+        body.light-theme .command-url-pod .start-command-input {
+            color: #0F172A !important;
+        }
+        body.light-theme .command-url-pod .start-command-input::placeholder {
+            color: #64748B !important;
+        }
+        .command-url-pod #commandVoiceBtn,
+        .command-url-pod #commandClearBtn {
+            width: 30px !important;
+            min-width: 30px !important;
+            height: 32px !important;
+            padding: 0 !important;
+        }
+        .command-url-pod #commandVoiceBtn svg {
+            width: 17px;
+            height: 17px;
+        }
+        body.light-theme .command-url-pod #commandVoiceBtn,
+        body.light-theme .command-url-pod #commandClearBtn,
+        body.light-theme .command-actions-pod .command-icon-btn {
+            color: #0F172A !important;
+        }
+        .command-actions-pod .tabs-badge-btn,
+        .command-actions-pod .ai-dock-btn,
+        .command-actions-pod .menu-dots-btn {
+            width: 31px !important;
+            min-width: 31px !important;
+            height: 34px !important;
+            padding: 0 !important;
+            border-radius: 17px;
+            color: rgba(255, 255, 255, 0.92);
+        }
+        .command-actions-pod .tab-badge-num {
+            width: 21px !important;
+            height: 21px !important;
+            min-width: 21px !important;
+            border: 1.6px solid rgba(255, 255, 255, 0.88) !important;
+            border-radius: 6px !important;
+            background: transparent !important;
+            color: #FFFFFF !important;
+            font-size: 10.5px !important;
+            font-weight: 800 !important;
+        }
+        body.light-theme .command-actions-pod .tab-badge-num {
+            border-color: rgba(15, 23, 42, 0.85) !important;
+            color: #0F172A !important;
+        }
+        .command-actions-pod .tabs-badge-btn:hover .tab-badge-num {
+            background: rgba(255, 255, 255, 0.12) !important;
+        }
+        .command-actions-pod .menu-dots-btn svg,
+        .command-actions-pod .menu-dots-btn svg circle {
+            fill: currentColor !important;
+            stroke: none !important;
+        }
+        .start-command-card.typing-active .command-actions-pod {
+            display: none !important;
+        }
+        .start-command-card.typing-active .command-url-pod {
+            padding: 0 10px 0 6px;
+        }
+
+        /* Adaptive Home Customization visibility & smooth centering */
+        .hero-top-bar,
+        .brand-hero-center,
+        .brand-logo-disc,
+        .brand-title-group,
+        .home-essentials-strip,
+        .home-live-sports-section,
+        .home-trending-section,
+        .shortcuts-bottom-section,
+        .shortcuts-manage-row,
+        .shortcuts-carousel-wrapper,
+        .shortcuts-dots {
+            transition: opacity 0.2s ease, margin 0.2s ease;
+        }
+
+        html.home-hide-corners .hero-top-bar { display: none !important; }
+        html.home-hide-corners .brand-hero-center { margin-top: 22px !important; }
+        html.home-hide-logo .brand-logo-disc { display: none !important; }
+        html.home-hide-title .brand-title-group { display: none !important; }
+        html.home-hide-brand .brand-hero-center { display: none !important; }
+        html.home-hide-brand .command-card-container { margin-top: 10px !important; }
+        html.home-hide-essentials .home-essentials-strip { display: none !important; }
+        html.home-hide-essentials .command-card-container { margin-bottom: 10px !important; }
+        html.home-hide-sports .home-live-sports-section { display: none !important; }
+        html.home-hide-news .home-trending-section { display: none !important; }
+        html.home-hide-manage .shortcuts-manage-row { display: none !important; }
+        html.home-hide-shortcuts .shortcuts-carousel-wrapper,
+        html.home-hide-shortcuts .shortcuts-dots,
+        html.home-hide-shortcuts .shortcuts-pager { display: none !important; }
+        html.home-hide-shortcuts.home-hide-manage .shortcuts-bottom-section { display: none !important; }
+        html.home-hide-news.home-hide-shortcuts.home-hide-manage .hero-spacer { display: none !important; }
+        html.home-hide-news.home-hide-shortcuts.home-hide-manage .main-container { justify-content: center !important; }
+        html.home-compact .brand-hero-center { margin-top: 0 !important; margin-bottom: 6px !important; gap: 9px !important; }
+        html.home-compact .brand-logo-disc { width: 38px !important; height: 38px !important; }
+        html.home-compact .brand-title-hero { font-size: 24px !important; }
+        html.home-compact .command-card-container { margin: 2px 0 8px 0 !important; }
+        html.home-compact .home-trending-section { margin: 4px auto 8px !important; }
+        html.home-compact .home-trending-card { min-height: 76px !important; padding: 8px 10px !important; }
+        html.home-compact .shortcuts-bottom-section { gap: 5px !important; }
+        html.home-compact .dial-icon-box { width: 44px !important; height: 44px !important; border-radius: 13px !important; }
+        @media (max-width: 360px) {
+            .command-url-pod .start-command-input { font-size: 12.5px !important; }
+            .command-actions-pod .tabs-badge-btn,
+            .command-actions-pod .ai-dock-btn,
+            .command-actions-pod .menu-dots-btn { width: 28px !important; min-width: 28px !important; }
         }
 
         .command-card-container:has(.start-command-card.typing-active) {
@@ -5917,6 +6114,50 @@
                 }
             };
 
+            window.triggerAiAction = function(ev) {
+                if (ev && ev.stopPropagation) ev.stopPropagation();
+                _vibe(12);
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openAi === 'function') {
+                    try { window.FokkShieldBridge.openAi(); return; } catch(e) {}
+                }
+                _fokkAction('ai');
+            };
+
+            window.__fokkApplyHomePrefs = function(prefs) {
+                try {
+                    if (!prefs || typeof prefs !== 'object') return;
+                    var root = document.documentElement;
+                    if (!root || !root.classList) return;
+                    var showLogo = prefs.showLogo !== false;
+                    var showTitle = prefs.showTitle !== false;
+                    var showEssentials = prefs.showEssentials === true;
+                    var showNews = prefs.showNews !== false;
+                    var showSports = prefs.showSports !== false;
+                    var showShortcuts = prefs.showShortcuts !== false;
+                    var showManage = prefs.showManage !== false;
+                    var showCorners = prefs.showCorners !== false;
+                    var compact = prefs.compact === true;
+                    root.classList.toggle('home-hide-logo', !showLogo);
+                    root.classList.toggle('home-hide-title', !showTitle);
+                    root.classList.toggle('home-hide-brand', !showLogo && !showTitle);
+                    root.classList.toggle('home-hide-essentials', !showEssentials);
+                    root.classList.toggle('home-hide-news', !showNews);
+                    root.classList.toggle('home-hide-sports', !showSports);
+                    root.classList.toggle('home-hide-shortcuts', !showShortcuts);
+                    root.classList.toggle('home-hide-manage', !showManage);
+                    root.classList.toggle('home-hide-corners', !showCorners);
+                    root.classList.toggle('home-compact', compact);
+                } catch (_) {}
+            };
+
+            window.__fokkApplyHomePrefs({ showEssentials: false });
+            try {
+                if (window.FokkShieldBridge && typeof window.FokkShieldBridge.getHomePrefs === 'function') {
+                    var hpRaw = window.FokkShieldBridge.getHomePrefs();
+                    if (hpRaw) window.__fokkApplyHomePrefs(JSON.parse(hpRaw));
+                }
+            } catch (_) {}
+
             window._bridgeRetry = function(bridgeFn, retries) {
                 var attempts = (typeof retries === 'number') ? retries : 20;
                 if (window.FokkShieldBridge) {
@@ -5992,57 +6233,60 @@
             </div>
         </div>
 
-        <!-- 2. ULTRA-MODERN SQUIRCLE COMMAND INPUT CARD -->
+        <!-- 2. MODERN SPLIT DUO COMMAND DOCK (MATCHING WEBPAGE DOCK) -->
         <div class="command-card-container" id="commandCardContainer">
             <div class="start-command-card" id="startCommandCard">
-                <!-- Search Engine Selector -->
-                <button class="engine-selector-capsule" id="engineSelectorBtn" onclick="toggleEngineMenu(event)" title="Change Search Engine">
-                    <span class="engine-logo-slot" id="engineLogoSlot">
-                        <!-- Populated dynamically with active engine SVG -->
-                    </span>
-                    <svg class="engine-caret" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
-                </button>
+                <!-- Left Pod: Search Engine + Address/Search + Voice -->
+                <div class="command-url-pod">
+                    <button class="engine-selector-capsule" id="engineSelectorBtn" onclick="toggleEngineMenu(event)" title="Change Search Engine">
+                        <span class="engine-logo-slot" id="engineLogoSlot">
+                            <!-- Populated dynamically with active engine SVG -->
+                        </span>
+                        <svg class="engine-caret" width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M6 9l6 6 6-6"/></svg>
+                    </button>
 
-                <!-- URL / Search Input -->
-                <input type="text" class="start-command-input" id="startCommandInput"
-                       placeholder="Search or enter address"
-                       autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
-                       onfocus="onCommandInputFocus()"
-                       onblur="onCommandInputBlur()"
-                       onkeydown="onCommandInputKey(event)"
-                       oninput="onCommandInputChange(this.value)">
+                    <input type="text" class="start-command-input" id="startCommandInput"
+                           placeholder="Search or enter address"
+                           autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                           onfocus="onCommandInputFocus()"
+                           onblur="onCommandInputBlur()"
+                           onkeydown="onCommandInputKey(event)"
+                           oninput="onCommandInputChange(this.value)">
 
-                <!-- Clear Input Button -->
-                <button class="command-icon-btn" id="commandClearBtn" onclick="clearCommandInput()" title="Clear" style="display: none;">
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-                </button>
+                    <button class="command-icon-btn" id="commandClearBtn" onclick="clearCommandInput()" title="Clear" style="display: none;">
+                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
 
-                <!-- Voice Search Button (Refined Studio Mic Icon) -->
-                <button class="command-icon-btn" id="commandVoiceBtn" onclick="triggerVoiceAction()" title="Voice Search">
-                    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" fill-opacity="0.18"/>
-                        <path d="M5 10.5a7 7 0 0 0 14 0"/>
-                        <line x1="12" y1="17.5" x2="12" y2="21.5"/>
-                        <line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/>
-                    </svg>
-                </button>
+                    <button class="command-icon-btn" id="commandVoiceBtn" onclick="triggerVoiceAction()" title="Voice Search">
+                        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <rect x="9" y="2.5" width="6" height="11" rx="3" fill="currentColor" fill-opacity="0.18"/>
+                            <path d="M5 10.5a7 7 0 0 0 14 0"/>
+                            <line x1="12" y1="17.5" x2="12" y2="21.5"/>
+                            <line x1="8.5" y1="21.5" x2="15.5" y2="21.5"/>
+                        </svg>
+                    </button>
+                </div>
 
-                <!-- Vertical Divider -->
-                <div class="command-action-divider"></div>
+                <!-- Right Pod: Tabs Counter + Oryn AI + Menu -->
+                <div class="command-actions-pod" id="commandActionsPod">
+                    <button class="command-icon-btn tabs-badge-btn" id="commandTabsBtn" onclick="triggerTabsAction()" title="Open Tabs">
+                        <span class="tab-badge-num" id="tabBadgeNumber">1</span>
+                    </button>
 
-                <!-- Tabs Badge -->
-                <button class="command-icon-btn tabs-badge-btn" id="commandTabsBtn" onclick="triggerTabsAction()" title="Open Tabs">
-                    <span class="tab-badge-num" id="tabBadgeNumber">1</span>
-                </button>
+                    <button class="command-icon-btn ai-dock-btn" id="commandAiBtn" onclick="triggerAiAction(event)" title="Oryn AI" aria-label="Open Oryn AI">
+                        <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor">
+                            <path d="M12 2.5L21 20.5L12 16.4L3 20.5L12 2.5Z"/>
+                        </svg>
+                    </button>
 
-                <!-- Three-Dots Menu (Triangular 3-dots matching reference image) -->
-                <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" onclick="toggleCommandMenu(event)" title="Options Menu">
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="#FFFFFF">
-                        <circle cx="12" cy="6.5" r="2.8" fill="#FFFFFF"/>
-                        <circle cx="6.5" cy="16.5" r="2.8" fill="#FFFFFF"/>
-                        <circle cx="17.5" cy="16.5" r="2.8" fill="#FFFFFF"/>
-                    </svg>
-                </button>
+                    <button class="command-icon-btn menu-dots-btn" id="commandMenuBtn" onclick="toggleCommandMenu(event)" title="Options Menu" aria-label="Options Menu">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor">
+                            <circle cx="12" cy="5.5" r="2"/>
+                            <circle cx="12" cy="12" r="2"/>
+                            <circle cx="12" cy="18.5" r="2"/>
+                        </svg>
+                    </button>
+                </div>
             </div>
 
             <!-- Search Engine Dropdown Popover -->

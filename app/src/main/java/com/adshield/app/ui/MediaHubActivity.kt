@@ -3878,6 +3878,16 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openAi() {
+            activity.runOnUiThread {
+                activity.showSmartPageSummaryDialog(initialTab = 1)
+            }
+        }
+
+        @JavascriptInterface
+        fun getHomePrefs(): String = activity.buildHomePrefsJson()
+
+        @JavascriptInterface
         fun openSearchEngineDialog() {
             activity.runOnUiThread {
                 activity.showSearchEngineDialog()
@@ -15417,7 +15427,8 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.rowNavExtensions to "extensions user scripts",
             sheetBinding.rowNavShieldStatus to "fokk shield protection",
             sheetBinding.rowNavNotifications to "notifications alerts",
-            sheetBinding.rowNavAbout to "about privacy community"
+            sheetBinding.rowNavAbout to "about privacy community",
+            sheetBinding.rowCustomizeHome to "customize home layout logo title buttons news sports shortcuts"
         )
         sheetBinding.editMenuSearch.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -16230,6 +16241,11 @@ open class MediaHubActivity : AppCompatActivity() {
             showAboutCommunityDialog()
         }
 
+        sheetBinding.rowCustomizeHome.setOnClickListener {
+            dialog.dismiss()
+            showCustomizeHomeDialog()
+        }
+
         sheetBinding.rowNavFundraising.setOnClickListener {
             dialog.dismiss()
             showFundraisingContributingDialog()
@@ -16237,6 +16253,325 @@ open class MediaHubActivity : AppCompatActivity() {
 
         applyThemeToBrowserMenu(sheetBinding, isAppInLightMode())
         markHomeMenuOpened()
+        dialog.show()
+    }
+
+    private fun buildHomePrefsJson(): String {
+        val obj = org.json.JSONObject().apply {
+            put("showLogo", prefs.getBoolean(PREF_HOME_SHOW_LOGO, true))
+            put("showTitle", prefs.getBoolean(PREF_HOME_SHOW_TITLE, true))
+            put("showEssentials", prefs.getBoolean(PREF_HOME_SHOW_ESSENTIALS, false))
+            put("showNews", prefs.getBoolean(PREF_HOME_SHOW_NEWS, true))
+            put("showSports", prefs.getBoolean(PREF_HOME_SHOW_SPORTS, true))
+            put("showShortcuts", prefs.getBoolean(PREF_SHOW_HOMEPAGE_SHORTCUTS, true))
+            put("showManage", prefs.getBoolean(PREF_HOME_SHOW_MANAGE, true))
+            put("showCorners", prefs.getBoolean(PREF_HOME_SHOW_CORNERS, true))
+            put("compact", prefs.getBoolean(PREF_HOME_COMPACT, false))
+        }
+        return obj.toString()
+    }
+
+    private fun syncHomePrefsToTabs() {
+        val json = buildHomePrefsJson()
+        val js = "if (typeof window.__fokkApplyHomePrefs === 'function') window.__fokkApplyHomePrefs($json);"
+        tabs.forEach { tab ->
+            if (isHomePageUrl(tab.url)) {
+                tab.webView.evaluateJavascript(js, null)
+            }
+        }
+    }
+
+    private fun showCustomizeHomeDialog() {
+        if (!shouldOpenBottomSheet("customize_home")) return
+        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+        trackActiveBottomSheet("customize_home", dialog)
+        val isLight = isAppInLightMode()
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+
+        val bgCol = Color.parseColor(if (isLight) "#FAF9F6" else "#0C0F14")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#131720")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#222938")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val accentCol = Color.parseColor(if (isLight) "#0369A1" else "#38BDF8")
+
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            setPadding(dp(18), dp(12), dp(18), dp(18))
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        outer.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3447"))
+                cornerRadius = 2f * d
+            }
+        })
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(12))
+        }
+        header.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            text = "Customize Home & Layout"
+            textSize = 18f
+            typeface = orynTypeface(bold = true)
+            setTextColor(titleCol)
+        })
+        header.addView(ImageButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(subCol)
+            background = null
+            setOnClickListener { dialog.dismiss() }
+        })
+        outer.addView(header)
+
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            isFillViewport = false
+        }
+        val body = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        scroll.addView(body)
+        outer.addView(scroll)
+
+        fun sectionHeader(label: String) {
+            body.addView(TextView(this).apply {
+                text = label.uppercase(Locale.ROOT)
+                textSize = 10.5f
+                letterSpacing = 0.08f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(subCol)
+                setPadding(dp(4), dp(8), 0, dp(6))
+            })
+        }
+
+        fun makeCard(): LinearLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(cardCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 16f * d
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        }
+
+        fun addDivider(card: LinearLayout) {
+            card.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                    marginStart = dp(14)
+                    marginEnd = dp(14)
+                }
+                setBackgroundColor(strokeCol)
+            })
+        }
+
+        val toggleEntries = mutableListOf<Triple<String, com.google.android.material.materialswitch.MaterialSwitch, Boolean>>()
+        fun addToggle(card: LinearLayout, title: String, subtitle: String, prefKey: String, defaultVal: Boolean, addDiv: Boolean = true) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(11), dp(12), dp(11))
+            }
+            val txtCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = dp(10)
+                }
+            }
+            txtCol.addView(TextView(this).apply {
+                text = title
+                textSize = 13.5f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(titleCol)
+            })
+            txtCol.addView(TextView(this).apply {
+                text = subtitle
+                textSize = 11.3f
+                setTextColor(subCol)
+            })
+            val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
+                isChecked = prefs.getBoolean(prefKey, defaultVal)
+                if (isLight) {
+                    thumbTintList = ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(Color.parseColor("#0284C7"), Color.WHITE)
+                    )
+                    trackTintList = ColorStateList(
+                        arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
+                        intArrayOf(Color.parseColor("#BAE6FD"), Color.parseColor("#CBD5E1"))
+                    )
+                }
+                setOnCheckedChangeListener { _, checked ->
+                    prefs.edit().putBoolean(prefKey, checked).apply()
+                    syncHomePrefsToTabs()
+                }
+            }
+            toggleEntries.add(Triple(prefKey, sw, defaultVal))
+            row.addView(txtCol)
+            row.addView(sw)
+            row.setOnClickListener { sw.isChecked = !sw.isChecked }
+            card.addView(row)
+            if (addDiv) addDivider(card)
+        }
+
+        sectionHeader("Home Page Elements")
+        val homeCard = makeCard()
+        addToggle(homeCard, "App Logo", "Show the ondwave orb above search", PREF_HOME_SHOW_LOGO, true)
+        addToggle(homeCard, "App Title", "Show the \"ondwave\" wordmark", PREF_HOME_SHOW_TITLE, true)
+        addToggle(homeCard, "Quick Action Buttons", "Show the 3 circular buttons below search", PREF_HOME_SHOW_ESSENTIALS, false)
+        addToggle(homeCard, "News Card & Brief", "Show top trending news & Brief button", PREF_HOME_SHOW_NEWS, true)
+        addToggle(homeCard, "Live Sports Cards", "Show live scores when matches are active", PREF_HOME_SHOW_SPORTS, true)
+        addToggle(homeCard, "Shortcuts Grid", "Show pinned site icons on Home", PREF_SHOW_HOMEPAGE_SHORTCUTS, true)
+        addToggle(homeCard, "Manage Shortcuts Button", "Show the pill above shortcuts", PREF_HOME_SHOW_MANAGE, true)
+        addToggle(homeCard, "Top Corner Buttons", "Show News Brief & Incognito buttons", PREF_HOME_SHOW_CORNERS, true)
+        addToggle(homeCard, "Compact Spacing", "Tighter rhythm for smaller screens", PREF_HOME_COMPACT, false, addDiv = false)
+        body.addView(homeCard)
+
+        fun addActionRow(card: LinearLayout, title: String, value: String, onClick: () -> Unit, addDiv: Boolean = true) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                setOnClickListener { onClick() }
+            }
+            row.addView(TextView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                text = title
+                textSize = 13.5f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(titleCol)
+            })
+            if (value.isNotBlank()) {
+                row.addView(TextView(this).apply {
+                    text = value
+                    textSize = 12f
+                    setTextColor(accentCol)
+                    setPadding(0, 0, dp(8), 0)
+                })
+            }
+            row.addView(ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
+                setImageResource(R.drawable.ic_arrow_forward)
+                imageTintList = ColorStateList.valueOf(subCol)
+            })
+            card.addView(row)
+            if (addDiv) addDivider(card)
+        }
+
+        sectionHeader("Browser & Appearance")
+        val browserCard = makeCard()
+        val curToolbar = prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom"
+        addActionRow(
+            browserCard,
+            "Command Bar Position",
+            if (curToolbar.equals("top", ignoreCase = true)) "Top" else "Bottom",
+            onClick = {
+                val options = arrayOf("Bottom (Thumb Reach)", "Top")
+                val curIdx = if ((prefs.getString(PREF_TOOLBAR_POSITION, "bottom") ?: "bottom").equals("top", true)) 1 else 0
+                MaterialAlertDialogBuilder(this)
+                    .setTitle("Command Bar Position")
+                    .setSingleChoiceItems(options, curIdx) { dPick, which ->
+                        val nextPos = if (which == 1) "top" else "bottom"
+                        prefs.edit().putString(PREF_TOOLBAR_POSITION, nextPos).apply()
+                        val isHome = isHomePageUrl(activeWebView?.url)
+                        applyToolbarPosition(nextPos, isHomePage = isHome, animated = true)
+                        dPick.dismiss()
+                        dialog.dismiss()
+                        showCustomizeHomeDialog()
+                    }
+                    .setNegativeButton("Cancel", null)
+                    .show()
+            }
+        )
+        addActionRow(
+            browserCard,
+            "Theme",
+            if (isLight) "Light" else "Dark",
+            onClick = {
+                val nextLight = !isAppInLightMode()
+                prefs.edit().putBoolean(PREF_LIGHT_THEME, nextLight).apply()
+                applyAppTheme(isLight = nextLight, animated = true, reloadWebPages = false)
+                dialog.dismiss()
+                showCustomizeHomeDialog()
+            }
+        )
+        addActionRow(
+            browserCard,
+            "Wallpapers & Backdrop",
+            "",
+            onClick = {
+                dialog.dismiss()
+                openWallpapersCustomizer()
+            }
+        )
+        addActionRow(
+            browserCard,
+            "Default Search Engine",
+            currentSearchEngine.displayName,
+            onClick = {
+                dialog.dismiss()
+                showSearchEngineDialog()
+            }
+        )
+        addActionRow(
+            browserCard,
+            "All Browser Settings",
+            "",
+            onClick = {
+                dialog.dismiss()
+                startActivity(Intent(this, SettingsActivity::class.java))
+            },
+            addDiv = false
+        )
+        body.addView(browserCard)
+
+        body.addView(TextView(this).apply {
+            text = "Reset Home to Defaults"
+            textSize = 12.5f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(accentCol)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(8), 0, dp(4))
+            setOnClickListener {
+                val edit = prefs.edit()
+                toggleEntries.forEach { (key, _, defVal) ->
+                    edit.putBoolean(key, defVal)
+                }
+                edit.apply()
+                toggleEntries.forEach { (_, sw, defVal) ->
+                    sw.isChecked = defVal
+                }
+                syncHomePrefsToTabs()
+                Toast.makeText(this@MediaHubActivity, "Home layout reset to defaults", Toast.LENGTH_SHORT).show()
+            }
+        })
+
+        dialog.setContentView(outer)
+        dialog.setOnShowListener {
+            dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
+                sheet.setBackgroundColor(bgCol)
+                val maxH = (resources.displayMetrics.heightPixels * 0.85f).toInt()
+                sheet.layoutParams = sheet.layoutParams.apply { height = maxH }
+                BottomSheetBehavior.from(sheet).apply {
+                    isFitToContents = false
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
+        }
         dialog.show()
     }
 
@@ -42758,6 +43093,14 @@ open class MediaHubActivity : AppCompatActivity() {
         private const val PREF_GLOBAL_SHIELD_ENABLED = "pref_global_shield_enabled"
         private const val PREF_SHIELD_DISABLED_SITES = "key_shield_disabled_sites"
         private const val PREF_SHOW_HOMEPAGE_SHORTCUTS = "fokk_show_shortcuts"
+        private const val PREF_HOME_SHOW_LOGO = "fokk_home_show_logo"
+        private const val PREF_HOME_SHOW_TITLE = "fokk_home_show_title"
+        private const val PREF_HOME_SHOW_ESSENTIALS = "fokk_home_show_essentials"
+        private const val PREF_HOME_SHOW_NEWS = "fokk_home_show_news"
+        private const val PREF_HOME_SHOW_SPORTS = "fokk_home_show_sports"
+        private const val PREF_HOME_SHOW_MANAGE = "fokk_home_show_manage"
+        private const val PREF_HOME_SHOW_CORNERS = "fokk_home_show_corners"
+        private const val PREF_HOME_COMPACT = "fokk_home_compact"
         private const val PREF_BIOMETRIC_PRIVATE_TABS = "fokk_biometric_private_tabs"
         private const val PREF_AI_FILTER = "fokk_ai_filter_enabled"
         private const val PREF_HTTPS_ONLY = "fokk_https_only_enabled"

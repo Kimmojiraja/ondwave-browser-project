@@ -600,7 +600,7 @@ object OrynInteractiveWidgets {
         while (i + 2 < lines.size) {
             if (lines[i].contains("|") && sepRx.matches(lines[i + 1])) {
                 val headers = splitRow(lines[i])
-                if (headers.size in 3..4) {
+                if (headers.size in 3..4 && !com.adshield.app.engine.OrynQueryRouter.isDescriptiveSummaryTableHeaders(headers)) {
                     val tempDims = mutableListOf<CompDim>()
                     var r = i + 2
                     while (r < lines.size && lines[r].contains("|") && lines[r].trim().isNotEmpty()) {
@@ -614,8 +614,7 @@ object OrynInteractiveWidgets {
                                         cells[c].replace(Regex("""\[\d+]"""), "").trim()
                                     }
                                     val vals = rawClean.mapNotNull { rc ->
-                                        val cleaned = rc.replace(Regex("""\[[^\]]*]|[,$€£₹¥₩]"""), "").trim()
-                                        Regex("""~?(\d+(?:\.\d+)?)""").find(cleaned)?.groupValues?.get(1)?.toDoubleOrNull()
+                                        com.adshield.app.engine.OrynQueryRouter.parseScaledMetricNumber(rc)
                                     }
                                     if (vals.size == headers.size - 1 && vals.max() > vals.min()) {
                                         val lo = vals.min()
@@ -625,7 +624,14 @@ object OrynInteractiveWidgets {
                                             if (lowerIsBetter) 1.0 - frac else frac
                                         }
                                         val winnerIdx = norm.indices.maxByOrNull { norm[it] } ?: 0
-                                        tempDims.add(CompDim(dimName.take(22), rawClean.map { it.take(26) }, norm, winnerIdx))
+                                        tempDims.add(
+                                            CompDim(
+                                                com.adshield.app.engine.OrynQueryRouter.truncateAtWord(dimName, 22),
+                                                rawClean.map { com.adshield.app.engine.OrynQueryRouter.truncateAtWord(it, 36) },
+                                                norm,
+                                                winnerIdx
+                                            )
+                                        )
                                     }
                                 }
                             }

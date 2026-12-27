@@ -332,11 +332,88 @@ object OrynQueryRouter {
         "digital", "science", "culture", "studios", "markets", "gadgets", "stories", "sports",
         "movies", "weekly", "global", "herald", "mirror", "digest", "critic", "review", "report",
         "studio", "online", "gaming", "cinema", "street", "times", "daily", "world", "india",
+        "lifestyle", "prestige", "regional", "fandom", "hollywood",
         "guide", "today", "watch", "pulse", "scope", "media", "sport", "movie", "music", "tech",
         "news", "post", "press", "star", "wire", "lens", "blog", "auto", "film", "life", "beat",
         "city", "live", "plus", "data", "club", "desk", "line", "page", "site", "info", "feed",
-        "hub", "new", "the", "app"
+        "asia", "hub", "new", "the", "app"
     ).distinct().sortedByDescending { it.length }
+
+    private val SCALED_METRIC_RX = Regex(
+        """~?\s*[$£€₹¥₩]?\s*(\d+(?:\.\d+)?)\s*(trillion|billion|million|thousand|crores?|lakhs?|lacs?|tn|bn|mn|cr|[tbmwk](?![a-z]))?""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val DESCRIPTIVE_COL_HEADERS = setOf(
+        "why", "reason", "reasons", "note", "notes", "detail", "details", "description",
+        "summary", "key metric", "metric", "metrics", "value", "values", "formula",
+        "calculation", "step", "steps", "explanation", "verdict", "winner", "rating",
+        "ratings", "where to watch", "pros", "cons", "unit", "amount", "total", "status",
+        "category", "source", "sources", "notes / details", "highlights"
+    )
+
+    /**
+     * Parses numeric comparison values with magnitude suffixes (e.g. "$1 billion" -> 1e9,
+     * "$689 million" -> 6.89e8, "Rs 280 crore" -> 2.8e9) without confusing units like "min" for "m".
+     */
+    fun parseScaledMetricNumber(raw: String): Double? {
+        val cleaned = raw
+            .replace(Regex("""\[[^\]]*]"""), "")
+            .replace(",", "")
+            .replace(Regex("""\b(?:rs\.?|inr|usd|eur|gbp|approx\.?|about)\b""", RegexOption.IGNORE_CASE), " ")
+            .trim()
+        val m = SCALED_METRIC_RX.find(cleaned) ?: return null
+        val base = m.groupValues[1].toDoubleOrNull() ?: return null
+        val suffix = m.groupValues[2].lowercase(Locale.ROOT)
+        val mult = when (suffix) {
+            "trillion", "tn", "t" -> 1_000_000_000_000.0
+            "billion", "bn", "b" -> 1_000_000_000.0
+            "crore", "crores", "cr" -> 10_000_000.0
+            "million", "mn", "m" -> 1_000_000.0
+            "lakh", "lakhs", "lac", "lacs" -> 100_000.0
+            "thousand", "k" -> 1_000.0
+            else -> 1.0
+        }
+        return base * mult
+    }
+
+    /**
+     * Rejects summary tables whose option columns are descriptive labels (e.g. "| Item | Key Metric | Why |")
+     * so the interactive trade-off widget never declares "Best: Why" on math or list tables.
+     */
+    fun isDescriptiveSummaryTableHeaders(headers: List<String>): Boolean {
+        if (headers.size < 2) return true
+        return headers.drop(1).any { h ->
+            val norm = h.replace(Regex("""[*_`\[\]]+"""), "").trim().lowercase(Locale.ROOT)
+            norm.isBlank() || norm in DESCRIPTIVE_COL_HEADERS
+        }
+    }
+
+    /**
+     * Truncates text on a clean word boundary (and strips dangling unclosed "(" fragments).
+     */
+    fun truncateAtWord(raw: String, maxLen: Int = 36): String {
+        val clean = raw.replace(Regex("""\s+"""), " ").trim()
+        if (clean.length <= maxLen) return clean
+        val cut = clean.take(maxLen)
+        val lastSpace = cut.lastIndexOf(' ')
+        var out = if (lastSpace >= maxLen / 2) cut.substring(0, lastSpace) else cut
+        val openIdx = out.lastIndexOf('(')
+        if (openIdx >= 0 && out.indexOf(')', openIdx) < 0) {
+            out = out.substring(0, openIdx)
+        }
+        return out.trimEnd(' ', ',', ';', ':', '-', '–', '—', '·') + "…"
+    }
+
+    /**
+     * Returns true if a fallback release year is close enough (default ±3y) to recover
+     * minor model year drift (e.g. Oppenheimer 2025 -> 2023) without pulling decades-old
+     * remakes/TV miniseries (e.g. The Odyssey 2026 -> 1997).
+     */
+    fun isYearWithinTolerance(targetYear: Int, candidateYear: Int, maxDrift: Int = 3): Boolean {
+        if (targetYear <= 0 || candidateYear <= 0) return false
+        return kotlin.math.abs(candidateYear - targetYear) <= maxDrift
+    }
 
     /**
      * Strips a trailing or parenthetical 4-digit release year qualifier (e.g. "Oppenheimer (2025)" -> "Oppenheimer")
@@ -353,14 +430,14 @@ object OrynQueryRouter {
     }
 
     /**
-     * Segments long squashed lowercase domain roots (e.g. "theindependentcritic") into
-     * readable title-cased words using generic editorial/media vocabulary. Leaves shorter
-     * slugs (< 16 chars) or partial non-matching tokens untouched.
+     * Segments squashed lowercase domain roots (e.g. "theindependentcritic", "prestigeonline",
+     * "lifestyleasia") into readable title-cased words using generic editorial/media vocabulary.
+     * Leaves tokens < 10 chars or partial non-matching tokens untouched.
      */
     fun humanizeDomainSlug(rawSlug: String): String {
         val clean = rawSlug.trim()
         val low = clean.lowercase(Locale.ROOT)
-        if (low.length < 16 || !low.all { it in 'a'..'z' }) return clean
+        if (low.length < 10 || !low.all { it in 'a'..'z' }) return clean
         val n = low.length
         val dp = arrayOfNulls<List<String>>(n + 1)
         dp[0] = emptyList()

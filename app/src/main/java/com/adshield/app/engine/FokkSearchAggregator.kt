@@ -708,6 +708,7 @@ object FokkSearchAggregator {
             d.contains("timeout.jp") -> "Time Out Tokyo"
             d.contains("matcha-jp.com") -> "MATCHA"
             d.contains("wikidata.org") -> "Wikidata"
+            d.contains("hollywoodreporterindia") -> "THR India"
             d.contains("hollywoodreporter.com") -> "Hollywood Reporter"
             d.contains("rottentomatoes.com") -> "Rotten Tomatoes"
             d.contains("boxofficemojo.com") -> "Box Office Mojo"
@@ -781,7 +782,7 @@ object FokkSearchAggregator {
                         when {
                             w.length == 2 && w.all { it.isLetter() } && wLow !in setOf("go", "my", "to", "in", "on", "of", "by", "at", "up", "no") ->
                                 w.uppercase(Locale.ROOT)
-                            w.length >= 16 && w.all { it.isLetter() } ->
+                            w.length >= 10 && w.all { it.isLetter() } ->
                                 OrynQueryRouter.humanizeDomainSlug(w)
                             else -> w.replaceFirstChar { it.uppercase() }
                         }
@@ -4699,10 +4700,15 @@ object FokkSearchAggregator {
                     val yearlessQ = OrynQueryRouter.stripYearQualifier(q)
                     if (items.isEmpty() && yearlessQ.isNotBlank() && yearlessQ != q) {
                         val strippedYear = Regex("""\b(?:19|20)\d{2}\b(?=\s*\)?\s*$)""").find(q)?.value.orEmpty()
+                        val targetYrInt = strippedYear.toIntOrNull() ?: 0
                         val yearlessCtx = if (strippedYear.isNotBlank()) {
                             contextText.replace(Regex("""\b$strippedYear\b"""), " ")
                         } else contextText
-                        items = fetchSingleWikipediaVisual(yearlessQ, originalEntity = yearlessQ, contextHint = normalizedHint, contextText = yearlessCtx, wikiLang = wikiLang)
+                        val candYearless = fetchSingleWikipediaVisual(yearlessQ, originalEntity = yearlessQ, contextHint = normalizedHint, contextText = yearlessCtx, wikiLang = wikiLang)
+                        items = candYearless.filter { vi ->
+                            val cYr = Regex("""\b((?:19|20)\d{2})\b""").find(vi.title)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                            cYr == 0 || targetYrInt == 0 || OrynQueryRouter.isYearWithinTolerance(targetYrInt, cYr, maxDrift = 3)
+                        }
                     }
                     if (items.isEmpty() && wikiLang != "en") {
                         val enQ = if (normalizedHint.isNotBlank() && !q.lowercase(Locale.ROOT).contains(normalizedHint)) "$q $normalizedHint" else q
@@ -4712,10 +4718,15 @@ object FokkSearchAggregator {
                         }
                         if (items.isEmpty() && yearlessQ.isNotBlank() && yearlessQ != q) {
                             val strippedYear = Regex("""\b(?:19|20)\d{2}\b(?=\s*\)?\s*$)""").find(q)?.value.orEmpty()
+                            val targetYrInt = strippedYear.toIntOrNull() ?: 0
                             val yearlessCtx = if (strippedYear.isNotBlank()) {
                                 contextText.replace(Regex("""\b$strippedYear\b"""), " ")
                             } else contextText
-                            items = fetchSingleWikipediaVisual(yearlessQ, originalEntity = yearlessQ, contextHint = normalizedHint, contextText = yearlessCtx, wikiLang = "en")
+                            val candYearless = fetchSingleWikipediaVisual(yearlessQ, originalEntity = yearlessQ, contextHint = normalizedHint, contextText = yearlessCtx, wikiLang = "en")
+                            items = candYearless.filter { vi ->
+                                val cYr = Regex("""\b((?:19|20)\d{2})\b""").find(vi.title)?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                                cYr == 0 || targetYrInt == 0 || OrynQueryRouter.isYearWithinTolerance(targetYrInt, cYr, maxDrift = 3)
+                            }
                         }
                     }
                     items

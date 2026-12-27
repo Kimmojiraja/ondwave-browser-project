@@ -26080,7 +26080,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             })
                             tCol.addView(titleRow)
                             val compMetaClean = listOf(stripOrynRatingMeta(item.subtitle), stripOrynRatingMeta(item.metaLine))
-                                .filter { it.isNotBlank() }
+                                .map { com.adshield.app.engine.OrynQueryRouter.cleanCardSubtitle(it, item.yearTag) }
+                                .filter { it.isNotBlank() && !com.adshield.app.engine.OrynCardEligibility.isRedundantWikiBylinePremise(it) }
                                 .distinct()
                                 .joinToString(" · ")
                             if (compMetaClean.isNotBlank()) {
@@ -26329,11 +26330,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             item.yearTag
                         )
                             .replace(Regex("""^(?:American|British|Indian|South Korean|Japanese)\s+""", RegexOption.IGNORE_CASE), "")
-                        val wikiDirectorMatch = Regex("""(?i)\b(?:film|movie|series|show)\s+by\s+([A-Z][A-Za-z.\s'-]{2,28})$""").find(rawNonYearMeta)
+                            .replace(Regex("""(?i)\s*·\s*(?:\.\.\.|…)\s*$"""), "")
+                            .trim()
+                        val wikiDirectorMatch = Regex("""(?i)\b(?:film|movie|series|show)\s+(?:directed\s+)?by\s+([A-Z][A-Za-z.\s'-]{2,28})$""").find(rawNonYearMeta)
                         val vagueSubPhraseRx = Regex("""(?i)\b(?:meaningful\s+themes?|engaging\s+film|gripping\s+narrative|worth\s+watching|must[\s-]?watch|top\s+pick|unique\s+twist|critical\s+acclaim|emotional\s+depth|strong\s+action|listed\s+among|top\s+lists?|awaited|highly[\s-]?rated|notable\s+film|crowd\s+pleaser)\b""")
                         val cleanGenreRaw = com.adshield.app.engine.OrynQueryRouter.cleanCardSubtitle(
                             rawNonYearMeta
-                                .replace(Regex("""(?i)\b(film|movie|series|show|book|novel|song|album|game)\s+by\s+[A-Z][A-Za-z.\s'-]+$"""), "$1")
+                                .replace(Regex("""(?i)\b(film|movie|series|show|book|novel|song|album|game)\s+(?:directed\s+)?by\s+[A-Z][A-Za-z.\s'-]+$"""), "$1")
                                 .replaceFirstChar { it.uppercase() }
                                 .trim(),
                             item.yearTag
@@ -28142,8 +28145,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                         break
                                                                     }
                                                                 }
-                                                                // Sole-year fallback when a query carried a wrong year (e.g. "Oppenheimer (2025)" -> real 2023 film)
-                                                                // while staying strict whenever multiple distinct release years (remakes) exist.
+                                                                // Sole-year fallback when a query carried a slight year drift (e.g. "Oppenheimer (2025)" -> real 2023 film)
+                                                                // while staying strict whenever multiple years (remakes) exist OR gap > 3 years (e.g. 2026 vs 1997 miniseries!).
                                                                 if (obj == null) {
                                                                     val titleMatches = (0 until arr.length())
                                                                         .map { arr.getJSONObject(it) }
@@ -28154,7 +28157,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                         .map { it.optString("releaseDate", "").take(4) }
                                                                         .filter { it.length == 4 }
                                                                         .toSet()
-                                                                    if (distinctYears.size == 1 && titleMatches.isNotEmpty()) {
+                                                                    val soleYr = distinctYears.singleOrNull()?.toIntOrNull() ?: 0
+                                                                    if (distinctYears.size == 1 &&
+                                                                        com.adshield.app.engine.OrynQueryRouter.isYearWithinTolerance(targetYr, soleYr, maxDrift = 3)
+                                                                    ) {
                                                                         obj = titleMatches.first()
                                                                     }
                                                                 }
@@ -28541,7 +28547,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                         (rowsWithImages + verifiedNoImg.take(4 - rowsWithImages.size)).take(6)
                                     }
                                     rowsWithImages.size >= 2 -> rowsWithImages
-                                    isMovieListQuery && uniqueRows.size >= 2 && rowsWithImages.isNotEmpty() -> uniqueRows.take(6)
                                     rowsWithImages.size == 1 && uniqueRows.size == 1 -> rowsWithImages
                                     uniqueRows.any { it.bmp != null } -> rowsWithImages
                                     else -> emptyList()
@@ -28582,6 +28587,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val orderedScores = canonicalScores.sortedBy { it.first }.take(3).map { it.second }
                                             val cleanMeta = (orderedScores + nonScores).distinctBy { it.lowercase(Locale.ROOT) }.joinToString(" · ")
                                             r.copy(metaLine = cleanMeta)
+                                        }.filter { r ->
+                                            // Drop unpictured monogram stubs if canonical meta cleanup left no verified rating or streaming badge
+                                            !isMovieListQuery || r.bmp != null || Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL|TMDB)\s+\d|\bStream:\s*\S""").containsMatchIn(r.metaLine)
                                         }
                                     }
                                 }

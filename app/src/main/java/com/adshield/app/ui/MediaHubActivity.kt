@@ -26020,15 +26020,35 @@ open class MediaHubActivity : AppCompatActivity() {
                                 orientation = LinearLayout.VERTICAL
                                 setPadding((2 * density).toInt(), (9 * density).toInt(), (2 * density).toInt(), (4 * density).toInt())
                             }
-                            tCol.addView(TextView(this@MediaHubActivity).apply {
-                                text = "${item.title} ↗"
-                                textSize = 13.8f
+                            val titleRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.TOP
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                )
+                            }
+                            titleRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = item.title
+                                textSize = 13.4f
                                 typeface = orynTypeface(semibold = true)
                                 letterSpacing = -0.01f
                                 setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#FFFFFF"))
-                                maxLines = 1
+                                maxLines = 2
                                 ellipsize = TextUtils.TruncateAt.END
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                             })
+                            titleRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = "↗"
+                                textSize = 12.2f
+                                setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                                maxLines = 1
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { marginStart = (4 * density).toInt() }
+                            })
+                            tCol.addView(titleRow)
                             val compMetaClean = listOf(stripOrynRatingMeta(item.subtitle), stripOrynRatingMeta(item.metaLine))
                                 .filter { it.isNotBlank() }
                                 .distinct()
@@ -28604,9 +28624,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     container.addView(keyBannerBtn)
                 }
 
-                // 3.8 "Explore ondwave News" CTA Card strictly for daily news, breaking updates, and current affairs queries
-                val isNewsCtaEligible = Regex("""\b(news|breaking|headlines?|daily\s+updates?|latest\s+updates?|current\s+events?|politics|world\s+news|today'?s?\s+news|in\s+usa|in\s+india|mostly\s+politics)\b""")
-                    .containsMatchIn(qMetaLower)
+                // 3.8 "Explore ondwave News" CTA Card strictly for real news, breaking-news, headlines, and current affairs queries
+                // (never triggers on bare "breaking" inside titles like "Breaking Bad" or bare country names like "in India")
+                val isNewsCtaEligible = cardDecision.isBreakingOrNewsQuery ||
+                    (!cardDecision.isMovieListQuery && !cardDecision.isSongListQuery &&
+                        Regex("""\b(?:headlines?|daily\s+updates?|latest\s+updates?|current\s+events?|politics|political\s+news|world\s+news|today'?s?\s+news)\b""")
+                            .containsMatchIn(qMetaLower))
                 if (isNewsCtaEligible) {
                     val ondwaveNewsCard = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.HORIZONTAL

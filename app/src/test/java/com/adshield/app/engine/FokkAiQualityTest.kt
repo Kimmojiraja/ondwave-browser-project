@@ -1368,4 +1368,145 @@ class FokkAiQualityTest {
         assertEquals("OpenCritic 88/100 · IGN 9/10 · PC, PS5", payload.entities[2].toFormattedMeta(isWatchable = false))
         assertEquals("TripAdvisor 4.6/5 · Google 4.5/5 · Tokyo", payload.entities[3].toFormattedMeta(isWatchable = false))
     }
+
+    @Test
+    fun `OrynQueryRouter and OrynCardEligibility regression matrix covers all real-world edge cases`() {
+        // 1. Broad breaking news routes to Ondwave News Briefing and NEVER triggers Watch & Stream or hides story photos
+        val breakingRoute = OrynQueryRouter.route("What is the breaking news today")
+        assertEquals(OrynDataPath.NEWS_BRIEFING, breakingRoute.path)
+        assertTrue(breakingRoute.isBroadNewsRoundup)
+        assertTrue(breakingRoute.isBreakingOrNewsQuery)
+        assertTrue(breakingRoute.useFreshWebSearch)
+
+        val hurricaneCard = OrynCardEligibility.decide(
+            query = "What is the biggest breaking news today?",
+            cleanAnswerText = "Highlights include an especially active U.S. hurricane season and floods in Spain."
+        )
+        assertTrue(hurricaneCard.isBreakingOrNewsQuery)
+        assertFalse(hurricaneCard.answerHasMediaClues)
+        assertFalse(hurricaneCard.isMovieListQuery)
+        assertFalse(hurricaneCard.showcaseEligible)
+        assertFalse(hurricaneCard.shouldHideCollage(modalKind = "news", rowsWithImagesCount = 2))
+
+        // 2. Regional & topic News Briefing routing
+        val inRoute = OrynQueryRouter.route("Latest India news today")
+        assertEquals(OrynDataPath.NEWS_BRIEFING, inRoute.path)
+        assertEquals("in", inRoute.regionKey)
+        assertEquals("trending", inRoute.newsCategory)
+
+        val ukTechRoute = OrynQueryRouter.route("Top UK tech headlines")
+        assertEquals(OrynDataPath.NEWS_BRIEFING, ukTechRoute.path)
+        assertEquals("uk", ukTechRoute.regionKey)
+        assertEquals("tech", ukTechRoute.newsCategory)
+
+        // 3. Entity-specific news MUST stay on targeted web search (never hijacked by generic Briefing)
+        assertFalse(OrynQueryRouter.isBroadNewsBriefQuery("Arsenal transfer news"))
+        assertFalse(OrynQueryRouter.isBroadNewsBriefQuery("Sheikh Hasina breaking news"))
+        assertFalse(OrynQueryRouter.isBroadNewsBriefQuery("Is this real or fake?", isSocialAttach = true))
+
+        // 4. Hardware spec comparison MUST disable freshOnly so GSMArena/Apple/Samsung spec sheets survive
+        val phoneRoute = OrynQueryRouter.route("Compare Samsung Galaxy S25 Ultra vs iPhone 16 Pro Max on camera, battery life, price, and gaming — which should I buy?")
+        assertEquals(OrynDataPath.HARDWARE_SPECS, phoneRoute.path)
+        assertTrue(phoneRoute.isHardwareSpecCompare)
+        assertFalse(phoneRoute.useFreshWebSearch)
+        val (phoneHint, phoneFresh) = OrynQueryRouter.resolveComparisonSearchHint(
+            query = "Compare Samsung Galaxy S25 Ultra vs iPhone 16 Pro Max on camera, battery life, price, and gaming",
+            isHistorical = false,
+            currentYear = 2026,
+            isLiveTodayIntent = true
+        )
+        assertTrue(phoneHint.contains("specifications"))
+        assertFalse(phoneFresh)
+
+        // 5. Sports stats comparison stays on stats path (not hardware specs)
+        val sportsRoute = OrynQueryRouter.route("Compare Messi vs Ronaldo career goals")
+        assertFalse(sportsRoute.isHardwareSpecCompare)
+        val (sportsHint, _) = OrynQueryRouter.resolveComparisonSearchHint(
+            query = "Compare Messi vs Ronaldo career goals",
+            isHistorical = false,
+            currentYear = 2026,
+            isLiveTodayIntent = false
+        )
+        assertTrue(sportsHint.contains("stats"))
+
+        // 6. Mixed games + movies labels as Top Picks (never Watch & Stream)
+        val mixedCard = OrynCardEligibility.decide(
+            query = "Best games and movies to watch or play this year",
+            cleanAnswerText = "1. **Control Resonant (2026)**\n2. **Project Hail Mary (2026)** — directed by Phil Lord."
+        )
+        assertTrue(mixedCard.isMixedGamesAndMedia)
+        assertEquals("Top Picks · 5", mixedCard.stageTitleFor(count = 5, isRankingOrTopQuery = true))
+
+        // 7. Pure movie list keeps Watch & Stream and hides duplicate collage only when >= 2 posters render
+        val movieCard = OrynCardEligibility.decide(
+            query = "Best sci-fi or thriller movies to watch this year",
+            cleanAnswerText = "1. **Project Hail Mary (2026)** — 94% Rotten Tomatoes.\n2. **Ray Gunn (2026)** — animated feature."
+        )
+        assertTrue(movieCard.isMovieListQuery)
+        assertFalse(movieCard.isMixedGamesAndMedia)
+        assertEquals("Watch & Stream · 6", movieCard.stageTitleFor(count = 6, isRankingOrTopQuery = false))
+        assertTrue(movieCard.shouldHideCollage(modalKind = "movie", rowsWithImagesCount = 6))
+        assertFalse(movieCard.shouldHideCollage(modalKind = "movie", rowsWithImagesCount = 1))
+        assertFalse(movieCard.shouldHideCollage(modalKind = "news", rowsWithImagesCount = 4))
+        assertFalse(movieCard.shouldHideCollage(modalKind = "social", rowsWithImagesCount = 4))
+
+        // 8. Real TV season still activates media clues
+        val tvCard = OrynCardEligibility.decide(
+            query = "Tell me about The Bear",
+            cleanAnswerText = "The Bear Season 4 premiered with 10 episodes and returning cast."
+        )
+        assertTrue(tvCard.answerHasMediaClues)
+
+        // 9. Single-work review & social fact-check suppress Watch & Stream hijack
+        val reviewCard = OrynCardEligibility.decide(
+            query = "Is this movie worth watching?",
+            cleanAnswerText = "Yes, Manam (2014) is worth watching."
+        )
+        assertTrue(reviewCard.isSingleWorkReviewQ)
+        assertFalse(reviewCard.isMovieListQuery)
+        assertFalse(reviewCard.showcaseEligible)
+
+        val factCheckRoute = OrynQueryRouter.route("Is this real or fake, and what is the missing context?", isSocialAttach = true)
+        assertEquals(OrynDataPath.SOCIAL_FACT_CHECK, factCheckRoute.path)
+        assertTrue(factCheckRoute.useFreshWebSearch)
+        val factCheckCard = OrynCardEligibility.decide(
+            query = "Is this real or fake, and what is the missing context?",
+            cleanAnswerText = "Fabrizio Romano posted this on 26 Dec 2026.",
+            isSocialAttach = true
+        )
+        assertFalse(factCheckCard.showcaseEligible)
+        assertFalse(factCheckCard.shouldHideCollage(modalKind = "social", rowsWithImagesCount = 2))
+
+        // 10. Social quoted-claim extraction builds targeted verification queries
+        val quoteQueries = OrynQueryRouter.buildSocialQuoteQueries(
+            focalPostText = "\u201CAlejandro Garnacho has decided to LEAVE, he wants to go. It\u2019s clear\u201D, confirms Unai Emery.",
+            focalEntities = listOf("Alejandro Garnacho", "Unai Emery"),
+            currentYear = 2026
+        )
+        assertTrue(quoteQueries.isNotEmpty())
+        assertTrue(quoteQueries.first().contains("Alejandro Garnacho Unai Emery"))
+        assertTrue(quoteQueries.first().contains("decided"))
+        assertTrue(quoteQueries.first().contains("2026"))
+
+        // 11. Multilingual Korean travel itinerary stays out of movie/showcase hijack
+        val krTripRoute = OrynQueryRouter.route("서울에서 2박 3일 혼자 여행 코스와 꼭 먹어야 할 길거리 음식을 예산과 함께 추천해 줘")
+        assertEquals(OrynDataPath.TRAVEL_ITINERARY, krTripRoute.path)
+        val krTripCard = OrynCardEligibility.decide(
+            query = "서울에서 2박 3일 혼자 여행 코스와 꼭 먹어야 할 길거리 음식을 예산과 함께 추천해 줘",
+            cleanAnswerText = "Day 1 — 경복궁 & 북촌 한옥마을"
+        )
+        assertFalse(krTripCard.showcaseEligible)
+
+        // 12. Formatting, placeholder stripping, wiki stub suppression & stale past-year guard
+        assertTrue(OrynCardEligibility.isRedundantWikiBylinePremise("2026 film by Aleshea Harris"))
+        assertTrue(OrynCardEligibility.isRedundantWikiBylinePremise("Film by Alejandro Gómez Monteverde"))
+        assertFalse(OrynCardEligibility.isRedundantWikiBylinePremise("A gritty thriller following a detective uncovering a cover-up."))
+        assertEquals("Where can I stream Manam legally?", OrynQueryRouter.stripFollowUpPlaceholders("Where can I stream Manam legally in [your region]?"))
+        assertEquals("Samsung Galaxy S25 Ultra", OrynQueryRouter.shortenWidgetOptionLabel("Samsung Galaxy S25 Ultra (2026)"))
+        assertEquals("₩336,000", OrynQueryRouter.formatTrackerSum("₩336,000", "₩336,000"))
+        assertEquals("₩150,000–₩235,000", OrynQueryRouter.formatTrackerSum("₩150,000", "₩235,000"))
+        assertEquals("Allfootballapp", OrynQueryRouter.formatInlinePublisherLabel("Allfootballapp"))
+        assertTrue(FokkSearchAggregator.isStalePastYearTitledArticle("Year in Review: Our Top Stories of 2024", "https://example.org/2024", 2026))
+        assertFalse(FokkSearchAggregator.isStalePastYearTitledArticle("Major summit opens in Geneva in December 2026", "https://example.org/2026", 2026))
+    }
 }

@@ -1746,41 +1746,8 @@ open class MediaHubActivity : AppCompatActivity() {
      */
     private suspend fun fetchOndwaveBriefSourcesForAi(query: String, maxResults: Int = 8): List<CorroboratedSource> {
         val qLow = query.lowercase(Locale.ROOT)
-        val supportedRegions = setOf("uk", "in", "ca", "de", "au", "fr", "jp", "sg", "ae", "br", "za", "nz", "ie", "nl", "kr", "mx")
-        val explicitRegion = when {
-            Regex("""\b(?:india|indian|delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|kolkata)\b""").containsMatchIn(qLow) -> "in"
-            Regex("""\b(?:uk|britain|british|england|london|scotland)\b""").containsMatchIn(qLow) -> "uk"
-            Regex("""\b(?:canada|canadian|toronto|ottawa)\b""").containsMatchIn(qLow) -> "ca"
-            Regex("""\b(?:germany|german|berlin|deutschland)\b""").containsMatchIn(qLow) -> "de"
-            Regex("""\b(?:australia|australian|sydney|melbourne)\b""").containsMatchIn(qLow) -> "au"
-            Regex("""\b(?:france|french|paris)\b""").containsMatchIn(qLow) -> "fr"
-            Regex("""\b(?:japan|japanese|tokyo)\b""").containsMatchIn(qLow) -> "jp"
-            Regex("""\b(?:singapore)\b""").containsMatchIn(qLow) -> "sg"
-            Regex("""\b(?:uae|dubai|abu\s+dhabi|emirates)\b""").containsMatchIn(qLow) -> "ae"
-            Regex("""\b(?:brazil|brazilian)\b""").containsMatchIn(qLow) -> "br"
-            Regex("""\b(?:south\s+africa)\b""").containsMatchIn(qLow) -> "za"
-            Regex("""\b(?:new\s+zealand|nz)\b""").containsMatchIn(qLow) -> "nz"
-            Regex("""\b(?:ireland|irish|dublin)\b""").containsMatchIn(qLow) -> "ie"
-            Regex("""\b(?:netherlands|dutch|amsterdam)\b""").containsMatchIn(qLow) -> "nl"
-            Regex("""\b(?:korea|korean|seoul)\b""").containsMatchIn(qLow) -> "kr"
-            Regex("""\b(?:mexico|mexican)\b""").containsMatchIn(qLow) -> "mx"
-            Regex("""\b(?:world|global|international)\b""").containsMatchIn(qLow) -> "global"
-            else -> {
-                val devCountry = Locale.getDefault().country.lowercase(Locale.ROOT)
-                if (devCountry in supportedRegions) devCountry else "global"
-            }
-        }
-        val category = when {
-            Regex("""\b(?:tech|technology|ai|gadgets?)\b""").containsMatchIn(qLow) -> "tech"
-            Regex("""\b(?:business|economy|economic|markets?|finance)\b""").containsMatchIn(qLow) -> "business"
-            Regex("""\b(?:sports?|cricket|football|soccer|f1|tennis)\b""").containsMatchIn(qLow) -> "sports"
-            Regex("""\b(?:science|space|climate|environment)\b""").containsMatchIn(qLow) -> "science"
-            Regex("""\b(?:entertainment|culture|cinema|movies?|music|arts?)\b""").containsMatchIn(qLow) -> "culture"
-            Regex("""\b(?:gaming|games?)\b""").containsMatchIn(qLow) -> "gaming"
-            Regex("""\b(?:health|lifestyle|wellness)\b""").containsMatchIn(qLow) -> "lifestyle"
-            Regex("""\b(?:world|global|international)\b""").containsMatchIn(qLow) -> "world"
-            else -> "trending"
-        }
+        val explicitRegion = com.adshield.app.engine.OrynQueryRouter.detectBriefRegion(qLow)
+        val category = com.adshield.app.engine.OrynQueryRouter.detectBriefCategory(qLow)
 
         suspend fun loadRegionCatJson(cat: String, reg: String): String {
             val cacheKey = "${reg}_$cat"
@@ -25261,11 +25228,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     rawDom.contains("gotokyo.org") -> "GoTokyo"
                                     rawDom.contains("timeout.jp") -> "TimeOut"
                                     rawDom.contains("matcha-jp.com") -> "Matcha"
-                                    fullPub.length <= 18 -> fullPub
-                                    else -> {
-                                        val firstWord = fullPub.split(" ", "-").first()
-                                        if (firstWord.length in 2..16) firstWord else firstWord.take(14) + "…"
-                                    }
+                                    else -> com.adshield.app.engine.OrynQueryRouter.formatInlinePublisherLabel(fullPub)
                                 }.ifBlank { "Src" }
                                 val badgeChar = shortChipLabel
                                 ssb.replace(start, end, badgeChar)
@@ -25819,17 +25782,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
                 actionRow.addView(makeQuickActionPill("Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
 
-                // 2.8 Adaptive Editorial Media Showcase (No fixed restrictions or tables; rich artwork + crisp details for 1 or many items)
+                // 2.8 Adaptive Editorial Media Showcase (single source of truth via OrynCardEligibility)
                 val qMetaLower = cleanIntentLower
                 val ansMetaLower = cleanAnswerText.lowercase(Locale.ROOT)
                 val prevQMetaLower = actualPrevUserQuestion.lowercase(Locale.ROOT)
-                val hasExplicitMediaWordInQ = Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|franchise|trilogy|saga|anime|animated|k-?drama|kdrama|cinema|director|filmography)\b""").containsMatchIn(qMetaLower)
-                val isBreakingOrNewsQuery = !hasExplicitMediaWordInQ &&
-                    Regex("""\b(?:breaking\s+news|latest\s+news|top\s+(?:news|stories|headlines?)|news\s+today|headlines?\s+today|today'?s?\s+news|world\s+news|daily\s+news|current\s+events?|what\s+happened\s+today|news\s+updates?)\b""").containsMatchIn(qMetaLower)
-                val isSingleWorkReviewQ = Regex("""\b(?:is\s+(?:this|it|that)\s+(?:movie|film|show|series|book|game|song|app)\s+(?:worth|good)|worth\s+(?:a\s+)?watch(?:ing)?|should\s+i\s+watch)\b""").containsMatchIn(qMetaLower)
-                val isVerificationOrFactCheckQ = Regex("""\b(?:real\s+or\s+fake|fake\s+or\s+real|is\s+(?:this|it)\s+(?:true|real|fake|ai|edited|photoshopped|legit|confirmed|accurate|a\s+hoax|misleading)|fact[\s-]?check|missing\s+context|debunk|verify|hoax|rumou?r|ai[\s-]?generated|manipulated|doctored|out\s+of\s+context)\b""").containsMatchIn(qMetaLower)
-                val answerLooksLikeTracklist = Regex("""(?im)^(?:#{1,4}\s*.*?(?:tracklist|soundtrack|discography|songs?)|.*?\b(?:full\s+tracklist|full\s+soundtrack|songs?\s+list|discography)\b)""").containsMatchIn(cleanAnswerText)
-                val answerHasMediaClues = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && Regex("""\b(?:directed\s+by|starring|screenplay|box\s+office|theatrical|runtime|episodes?|tv\s+season|season\s+\d+|new\s+season|final\s+season|spin-?off|imdb|rotten\s+tomatoes|animated\s+feature|live-?action|filmography|blockbuster|imax|trilogy|film\s+saga|movie\s+series|adaptation|filming|published\s+in\s+(?:19|20)\d{2}\s+by|novel\s+by)\b""").containsMatchIn(ansMetaLower)
                 val rawComparisonDisplay = Regex("""\b(vs\.?|versus|compare|comparison|which\s+(?:is\s+|one\s+is\s+)?(?:best|better)|better\s+than)\b""").containsMatchIn(qMetaLower)
                 val extractedCompEntities = if (rawComparisonDisplay) {
                     FokkSearchAggregator.extractComparisonEntities(cleanIntentQuestion).take(3)
@@ -25839,53 +25795,38 @@ open class MediaHubActivity : AppCompatActivity() {
                     extractedCompEntities.size < 2 &&
                     Regex("""\b[A-Z][\p{L}'’\-]+['’]s\s+(?:previous|earlier|older|prior)\b""").containsMatchIn(cleanIntentQuestion)
                 val isComparisonDisplay = rawComparisonDisplay && !isSelfDirectorCompare && extractedCompEntities.size >= 2
-                val isPageOrVideoTakeawayQ = Regex("""\b(this\s+video|this\s+song|this\s+page|summarize|summary|key\s+takeaways?|takeaways?)\b""").containsMatchIn(qMetaLower) &&
-                    !Regex("""\b(best|top|other|more|similar|recommend(?:ed|ations?)?|watchlist|compare|vs\.?|versus|list\s+of|movies\s+like|shows\s+like|songs\s+like)\b""").containsMatchIn(qMetaLower)
-                val isPhysicalPartsQ = !hasExplicitMediaWordInQ && !answerHasMediaClues &&
-                    Regex("""\b(car|bike|motorcycle|engine|auto|automotive|spare|replacement|repair|laptop|pc|gpu|cpu|printer|tractor|machine|bicycle)\b""").containsMatchIn(qMetaLower)
-                val isSongListQuery = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && !isComparisonDisplay && !isPageOrVideoTakeawayQ && (
-                    Regex("""\b(songs?|tracks?|hits?|singles?|albums?|playlist|music|soundtrack|tracklist|discography|lyrics?|singer|vocalist)\b""").containsMatchIn(qMetaLower) ||
-                    (answerLooksLikeTracklist && (Regex("""\b(songs?|tracks?|albums?|soundtrack|tracklist|music|singer)\b""").containsMatchIn("$prevQMetaLower $title") || cleanAnswerText.contains("Composer", ignoreCase = true) || cleanAnswerText.contains("Singer", ignoreCase = true) || cleanAnswerText.contains("Vocalist", ignoreCase = true)))
+                val isSocialAttachForCards = FokkSearchAggregator.isSocialDomain(pageSourceHost)
+                val cardDecision = com.adshield.app.engine.OrynCardEligibility.decide(
+                    query = cleanIntentQuestion,
+                    cleanAnswerText = cleanAnswerText,
+                    prevUserQuery = actualPrevUserQuestion,
+                    pageTitle = title,
+                    isComparisonDisplay = isComparisonDisplay,
+                    isOpenEndedMusicTurn = false,
+                    isSocialAttach = isSocialAttachForCards
                 )
+                val hasExplicitMediaWordInQ = cardDecision.hasExplicitMediaWordInQ
+                val isBreakingOrNewsQuery = cardDecision.isBreakingOrNewsQuery
+                val isSingleWorkReviewQ = cardDecision.isSingleWorkReviewQ
+                val isVerificationOrFactCheckQ = cardDecision.isVerificationOrFactCheckQ
+                val answerHasMediaClues = cardDecision.answerHasMediaClues
+                val isPageOrVideoTakeawayQ = cardDecision.isPageOrVideoTakeawayQ
+                val isPhysicalPartsQ = cardDecision.isPhysicalPartsQ
+                val isSongListQuery = cardDecision.isSongListQuery
                 val isOpenEndedMusicTurn = isSongListQuery &&
                     FokkSearchAggregator.isOpenEndedMusicRequest(cleanIntentQuestion)
-                val isSeriesHintQuery = Regex("""\b(series|tv\s*shows?|web\s+series|tv\s+season|season\s+\d+|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
-                val isMovieContextFromText = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && Regex("""\b(?:film|movie|series|tv\s*show|tv\s+season|season\s+\d+|episodes|director|cast|imax|blockbuster|starring|box\s+office|theatrical|trailer|cinemat|imdb|rotten\s+tomatoes|streaming)\b""").containsMatchIn("$qMetaLower $ansMetaLower")
-                val isMovieListQuery = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && !isComparisonDisplay && !isSongListQuery && !isPhysicalPartsQ && !isPageOrVideoTakeawayQ && (
-                    Regex("""\b(movies?|films?|series|shows?|web\s+series|watchlist|thrillers?|comedies|dramas?|rom-?coms?|romantic|horror|sci-?fi|action|banners?|posters?|franchise|trilogy|saga|sequels?|prequels?|installments?|watch\s+order|parts?|anime|animated|k-?drama|kdrama|sitcom|documentar(?:y|ies)|cinema|ott|netflix|prime\s+video|hotstar|director|filmography)\b""").containsMatchIn(qMetaLower) ||
-                    answerHasMediaClues
-                )
-                val isBookListQuery = !isVerificationOrFactCheckQ && !isComparisonDisplay && !isSongListQuery && !isMovieListQuery &&
-                    Regex("""\b(books?|novels?|reading\s+list|author|bibliography|published\s+in\s+(?:19|20)\d{2}\s+by)\b""").containsMatchIn("$qMetaLower ${ansMetaLower.take(650)}")
-                val isPodcastListQuery = !isVerificationOrFactCheckQ && !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery &&
-                    Regex("""\b(podcasts?)\b""").containsMatchIn(qMetaLower)
-                val isAppListQuery = !isVerificationOrFactCheckQ && !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery &&
-                    Regex("""\b(apps?|games?|video\s+games?|software)\b""").containsMatchIn(qMetaLower)
-                val isVisualPlaceOrProductList = !isVerificationOrFactCheckQ && !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery &&
-                    Regex("""\b(places?|cities|countries|landmarks?|phones?|laptops?|cars?|watches?|cameras?|destinations?|stadiums?|museums?)\b""").containsMatchIn(qMetaLower)
-                val isGeneralListQuery = !isVerificationOrFactCheckQ && !isComparisonDisplay && !isSongListQuery && !isMovieListQuery && !isBookListQuery && !isPodcastListQuery && !isAppListQuery && !isVisualPlaceOrProductList &&
-                    Regex("""\b(b\s?e?\s?st|top|famous|popular|greatest|legends?|players?|tools?|recommend(?:ed|ations?)?|recommendation)\b""").containsMatchIn(qMetaLower)
-
-                // Strict showcase eligibility. Cards enhance named films/series/tracks/books/comparisons without hijacking plain Q&A or fact-checks.
-                val answerIsClarification = answerLower.take(420).contains("ambiguous") || answerLower.contains("could you clarify") ||
-                    answerLower.contains("which one do you mean") || answerLower.contains("could you specify") ||
-                    answerLower.contains("there are no verified")
-                val hasExplicitShowcaseNoun = !isVerificationOrFactCheckQ && (Regex("""\b(movies?|films?|tv\s+series|web\s+series|watchlist|sitcom|anime|k-?drama|kdrama|franchise|trilogy|saga|parts?|installments?|sequels?|prequels?|blockbuster|adaptation|songs?|tracks?|hits?|singles?|albums?|playlists?|discography|soundtrack|tracklist|singers?|vocalists?|podcasts?|books?|novels?|authors?|apps?|games?|video\s+games?|software|places?|cities|countries|landmarks?|destinations?|stadiums?|museums?|phones?|laptops?|cars?|cameras?|watches?)\b""")
-                    .containsMatchIn(qMetaLower) || answerHasMediaClues)
-                val questionMentionsTitleCasedName = cleanIntentQuestion.replace(Regex("""[^\p{L}\p{N}'’\-\s]"""), " ")
-                    .split(Regex("""\s+""")).drop(1)
-                    .count { Regex("""^[A-Z][A-Za-z0-9'’\-]{2,}$""").matches(it) } >= 1
-                val hasTitledLineInAnswer = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*[^*\n]{2,80}\*\*|[^\n]{2,80}\(\d{4}(?:[–-](?:\d{4}|present))?\))""")
-                    .findAll(cleanAnswerText).count() >= 2
-                val isTravelOrItineraryPrompt = Regex("""\b(?:itinerary|\d+[\s-]*days?\s+(?:trip|road\s+trip|in|to)|road\s+trip|travel\s+plan|day[\s-]+trip|weekend\s+in|street\s+foods?|estimated\s+daily\s+budget)\b""").containsMatchIn(qMetaLower)
-                val showcaseEligible = !isBreakingOrNewsQuery && !isVerificationOrFactCheckQ && !isSingleWorkReviewQ && !isTravelOrItineraryPrompt && !answerIsClarification && !isPageOrVideoTakeawayQ && !isOpenEndedMusicTurn && (
-                    isComparisonDisplay ||
-                        hasExplicitShowcaseNoun ||
-                        isMovieListQuery ||
-                        isBookListQuery ||
-                        ((questionMentionsTitleCasedName || hasTitledLineInAnswer) && (isSongListQuery || isPodcastListQuery || isAppListQuery)) ||
-                        (hasTitledLineInAnswer && (isGeneralListQuery || isVisualPlaceOrProductList))
-                    )
+                val isSeriesHintQuery = cardDecision.isSeriesHintQuery
+                val isMovieContextFromText = cardDecision.isMovieContextFromText
+                val isMovieListQuery = cardDecision.isMovieListQuery
+                val isBookListQuery = cardDecision.isBookListQuery
+                val isPodcastListQuery = cardDecision.isPodcastListQuery
+                val isAppListQuery = cardDecision.isAppListQuery
+                val isVisualPlaceOrProductList = cardDecision.isVisualPlaceOrProductList
+                val isGeneralListQuery = cardDecision.isGeneralListQuery
+                val hasExplicitShowcaseNoun = cardDecision.hasExplicitShowcaseNoun
+                val questionMentionsTitleCasedName = cardDecision.questionMentionsTitleCasedName
+                val isTravelOrItineraryPrompt = cardDecision.isTravelOrItineraryPrompt
+                val showcaseEligible = cardDecision.showcaseEligible && !isOpenEndedMusicTurn
                 val isSingleSongMeaningQ = isSongListQuery &&
                     Regex("""\b(about|meaning|lyrics?|theme|themes|symbolism|story\s+behind|explain\s+(?:this|the)|who\s+(?:are|is|sang|wrote|produced|directed))\b""").containsMatchIn(qMetaLower) &&
                     !Regex("""\b((?:any\s+)?(?:other|more|all)\s+(?:(?:best|top|popular|famous)\s+)?(?:songs?|hits?|tracks?)|all\s+songs?|discography|tracklist|playlist|top\s+\d+|best\s+songs?)\b""").containsMatchIn(qMetaLower)
@@ -26363,11 +26304,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         val pWords = pNorm.split(" ").filter { it.length >= 3 }
                         return pWords.size >= 5 && pWords.count { it in openingLeadWords }.toFloat() / pWords.size >= 0.72f
                     }
-                    fun isRedundantWikiBylinePremise(premise: String): Boolean {
-                        return premise.length <= 95 &&
-                            Regex("""(?i)^\s*(?:(?:19|20)\d{2}\s+)?(?:[\p{L}\-]+\s+){0,3}(?:film|movie|documentary(?:\s+film)?|animated\s+film|series|tv\s+series|show|miniseries|novel|book|video\s+game|game|song|album)\s+(?:by|directed\s+by|written\s+by|created\s+by|from)\s+.{2,80}$""")
-                                .matches(premise.trim().trimEnd('.'))
-                    }
+                    fun isRedundantWikiBylinePremise(premise: String): Boolean =
+                        com.adshield.app.engine.OrynCardEligibility.isRedundantWikiBylinePremise(premise)
 
                     when {
                         // LAYOUT A: Cinema / TV Showcase (Wide Banner Spotlight + Open Editorial Movie Rows with Real Rating & Streaming Logos)
@@ -28542,16 +28480,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                                 if (displayRows.isNotEmpty()) {
-                                    val isMixedGamesAndMediaQ = isMovieListQuery &&
-                                        Regex("""\b(?:games?|video\s+games?)\b""").containsMatchIn(qMetaLower) &&
-                                        Regex("""\b(?:movies?|films?|series|shows?)\b""").containsMatchIn(qMetaLower)
-                                    val stageTitle = when {
-                                        isSongListQuery -> "Listen Next · ${displayRows.size}"
-                                        isMixedGamesAndMediaQ -> "Top Picks · ${displayRows.size}"
-                                        isMovieListQuery -> "Watch & Stream · ${displayRows.size}"
-                                        isRankingOrTopQuery -> "Top Picks · ${displayRows.size}"
-                                        else -> "Explore Further · ${displayRows.size}"
-                                    }
+                                    val stageTitle = cardDecision.stageTitleFor(displayRows.size, isRankingOrTopQuery)
                                     val isSquareArt = isSongListQuery || isAppListQuery || isPodcastListQuery
                                     val modalType = when {
                                         isSongListQuery -> "music"
@@ -28566,7 +28495,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 isSquareArt = isSquareArt,
                                                 isComparisonCards = isComparisonDisplay,
                                                 modalKind = modalType,
-                                                hideCollageIfCovered = (isMovieListQuery || isSongListQuery) && displayRows.count { it.bmp != null } >= 2
+                                                hideCollageIfCovered = cardDecision.shouldHideCollage(
+                                                    modalKind = modalType,
+                                                    rowsWithImagesCount = displayRows.count { it.bmp != null },
+                                                    isComparisonCards = isComparisonDisplay
+                                                )
                                             )
                                         }
                                     }
@@ -28912,12 +28845,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     FokkAiHonestyEngine.buildIntentAwareFollowUps(question, cleanAnswerText)
                 }
                 val cleanFollowUps = effectiveFollowUps.map { raw ->
-                    stripEmojis(raw)
-                        .replace(Regex("""\s+(?:in|for|at|from|near)\s+\[(?:your\s+)?(?:region|country|city|area|location|language|device|budget|date|topic|name|currency|platform)[^\[\]]*\]""", RegexOption.IGNORE_CASE), "")
-                        .replace(Regex("""\[(?:your\s+)?(?:region|country|city|area|location|language|device|budget|date|topic|name|currency|platform)[^\[\]]*\]""", RegexOption.IGNORE_CASE), "")
-                        .replace(Regex("""\s+\?"""), "?")
-                        .replace(Regex("""\s{2,}"""), " ")
-                        .trim()
+                    com.adshield.app.engine.OrynQueryRouter.stripFollowUpPlaceholders(stripEmojis(raw))
                 }.filter { it.length > 6 }.take(4)
                 if (cleanFollowUps.isNotEmpty()) {
                     val followUpsLabel = TextView(this@MediaHubActivity).apply {
@@ -30690,22 +30618,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     } else effectivePlannedQueries
                     val effectiveSearchForAggregate = sanitizedPlannedQueries.firstOrNull().orEmpty().ifBlank { effectiveSearchQuery }
-                    val broadNewsCheckLow = cleanQuery.lowercase(Locale.ROOT)
-                    val isBroadNewsBriefQuery = shouldRunWebSearch && !isSocialAttach &&
-                        Regex("""\b(?:breaking\s+news|latest\s+news|top\s+(?:news|stories|headlines?)|news\s+today|headlines?\s+today|today'?s?\s+news|world\s+news|daily\s+news|current\s+events?|what\s+happened\s+today|news\s+updates?|biggest\s+news|main\s+news|morning\s+news|evening\s+news)\b""").containsMatchIn(broadNewsCheckLow) &&
-                        broadNewsCheckLow.split(Regex("""[^\p{L}\p{N}]+""")).filter { tok ->
-                            tok.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(tok) && tok !in setOf(
-                                "what", "which", "who", "when", "where", "tell", "give", "show", "get", "me", "the", "are",
-                                "today", "todays", "tonight", "now", "right", "latest", "breaking", "news", "headline",
-                                "headlines", "story", "stories", "biggest", "major", "main", "top", "daily", "morning",
-                                "evening", "current", "events", "happened", "update", "updates", "world", "global",
-                                "international", "tech", "technology", "business", "economy", "economic", "markets",
-                                "sports", "sport", "science", "politics", "political", "entertainment", "culture",
-                                "health", "lifestyle", "gaming", "india", "indian", "usa", "america", "american",
-                                "uk", "britain", "british", "canada", "germany", "australia", "france", "japan",
-                                "singapore", "uae", "dubai", "brazil", "ireland", "netherlands", "korea", "mexico"
-                            )
-                        }.isEmpty()
+                    val isBroadNewsBriefQuery = shouldRunWebSearch &&
+                        com.adshield.app.engine.OrynQueryRouter.isBroadNewsBriefQuery(cleanQuery, isSocialAttach = isSocialAttach)
                     val briefNewsSources = if (isBroadNewsBriefQuery) {
                         runCatching { fetchOndwaveBriefSourcesForAi(cleanQuery, maxResults = maxOf(6, maxSearchResults)) }
                             .getOrDefault(emptyList())

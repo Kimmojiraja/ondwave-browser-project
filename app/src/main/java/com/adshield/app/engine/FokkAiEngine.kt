@@ -2412,15 +2412,18 @@ object FokkAiEngine {
             return@withContext null
         }
 
+        val nowPlanDate = java.util.Date()
+        val planDateStr = java.text.SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US).format(nowPlanDate)
+        val planYearNow = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
         val systemPrompt = """
-            You are a query router for a general-purpose AI browser assistant. Output ONLY one compact JSON object with these keys and NO prose or markdown fences:
+            You are a query router for a general-purpose AI browser assistant. Device date: $planDateStr (current calendar year: $planYearNow). Output ONLY one compact JSON object with these keys and NO prose or markdown fences:
             {"scope":"PAGE_ONLY|PAGE_AND_WEB|WEB_ONLY|DIRECT_NO_WEB","cognitive_mode":"MATH_LOGIC|CODE_TECHNICAL|ADVISORY_CREATIVE|CONCEPT_TUTORIAL|FACTUAL_GROUNDED","search_queries":["..."],"anchor_title":"...","target_entity":"...","is_continuation":true,"needs_page_media":false,"needs_page_frame":false,"answer_kind":"FACT|EXPLAIN|LIST|COMPARE|TIMELINE|STEPS|NARRATIVE|VERBATIM_QUOTE|SUMMARY|ANALYSIS"}
 
             Routing rules (apply universally to ANY topic, language, or webpage):
             - PAGE_ONLY: The user asks strictly about content inside the active page, document, post, or video (e.g., summarizing it, extracting quotes/data, finding timestamps/chapters/key moments/outline/transcript, or explicitly restricting to this page/video/description). Set search_queries to [].
             - PAGE_AND_WEB: The user asks about the subject of the active page/video/post/document AND needs external verified information (full text, background facts, reviews, specs, current status, fact-checking claims, or related works). Write 1-3 crisp canonical search_queries anchored to the EXACT entity/title/claim/creator from the page (never copy vague conversational words or emit bare date-only news queries when the page lacks concrete claims — if the page itself has no checkable claims, set scope to PAGE_ONLY with []).
             - WEB_ONLY: The user asks about an external topic unrelated to the active page, or there is no active page, and factual/current web retrieval is helpful. Resolve any follow-up pronouns, ordinals (e.g. "the second one", "#7"), or short references using Recent Conversation and Earlier Digest. When comparing or asking about 2-3 distinct entities (plural question), emit a SEPARATE crisp search_query for EACH entity (up to 3 total) so every entity gets retrieved evidence.
-            - Exception: open-ended personal advice, mood picks, or subjective taste recommendations (e.g. "movies like X for a vibe", "what should I do right now", "songs to listen now" — with NO time anchor!) that need no live date/price/chart lookup may use DIRECT_NO_WEB with search_queries []. NEVER use DIRECT_NO_WEB for ANY query containing a time anchor ("this year", "current year", "2026", "2025", "latest", "recent", "new releases", "upcoming", "so far", "this season", "right now", "currently") — ALWAYS route those to WEB_ONLY and replace "this year" with the exact current calendar year so real titles/facts are retrieved instead of invented from memory.
+            - Exception: open-ended personal advice, mood picks, or subjective taste recommendations (e.g. "movies like X for a vibe", "what should I do right now", "songs to listen now" — with NO time anchor!) that need no live date/price/chart lookup may use DIRECT_NO_WEB with search_queries []. NEVER use DIRECT_NO_WEB for ANY query containing a time anchor ("this year", "of the year", "current year", "$planYearNow", "${planYearNow - 1}", "latest", "recent", "new releases", "upcoming", "so far", "this season", "right now", "currently") — ALWAYS route those to WEB_ONLY and replace relative phrases ("this year", "of the year", "current year") with $planYearNow (never an earlier year like ${planYearNow - 2} or ${planYearNow - 1}) so real current titles/facts are retrieved instead of invented from memory.
             - DIRECT_NO_WEB: Word math / discount / GST / percentage / finance problems where all inputs are in the prompt, pure equations, coding/debugging/algorithms/SQL/regex, creative writing, translation, rewriting, proofreading, or self-contained reasoning needing neither the page nor web sources. Set search_queries to [].
             - cognitive_mode:
               * MATH_LOGIC: Arithmetic, word problems, percentages, discounts, tax/GST math with given numbers, equations, logic puzzles.
@@ -2434,10 +2437,11 @@ object FokkAiEngine {
             - Set needs_page_frame=true whenever the user asks about a social post/video/article that embeds a photo, jersey/logo, chart, meme, or screenshot whose visual content could reveal missing context (even when a short or medium caption is present!).
             - Keep search_queries short (3-9 words each), concrete, and faithful to the exact named entity (do not swap in a different person, creator, edition, or product).
             - On social media posts (X, Instagram, Threads, Reddit, TikTok), NEVER include the posting account's username, @handle, or reposter/publisher brand inside search_queries unless the user specifically asks about the poster's identity or track record — query ONLY the named subjects and core claim in the post caption.
-            - Include the current year only if the user implies freshness/current status.
+            - Include the current year ($planYearNow) whenever the user implies freshness, "of the year", "this year", or current status — NEVER substitute an older year from training memory.
         """.trimIndent()
 
         val userPayload = buildString {
+            append("CURRENT DEVICE DATE: ").append(planDateStr).append(" (year ").append(planYearNow).append(")\n\n")
             if (!isInternalPage && (pageTitle.isNotBlank() || pageHost.isNotBlank())) {
                 append("ACTIVE PAGE:\n")
                 if (pageTitle.isNotBlank()) append("Title: ").append(pageTitle.take(180)).append('\n')

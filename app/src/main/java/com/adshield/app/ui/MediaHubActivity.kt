@@ -598,6 +598,9 @@ open class MediaHubActivity : AppCompatActivity() {
     private var pendingAiReturnState: AiSourceReturnState? = null
     private var pendingSportsDialog: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private var pendingSportsOriginalTabIndex: Int = -1
+    private var pendingPulseOriginalTabIndex: Int = -1
+    private var pendingPulseReturnCategory: String? = null
+    private var pendingPulseReturnScroll: Int = 0
     private var textToSpeech: TextToSpeech? = null
     private var isTtsReady = false
     private var pendingTtsText: String? = null
@@ -2844,9 +2847,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         else if (detectedSource.contains("Guardian", ignoreCase = true) && !detectedSource.contains("Mail", true)) detectedSource = "The Guardian"
                         else if (detectedSource.contains("Deutsche Welle", ignoreCase = true) || detectedSource.equals("DW", ignoreCase = true)) detectedSource = "DW News"
 
-                        val link = linkRegex.find(content)?.let {
-                            it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
-                        }?.trim().orEmpty()
+                        val link = decodeXmlEntities(
+                            linkRegex.find(content)?.let {
+                                it.groupValues[1].ifEmpty { it.groupValues[2].ifEmpty { it.groupValues[3] } }
+                            }?.trim().orEmpty()
+                        )
                         val rawPubDate = pubDateRegex.find(content)?.groupValues?.get(1).orEmpty()
                         val relativeTime = formatRelativePubTime(rawPubDate)
                         var mediaUrl = mediaRegex.find(content)?.let {
@@ -3333,6 +3338,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val cm = CookieManager.getInstance()
             val targetF6 = if (enableDark) "400" else "80000"
             val hosts = listOf("https://m.youtube.com", "https://www.youtube.com")
+            var updated = false
             for (origin in hosts) {
                 val existing = cm.getCookie(origin).orEmpty()
                 val prefRaw = existing.split(';')
@@ -3349,14 +3355,16 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
+                if (params["f6"] == targetF6) continue
                 params["f6"] = targetF6
                 val nextPref = params.entries.joinToString("&") { "${it.key}=${it.value}" }
                 cm.setCookie(
                     origin,
                     "PREF=$nextPref; Domain=.youtube.com; Path=/; Max-Age=31536000; SameSite=Lax"
                 )
+                updated = true
             }
-            cm.flush()
+            if (updated) cm.flush()
         }
     }
 
@@ -3551,15 +3559,16 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         wv?.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+            val lightNow = isAppInLightMode()
             if (numberOfMatches > 0) {
                 val current = activeMatchOrdinal + 1
                 binding.textFindMatches.text = "$current/$numberOfMatches"
-                binding.textFindMatches.setTextColor(Color.parseColor("#38BDF8"))
+                binding.textFindMatches.setTextColor(Color.parseColor(if (lightNow) "#0369A1" else "#38BDF8"))
             } else {
                 val query = binding.inputFindQuery.text?.toString().orEmpty()
                 if (query.isNotBlank()) {
                     binding.textFindMatches.text = "0/0"
-                    binding.textFindMatches.setTextColor(Color.parseColor("#EF4444"))
+                    binding.textFindMatches.setTextColor(Color.parseColor(if (lightNow) "#B91C1C" else "#EF4444"))
                 } else {
                     binding.textFindMatches.text = ""
                 }
@@ -4465,6 +4474,27 @@ open class MediaHubActivity : AppCompatActivity() {
         fun openUrl(url: String) {
             activity.runOnUiThread {
                 activity.loadUrlInActiveWebView(url)
+            }
+        }
+
+        @JavascriptInterface
+        fun openUrlInNewTab(url: String) {
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed && url.isNotBlank()) {
+                    activity.addNewTab(url, isPrivate = activity.activeTab?.isPrivate == true)
+                }
+            }
+        }
+
+        @JavascriptInterface
+        fun openNewsArticle(url: String, category: String, scrollY: Int) {
+            activity.runOnUiThread {
+                if (!activity.isFinishing && !activity.isDestroyed && url.isNotBlank()) {
+                    activity.pendingPulseOriginalTabIndex = activity.activeTabIndex
+                    activity.pendingPulseReturnCategory = category.ifBlank { "all" }
+                    activity.pendingPulseReturnScroll = scrollY.coerceAtLeast(0)
+                    activity.addNewTab(url, isPrivate = activity.activeTab?.isPrivate == true)
+                }
             }
         }
 
@@ -5482,6 +5512,12 @@ open class MediaHubActivity : AppCompatActivity() {
             webView.settings.userAgentString = cleanMobileUa
         }
         pageUrlsByWebView[webView] = targetUrl
+        val parsedTargetHost = runCatching { Uri.parse(targetUrl).host }.getOrNull()
+        if (!parsedTargetHost.isNullOrBlank()) {
+            pageHostsByWebView[webView] = parsedTargetHost
+        } else {
+            pageHostsByWebView.remove(webView)
+        }
         setBridgeEnabled(webView, targetUrl)
         if (webView === activeWebView) {
             updateToolbarLayoutForUrl(targetUrl, animated = true)
@@ -8722,6 +8758,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             lastAiPageContext = ""
                             lastAiPageContextUrl = ""
                         }
+                        if (currentDetectedVideoStream != null && !wasSameHost) {
+                            currentDetectedVideoStream = null
+                        }
                     }
                     if (url != autoHiddenMediaUrl) autoHiddenMediaUrl = null
                     if (!binding.urlInput.hasFocus() && !url.isNullOrBlank()) {
@@ -9155,17 +9194,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                     host.contains("youtube.com") || host.contains("googlevideo.com") || host.contains("ytimg.com")
                 if (isYouTubePage) {
                     // Never intercept legitimate video/audio stream chunks (googlevideo.com / videoplayback)
-                    if (!isMediaRequest && isYouTubeAdEndpoint(urlStr, hostLower)) {
+                    if (!isMediaRequest && isYouTubeAdEndpoint(urlStr.lowercase(Locale.ROOT), hostLower)) {
                         recordFilteredRequest(view, host)
                         return createBlockedResourceResponse(urlStr)
                     }
                     // Run adblock-rust on third-party ad/tracker domains loaded from YouTube pages
-                    // while keeping core YouTube/Google media & player hosts untouched.
-                    val isCoreYtHost = hostLower.endsWith("youtube.com") || hostLower.endsWith("youtu.be") ||
-                        hostLower.endsWith("googlevideo.com") || hostLower.endsWith("ytimg.com") ||
-                        hostLower.endsWith("ggpht.com") || hostLower.endsWith("gstatic.com") ||
-                        hostLower == "accounts.google.com" || hostLower == "apis.google.com"
-                    if (!isMediaRequest && !isCoreYtHost) {
+                    // while keeping core YouTube/Google media & player hosts untouched. Never block
+                    // WebView's IO thread for 3–8s waiting on cold-start engine initialization
+                    // (isYouTubeAdEndpoint above already blocks YouTube ad endpoints in 0ms).
+                    if (!isMediaRequest && !isCoreYouTubeHost(hostLower) && AdShieldApp.instance.braveEngine.isEngineReady()) {
                         val braveDecision = AdShieldApp.instance.braveEngine.checkNetworkRequest(
                             url = requestUrl ?: "",
                             sourceUrl = pageUrl ?: "",
@@ -9856,6 +9893,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 lastAiPageContext = ""
                 lastAiPageContextUrl = ""
             }
+            currentDetectedVideoStream = null
         }
 
         activeTabIndex = index
@@ -9968,6 +10006,18 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun isCoreYouTubeHost(hostLower: String): Boolean =
+        hostLower == "youtube.com" || hostLower.endsWith(".youtube.com") ||
+            hostLower == "youtu.be" || hostLower.endsWith(".youtu.be") ||
+            hostLower == "googlevideo.com" || hostLower.endsWith(".googlevideo.com") ||
+            hostLower == "ytimg.com" || hostLower.endsWith(".ytimg.com") ||
+            hostLower == "ggpht.com" || hostLower.endsWith(".ggpht.com") ||
+            hostLower == "gstatic.com" || hostLower.endsWith(".gstatic.com") ||
+            hostLower == "googleusercontent.com" || hostLower.endsWith(".googleusercontent.com") ||
+            hostLower == "jnn-pa.googleapis.com" || hostLower == "fonts.googleapis.com" ||
+            hostLower == "youtubei.googleapis.com" || hostLower == "youtube.googleapis.com" ||
+            hostLower == "accounts.google.com" || hostLower == "apis.google.com"
+
     private fun isYouTubeAdEndpoint(urlLower: String, hostLower: String): Boolean {
         if (hostLower == "ads.youtube.com" || hostLower.endsWith(".ads.youtube.com")) return true
         return urlLower.contains("/pagead/") ||
@@ -10042,11 +10092,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             return null
                         }
-                        val isCoreYtHost = hostLower.endsWith("youtube.com") || hostLower.endsWith("youtu.be") ||
-                            hostLower.endsWith("googlevideo.com") || hostLower.endsWith("ytimg.com") ||
-                            hostLower.endsWith("ggpht.com") || hostLower.endsWith("gstatic.com") ||
-                            hostLower == "accounts.google.com" || hostLower == "apis.google.com"
-                        if (!isCoreYtHost && !isStreamingHost(hostLower)) {
+                        val isYouTubeSw = refererHost == "youtube.com" || refererHost.endsWith(".youtube.com") ||
+                            refererHost == "youtu.be" || refererHost.endsWith(".youtu.be")
+                        if (!isCoreYouTubeHost(hostLower) && !isStreamingHost(hostLower) &&
+                            (!isYouTubeSw || AdShieldApp.instance.braveEngine.isEngineReady())) {
                             val swType = if (isMedia) "video/mp4" else (request.requestHeaders["Accept"] ?: "")
                             val decision = AdShieldApp.instance.braveEngine.checkNetworkRequest(
                                 url = reqUrl,
@@ -10811,7 +10860,24 @@ open class MediaHubActivity : AppCompatActivity() {
             """.trimIndent()
             webView.evaluateJavascript(probeJs) { rawResult ->
                 val status = rawResult?.trim('"') ?: return@evaluateJavascript
-                if (status == "blank_hidden" || (status == "blank" && tabBlocked)) {
+                if (status == "wait" && !blankPageCheckRunnables.containsKey(webView)) {
+                    // Retry once if the document was still finishing hydration/scripts at the first check
+                    val retryRunnable = Runnable {
+                        blankPageCheckRunnables.remove(webView)
+                        if (isFinishing || isDestroyed || activeWebView !== webView) return@Runnable
+                        val retryUrl = webView.url.orEmpty()
+                        if (registrableDomain(runCatching { Uri.parse(retryUrl).host?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()) != site) return@Runnable
+                        if (!isShieldEnabledFor(retryUrl) || site in shieldPauseHintShownHosts) return@Runnable
+                        webView.evaluateJavascript(probeJs) { retryRes ->
+                            val rStatus = retryRes?.trim('"') ?: return@evaluateJavascript
+                            if (rStatus == "blank_hidden" || (rStatus == "blank" && tabBlocked)) {
+                                showShieldPauseBanner(webView, "Page looks blank? Pause Shield", durationMs = 9000L)
+                            }
+                        }
+                    }
+                    blankPageCheckRunnables[webView] = retryRunnable
+                    mainHandler.postDelayed(retryRunnable, 2500L)
+                } else if (status == "blank_hidden" || (status == "blank" && tabBlocked)) {
                     showShieldPauseBanner(webView, "Page looks blank? Pause Shield", durationMs = 9000L)
                 }
             }
@@ -12172,14 +12238,13 @@ open class MediaHubActivity : AppCompatActivity() {
             })
         } catch (e: Exception) {
             try {
-                val intent = Intent(Intent.ACTION_VIEW).apply {
-                    val uri = Uri.parse(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).path)
-                    setDataAndType(uri, "*/*")
-                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
-                }
-                startActivity(intent)
+                val downloadsUri = Uri.parse("content://com.android.externalstorage.documents/document/primary%3ADownload")
+                startActivity(Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(downloadsUri, "vnd.android.document/directory")
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION
+                })
             } catch (ex: Exception) {
-                Toast.makeText(this, "Downloads folder: Download/", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Open your Files app → Downloads folder", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -12378,10 +12443,10 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
             sheetBinding.btnAddUserscript.setTextColor(Color.parseColor("#0F172A"))
-            sheetBinding.btnBrowseGreasyFork.setTextColor(Color.parseColor("#0284C7"))
-            sheetBinding.btnBrowseGreasyFork.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
-            sheetBinding.btnAddFilterList.setTextColor(Color.parseColor("#059669"))
-            sheetBinding.btnAddFilterList.strokeColor = ColorStateList.valueOf(Color.parseColor("#059669"))
+            sheetBinding.btnBrowseGreasyFork.setTextColor(Color.parseColor("#0369A1"))
+            sheetBinding.btnBrowseGreasyFork.strokeColor = ColorStateList.valueOf(Color.parseColor("#0369A1"))
+            sheetBinding.btnAddFilterList.setTextColor(Color.parseColor("#047857"))
+            sheetBinding.btnAddFilterList.strokeColor = ColorStateList.valueOf(Color.parseColor("#047857"))
             sheetBinding.btnSaveExtensions.setTextColor(Color.parseColor("#0F172A"))
         }
 
@@ -12579,7 +12644,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 })
                 val installBtn = TextView(this).apply {
                     text = if (alreadyInstalled) "Installed" else "Install"
-                    setTextColor(if (alreadyInstalled) subCol else Color.parseColor("#38BDF8"))
+                    setTextColor(if (alreadyInstalled) subCol else Color.parseColor(if (isLight) "#0369A1" else "#38BDF8"))
                     textSize = 12f
                     setTypeface(null, Typeface.BOLD)
                     setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
@@ -14848,7 +14913,40 @@ open class MediaHubActivity : AppCompatActivity() {
      * Call this immediately after setContentView / inflate in every show*Dialog function
      * when isAppInLightMode() is true.
      */
-    private fun applyLightThemeToSheet(root: android.view.View, dialog: BottomSheetDialog? = null) {
+    private fun lightSafeAccentColor(color: Int): Int? = when (color) {
+        Color.parseColor("#F59E0B"),
+        Color.parseColor("#FBBF24"),
+        Color.parseColor("#FCD34D"),
+        Color.parseColor("#FDE047"),
+        Color.parseColor("#EAB308") -> Color.parseColor("#B45309")
+        Color.parseColor("#00E5FF"),
+        Color.parseColor("#38BDF8"),
+        Color.parseColor("#22D3EE"),
+        Color.parseColor("#60A5FA"),
+        Color.parseColor("#7DD3FC"),
+        Color.parseColor("#67E8F9"),
+        Color.parseColor("#0284C7") -> Color.parseColor("#0369A1")
+        Color.parseColor("#34D399"),
+        Color.parseColor("#10B981"),
+        Color.parseColor("#00E676"),
+        Color.parseColor("#6EE7B7"),
+        Color.parseColor("#4ADE80") -> Color.parseColor("#047857")
+        Color.parseColor("#818CF8"),
+        Color.parseColor("#A78BFA"),
+        Color.parseColor("#C084FC"),
+        Color.parseColor("#A855F7") -> Color.parseColor("#6D28D9")
+        Color.parseColor("#EF4444"),
+        Color.parseColor("#FF5252"),
+        Color.parseColor("#F87171"),
+        Color.parseColor("#FB7185") -> Color.parseColor("#B91C1C")
+        else -> null
+    }
+
+    private fun applyLightThemeToSheet(
+        root: android.view.View,
+        dialog: BottomSheetDialog? = null,
+        applyRootBg: Boolean = true
+    ) {
         if (!isAppInLightMode()) return
         val colorBg       = Color.parseColor("#FAF9F6")
         val colorCard     = Color.parseColor("#FFFFFF")
@@ -14861,32 +14959,82 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Set the sheet container and root background to clean ivory
         dialog?.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(colorBg)
-        root.setBackgroundColor(colorBg)
+        if (applyRootBg) {
+            root.setBackgroundColor(colorBg)
+        }
 
         fun walk(v: android.view.View) {
-            if (v.id == R.id.btnMenuFokkEpoch || v.id == R.id.btnMenuAskAi) return
+            if (v.id == R.id.btnMenuFokkEpoch || v.id == R.id.btnMenuAskAi || v.id == R.id.cardProPrivacy) return
             when (v) {
                 is android.widget.EditText -> {
                     v.setTextColor(colorText)
                     v.setHintTextColor(colorMuted)
                 }
+                is com.google.android.material.button.MaterialButton -> {
+                    val curTxt = v.currentTextColor
+                    val mappedAccent = lightSafeAccentColor(curTxt)
+                    val bgTint = v.backgroundTintList
+                    if (bgTint != null && Color.alpha(bgTint.defaultColor) > 0) {
+                        val c = bgTint.defaultColor
+                        val r = Color.red(c)
+                        val g = Color.green(c)
+                        val b = Color.blue(c)
+                        val maxCh = maxOf(r, g, b)
+                        val luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+                        if (maxCh < 95) {
+                            val (softBg, softFg, softStroke) = when {
+                                b > r && b > g -> Triple("#E0F2FE", "#0369A1", "#BAE6FD")
+                                g > r && g >= b -> Triple("#ECFDF5", "#047857", "#A7F3D0")
+                                r > g && r > b && g > b -> Triple("#FEF3C7", "#B45309", "#FDE68A")
+                                else -> Triple("#FFFFFF", "#0F172A", "#E2E8F0")
+                            }
+                            v.backgroundTintList = ColorStateList.valueOf(Color.parseColor(softBg))
+                            val fg = mappedAccent ?: Color.parseColor(softFg)
+                            v.setTextColor(fg)
+                            v.iconTint = ColorStateList.valueOf(fg)
+                            v.strokeColor = ColorStateList.valueOf(Color.parseColor(softStroke))
+                        } else if (luminance >= 0.55) {
+                            v.setTextColor(colorText)
+                            v.iconTint = tintDark
+                        } else {
+                            // Keep crisp white text/icon on vibrant saturated CTA buttons (e.g. purple/blue)
+                            v.setTextColor(Color.WHITE)
+                            v.iconTint = ColorStateList.valueOf(Color.WHITE)
+                        }
+                    } else {
+                        val fg = mappedAccent ?: colorText
+                        v.setTextColor(fg)
+                        v.iconTint = ColorStateList.valueOf(fg)
+                        val sc = v.strokeColor?.defaultColor
+                        if (sc != null) {
+                            lightSafeAccentColor(sc)?.let { v.strokeColor = ColorStateList.valueOf(it) }
+                                ?: if (Color.alpha(sc) > 0 && sc == Color.WHITE) v.strokeColor = ColorStateList.valueOf(colorBorder)
+                        }
+                    }
+                }
                 is android.widget.TextView -> {
                     val cur = v.currentTextColor
-                    val isAccent = cur == Color.parseColor("#34D399") ||
-                                   cur == Color.parseColor("#00E5FF") ||
-                                   cur == Color.parseColor("#38BDF8") ||
-                                   cur == Color.parseColor("#F59E0B") ||
-                                   cur == Color.parseColor("#EF4444") ||
-                                   cur == Color.parseColor("#10B981") ||
-                                   cur == Color.parseColor("#0284C7") ||
-                                   cur == Color.parseColor("#818CF8") ||
-                                   cur == Color.parseColor("#00E676") ||
-                                   cur == Color.parseColor("#FF5252")
-                    if (!isAccent) {
+                    val mappedAccent = lightSafeAccentColor(cur)
+                    if (mappedAccent != null) {
+                        v.setTextColor(mappedAccent)
+                    } else {
+                        val r = Color.red(cur)
+                        val g = Color.green(cur)
+                        val b = Color.blue(cur)
+                        val lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+                        val maxCh = maxOf(r, g, b)
+                        val minCh = minOf(r, g, b)
+                        val sat = if (maxCh == 0) 0f else (maxCh - minCh).toFloat() / maxCh
                         v.setTextColor(when {
-                            cur == Color.WHITE || cur == Color.parseColor("#F8FAFC") || cur == Color.parseColor("#F3F4F6") -> colorText
+                            cur == Color.WHITE || cur == Color.parseColor("#F8FAFC") || cur == Color.parseColor("#F3F4F6") || cur == Color.parseColor("#E2E8F0") || cur == Color.parseColor("#CBD5E1") -> colorText
                             cur == Color.parseColor("#94A3B8") || cur == Color.parseColor("#8E9CAE") || cur == Color.parseColor("#9CA3AF") -> colorSub
                             cur == Color.parseColor("#64748B") || cur == Color.parseColor("#5A687D") -> colorMuted
+                            lum > 0.58 && sat > 0.30f -> {
+                                val hsv = FloatArray(3)
+                                Color.colorToHSV(cur, hsv)
+                                hsv[2] = hsv[2].coerceAtMost(0.55f)
+                                Color.HSVToColor(Color.alpha(cur), hsv)
+                            }
                             else -> colorText
                         })
                     }
@@ -14896,7 +15044,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 is android.widget.ImageButton -> {
                     val tl = v.imageTintList
-                    if (tl == null || tl.defaultColor == Color.WHITE ||
+                    val mapped = tl?.defaultColor?.let { lightSafeAccentColor(it) }
+                    if (mapped != null) {
+                        v.imageTintList = ColorStateList.valueOf(mapped)
+                    } else if (tl == null || tl.defaultColor == Color.WHITE ||
                         tl.defaultColor == Color.parseColor("#E2E8F0") ||
                         tl.defaultColor == Color.parseColor("#94A3B8") ||
                         tl.defaultColor == Color.parseColor("#64748B") ||
@@ -14912,7 +15063,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         v.id != R.id.imgAiBlockerIcon &&
                         v.id != R.id.imgMenuEngine) {
                         val tl = v.imageTintList
-                        if (tl != null && (tl.defaultColor == Color.WHITE ||
+                        val mapped = tl?.defaultColor?.let { lightSafeAccentColor(it) }
+                        if (mapped != null) {
+                            v.imageTintList = ColorStateList.valueOf(mapped)
+                        } else if (tl != null && (tl.defaultColor == Color.WHITE ||
                             tl.defaultColor == Color.parseColor("#E2E8F0") ||
                             tl.defaultColor == Color.parseColor("#94A3B8") ||
                             tl.defaultColor == Color.parseColor("#64748B") ||
@@ -14932,22 +15086,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
                         intArrayOf(Color.parseColor("#BAE6FD"), Color.parseColor("#CBD5E1"))
                     )
-                }
-                is com.google.android.material.button.MaterialButton -> {
-                    v.setTextColor(colorText)
-                    v.iconTint = tintDark
-                    v.strokeColor = ColorStateList.valueOf(colorBorder)
-                    val bgTint = v.backgroundTintList
-                    if (bgTint != null) {
-                        val c = bgTint.defaultColor
-                        val r = Color.red(c)
-                        val g = Color.green(c)
-                        val b = Color.blue(c)
-                        val luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
-                        if (luminance < 0.35) {
-                            v.backgroundTintList = ColorStateList.valueOf(Color.WHITE)
-                        }
-                    }
                 }
             }
 
@@ -15316,17 +15454,26 @@ open class MediaHubActivity : AppCompatActivity() {
                 Toast.makeText(this, "Media Grabber is disabled on this streaming service", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            if (stream != null && stream.url.isNotBlank() && stream.url.startsWith("http", ignoreCase = true)) {
-                val tabIsPrivate = activeTab?.isPrivate == true
+            fun launchGrabbedMedia(foundUrl: String) {
+                val lowerPath = foundUrl.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+                if (lowerPath.endsWith(".m3u8") || lowerPath.endsWith(".mpd") || lowerPath.contains("/hls/") || lowerPath.contains("/dash/")) {
+                    Toast.makeText(this, "Streaming playlist (HLS/DASH) cannot be saved as a single file", Toast.LENGTH_LONG).show()
+                    return
+                }
+                val fileNameGuess = Uri.parse(foundUrl).lastPathSegment.orEmpty().ifBlank { "video.mp4" }
+                val inferredMime = com.adshield.app.service.FokkDownloadService.resolveMimeType(fileNameGuess, null)
                 showDownloadOptions(
-                    downloadUrl = stream.url,
+                    downloadUrl = foundUrl,
                     userAgent = cleanMobileUa,
                     contentDisposition = null,
-                    mimeType = "video/*",
-                    isPrivate = tabIsPrivate,
+                    mimeType = inferredMime,
+                    isPrivate = activeTab?.isPrivate == true,
                     sourceUrl = pageUrl,
                     allowThirdPartyCookies = true
                 )
+            }
+            if (stream != null && stream.url.isNotBlank() && stream.url.startsWith("http", ignoreCase = true)) {
+                launchGrabbedMedia(stream.url)
             } else {
                 activeWebView?.evaluateJavascript("""
                     (function() {
@@ -15343,18 +15490,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     when {
                         foundUrl.startsWith("http", ignoreCase = true) -> {
                             currentDetectedVideoStream = DetectedVideoStream(foundUrl, activeTab?.title ?: "Media Stream")
-                            showDownloadOptions(
-                                downloadUrl = foundUrl,
-                                userAgent = cleanMobileUa,
-                                contentDisposition = null,
-                                mimeType = "video/*",
-                                isPrivate = activeTab?.isPrivate == true,
-                                sourceUrl = pageUrl,
-                                allowThirdPartyCookies = true
-                            )
+                            launchGrabbedMedia(foundUrl)
                         }
                         foundUrl.startsWith("blob:", ignoreCase = true) -> {
-                            Toast.makeText(this, "Adaptive stream (blob) detected — play briefly so Fokk can capture the media URL", Toast.LENGTH_LONG).show()
+                            Toast.makeText(this, "Adaptive stream (blob) cannot be saved directly as a file", Toast.LENGTH_LONG).show()
                         }
                         else -> {
                             Toast.makeText(this, "No downloadable video stream found on this page", Toast.LENGTH_SHORT).show()
@@ -16528,20 +16667,24 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Add Credential Button
         b.btnAddCredential.setOnClickListener {
+            val isLightDlg = isAppInLightMode()
+            val dlgTextCol = if (isLightDlg) Color.parseColor("#0F172A") else Color.WHITE
+            val dlgHintCol = Color.parseColor(if (isLightDlg) "#64748B" else "#94A3B8")
+            val dlgAccentCol = Color.parseColor(if (isLightDlg) "#0369A1" else "#38BDF8")
             val addLayout = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 setPadding(50, 40, 50, 20)
             }
             val editTitle = EditText(this).apply {
                 hint = "Site Name / App (e.g. ProtonMail, GitHub)"
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(dlgTextCol)
+                setHintTextColor(dlgHintCol)
                 textSize = 14f
             }
             val editUrl = EditText(this).apply {
                 hint = "URL / Domain (optional)"
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(dlgTextCol)
+                setHintTextColor(dlgHintCol)
                 textSize = 14f
                 val currentDomain = activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() }.orEmpty()
                 if (currentDomain.isNotBlank() && !currentDomain.contains("android_asset")) {
@@ -16550,19 +16693,19 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             val editUser = EditText(this).apply {
                 hint = "Username / Email"
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(dlgTextCol)
+                setHintTextColor(dlgHintCol)
                 textSize = 14f
             }
             val editPass = EditText(this).apply {
                 hint = "Password"
-                setTextColor(Color.WHITE)
-                setHintTextColor(Color.parseColor("#94A3B8"))
+                setTextColor(dlgTextCol)
+                setHintTextColor(dlgHintCol)
                 textSize = 14f
             }
             val btnGenInDialog = Button(this).apply {
                 text = "Generate Strong Password"
-                setTextColor(Color.parseColor("#38BDF8"))
+                setTextColor(dlgAccentCol)
                 setBackgroundColor(Color.TRANSPARENT)
                 setOnClickListener {
                     val strong = FokkSovereignVault.generatePassword(16)
@@ -16745,16 +16888,26 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // --- TAB 1: NOW PLAYING & CONTROLS ---
         val stream = currentDetectedVideoStream
+        val activePageUrl = activeTab?.url.orEmpty()
+        val isRestrictedPage = isThirdPartyMediaService(activePageUrl) || isRestrictedMediaDownloadSource(activePageUrl, stream?.url.orEmpty(), "video/mp4")
         val currentTitle = if (!stream?.title.isNullOrBlank()) stream?.title.orEmpty() else if (currentMediaTitle.isNotBlank()) currentMediaTitle else activeTab?.title.orEmpty()
-        val currentHost = if (stream?.url?.isNotBlank() == true) runCatching { Uri.parse(stream.url).host }.getOrNull().orEmpty() else activeTab?.url?.let { runCatching { Uri.parse(it).host }.getOrNull() }.orEmpty()
+        val currentHost = if (stream?.url?.isNotBlank() == true) runCatching { Uri.parse(stream.url).host }.getOrNull().orEmpty() else activePageUrl.takeIf { it.isNotBlank() }?.let { runCatching { Uri.parse(it).host }.getOrNull().orEmpty() }.orEmpty()
 
         b.textMediaStreamTitle.text = if (currentTitle.isNotBlank()) currentTitle else "No Active Media Stream"
-        b.textMediaStreamHost.text = if (currentHost.isNotBlank()) currentHost else "Ready to capture media from any webpage"
+        b.textMediaStreamHost.text = when {
+            isRestrictedPage && currentHost.isNotBlank() -> "$currentHost • Online bookmark only (Play policy)"
+            currentHost.isNotBlank() -> currentHost
+            else -> "Ready to capture direct media from any webpage"
+        }
+        b.btnSaveStreamToVault.text = if (isRestrictedPage) "Bookmark" else "Save Vault"
 
         b.btnArmBackgroundPlayback.setOnClickListener {
             armWebMediaForBackground()
             Toast.makeText(this, "Background Audio Armed. Switch apps or lock screen to keep playing.", Toast.LENGTH_LONG).show()
         }
+
+        // --- TAB 2: STREAM VAULT ---
+        lateinit var refreshVaultList: () -> Unit
 
         b.btnSaveStreamToVault.setOnClickListener {
             if (!com.adshield.app.engine.VpnEngine.isProModeEnabled(this)) {
@@ -16762,44 +16915,74 @@ open class MediaHubActivity : AppCompatActivity() {
                 showVpnProDialog()
                 return@setOnClickListener
             }
-            val mediaUrl = stream?.url.orEmpty().ifBlank { activeTab?.url.orEmpty() }
-            if (mediaUrl.isNotBlank() && !mediaUrl.contains("android_asset")) {
+            val candidateUrl = stream?.url.orEmpty().ifBlank { activePageUrl }
+            if (candidateUrl.isNotBlank() && !candidateUrl.contains("android_asset")) {
                 val itemId = java.util.UUID.randomUUID().toString()
                 val safeTitle = if (currentTitle.isNotBlank()) currentTitle else "Saved Stream"
+                val restricted = isThirdPartyMediaService(activePageUrl) || isRestrictedMediaDownloadSource(activePageUrl, candidateUrl, "video/mp4")
+                val isDirectFile = !restricted &&
+                    candidateUrl.startsWith("http", ignoreCase = true) &&
+                    Regex("""\.(mp4|mp3|m4a|webm|aac|ogg)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(candidateUrl)
+                val inferredMime = if (restricted) {
+                    "bookmark/online"
+                } else {
+                    com.adshield.app.service.FokkDownloadService.resolveMimeType(
+                        Uri.parse(candidateUrl).lastPathSegment.orEmpty().ifBlank { "stream" },
+                        null
+                    )
+                }
                 val item = FokkMediaVault.MediaVaultItem(
                     id = itemId,
                     title = safeTitle,
-                    mediaUrl = mediaUrl,
-                    pageUrl = activeTab?.url.orEmpty(),
-                    mimeType = "video/mp4"
+                    mediaUrl = if (restricted) activePageUrl.ifBlank { candidateUrl } else candidateUrl,
+                    pageUrl = activePageUrl,
+                    mimeType = inferredMime
                 )
                 FokkMediaVault.addItem(this, item)
-                b.btnSaveStreamToVault.text = "Saved to Vault"
+                b.btnSaveStreamToVault.text = if (restricted) "Bookmarked" else "Saved"
                 (b.btnSaveStreamToVault as? com.google.android.material.button.MaterialButton)?.setIconResource(R.drawable.ic_check)
                     ?: b.btnSaveStreamToVault.setCompoundDrawablesWithIntrinsicBounds(R.drawable.ic_check, 0, 0, 0)
-                Toast.makeText(this, "Saving to Offline Stream Vault...", Toast.LENGTH_SHORT).show()
+                refreshVaultList()
 
-                // Download direct media stream to local storage for true offline playback
-                if (mediaUrl.startsWith("http") && Regex("""\.(mp4|mp3|m4a|webm|aac|ogg)(\?|$)""", RegexOption.IGNORE_CASE).containsMatchIn(mediaUrl)) {
+                if (restricted) {
+                    Toast.makeText(this, "Bookmarked online link (offline download disabled per Play policy)", Toast.LENGTH_LONG).show()
+                } else if (isDirectFile) {
+                    Toast.makeText(this, "Downloading for offline playback...", Toast.LENGTH_SHORT).show()
                     lifecycleScope.launch(Dispatchers.IO) {
+                        var savedOk = false
+                        var outFile: File? = null
                         try {
                             val vaultDir = File(filesDir, "media_vault").apply { mkdirs() }
-                            val ext = Regex("""\.(mp4|mp3|m4a|webm|aac|ogg)""", RegexOption.IGNORE_CASE).find(mediaUrl)?.groupValues?.getOrNull(1) ?: "mp4"
-                            val outFile = File(vaultDir, "$itemId.$ext")
-                            val conn = (java.net.URL(mediaUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                setRequestProperty("User-Agent", "Mozilla/5.0")
+                            val ext = Regex("""\.(mp4|mp3|m4a|webm|aac|ogg)""", RegexOption.IGNORE_CASE).find(candidateUrl)?.groupValues?.getOrNull(1) ?: "mp4"
+                            val target = File(vaultDir, "$itemId.$ext")
+                            outFile = target
+                            val conn = (java.net.URL(candidateUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                setRequestProperty("User-Agent", cleanMobileUa)
                                 connectTimeout = 8000; readTimeout = 20000
                             }
                             if (conn.responseCode in 200..299) {
-                                conn.inputStream.use { inp -> outFile.outputStream().use { out -> inp.copyTo(out) } }
-                                FokkMediaVault.addItem(this@MediaHubActivity, item.copy(localFilePath = outFile.absolutePath))
-                                withContext(Dispatchers.Main) {
-                                    Toast.makeText(this@MediaHubActivity, "Downloaded for offline playback", Toast.LENGTH_SHORT).show()
+                                conn.inputStream.use { inp -> target.outputStream().use { out -> inp.copyTo(out) } }
+                                if (target.length() > 0L) {
+                                    FokkMediaVault.addItem(this@MediaHubActivity, item.copy(localFilePath = target.absolutePath))
+                                    savedOk = true
                                 }
                             }
                             conn.disconnect()
-                        } catch (_: Exception) {}
+                        } catch (_: Exception) {
+                            runCatching { outFile?.delete() }
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (!savedOk) runCatching { outFile?.delete() }
+                            if (dialog.isShowing) refreshVaultList()
+                            Toast.makeText(
+                                this@MediaHubActivity,
+                                if (savedOk) "Downloaded — ready to play offline" else "Saved as online link (file could not download offline)",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
+                } else {
+                    Toast.makeText(this, "Saved as online link (not a direct downloadable file)", Toast.LENGTH_SHORT).show()
                 }
             } else {
                 Toast.makeText(this, "No active web video stream detected to save", Toast.LENGTH_SHORT).show()
@@ -16825,23 +17008,54 @@ open class MediaHubActivity : AppCompatActivity() {
             Toast.makeText(this, if (isChecked) "Universal video sniffer enabled" else "Video sniffer disabled", Toast.LENGTH_SHORT).show()
         }
 
-        // --- TAB 2: STREAM VAULT ---
-        fun refreshVaultList() {
+        // Render Stream Vault list
+        refreshVaultList = {
             b.containerMediaVaultCards.removeAllViews()
             val vaultItems = FokkMediaVault.getVaultItems(this)
-            b.textMediaVaultCount.text = "${vaultItems.size} items"
+            b.textMediaVaultCount.text = "${vaultItems.size} ${if (vaultItems.size == 1) "item" else "items"}"
             b.textMediaVaultEmptyState.visibility = if (vaultItems.isEmpty()) View.VISIBLE else View.GONE
 
             vaultItems.forEach { item ->
                 val itemBinding = ItemMediaVaultBinding.inflate(layoutInflater, b.containerMediaVaultCards, false)
+                val isOfflineReady = FokkMediaVault.hasValidOfflineFile(item)
+                val isOnlineBookmark = item.mimeType == "bookmark/online" || isRestrictedMediaDownloadSource(item.pageUrl, item.mediaUrl, item.mimeType)
                 itemBinding.textMediaVaultItemTitle.text = item.title
                 itemBinding.textMediaVaultItemHost.text = runCatching { Uri.parse(item.mediaUrl).host }.getOrNull() ?: item.pageUrl
                 val timeStr = android.text.format.DateUtils.getRelativeTimeSpanString(item.timestamp)
-                itemBinding.textMediaVaultItemMeta.text = "$timeStr • ${item.mimeType}"
+                val badgeLabel = when {
+                    isOfflineReady -> "Offline Ready"
+                    isOnlineBookmark -> "Online Bookmark"
+                    else -> "Online Link"
+                }
+                itemBinding.textMediaVaultItemMeta.text = "$timeStr • $badgeLabel"
+                itemBinding.btnPlayMediaVaultItem.text = if (isOfflineReady) "▶ Play Offline" else "▶ Open"
 
                 itemBinding.btnPlayMediaVaultItem.setOnClickListener {
-                    dialog.dismiss()
-                    loadUrlInActiveWebView(item.mediaUrl)
+                    val localPath = item.localFilePath
+                    if (isOfflineReady && !localPath.isNullOrBlank()) {
+                        val localFile = File(localPath)
+                        val mime = com.adshield.app.service.FokkDownloadService.resolveMimeType(localFile.name, item.mimeType)
+                        val openOk = runCatching {
+                            val fileUri = androidx.core.content.FileProvider.getUriForFile(
+                                this@MediaHubActivity,
+                                "${packageName}.provider",
+                                localFile
+                            )
+                            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(fileUri, mime)
+                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                            })
+                        }.isSuccess
+                        if (openOk) {
+                            dialog.dismiss()
+                        } else {
+                            dialog.dismiss()
+                            loadUrlInActiveWebView(Uri.fromFile(localFile).toString())
+                        }
+                    } else {
+                        dialog.dismiss()
+                        loadUrlInActiveWebView(item.mediaUrl.ifBlank { item.pageUrl })
+                    }
                 }
 
                 itemBinding.btnDeleteMediaVaultItem.setOnClickListener {
@@ -16850,6 +17064,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     Toast.makeText(this, "Item removed from vault", Toast.LENGTH_SHORT).show()
                 }
 
+                if (isAppInLightMode()) {
+                    applyLightThemeToSheet(itemBinding.root, applyRootBg = false)
+                }
                 b.containerMediaVaultCards.addView(itemBinding.root)
             }
         }
@@ -16969,15 +17186,18 @@ open class MediaHubActivity : AppCompatActivity() {
             val ksTripped = com.adshield.app.engine.VpnEngine.isKillSwitchTripped(this)
             if (activeModeNow == com.adshield.app.engine.VpnEngine.VpnMode.OFF) {
                 b.textMeshLatencyPill.text = "Standard DNS"
-                b.textMeshLatencyPill.setTextColor(Color.parseColor("#94A3B8"))
+                b.textMeshLatencyPill.setTextColor(Color.parseColor(if (isAppInLightMode()) "#475569" else "#94A3B8"))
                 return
             }
+            val isLightVpn = isAppInLightMode()
+            val vpnAmberCol = Color.parseColor(if (isLightVpn) "#B45309" else "#F59E0B")
+            val vpnGreenCol = Color.parseColor(if (isLightVpn) "#047857" else "#34D399")
             if (ksTripped) {
                 b.textMeshLatencyPill.text = "Reconnecting..."
-                b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
+                b.textMeshLatencyPill.setTextColor(vpnAmberCol)
             } else {
                 b.textMeshLatencyPill.text = "Protected"
-                b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
+                b.textMeshLatencyPill.setTextColor(vpnGreenCol)
             }
             lifecycleScope.launch(Dispatchers.IO) {
                 val ms = com.adshield.app.engine.VpnEngine.measureCircuitLatencyMs()
@@ -16987,15 +17207,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (modeCheck == com.adshield.app.engine.VpnEngine.VpnMode.OFF) return@withContext
                     if (ms > 0) {
                         b.textMeshLatencyPill.text = "${ms}ms · Protected"
-                        b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
+                        b.textMeshLatencyPill.setTextColor(vpnGreenCol)
                     } else if (com.adshield.app.engine.FokkTunnelEngine.isTunnelRunning() &&
                         com.adshield.app.engine.FokkTunnelEngine.lastRouteError.isNotBlank()
                     ) {
                         b.textMeshLatencyPill.text = com.adshield.app.engine.FokkTunnelEngine.lastRouteError.take(36)
-                        b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
+                        b.textMeshLatencyPill.setTextColor(vpnAmberCol)
                     } else if (!com.adshield.app.engine.FokkTunnelEngine.isTunnelRunning()) {
                         b.textMeshLatencyPill.text = "Reconnecting..."
-                        b.textMeshLatencyPill.setTextColor(Color.parseColor("#F59E0B"))
+                        b.textMeshLatencyPill.setTextColor(vpnAmberCol)
                         val savedCustom = com.adshield.app.engine.VpnEngine.getCustomProxy(this@MediaHubActivity)
                         com.adshield.app.engine.VpnEngine.applyVpnMode(
                             this@MediaHubActivity,
@@ -17006,7 +17226,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     } else {
                         b.textMeshLatencyPill.text = "Ready · Standby"
-                        b.textMeshLatencyPill.setTextColor(Color.parseColor("#34D399"))
+                        b.textMeshLatencyPill.setTextColor(vpnGreenCol)
                     }
                 }
             }
@@ -17034,18 +17254,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isSmartCloak = activeMode == com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK
                 val latMs = com.adshield.app.engine.FokkTunnelEngine.activeLatencyMs.takeIf { it > 0 }
                     ?: com.adshield.app.engine.FokkNodeProber.bestLatencyMs
+                val isLight = isAppInLightMode()
+                val activeGreen = android.graphics.Color.parseColor(if (isLight) "#047857" else "#10B981")
                 b.textVpnPowerLabel.text = "Smart-Cloak Active"
-                b.textVpnPowerLabel.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                b.textVpnPowerLabel.setTextColor(activeGreen)
                 b.textVpnPowerSub.text = "Encrypted DNS & connection privacy · IP unchanged"
                 b.vpnRadarRing.backgroundTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
-                b.btnVpnPower.imageTintList = ColorStateList.valueOf(android.graphics.Color.parseColor("#10B981"))
+                b.btnVpnPower.imageTintList = ColorStateList.valueOf(activeGreen)
                 b.textVpnStatusPill.text = "ACTIVE"
-                b.textVpnStatusPill.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                b.textVpnStatusPill.setTextColor(activeGreen)
                 b.textVpnExitIp.visibility = View.GONE
                 b.textMeshHopTelemetry.text = "Browser → Encrypted DNS → Web"
-                b.textMeshHopTelemetry.setTextColor(android.graphics.Color.parseColor("#10B981"))
+                b.textMeshHopTelemetry.setTextColor(activeGreen)
                 b.textMeshLatencyPill.text = if (latMs > 0) "${latMs}ms · Encrypted" else "Encrypted"
-                val isLight = isAppInLightMode()
                 val quickBg = android.graphics.Color.parseColor(if (isLight) "#FFFFFF" else "#131D31")
                 val quickFg = android.graphics.Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0")
                 b.btnMeshQuickSmartCloak.backgroundTintList = ColorStateList.valueOf(quickBg)
@@ -18049,7 +18270,8 @@ open class MediaHubActivity : AppCompatActivity() {
             val status: Int,
             val totalBytes: Long,
             val doneBytes: Long,
-            val localUri: String
+            val localUri: String,
+            val isFallback: Boolean = false
         )
 
         var activeFilter = "all"
@@ -18084,7 +18306,24 @@ open class MediaHubActivity : AppCompatActivity() {
                             status = if (statusColIdx >= 0) it.getInt(statusColIdx) else 0,
                             totalBytes = if (totalColIdx >= 0) it.getLong(totalColIdx) else 0L,
                             doneBytes = if (doneColIdx >= 0) it.getLong(doneColIdx) else 0L,
-                            localUri = if (localColIdx >= 0) it.getString(localColIdx).orEmpty() else ""
+                            localUri = if (localColIdx >= 0) it.getString(localColIdx).orEmpty() else "",
+                            isFallback = false
+                        )
+                    )
+                }
+            }
+            com.adshield.app.service.FokkDownloadService.getRecords(this).forEach { rec ->
+                if (entries.size < 60) {
+                    entries.add(
+                        DownloadEntry(
+                            id = rec.id.toLong(),
+                            url = rec.url,
+                            title = rec.fileName,
+                            status = rec.status,
+                            totalBytes = rec.totalBytes,
+                            doneBytes = rec.doneBytes,
+                            localUri = rec.localUri,
+                            isFallback = true
                         )
                     )
                 }
@@ -18171,7 +18410,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 })
 
                 val actionRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                if (entry.status == DownloadManager.STATUS_SUCCESSFUL && entry.localUri.isNotBlank()) {
+                if (entry.status == DownloadManager.STATUS_SUCCESSFUL && (!entry.isFallback || entry.localUri.isNotBlank())) {
                     actionRow.addView(TextView(this).apply {
                         text = "Open"
                         setTextColor(accentCol)
@@ -18179,14 +18418,35 @@ open class MediaHubActivity : AppCompatActivity() {
                         setTypeface(null, Typeface.BOLD)
                         setPadding(0, (4 * density).toInt(), (16 * density).toInt(), (4 * density).toInt())
                         setOnClickListener {
-                            runCatching {
-                                val openUri = manager.getUriForDownloadedFile(entry.id) ?: Uri.parse(entry.localUri)
-                                val mime = manager.getMimeTypeForDownloadedFile(entry.id) ?: "*/*"
+                            val openUri = if (entry.isFallback) {
+                                Uri.parse(entry.localUri)
+                            } else {
+                                runCatching { manager.getUriForDownloadedFile(entry.id) }.getOrNull()
+                                    ?: entry.localUri.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+                            }
+                            val exists = openUri != null && runCatching {
+                                when (openUri.scheme?.lowercase(Locale.ROOT)) {
+                                    "content" -> contentResolver.openFileDescriptor(openUri, "r")?.use { true } ?: false
+                                    "file" -> openUri.path?.let { File(it).let { f -> f.isFile && f.length() > 0L } } ?: false
+                                    else -> false
+                                }
+                            }.getOrDefault(false)
+                            if (openUri == null || !exists) {
+                                Toast.makeText(this@MediaHubActivity, "File was moved or deleted from Downloads", Toast.LENGTH_LONG).show()
+                                return@setOnClickListener
+                            }
+                            val rawMime = if (entry.isFallback) null else runCatching { manager.getMimeTypeForDownloadedFile(entry.id) }.getOrNull()
+                            val mime = com.adshield.app.service.FokkDownloadService.resolveMimeType(entry.title, rawMime)
+                            try {
                                 startActivity(Intent(Intent.ACTION_VIEW).apply {
                                     setDataAndType(openUri, mime)
                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                                 })
-                            }.onFailure { openSystemDownloads() }
+                            } catch (_: android.content.ActivityNotFoundException) {
+                                Toast.makeText(this@MediaHubActivity, "No app installed to open this file type ($mime)", Toast.LENGTH_LONG).show()
+                            } catch (_: Exception) {
+                                openSystemDownloads()
+                            }
                         }
                     })
                 }
@@ -18199,7 +18459,20 @@ open class MediaHubActivity : AppCompatActivity() {
                         setPadding(0, (4 * density).toInt(), (16 * density).toInt(), (4 * density).toInt())
                         setOnClickListener {
                             dialog.dismiss()
-                            loadUrlInActiveWebView(entry.url)
+                            if (entry.isFallback) {
+                                com.adshield.app.service.FokkDownloadService.removeRecord(this@MediaHubActivity, entry.id.toInt())
+                            } else {
+                                runCatching { manager.remove(entry.id) }
+                            }
+                            requestDownloadPermissionThenQueue(
+                                downloadUrl = entry.url,
+                                userAgent = cleanMobileUa,
+                                contentDisposition = null,
+                                mimeType = com.adshield.app.service.FokkDownloadService.resolveMimeType(entry.title, null),
+                                sourceUrl = activeTab?.url.orEmpty(),
+                                allowThirdPartyCookies = true,
+                                wifiOnly = false
+                            )
                         }
                     })
                 }
@@ -18210,7 +18483,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     setTypeface(null, Typeface.BOLD)
                     setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
                     setOnClickListener {
-                        runCatching { manager.remove(entry.id) }
+                        if (entry.isFallback) {
+                            if (entry.status == DownloadManager.STATUS_RUNNING || entry.status == DownloadManager.STATUS_PENDING || entry.status == DownloadManager.STATUS_PAUSED) {
+                                startService(Intent(this@MediaHubActivity, com.adshield.app.service.FokkDownloadService::class.java).apply {
+                                    action = com.adshield.app.service.FokkDownloadService.ACTION_CANCEL
+                                    putExtra(com.adshield.app.service.FokkDownloadService.EXTRA_DOWNLOAD_ID, entry.id.toInt())
+                                })
+                            }
+                            com.adshield.app.service.FokkDownloadService.removeRecord(this@MediaHubActivity, entry.id.toInt())
+                        } else {
+                            runCatching { manager.remove(entry.id) }
+                        }
                         renderDownloads()
                     }
                 })
@@ -22113,14 +22396,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnListenSummary.setIconResource(R.drawable.ic_pause_fill)
                     sheetBinding.btnStopSummary.visibility = View.VISIBLE
                     sheetBinding.textTtsStatus.text = if (total > 1) "Playing · ${idx + 1}/$total" else "Playing"
-                    sheetBinding.textTtsStatus.setTextColor(Color.parseColor("#38BDF8"))
+                    sheetBinding.textTtsStatus.setTextColor(Color.parseColor(if (isAppInLightMode()) "#0369A1" else "#38BDF8"))
                     sheetBinding.progressAudioBrief.progress = if (total > 0) ((idx + 1) * 100 / total).coerceIn(8, 100) else 25
                 } else if (isSummarySource && state == 2) {
                     sheetBinding.btnListenSummary.text = "Resume"
                     sheetBinding.btnListenSummary.setIconResource(R.drawable.ic_play_fill)
                     sheetBinding.btnStopSummary.visibility = View.VISIBLE
                     sheetBinding.textTtsStatus.text = if (total > 1) "Paused · ${idx + 1}/$total" else "Paused"
-                    sheetBinding.textTtsStatus.setTextColor(Color.parseColor("#FBBF24"))
+                    sheetBinding.textTtsStatus.setTextColor(Color.parseColor(if (isAppInLightMode()) "#B45309" else "#FBBF24"))
                 } else {
                     sheetBinding.btnListenSummary.text = "Listen"
                     sheetBinding.btnListenSummary.setIconResource(R.drawable.ic_play_fill)
@@ -29436,10 +29719,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else if (!docName.isNullOrBlank()) {
                     val docChip = TextView(this@MediaHubActivity).apply {
                         text = "Document: $docName"
-                        setTextColor(Color.parseColor("#38BDF8"))
+                        setTextColor(Color.parseColor(if (isLight) "#0369A1" else "#38BDF8"))
                         textSize = 12f
                         setTypeface(null, Typeface.BOLD)
-                        background = ContextCompat.getDrawable(this@MediaHubActivity, R.drawable.bg_ai_pill)
+                        background = ContextCompat.getDrawable(this@MediaHubActivity, if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill)
                         setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -37146,6 +37429,31 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!isFinishing && !isDestroyed) sportsDlg?.show()
                 }, 150L)
             }
+        } else if (pendingPulseReturnCategory != null) {
+            if (activeWebView?.canGoBack() == true) {
+                activeWebView?.goBack()
+            } else {
+                val cat = pendingPulseReturnCategory.orEmpty()
+                val scrollY = pendingPulseReturnScroll
+                val origIdx = pendingPulseOriginalTabIndex
+                pendingPulseReturnCategory = null
+                pendingPulseReturnScroll = 0
+                pendingPulseOriginalTabIndex = -1
+                if (tabs.size > 1 && activeTabIndex != origIdx) {
+                    closeTab(activeTabIndex)
+                } else if (origIdx in tabs.indices && activeTabIndex != origIdx) {
+                    switchToTab(origIdx)
+                }
+                mainHandler.postDelayed({
+                    if (!isFinishing && !isDestroyed) {
+                        val safeCat = org.json.JSONObject.quote(cat)
+                        activeWebView?.evaluateJavascript(
+                            "if (typeof window.__fokkRestorePulseBrief === 'function') window.__fokkRestorePulseBrief($safeCat, $scrollY);",
+                            null
+                        )
+                    }
+                }, 150L)
+            }
         } else {
             val currentUrl = activeWebView?.url?.takeIf { it.isNotBlank() } ?: activeTab?.url.orEmpty()
             // On Instagram Reels, first Back press reveals our command bar cleanly before leaving.
@@ -39028,13 +39336,21 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
 
                     val statusBadge = TextView(this@MediaHubActivity).apply {
-                        text = if (isLive) "● LIVE  •  $statusText" else statusText.ifBlank { "Scheduled" }
+                        text = if (isLive) "LIVE  •  $statusText" else statusText.ifBlank { "Scheduled" }
                         textSize = 11.5f
                         setTypeface(null, Typeface.BOLD)
-                        setTextColor(Color.parseColor(if (isLive) "#34D399" else "#38BDF8"))
+                        setTextColor(Color.parseColor(if (isLive) {
+                            if (isLight) "#047857" else "#34D399"
+                        } else {
+                            if (isLight) "#0369A1" else "#38BDF8"
+                        }))
                         setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
                         background = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(Color.parseColor(if (isLive) "#1A34D399" else "#1A38BDF8"))
+                            setColor(Color.parseColor(if (isLive) {
+                                if (isLight) "#1A047857" else "#1A34D399"
+                            } else {
+                                if (isLight) "#1A0369A1" else "#1A38BDF8"
+                            }))
                             cornerRadius = 12f * density
                         }
                     }
@@ -39469,7 +39785,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (matchDetailStr.isNotBlank()) {
                             cricCard.addView(TextView(this@MediaHubActivity).apply {
                                 text = "Situation: $matchDetailStr"
-                                setTextColor(Color.parseColor("#10B981"))
+                                setTextColor(Color.parseColor(if (isLight) "#047857" else "#10B981"))
                                 textSize = 12f; setTypeface(null, Typeface.BOLD)
                                 setPadding(0, (2 * density).toInt(), 0, 0)
                             })
@@ -40351,13 +40667,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 lblRow.addView(TextView(this@MediaHubActivity).apply {
                                     text = "$c0Name  ${String.format(Locale.US, "%.1f", homeProj)}%"
-                                    setTextColor(Color.parseColor("#38BDF8")); textSize = 12f; setTypeface(null, Typeface.BOLD)
+                                    setTextColor(Color.parseColor(if (isLight) "#0369A1" else "#38BDF8")); textSize = 12f; setTypeface(null, Typeface.BOLD)
                                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                     setOnClickListener { searchInBrowser(c0Name) }
                                 })
                                 lblRow.addView(TextView(this@MediaHubActivity).apply {
                                     text = "${String.format(Locale.US, "%.1f", awayProj)}%  $c1Name"
-                                    setTextColor(Color.parseColor("#34D399")); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.END
+                                    setTextColor(Color.parseColor(if (isLight) "#047857" else "#34D399")); textSize = 12f; setTypeface(null, Typeface.BOLD); gravity = Gravity.END
                                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                     setOnClickListener { searchInBrowser(c1Name) }
                                 })
@@ -40530,7 +40846,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         lRow.addView(txtCol)
                                         if (statVal.isNotBlank()) {
                                             lRow.addView(TextView(this@MediaHubActivity).apply {
-                                                text = statVal; setTextColor(Color.parseColor("#38BDF8")); textSize = 11.5f; setTypeface(null, Typeface.BOLD)
+                                                text = statVal; setTextColor(Color.parseColor(if (isLight) "#0369A1" else "#38BDF8")); textSize = 11.5f; setTypeface(null, Typeface.BOLD)
                                             })
                                         }
                                         leadersCard.addView(lRow)
@@ -40581,7 +40897,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         })
                                         if (st.isNotBlank()) {
                                             iRow.addView(TextView(this@MediaHubActivity).apply {
-                                                text = st; setTextColor(Color.parseColor("#F59E0B")); textSize = 11f; setTypeface(null, Typeface.BOLD)
+                                                text = st; setTextColor(Color.parseColor(if (isLight) "#B45309" else "#F59E0B")); textSize = 11f; setTypeface(null, Typeface.BOLD)
                                             })
                                         }
                                         injCard.addView(iRow)
@@ -41510,8 +41826,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
                                         }
                                         setOnClickListener {
-                                            dialog.dismiss()
-                                            addNewTab(art.url, isPrivate = activeTab?.isPrivate == true)
+                                            openUrlFromSportsHub(art.url)
                                         }
                                     }
                                     val textCol = LinearLayout(this@MediaHubActivity).apply {
@@ -41815,14 +42130,14 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         topMetaRow.addView(TextView(this@MediaHubActivity).apply {
                             text = when {
-                                isLive -> "● LIVE  $status"
+                                isLive -> "LIVE  $status"
                                 isPost -> "FINAL  •  ${status.ifBlank { "Completed" }}"
                                 else -> status.ifBlank { "Scheduled" }
                             }
                             setTextColor(Color.parseColor(when {
-                                isLive -> "#34D399"
+                                isLive -> if (isLight) "#047857" else "#34D399"
                                 isPost -> if (isLight) "#64748B" else "#94A3B8"
-                                else -> "#38BDF8"
+                                else -> if (isLight) "#0369A1" else "#38BDF8"
                             }))
                             textSize = 11f
                             setTypeface(null, Typeface.BOLD)

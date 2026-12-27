@@ -299,6 +299,9 @@
         body.light-theme .home-live-sport-score-center {
             color: #0F172A !important;
         }
+        body.light-theme .home-live-sport-badge {
+            color: #047857 !important;
+        }
         body.light-theme .home-live-sport-league {
             color: #64748B !important;
         }
@@ -8505,7 +8508,7 @@
                 };
                 const top = document.createElement('div');
                 top.className = 'home-live-sport-top';
-                top.innerHTML = '<span class="home-live-sport-badge">&#9679; LIVE ' + (m.status || '') + '</span><span class="home-live-sport-league">' + (m.league || '') + '</span>';
+                top.innerHTML = '<span class="home-live-sport-badge">LIVE' + (m.status ? ' ' + m.status : '') + '</span><span class="home-live-sport-league">' + (m.league || '') + '</span>';
                 card.appendChild(top);
 
                 const matchup = document.createElement('div');
@@ -8606,6 +8609,23 @@
             const modal = document.getElementById('livePulseModal');
             if (modal) modal.classList.remove('active');
         }
+
+        window.__fokkRestorePulseBrief = function(cat, scrollY) {
+            try {
+                const modal = document.getElementById('livePulseModal');
+                if (modal && !modal.classList.contains('active')) {
+                    try { history.pushState({ modal: 'livePulse' }, ''); } catch (err) {}
+                    modal.classList.add('active');
+                }
+                if (cat && typeof selectNewsCategory === 'function' && cat !== currentNewsCategory) {
+                    selectNewsCategory(cat);
+                }
+                const sc = document.querySelector('.pulse-scroll-content');
+                if (sc && typeof scrollY === 'number' && scrollY >= 0) {
+                    setTimeout(function() { sc.scrollTop = scrollY; }, 60);
+                }
+            } catch (e) {}
+        };
 
         // REGION & WEATHER DATA STORE WITH RICH MULTI-CATEGORY EDITORIAL FEED
         let currentCountry = localStorage.getItem('fokk_pulse_country') || 'global';
@@ -9576,9 +9596,22 @@
 
             function openArticleItem(item) {
                 if (item.url && item.url.startsWith('http')) {
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrl === 'function') {
+                    const sc = document.querySelector('.pulse-scroll-content');
+                    const scrollY = sc ? Math.round(sc.scrollTop || 0) : 0;
+                    const cat = currentNewsCategory || 'all';
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openNewsArticle === 'function') {
+                        window.FokkShieldBridge.openNewsArticle(item.url, cat, scrollY);
+                    } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrlInNewTab === 'function') {
+                        window.FokkShieldBridge.openUrlInNewTab(item.url);
+                    } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrl === 'function') {
+                        try {
+                            sessionStorage.setItem('fokk_reopen_pulse', JSON.stringify({ cat: cat, scrollY: scrollY }));
+                        } catch (e) {}
                         window.FokkShieldBridge.openUrl(item.url);
                     } else {
+                        try {
+                            sessionStorage.setItem('fokk_reopen_pulse', JSON.stringify({ cat: cat, scrollY: scrollY }));
+                        } catch (e) {}
                         window.location.href = item.url;
                     }
                 } else {
@@ -9724,7 +9757,9 @@
             card.onclick = (e) => {
                 if (e) e.stopPropagation();
                 if (item.url && item.url.startsWith('http')) {
-                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrl === 'function') {
+                    if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrlInNewTab === 'function') {
+                        window.FokkShieldBridge.openUrlInNewTab(item.url);
+                    } else if (window.FokkShieldBridge && typeof window.FokkShieldBridge.openUrl === 'function') {
                         window.FokkShieldBridge.openUrl(item.url);
                     } else {
                         window.location.href = item.url;
@@ -11958,6 +11993,23 @@
                 }
             }
             renderFilteredNews();
+        } catch (e) {}
+
+        // Restore News Brief if returning via browser Back history fallback
+        try {
+            const rawReopen = sessionStorage.getItem('fokk_reopen_pulse');
+            if (rawReopen) {
+                sessionStorage.removeItem('fokk_reopen_pulse');
+                const navEntry = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+                if (!navEntry || navEntry.type === 'back_forward') {
+                    const parsed = JSON.parse(rawReopen);
+                    setTimeout(function() {
+                        if (typeof window.__fokkRestorePulseBrief === 'function') {
+                            window.__fokkRestorePulseBrief(parsed.cat || 'all', parsed.scrollY || 0);
+                        }
+                    }, 80);
+                }
+            }
         } catch (e) {}
 
         try {

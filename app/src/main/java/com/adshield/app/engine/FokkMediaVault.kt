@@ -41,7 +41,7 @@ object FokkMediaVault {
                         mediaUrl = obj.optString("mediaUrl", ""),
                         pageUrl = obj.optString("pageUrl", ""),
                         mimeType = obj.optString("mimeType", "video/mp4"),
-                        localFilePath = if (obj.has("localFilePath")) obj.optString("localFilePath") else null,
+                        localFilePath = if (obj.has("localFilePath") && !obj.isNull("localFilePath")) obj.optString("localFilePath").takeIf { it.isNotBlank() } else null,
                         duration = if (obj.has("duration")) obj.optString("duration") else null,
                         timestamp = obj.optLong("timestamp", System.currentTimeMillis())
                     )
@@ -84,8 +84,27 @@ object FokkMediaVault {
 
     fun deleteItem(context: Context, id: String) {
         val list = getVaultItems(context).toMutableList()
+        val toRemove = list.filter { it.id == id }
+        val vaultRoot = runCatching { java.io.File(context.filesDir, "media_vault").canonicalFile }.getOrNull()
+        toRemove.forEach { item ->
+            val path = item.localFilePath ?: return@forEach
+            runCatching {
+                val f = java.io.File(path).canonicalFile
+                if (vaultRoot != null && f.path.startsWith(vaultRoot.path) && f.isFile) {
+                    f.delete()
+                }
+            }
+        }
         list.removeAll { it.id == id }
         saveVaultItems(context, list)
+    }
+
+    fun hasValidOfflineFile(item: MediaVaultItem): Boolean {
+        val path = item.localFilePath ?: return false
+        return runCatching {
+            val f = java.io.File(path)
+            f.isFile && f.length() > 0L
+        }.getOrDefault(false)
     }
 
     fun isItemSaved(context: Context, mediaUrl: String): Boolean {

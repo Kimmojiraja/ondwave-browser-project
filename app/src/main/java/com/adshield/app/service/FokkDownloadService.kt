@@ -4,6 +4,7 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
@@ -13,6 +14,7 @@ import android.os.Build
 import android.os.Environment
 import android.os.IBinder
 import android.os.PowerManager
+import android.provider.MediaStore
 import android.util.Log
 import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
@@ -20,11 +22,15 @@ import androidx.core.content.FileProvider
 import com.adshield.app.AdShieldApp
 import com.adshield.app.R
 import com.adshield.app.ui.MediaHubActivity
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
@@ -48,7 +54,8 @@ class FokkDownloadService : Service() {
         val fileName: String,
         val userAgent: String?,
         val cookies: String?,
-        val targetFile: File,
+        val targetFile: File?,
+        @Volatile var mediaStoreUri: Uri? = null,
         @Volatile var isPaused: Boolean = false,
         @Volatile var isCancelled: Boolean = false,
         @Volatile var totalBytes: Long = -1L,
@@ -100,7 +107,11 @@ class FokkDownloadService : Service() {
             ACTION_CANCEL -> {
                 activeTasks[downloadId]?.let { task ->
                     task.isCancelled = true
-                    runCatching { task.targetFile.delete() }
+                    runCatching { task.targetFile?.delete() }
+                    task.mediaStoreUri?.let { uri ->
+                        runCatching { contentResolver.delete(uri, null, null) }
+                    }
+                    removeRecord(this, downloadId)
                     activeTasks.remove(downloadId)
                     val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                     nm?.cancel(downloadId)
@@ -122,9 +133,13 @@ class FokkDownloadService : Service() {
         val safeFileName = File(fileName).name
             .replace("..", "_")
             .ifBlank { "download_${System.currentTimeMillis()}" }
-        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        if (!downloadDir.exists()) downloadDir.mkdirs()
-        val targetFile = File(downloadDir, safeFileName)
+        val targetFile = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            null
+        } else {
+            val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            if (!downloadDir.exists()) downloadDir.mkdirs()
+            File(downloadDir, safeFileName)
+        }
         val safeDownloadId = when {
             id > 0 -> id
             else -> {
@@ -140,9 +155,10 @@ class FokkDownloadService : Service() {
             userAgent = userAgent,
             cookies = cookies,
             targetFile = targetFile,
-            downloadedBytes = if (targetFile.exists()) targetFile.length() else 0L
+            downloadedBytes = targetFile?.takeIf { it.exists() }?.length() ?: 0L
         )
 
+        upsertRecord(this, task.downloadId, task.url, task.fileName, STATUS_RUNNING, -1L, task.downloadedBytes, "")
         activeTasks[task.downloadId] = task
         startForegroundWithTask(task)
         executor.execute { runDownloadLoop(task) }
@@ -170,11 +186,12 @@ class FokkDownloadService : Service() {
         if (!task.isLoopActive.compareAndSet(false, true)) return
         var connection: HttpURLConnection? = null
         var inputStream: InputStream? = null
-        var outputStream: FileOutputStream? = null
+        var outputStream: OutputStream? = null
 
         try {
+            val useMediaStore = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q
             val destFile = task.targetFile
-            val existingBytes = if (destFile.exists()) destFile.length() else 0L
+            val existingBytes = if (!useMediaStore && destFile != null && destFile.exists()) destFile.length() else 0L
             task.downloadedBytes = existingBytes
 
             val urlObj = URL(task.url)
@@ -212,8 +229,25 @@ class FokkDownloadService : Service() {
             }
             task.totalBytes = totalBytes
 
-            val append = isPartial && existingBytes > 0
-            outputStream = FileOutputStream(destFile, append)
+            val resolvedMime = resolveMimeType(task.fileName, connection.contentType)
+            if (useMediaStore) {
+                val uri = task.mediaStoreUri ?: run {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Downloads.DISPLAY_NAME, task.fileName)
+                        put(MediaStore.Downloads.MIME_TYPE, resolvedMime)
+                        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                        put(MediaStore.Downloads.IS_PENDING, 1)
+                    }
+                    contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                        ?: throw IllegalStateException("Could not create file in Downloads")
+                }
+                task.mediaStoreUri = uri
+                outputStream = contentResolver.openOutputStream(uri, "wt")
+                    ?: throw IllegalStateException("Could not open Downloads output stream")
+            } else {
+                val append = isPartial && existingBytes > 0
+                outputStream = FileOutputStream(destFile!!, append)
+            }
             inputStream = connection.inputStream
 
             val buffer = ByteArray(64 * 1024)
@@ -223,10 +257,12 @@ class FokkDownloadService : Service() {
 
             while (inputStream.read(buffer).also { bytesRead = it } != -1) {
                 if (task.isCancelled) {
-                    destFile.delete()
+                    destFile?.delete()
+                    task.mediaStoreUri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
                     return
                 }
                 if (task.isPaused) {
+                    upsertRecord(this, task.downloadId, task.url, task.fileName, STATUS_PAUSED, task.totalBytes, task.downloadedBytes, task.mediaStoreUri?.toString().orEmpty())
                     return
                 }
 
@@ -246,11 +282,15 @@ class FokkDownloadService : Service() {
             }
 
             outputStream.flush()
-            onDownloadComplete(task)
+            runCatching { outputStream?.close() }
+            outputStream = null
+            onDownloadComplete(task, resolvedMime)
 
         } catch (e: Exception) {
             Log.e(TAG, "Download error for ${task.fileName}", e)
             if (!task.isCancelled) {
+                task.mediaStoreUri?.let { uri -> runCatching { contentResolver.delete(uri, null, null) } }
+                task.mediaStoreUri = null
                 onDownloadFailed(task, e.message ?: "Network error")
             }
         } finally {
@@ -331,28 +371,50 @@ class FokkDownloadService : Service() {
         return builder.build()
     }
 
-    private fun onDownloadComplete(task: DownloadTask) {
+    private fun onDownloadComplete(task: DownloadTask, mimeType: String) {
         activeTasks.remove(task.downloadId)
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+        val mime = mimeType.ifBlank { resolveMimeType(task.fileName, null) }
 
-        // Index in Android MediaStore so file is instantly accessible across the system
-        MediaScannerConnection.scanFile(
-            this,
-            arrayOf(task.targetFile.absolutePath),
-            null
-        ) { _, uri ->
-            Log.d(TAG, "Scanned downloaded file: $uri")
+        val openUri: Uri? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && task.mediaStoreUri != null) {
+            val uri = task.mediaStoreUri!!
+            runCatching {
+                val values = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                contentResolver.update(uri, values, null, null)
+            }
+            uri
+        } else {
+            val f = task.targetFile
+            if (f != null && f.exists()) {
+                MediaScannerConnection.scanFile(this, arrayOf(f.absolutePath), arrayOf(mime)) { _, uri ->
+                    Log.d(TAG, "Scanned downloaded file: $uri")
+                }
+                runCatching {
+                    FileProvider.getUriForFile(this@FokkDownloadService, "${packageName}.provider", f)
+                }.getOrNull()
+            } else null
         }
 
-        val openFileIntent = Intent(Intent.ACTION_VIEW).apply {
-            val extension = MimeTypeMap.getFileExtensionFromUrl(task.targetFile.name)
-            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "*/*"
-            val fileUri = runCatching {
-                FileProvider.getUriForFile(this@FokkDownloadService, "${packageName}.provider", task.targetFile)
-            }.getOrNull() ?: Uri.fromFile(task.targetFile)
+        upsertRecord(
+            this,
+            task.downloadId,
+            task.url,
+            task.fileName,
+            STATUS_SUCCESSFUL,
+            if (task.totalBytes > 0) task.totalBytes else task.downloadedBytes,
+            task.downloadedBytes,
+            openUri?.toString().orEmpty()
+        )
 
-            setDataAndType(fileUri, mime)
-            flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+        val openFileIntent = if (openUri != null) {
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(openUri, mime)
+                flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK
+            }
+        } else {
+            Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+            }
         }
 
         val pFlags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
@@ -372,6 +434,7 @@ class FokkDownloadService : Service() {
 
     private fun onDownloadFailed(task: DownloadTask, reason: String) {
         activeTasks.remove(task.downloadId)
+        upsertRecord(this, task.downloadId, task.url, task.fileName, STATUS_FAILED, task.totalBytes, task.downloadedBytes, "")
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
 
         val failedNotif = Notification.Builder(this, AdShieldApp.CHANNEL_ID_DOWNLOADS)
@@ -416,6 +479,120 @@ class FokkDownloadService : Service() {
 
     companion object {
         private const val TAG = "FokkDownloadService"
+        private const val PREFS_NAME = "fokk_fallback_downloads"
+        private const val KEY_RECORDS = "records"
+
+        const val STATUS_RUNNING = android.app.DownloadManager.STATUS_RUNNING
+        const val STATUS_PAUSED = android.app.DownloadManager.STATUS_PAUSED
+        const val STATUS_SUCCESSFUL = android.app.DownloadManager.STATUS_SUCCESSFUL
+        const val STATUS_FAILED = android.app.DownloadManager.STATUS_FAILED
+
+        data class FallbackDownloadRecord(
+            val id: Int,
+            val url: String,
+            val fileName: String,
+            val status: Int,
+            val totalBytes: Long,
+            val doneBytes: Long,
+            val localUri: String
+        )
+
+        fun resolveMimeType(fileName: String, serverContentType: String?): String {
+            val cleanServer = serverContentType?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+            val ext = MimeTypeMap.getFileExtensionFromUrl(fileName)
+                .ifBlank { fileName.substringAfterLast('.', "") }
+                .lowercase(Locale.ROOT)
+            val mapped = when (ext) {
+                "mp4", "m4v" -> "video/mp4"
+                "webm" -> "video/webm"
+                "mov" -> "video/quicktime"
+                "mkv" -> "video/x-matroska"
+                "mp3" -> "audio/mpeg"
+                "m4a" -> "audio/mp4"
+                "aac" -> "audio/aac"
+                "ogg" -> "audio/ogg"
+                "wav" -> "audio/wav"
+                "pdf" -> "application/pdf"
+                "zip" -> "application/zip"
+                "apk" -> "application/vnd.android.package-archive"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "webp" -> "image/webp"
+                "gif" -> "image/gif"
+                else -> MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext).orEmpty()
+            }
+            return when {
+                mapped.isNotBlank() -> mapped
+                cleanServer.isNotBlank() && cleanServer != "application/octet-stream" && cleanServer != "*/*" -> cleanServer
+                else -> "application/octet-stream"
+            }
+        }
+
+        @Synchronized
+        fun getRecords(context: Context): List<FallbackDownloadRecord> {
+            val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getString(KEY_RECORDS, "[]") ?: "[]"
+            return runCatching {
+                val arr = JSONArray(raw)
+                (0 until arr.length()).mapNotNull { i ->
+                    val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                    FallbackDownloadRecord(
+                        id = o.optInt("id", 0),
+                        url = o.optString("url", ""),
+                        fileName = o.optString("fileName", "Download"),
+                        status = o.optInt("status", STATUS_FAILED),
+                        totalBytes = o.optLong("totalBytes", -1L),
+                        doneBytes = o.optLong("doneBytes", 0L),
+                        localUri = o.optString("localUri", "")
+                    )
+                }
+            }.getOrDefault(emptyList())
+        }
+
+        @Synchronized
+        fun upsertRecord(
+            context: Context,
+            id: Int,
+            url: String,
+            fileName: String,
+            status: Int,
+            totalBytes: Long,
+            doneBytes: Long,
+            localUri: String
+        ) {
+            val next = getRecords(context).filterNot { it.id == id }.toMutableList()
+            next.add(0, FallbackDownloadRecord(id, url, fileName, status, totalBytes, doneBytes, localUri))
+            val arr = JSONArray()
+            next.take(40).forEach { r ->
+                arr.put(JSONObject().apply {
+                    put("id", r.id)
+                    put("url", r.url)
+                    put("fileName", r.fileName)
+                    put("status", r.status)
+                    put("totalBytes", r.totalBytes)
+                    put("doneBytes", r.doneBytes)
+                    put("localUri", r.localUri)
+                })
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_RECORDS, arr.toString()).apply()
+        }
+
+        @Synchronized
+        fun removeRecord(context: Context, id: Int) {
+            val next = getRecords(context).filterNot { it.id == id }
+            val arr = JSONArray()
+            next.forEach { r ->
+                arr.put(JSONObject().apply {
+                    put("id", r.id)
+                    put("url", r.url)
+                    put("fileName", r.fileName)
+                    put("status", r.status)
+                    put("totalBytes", r.totalBytes)
+                    put("doneBytes", r.doneBytes)
+                    put("localUri", r.localUri)
+                })
+            }
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().putString(KEY_RECORDS, arr.toString()).apply()
+        }
 
         const val ACTION_START = "com.adshield.app.DOWNLOAD_START"
         const val ACTION_PAUSE = "com.adshield.app.DOWNLOAD_PAUSE"

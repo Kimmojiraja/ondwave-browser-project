@@ -3150,6 +3150,15 @@
     var AD_VIDEO_SRC_RX = /(?:preroll|pre-roll|\/vast|\/vpaid|advideo|ad-video|ad_video|exosrv|magsrv|realsrv|tsyndicate|trafficjunky|juicyads)/i;
     var AD_VIDEO_CONTAINER_RX = /(?:^|[^a-z])(?:preroll|pre-roll|vast|vpaid|ad[-_]?player|video[-_]?ad)(?:$|[^a-z])/i;
     var AD_NODE_HINT_RX = /(?:^|[^a-z])(?:ads?|banners?|promo|preroll|pre-roll|vast|vpaid|cams?|spots?|exo|tj|juicy|sponsor|skip)/i;
+    var PLAYER_AD_URL_RX = /(?:exoclick|exosrv|exdynsrv|magsrv|realsrv|pemsrv|tsyndicate|trafficjunky|trafficstars|juicyads|jads\.co|adtng|etahub|adspyglass|crakrevenue|crackrevenue|adsterra|clickadu|propellerads|hilltopads|twinrd|adcash|acscdn|optnx|xhamsterlive|xhamstercams|cams\.xhamster|live\.xhamster|stripchat|strip\.chat|stripst\.|strpst\.|doppiocdn|mnaspm|rmhfrtnd|chaturbate|bongacams|bngpt|livejasmin|cam4\.|camsoda|myavlive|xlirdr|parimatch|1xbet|melbet|mostbet|4rabet)/i;
+    var PLAYER_AD_TEXT_RX = /\b(?:sponsored|advertisement|skip\s*ad|close\s*ad|watch\s+live|live\s+cams?|free\s+cams?|cam\s+models?|play\s+now)\b/i;
+
+    function isNonYtSocialHost(h) {
+        return !!h && !h.includes('youtube.com') && !h.includes('youtu.be') &&
+            !h.includes('instagram.com') && !h.includes('x.com') &&
+            !h.includes('twitter.com') && !h.includes('facebook.com') &&
+            !h.includes('google.') && !h.includes('bing.com');
+    }
 
     function isConfirmedPrerollAdVideo(v) {
         if (!v || v.tagName !== 'VIDEO') return false;
@@ -3161,6 +3170,9 @@
                 var sUrl = (sources[si].getAttribute('src') || '').toLowerCase();
                 if (sUrl && AD_VIDEO_SRC_RX.test(sUrl)) return true;
             }
+            // Never classify a full-length content video (> 60s) as a pre-roll just because a player shell mentions vast/preroll
+            var dur = v.duration;
+            if (isFinite(dur) && dur > 60) return false;
             var cur = v;
             for (var depth = 0; cur && cur !== document.body && depth < 5; depth++, cur = cur.parentElement) {
                 if (cur.hasAttribute && cur.hasAttribute('data-ad-player')) return true;
@@ -3172,14 +3184,44 @@
         return false;
     }
 
-    function neutralizeAdVideoNow(v) {
-        if (!isConfirmedPrerollAdVideo(v)) return false;
+    function restoreVideoAfterAdIfNeeded(v) {
+        if (!v || !v._fokkAdNeutralized) return;
         try {
+            var prev = v._fokkPreAdState;
+            v._fokkAdNeutralized = false;
+            delete v._fokkPreAdState;
+            if (v.playbackRate >= 8) {
+                v.playbackRate = (prev && isFinite(prev.rate) && prev.rate > 0 && prev.rate <= 4) ? prev.rate : 1;
+            }
+            // Only undo volume=0 if WE zeroed it during the ad; never override a user's own mute toggle
+            if (prev && prev.volume > 0.05 && v.volume === 0) {
+                v.volume = prev.volume;
+            }
+            if (prev && prev.muted === false && v.muted === true && !v._fokkUserToggledMute) {
+                v.muted = false;
+            }
+        } catch (_) {}
+    }
+
+    function neutralizeAdVideoNow(v) {
+        if (!isConfirmedPrerollAdVideo(v)) {
+            restoreVideoAfterAdIfNeeded(v);
+            return false;
+        }
+        try {
+            if (!v._fokkAdNeutralized) {
+                v._fokkAdNeutralized = true;
+                v._fokkPreAdState = {
+                    muted: !!v.muted,
+                    volume: (typeof v.volume === 'number' && isFinite(v.volume)) ? v.volume : 1,
+                    rate: (typeof v.playbackRate === 'number' && isFinite(v.playbackRate) && v.playbackRate < 8) ? v.playbackRate : 1
+                };
+            }
             v.muted = true;
             v.volume = 0;
             v.playbackRate = 16;
             var dur = v.duration;
-            if (isFinite(dur) && dur > 0 && dur <= 45) {
+            if (isFinite(dur) && dur > 0 && dur <= 60) {
                 try { v.currentTime = Math.max(0, dur - 0.05); } catch (_) {}
                 try { v.dispatchEvent(new Event('ended')); } catch (_) {}
             } else if (v.readyState >= 1) {
@@ -3191,12 +3233,94 @@
         }
     }
 
+    function hasPlayerControls(el) {
+        if (!el || !el.querySelector) return false;
+        return !!el.querySelector(
+            'video, audio, input[type="range"], [role="slider"], ' +
+            'button[aria-label*="play" i], button[aria-label*="pause" i], ' +
+            'button[aria-label*="mute" i], button[aria-label*="volume" i], ' +
+            'button[aria-label*="fullscreen" i], [class*="progress-bar" i], [class*="seekbar" i]'
+        );
+    }
+
+    function scrubPlayerOverlayAds() {
+        try {
+            var h = (window.location.hostname || '').toLowerCase();
+            if (!isNonYtSocialHost(h)) return;
+            var videos = document.querySelectorAll('video');
+            if (!videos.length) return;
+            for (var vi = 0; vi < videos.length; vi++) {
+                var v = videos[vi];
+                var vRect = v.getBoundingClientRect ? v.getBoundingClientRect() : null;
+                if (!vRect || vRect.width < 120 || vRect.height < 90) continue;
+                var cur = v.parentElement;
+                for (var depth = 0; cur && cur !== document.body && cur !== document.documentElement && depth < 4; depth++, cur = cur.parentElement) {
+                    var cRect = cur.getBoundingClientRect ? cur.getBoundingClientRect() : null;
+                    if (!cRect || cRect.height > window.innerHeight * 1.15) continue;
+                    var kids = cur.querySelectorAll('div, aside, section, a, ins, iframe');
+                    var lim = Math.min(kids.length, 48);
+                    for (var ki = 0; ki < lim; ki++) {
+                        var el = kids[ki];
+                        if (!el || el === v || (el.contains && el.contains(v))) continue;
+                        if (el.getAttribute && el.getAttribute('data-fokk-poad') === '1') continue;
+                        if (el.tagName === 'IFRAME') {
+                            var ifSrc = (el.getAttribute('src') || '').toLowerCase();
+                            if (ifSrc && PLAYER_AD_URL_RX.test(ifSrc)) {
+                                el.style.setProperty('display', 'none', 'important');
+                                el.style.setProperty('pointer-events', 'none', 'important');
+                                el.setAttribute('data-fokk-poad', '1');
+                            }
+                            continue;
+                        }
+                        if (el.tagName === 'INS' && (el.hasAttribute('data-zoneid') || /^eas/i.test(el.className || ''))) {
+                            el.style.setProperty('display', 'none', 'important');
+                            el.style.setProperty('pointer-events', 'none', 'important');
+                            el.setAttribute('data-fokk-poad', '1');
+                            continue;
+                        }
+                        var cs = window.getComputedStyle(el);
+                        if (!cs || (cs.position !== 'absolute' && cs.position !== 'fixed')) continue;
+                        if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+                        if (hasPlayerControls(el)) continue;
+                        var er = el.getBoundingClientRect();
+                        if (er.width < 40 || er.height < 24 || er.height > Math.max(vRect.height * 0.75, 220)) continue;
+                        var hasAdAttr = el.hasAttribute('data-spot-id') || el.hasAttribute('data-ad-spot') ||
+                            el.hasAttribute('data-ad-zone') || el.hasAttribute('data-exo-id') ||
+                            el.hasAttribute('data-vast') || el.hasAttribute('data-ad-overlay');
+                        var hasAdLinkOrImg = false;
+                        if (!hasAdAttr) {
+                            var links = el.tagName === 'A' ? [el] : el.querySelectorAll('a[href], img[src], iframe[src]');
+                            for (var li = 0; li < links.length && li < 8; li++) {
+                                var targetUrl = (links[li].getAttribute('href') || links[li].getAttribute('src') || '').toLowerCase();
+                                if (targetUrl && PLAYER_AD_URL_RX.test(targetUrl)) {
+                                    hasAdLinkOrImg = true;
+                                    break;
+                                }
+                            }
+                        }
+                        var hasAdText = false;
+                        if (!hasAdAttr && !hasAdLinkOrImg) {
+                            var tLen = (el.textContent || '').trim();
+                            if (tLen.length > 0 && tLen.length <= 120 && PLAYER_AD_TEXT_RX.test(tLen)) {
+                                hasAdText = true;
+                            }
+                        }
+                        if (hasAdAttr || hasAdLinkOrImg || hasAdText) {
+                            el.style.setProperty('display', 'none', 'important');
+                            el.style.setProperty('visibility', 'hidden', 'important');
+                            el.style.setProperty('pointer-events', 'none', 'important');
+                            el.setAttribute('data-fokk-poad', '1');
+                        }
+                    }
+                }
+            }
+        } catch (_) {}
+    }
+
     function skipNonYouTubePrerollAds() {
         try {
             var h = (window.location.hostname || '').toLowerCase();
-            if (!h || h.includes('youtube.com') || h.includes('youtu.be') ||
-                h.includes('instagram.com') || h.includes('x.com') ||
-                h.includes('twitter.com') || h.includes('facebook.com')) return;
+            if (!isNonYtSocialHost(h)) return;
             // 1. Click visible "Skip Ad" / "Skip" button inside explicit ad/VAST/preroll player overlays
             var skipBtns = document.querySelectorAll(
                 '[class*="skip-ad" i], [class*="skipAd" i], [class*="ad-skip" i], [class*="vast-skip" i], ' +
@@ -3215,15 +3339,25 @@
             for (var j = 0; j < allVideos.length; j++) {
                 neutralizeAdVideoNow(allVideos[j]);
             }
+            scrubPlayerOverlayAds();
         } catch (e) {}
     }
 
-    // Zero-delay capture-phase listeners: neutralize pre-roll ad videos before frame 1 renders
+    // Track explicit user mute/volume toggles on non-YT/social videos so our post-ad restore never fights them
     try {
         var hostCap = (window.location.hostname || '').toLowerCase();
-        if (hostCap && !hostCap.includes('youtube.com') && !hostCap.includes('youtu.be') &&
-            !hostCap.includes('instagram.com') && !hostCap.includes('x.com') &&
-            !hostCap.includes('twitter.com') && !hostCap.includes('facebook.com')) {
+        if (isNonYtSocialHost(hostCap)) {
+            document.addEventListener('click', function(e) {
+                var btn = e && e.target && e.target.closest ? e.target.closest(
+                    'button[aria-label*="mute" i], button[aria-label*="volume" i], [class*="mute" i], [class*="volume" i]'
+                ) : null;
+                if (btn) {
+                    var nearVids = document.querySelectorAll('video');
+                    for (var mv = 0; mv < nearVids.length; mv++) {
+                        nearVids[mv]._fokkUserToggledMute = true;
+                    }
+                }
+            }, true);
             ['loadstart', 'loadedmetadata', 'durationchange', 'play'].forEach(function(evtName) {
                 document.addEventListener(evtName, function(e) {
                     if (e && e.target && e.target.tagName === 'VIDEO') {
@@ -3231,6 +3365,24 @@
                     }
                 }, true);
             });
+            // Lightweight overlay sweep ONLY while a video is actively playing (stops cleanly on pause/hidden)
+            var activeVideoOverlayTimer = null;
+            document.addEventListener('playing', function(e) {
+                if (e && e.target && e.target.tagName === 'VIDEO' && !activeVideoOverlayTimer) {
+                    scrubPlayerOverlayAds();
+                    activeVideoOverlayTimer = setInterval(function() {
+                        if (document.hidden) return;
+                        var playing = Array.from(document.querySelectorAll('video')).some(function(v) { return !v.paused && !v.ended; });
+                        if (!playing) {
+                            clearInterval(activeVideoOverlayTimer);
+                            activeVideoOverlayTimer = null;
+                            return;
+                        }
+                        scrubPlayerOverlayAds();
+                        skipNonYouTubePrerollAds();
+                    }, 1000);
+                }
+            }, true);
         }
     } catch (_) {}
 

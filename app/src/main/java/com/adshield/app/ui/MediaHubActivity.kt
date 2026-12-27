@@ -25154,8 +25154,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                     rawDom.contains("gotokyo.org") -> "GoTokyo"
                                     rawDom.contains("timeout.jp") -> "TimeOut"
                                     rawDom.contains("matcha-jp.com") -> "Matcha"
-                                    fullPub.length <= 13 -> fullPub
-                                    else -> fullPub.split(" ", "-").first().take(12)
+                                    fullPub.length <= 18 -> fullPub
+                                    else -> {
+                                        val firstWord = fullPub.split(" ", "-").first()
+                                        if (firstWord.length in 2..16) firstWord else firstWord.take(14) + "…"
+                                    }
                                 }.ifBlank { "Src" }
                                 val badgeChar = shortChipLabel
                                 ssb.replace(start, end, badgeChar)

@@ -310,10 +310,10 @@ object FokkAiEngine {
             if (hasRumourSignal) rumourIndices.add(idx + 1)
 
             val tier = when {
-                d.endsWith(".gov") || d.endsWith(".edu") || d in primaryWireDomains || s.sourceType == "FACT_DB" -> "Tier-1 Primary/Journalism"
-                d in crowdRefDomains || s.sourceType == "ENCYCLOPEDIA" -> "Tier-3 Reference/Crowd (check dates)"
-                hasRumourSignal -> "Tier-4 Speculation/Tabloid/Social (unconfirmed unless corroborated)"
-                else -> "Tier-2 Reported Media"
+                d.endsWith(".gov") || d.endsWith(".edu") || d in primaryWireDomains || s.sourceType == "FACT_DB" -> "Primary/Official"
+                d in crowdRefDomains || s.sourceType == "ENCYCLOPEDIA" -> "Reference/Encyclopedia (check dates)"
+                hasRumourSignal -> "Social/Speculation (unconfirmed unless corroborated)"
+                else -> "Reported Media"
             }
             tierTags.add("[${idx + 1}: $tier]")
             Regex("""\b(19\d{2}|20[0-2]\d)\b""").findAll(text).forEach { yearsSeen.add(it.value) }
@@ -367,8 +367,9 @@ object FokkAiEngine {
                 append("- RECYCLED-MEDIA / DATE-MISMATCH RADAR: $recycledDateWarning\n")
             }
             if (isSocialHost) {
-                append("- CAPTION-VS-SOURCE GAP CHECK: Compare the social post's exact claims (superlatives, 'confirmed', 'official', 'breaking', 'fired', 'signed', 'died', 'banned', numbers) directly against the retrieved source titles/snippets. If sources are softer (e.g. 'rumoured', 'considering', 'talks', 'denied', or report an older event) or omit the headline claim, state that exact exaggeration or gap plainly.\n")
+                append("- CAPTION-VS-SOURCE GAP CHECK: Compare the social post's exact claims (superlatives, 'confirmed', 'official', 'breaking', 'fired', 'signed', 'died', 'banned', numbers) directly against the retrieved source titles/snippets. If sources are softer (e.g. 'rumoured', 'considering', 'talks', 'denied', or report an older event), state that exact difference plainly. If a direct quote from a journalist/post simply isn't reproduced verbatim in the current search snippets, say plainly that the full transcript wasn't found yet — NEVER assert that the quote was invented, fake, or an 'unverified addition' solely from absence in snippets. Note routine file/older match photos neutrally as context rather than calling them fake.\n")
             }
+            append("- PLAIN READER VOICE (NO INTERNAL JARGON): NEVER print internal grading phrases like 'Tier-1', 'Tier-2', 'Tier-3', 'Tier-4', 'in the current set', 'retrieved reports', or 'retrieved sources' — write naturally for readers (e.g. 'major outlets', 'official club statements', 'post-match press conference reports').\n")
             append("- SOURCE CREDIBILITY HIERARCHY: ").append(tierTags.joinToString(" | ")).append('\n')
             append("- ENTITY-SUBJECT ATTRIBUTION LOCK (CRITICAL): Truncated snippets often mention multiple clubs, teams, companies, or people side-by-side. NEVER attach a person, signing, price, award, or quote to the wrong organization unless the source explicitly verifies that exact relationship. Cross-check every named entity before citing them.\n")
             append("- MULTI-ENTITY AFFILIATION & NAME LOCK (CRITICAL): When a post or question mentions 2+ people, teams, companies, or organizations, verify EACH entity's own current club, employer, party, or role independently from `[Ref]` / `[News]` / `[FactDB]` sources (especially `Entity Bio` entries). NEVER assume two people mentioned together are teammates, colleagues, or share the same club/company/party unless a source explicitly says so. When a post or source gives only a first name or nickname, NEVER invent or append a surname or parenthetical alias from memory unless an explicit retrieved source confirms that full name. Attach `[n]` ONLY to claims directly stated in source `[n]`.\n")
@@ -378,7 +379,7 @@ object FokkAiEngine {
                 append("- ACCURACY & NATURAL VOICE: Ground factual specifics cleanly in the sources above without inventing fake stats or quotes, and NEVER output robotic 'Confirmed:', 'Missing Context:', or 'not explicitly named in the retrieved results' callout boxes.\n")
             }
             if (rumourIndices.isNotEmpty()) {
-                append("- RUMOUR DETECTION ALERT: Source(s) ${rumourIndices.joinToString(", ") { "[$it]" }} contain rumour, tabloid, or social-speculation signals. Treat claims from those sources as unconfirmed unless directly corroborated by Tier-1 journalism.\n")
+                append("- RUMOUR DETECTION ALERT: Source(s) ${rumourIndices.joinToString(", ") { "[$it]" }} contain rumour, tabloid, or social-speculation signals. Treat claims from those sources as unconfirmed unless directly corroborated by established primary reporting.\n")
             }
             if (isRelationshipQuery) {
                 append("- RELATIONSHIP & TIMELINE LOCK: Explicitly separate **Confirmed Partners**, **Former Partners** (with verified start/end years), and **Rumoured / Unconfirmed** links. Cross-check relationship dates before stating a timeline.\n")
@@ -1660,7 +1661,7 @@ object FokkAiEngine {
             if (shouldDrop) {
                 droppedNumericLine = true
             } else if (hasUnverifiedEventClaim) {
-                cleanedLines.add("${workingLine.trimEnd()} *(not verified in retrieved sources)*")
+                cleanedLines.add("${workingLine.trimEnd()} *(unconfirmed)*")
             } else {
                 cleanedLines.add(workingLine)
             }
@@ -3217,7 +3218,7 @@ object FokkAiEngine {
                     append("9. PHONE-FRIENDLY & ZERO FILLER: Write tight 1–3 sentence paragraphs and scannable bullets where brevity fits, and expand cleanly whenever a multi-part/historical question genuinely requires depth. Bold short key phrases only—never whole sentences. Omit unnecessary filler transitions or `Bottom Line:` footers.\n")
                     append("10. SESSION ISOLATION: Earlier turns in CONVERSATION MEMORY are reference only, not evidence. On topic changes, fully drop the prior topic.\n")
                     append("11. CONSISTENT EPISTEMIC RIGOR:\n")
-                    append("   - Never fabricate exact scores, stats, transfer fees, club transfers, quotes, release dates, cast credits, or URLs—and never treat an Instagram/social caption or speculative transfer blog as a confirmed move or fee unless directly verified in the post itself or Tier-1 reporting. If a figure is missing in evidence, state the verified context and note the single gap in one concise sentence.\n")
+                    append("   - Never fabricate exact scores, stats, transfer fees, club transfers, quotes, release dates, cast credits, or URLs—and never treat an Instagram/social caption or speculative transfer blog as a confirmed move or fee unless directly verified in the post itself or primary/reputable reporting. If a figure is missing in evidence, state the verified context and note the single gap in one concise sentence.\n")
                     append("   - CREDIT ROLE & SAME-TITLE DISAMBIGUATION: When listing credits or roles (director, writer, music/composer, cast, producer, author, founder, coach, CEO), place a person under a role ONLY if a source explicitly assigns that exact role to them—never merge names across roles. When multiple works or entities share the same title across years, languages, or regions, verify that any streaming, availability, rating, or credit page matches the exact year and language before stating it; if uncertain or region-specific, say so plainly.\n")
                     append("   - EVIDENCE COVERAGE LOCK: Every factual extra—not only the headline answer—must be directly supported by a retrieved source. Copy figures, dates, units, cup counts, prices, rankings, and quotations exactly as written. NEVER invent or guess unverified live prices, seat counts, exchange conversions, or stats; omit an unsupported live figure instead of estimating.\n")
                     append("   - COMPARISON & SCOPE LOCK: When comparing entities within a specific category, region, competition, or exact model/edition/generation, stay strictly locked to the exact models, years, and criteria the user asked for. NEVER substitute specs or comparisons from a newer/older generation/model (e.g. if a snippet discusses a successor or wrong model, ignore that snippet rather than mixing its specs!). Never omit dimensions explicitly requested by the user.\n")

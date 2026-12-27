@@ -1793,6 +1793,33 @@ object FokkSearchAggregator {
             if (isSocialContextQuery && focalEntityPhrases.size >= 2) {
                 add(focalEntityPhrases.take(2).joinToString(" "))
             }
+            if (isSocialContextQuery && focalEntityPhrases.isNotEmpty()) {
+                val quotedClause = Regex("""[“"]([^”"]{8,120})[”"]""")
+                    .findAll(focalPostText)
+                    .map { it.groupValues[1].trim() }
+                    .maxByOrNull { it.length }
+                    .orEmpty()
+                if (quotedClause.isNotBlank()) {
+                    val quoteTerms = quotedClause.lowercase(Locale.ROOT)
+                        .split(Regex("""[^\p{L}\p{N}]+"""))
+                        .filter { it.length >= 4 && !isFunctionalStopWord(it) && it !in effectiveExcludeAuthorTerms }
+                        .distinct()
+                        .take(5)
+                    val qEntities = focalEntityPhrases.take(2).joinToString(" ")
+                    if (quoteTerms.size >= 2) {
+                        add("$qEntities ${quoteTerms.joinToString(" ")} $currentYearNowTop".trim())
+                    }
+                    // Short exact-anchor query helps Google/Bing News surface post-match press conference reports immediately
+                    val exactShortQuote = quotedClause
+                        .split(Regex("""[.!?]"""))
+                        .map { it.trim() }
+                        .firstOrNull { it.length in 10..42 && it.split(Regex("""\s+""")).size in 2..6 }
+                        .orEmpty()
+                    if (exactShortQuote.isNotBlank()) {
+                        add("$qEntities \"$exactShortQuote\"".trim())
+                    }
+                }
+            }
             if (explicitRequestedYear != null && !isHistoricalQuery) {
                 val yrStr = explicitRequestedYear.toString()
                 val baseSeed = rawSearchVariants.firstOrNull().orEmpty()
@@ -1955,7 +1982,7 @@ object FokkSearchAggregator {
             val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 12, freshOnly = isLiveTodayIntent) }
             val secondaryDdgQuery = searchVariants.firstOrNull { !it.equals(effectivePrimaryQuery, ignoreCase = true) }
             val ddgHtmlSecondaryDeferred = if (!secondaryDdgQuery.isNullOrBlank()) {
-                async { fetchDuckDuckGoHtml(secondaryDdgQuery, max = 10, freshOnly = false) }
+                async { fetchDuckDuckGoHtml(secondaryDdgQuery, max = 10, freshOnly = isLiveTodayIntent || isSocialContextQuery) }
             } else null
             val tertiaryDdgQuery = searchVariants.getOrNull(2)?.takeIf {
                 it.isNotBlank() && !it.equals(effectivePrimaryQuery, ignoreCase = true) && !it.equals(secondaryDdgQuery, ignoreCase = true)
@@ -2205,6 +2232,32 @@ object FokkSearchAggregator {
                 }
                 if (isSocialPost && (isGuideOrListIntent || Regex("""\b(compare|difference|food|street\s+food|itinerary|architecture)\b|ストリートフード|旅行|맛집|여행""").containsMatchIn(qLower))) {
                     score -= 30
+                }
+                if (isSocialContextQuery && focalEntityPhrases.isNotEmpty()) {
+                    val titleLow = src.title.lowercase(Locale.ROOT)
+                    val matchedEntitiesInTitle = focalEntityPhrases.count { ep ->
+                        val toks = ep.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 3 }
+                        toks.isNotEmpty() && toks.any { titleLow.contains(it) }
+                    }
+                    if (matchedEntitiesInTitle >= 2 && !src.title.contains(';')) {
+                        score += 45
+                    }
+                    // Downrank multi-topic semicolon transfer/news digest roundups whose lead headline is about a different subject
+                    if (src.title.contains(';')) {
+                        val leadClauseLow = src.title.substringBefore(';').lowercase(Locale.ROOT)
+                        val leadMatchesFocal = focalEntityPhrases.any { ep ->
+                            val lastTok = ep.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")).lastOrNull { it.length >= 3 }.orEmpty()
+                            lastTok.isNotBlank() && leadClauseLow.contains(lastTok)
+                        }
+                        if (!leadMatchesFocal) score -= 55
+                    }
+                    // When the post itself carries a fresh date, favor reports from the same day/newer over older pre-post roundups
+                    if (parsedPostMs != null && postIsWithin14Days && src.timestamp.isNotBlank()) {
+                        val artMs = parseSourceTimestampMs(src.timestamp)
+                        if (artMs != null && (parsedPostMs - artMs) > 3L * 86_400_000L) {
+                            score -= 45
+                        }
+                    }
                 }
                 if (isReferenceFactQuery) {
                     val isOfficialOrRef = src.sourceType in setOf("ENCYCLOPEDIA", "FACT_DB") ||

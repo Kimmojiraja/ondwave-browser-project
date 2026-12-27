@@ -325,10 +325,110 @@ object OrynQueryRouter {
         }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.take(3)
     }
 
+    private val DOMAIN_SLUG_WORDS = listOf(
+        "independent", "business", "financial", "economic", "entertainment", "technology",
+        "international", "magazine", "observer", "standard", "guardian", "express", "chronicle",
+        "reporter", "tribune", "insider", "journal", "central", "network", "reviews", "reports",
+        "digital", "science", "culture", "studios", "markets", "gadgets", "stories", "sports",
+        "movies", "weekly", "global", "herald", "mirror", "digest", "critic", "review", "report",
+        "studio", "online", "gaming", "cinema", "street", "times", "daily", "world", "india",
+        "guide", "today", "watch", "pulse", "scope", "media", "sport", "movie", "music", "tech",
+        "news", "post", "press", "star", "wire", "lens", "blog", "auto", "film", "life", "beat",
+        "city", "live", "plus", "data", "club", "desk", "line", "page", "site", "info", "feed",
+        "hub", "new", "the", "app"
+    ).distinct().sortedByDescending { it.length }
+
+    /**
+     * Strips a trailing or parenthetical 4-digit release year qualifier (e.g. "Oppenheimer (2025)" -> "Oppenheimer")
+     * while leaving numeric titles like "1917" or "2001: A Space Odyssey" untouched.
+     */
+    fun stripYearQualifier(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isBlank()) return ""
+        val stripped = trimmed
+            .replace(Regex("""\s*\(\s*(?:19|20)\d{2}\s*\)\s*$"""), "")
+            .replace(Regex("""\s+(?:19|20)\d{2}\s*$"""), "")
+            .trim()
+        return stripped.ifBlank { trimmed }
+    }
+
+    /**
+     * Segments long squashed lowercase domain roots (e.g. "theindependentcritic") into
+     * readable title-cased words using generic editorial/media vocabulary. Leaves shorter
+     * slugs (< 16 chars) or partial non-matching tokens untouched.
+     */
+    fun humanizeDomainSlug(rawSlug: String): String {
+        val clean = rawSlug.trim()
+        val low = clean.lowercase(Locale.ROOT)
+        if (low.length < 16 || !low.all { it in 'a'..'z' }) return clean
+        val n = low.length
+        val dp = arrayOfNulls<List<String>>(n + 1)
+        dp[0] = emptyList()
+        for (i in 0 until n) {
+            val prev = dp[i] ?: continue
+            for (word in DOMAIN_SLUG_WORDS) {
+                if (low.startsWith(word, i)) {
+                    val end = i + word.length
+                    val cand = prev + word
+                    val existing = dp[end]
+                    if (existing == null || cand.size < existing.size) {
+                        dp[end] = cand
+                    }
+                }
+            }
+        }
+        val words = dp[n]
+        return if (words != null && words.size >= 2) {
+            words.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase(Locale.ROOT) } }
+        } else {
+            clean
+        }
+    }
+
+    /**
+     * Cleans short card subtitles by removing duplicate leading years and dangling
+     * mid-word/ellipsis fragments (e.g. "speculative...").
+     */
+    fun cleanCardSubtitle(raw: String, yearTag: String = ""): String {
+        var s = raw.trim()
+        if (s.isBlank()) return ""
+        s = s.replace(Regex("""^\d{4}(?:[–-](?:\d{4}|present))?\s+""", RegexOption.IGNORE_CASE), "")
+        if (yearTag.isNotBlank()) {
+            val escYr = Regex.escape(yearTag.trim())
+            s = s.replace(Regex("""^$escYr\s*[·\-–—:]?\s*"""), "")
+                .replace(Regex("""\s*\($escYr\)\s*$"""), "")
+        }
+        // Drop dangling ellipsis fragments that end on a single incomplete word/modifier
+        if (s.endsWith("...") || s.endsWith("…")) {
+            val noDots = s.removeSuffix("...").removeSuffix("…").trimEnd(',', ';', ':', '-', '–', '—', ' ')
+            val wordCount = noDots.split(Regex("""\s+""")).count { it.isNotBlank() }
+            if (wordCount <= 2) return ""
+            s = noDots.substringBeforeLast(" ").trimEnd(',', ';', ':', '-', '–', '—', ' ')
+        }
+        return s.replace(Regex("""\s{2,}"""), " ").trim(' ', '·', '-', '–', '—', ',', ';')
+    }
+
     fun formatInlinePublisherLabel(fullPub: String): String {
         if (fullPub.isBlank()) return "Src"
         if (fullPub.length <= 18) return fullPub
-        val firstWord = fullPub.split(" ", "-").first()
+        val expanded = if (!fullPub.contains(" ") && !fullPub.contains("-")) {
+            humanizeDomainSlug(fullPub)
+        } else fullPub
+        val noLeadingThe = expanded.replace(Regex("""^The\s+""", RegexOption.IGNORE_CASE), "").trim()
+        if (noLeadingThe.length in 2..18) return noLeadingThe
+        val words = noLeadingThe.split(" ", "-").filter { it.isNotBlank() }
+        if (words.size >= 2) {
+            val packed = StringBuilder()
+            for (w in words) {
+                val candLen = if (packed.isEmpty()) w.length else packed.length + 1 + w.length
+                if (candLen <= 18) {
+                    if (packed.isNotEmpty()) packed.append(' ')
+                    packed.append(w)
+                } else break
+            }
+            if (packed.length >= 2) return packed.toString()
+        }
+        val firstWord = words.firstOrNull() ?: expanded
         return if (firstWord.length in 2..16) firstWord else firstWord.take(14) + "…"
     }
 }

@@ -1739,6 +1739,113 @@ open class MediaHubActivity : AppCompatActivity() {
         return cachedResult
     }
 
+    /**
+     * Reads Ondwave's own live News Briefing feed (cached or freshly triggered via RSS)
+     * so broad breaking-news / top-headlines queries in Oryn AI return the same fresh,
+     * reputable, country-aware stories (plus verified thumbnail URLs) instantly.
+     */
+    private suspend fun fetchOndwaveBriefSourcesForAi(query: String, maxResults: Int = 8): List<CorroboratedSource> {
+        val qLow = query.lowercase(Locale.ROOT)
+        val supportedRegions = setOf("uk", "in", "ca", "de", "au", "fr", "jp", "sg", "ae", "br", "za", "nz", "ie", "nl", "kr", "mx")
+        val explicitRegion = when {
+            Regex("""\b(?:india|indian|delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|kolkata)\b""").containsMatchIn(qLow) -> "in"
+            Regex("""\b(?:uk|britain|british|england|london|scotland)\b""").containsMatchIn(qLow) -> "uk"
+            Regex("""\b(?:canada|canadian|toronto|ottawa)\b""").containsMatchIn(qLow) -> "ca"
+            Regex("""\b(?:germany|german|berlin|deutschland)\b""").containsMatchIn(qLow) -> "de"
+            Regex("""\b(?:australia|australian|sydney|melbourne)\b""").containsMatchIn(qLow) -> "au"
+            Regex("""\b(?:france|french|paris)\b""").containsMatchIn(qLow) -> "fr"
+            Regex("""\b(?:japan|japanese|tokyo)\b""").containsMatchIn(qLow) -> "jp"
+            Regex("""\b(?:singapore)\b""").containsMatchIn(qLow) -> "sg"
+            Regex("""\b(?:uae|dubai|abu\s+dhabi|emirates)\b""").containsMatchIn(qLow) -> "ae"
+            Regex("""\b(?:brazil|brazilian)\b""").containsMatchIn(qLow) -> "br"
+            Regex("""\b(?:south\s+africa)\b""").containsMatchIn(qLow) -> "za"
+            Regex("""\b(?:new\s+zealand|nz)\b""").containsMatchIn(qLow) -> "nz"
+            Regex("""\b(?:ireland|irish|dublin)\b""").containsMatchIn(qLow) -> "ie"
+            Regex("""\b(?:netherlands|dutch|amsterdam)\b""").containsMatchIn(qLow) -> "nl"
+            Regex("""\b(?:korea|korean|seoul)\b""").containsMatchIn(qLow) -> "kr"
+            Regex("""\b(?:mexico|mexican)\b""").containsMatchIn(qLow) -> "mx"
+            Regex("""\b(?:world|global|international)\b""").containsMatchIn(qLow) -> "global"
+            else -> {
+                val devCountry = Locale.getDefault().country.lowercase(Locale.ROOT)
+                if (devCountry in supportedRegions) devCountry else "global"
+            }
+        }
+        val category = when {
+            Regex("""\b(?:tech|technology|ai|gadgets?)\b""").containsMatchIn(qLow) -> "tech"
+            Regex("""\b(?:business|economy|economic|markets?|finance)\b""").containsMatchIn(qLow) -> "business"
+            Regex("""\b(?:sports?|cricket|football|soccer|f1|tennis)\b""").containsMatchIn(qLow) -> "sports"
+            Regex("""\b(?:science|space|climate|environment)\b""").containsMatchIn(qLow) -> "science"
+            Regex("""\b(?:entertainment|culture|cinema|movies?|music|arts?)\b""").containsMatchIn(qLow) -> "culture"
+            Regex("""\b(?:gaming|games?)\b""").containsMatchIn(qLow) -> "gaming"
+            Regex("""\b(?:health|lifestyle|wellness)\b""").containsMatchIn(qLow) -> "lifestyle"
+            Regex("""\b(?:world|global|international)\b""").containsMatchIn(qLow) -> "world"
+            else -> "trending"
+        }
+
+        suspend fun loadRegionCatJson(cat: String, reg: String): String {
+            val cacheKey = "${reg}_$cat"
+            val initial = fetchLivePulseNews(cat, reg)
+            val lastTs = localPrefs.getLong("fokk_pulse_news_time_$cacheKey", 0L)
+            val stale = (System.currentTimeMillis() - lastTs) > (20 * 60 * 1000L)
+            if (initial.isNotBlank() && !stale) return initial
+            var waited = 0L
+            while (waited < 2400L) {
+                kotlinx.coroutines.delay(150L)
+                waited += 150L
+                val freshTs = localPrefs.getLong("fokk_pulse_news_time_$cacheKey", 0L)
+                val nowMem = cachedNewsByCategory[cacheKey].orEmpty()
+                if (nowMem.isNotBlank() && (initial.isBlank() || freshTs > lastTs)) {
+                    return nowMem
+                }
+            }
+            return cachedNewsByCategory[cacheKey].orEmpty().ifBlank { initial }
+        }
+
+        var jsonStr = loadRegionCatJson(category, explicitRegion)
+        if (jsonStr.isBlank() && category != "all") {
+            jsonStr = loadRegionCatJson("all", explicitRegion)
+        }
+        if (jsonStr.isBlank() && explicitRegion != "global") {
+            jsonStr = loadRegionCatJson("trending", "global")
+        }
+        if (jsonStr.isBlank()) return emptyList()
+
+        val curYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        val out = mutableListOf<CorroboratedSource>()
+        val seenUrls = mutableSetOf<String>()
+        runCatching {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                if (out.size >= maxResults) break
+                val obj = arr.optJSONObject(i) ?: continue
+                val title = obj.optString("title").trim()
+                val link = obj.optString("url").trim()
+                if (title.length < 12 || !link.startsWith("http")) continue
+                if (!seenUrls.add(link.lowercase(Locale.ROOT))) continue
+                if (FokkSearchAggregator.isStalePastYearTitledArticle(title, link, curYear)) continue
+                val dom = obj.optString("domain").trim()
+                    .ifBlank { runCatching { Uri.parse(link).host?.removePrefix("www.") }.getOrNull().orEmpty() }
+                val pub = obj.optString("source").trim().ifBlank { FokkSearchAggregator.cleanPublisherName(dom) }
+                val relTime = obj.optString("time").trim().ifBlank { "Today" }
+                val img = obj.optString("img").trim()
+                if (img.startsWith("https://")) {
+                    aiResolvedImageUrlCache[link] = img
+                }
+                out.add(
+                    CorroboratedSource(
+                        title = title,
+                        url = link,
+                        domain = dom.ifBlank { pub },
+                        snippet = "$pub ($relTime): $title",
+                        sourceType = "NEWS",
+                        timestamp = relTime
+                    )
+                )
+            }
+        }
+        return out
+    }
+
     private fun triggerBackgroundPulseFetch(normCat: String, normRegion: String) {
         val fetchKey = "${normRegion}_$normCat"
         if (!activeNewsFetches.add(fetchKey)) return
@@ -30583,19 +30690,44 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     } else effectivePlannedQueries
                     val effectiveSearchForAggregate = sanitizedPlannedQueries.firstOrNull().orEmpty().ifBlank { effectiveSearchQuery }
-                    val sources = if (shouldRunWebSearch && effectiveSearchForAggregate.isNotBlank()) {
-                        FokkSearchAggregator.aggregate(
-                            query = effectiveSearchForAggregate,
-                            pageTitle = effectiveAnchorTitle,
-                            pageHost = effectiveAnchorHost,
-                            pagePublished = if (attachPage && !isInternalOrHomePage) pagePublished else "",
-                            maxResults = maxSearchResults,
-                            plannedQueries = sanitizedPlannedQueries,
-                            focalPostText = focalCaptionForSearch,
-                            excludeAuthorTerms = authorExcludeForSearch
-                        )
-                    } else {
-                        emptyList()
+                    val broadNewsCheckLow = cleanQuery.lowercase(Locale.ROOT)
+                    val isBroadNewsBriefQuery = shouldRunWebSearch && !isSocialAttach &&
+                        Regex("""\b(?:breaking\s+news|latest\s+news|top\s+(?:news|stories|headlines?)|news\s+today|headlines?\s+today|today'?s?\s+news|world\s+news|daily\s+news|current\s+events?|what\s+happened\s+today|news\s+updates?|biggest\s+news|main\s+news|morning\s+news|evening\s+news)\b""").containsMatchIn(broadNewsCheckLow) &&
+                        broadNewsCheckLow.split(Regex("""[^\p{L}\p{N}]+""")).filter { tok ->
+                            tok.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(tok) && tok !in setOf(
+                                "what", "which", "who", "when", "where", "tell", "give", "show", "get", "me", "the", "are",
+                                "today", "todays", "tonight", "now", "right", "latest", "breaking", "news", "headline",
+                                "headlines", "story", "stories", "biggest", "major", "main", "top", "daily", "morning",
+                                "evening", "current", "events", "happened", "update", "updates", "world", "global",
+                                "international", "tech", "technology", "business", "economy", "economic", "markets",
+                                "sports", "sport", "science", "politics", "political", "entertainment", "culture",
+                                "health", "lifestyle", "gaming", "india", "indian", "usa", "america", "american",
+                                "uk", "britain", "british", "canada", "germany", "australia", "france", "japan",
+                                "singapore", "uae", "dubai", "brazil", "ireland", "netherlands", "korea", "mexico"
+                            )
+                        }.isEmpty()
+                    val briefNewsSources = if (isBroadNewsBriefQuery) {
+                        runCatching { fetchOndwaveBriefSourcesForAi(cleanQuery, maxResults = maxOf(6, maxSearchResults)) }
+                            .getOrDefault(emptyList())
+                    } else emptyList()
+                    val sources = when {
+                        briefNewsSources.size >= 3 -> briefNewsSources
+                        shouldRunWebSearch && effectiveSearchForAggregate.isNotBlank() -> {
+                            val agg = FokkSearchAggregator.aggregate(
+                                query = effectiveSearchForAggregate,
+                                pageTitle = effectiveAnchorTitle,
+                                pageHost = effectiveAnchorHost,
+                                pagePublished = if (attachPage && !isInternalOrHomePage) pagePublished else "",
+                                maxResults = maxSearchResults,
+                                plannedQueries = sanitizedPlannedQueries,
+                                focalPostText = focalCaptionForSearch,
+                                excludeAuthorTerms = authorExcludeForSearch
+                            )
+                            if (briefNewsSources.isNotEmpty()) {
+                                (briefNewsSources + agg).distinctBy { it.url }.take(maxOf(6, maxSearchResults))
+                            } else agg
+                        }
+                        else -> briefNewsSources
                     }
 
                     val searchSources = sources.map {

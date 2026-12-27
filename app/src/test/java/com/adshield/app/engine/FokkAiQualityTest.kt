@@ -1563,5 +1563,49 @@ class FokkAiQualityTest {
         assertTrue(FokkSearchAggregator.isStalePastYearTitledArticle("Best Movies of 2024", "https://example.org/best-movies-2024", 2026))
         assertTrue(FokkSearchAggregator.isStalePastYearTitledArticle("Best Movies of 2025", "https://example.org/best-movies-2025", 2026))
         assertFalse(FokkSearchAggregator.isStalePastYearTitledArticle("Best Movies of 2026", "https://example.org/best-movies-2026", 2026))
+
+        // 14. Round 1-4 universal polish: year fallback stripping, domain slug humanization, subtitle hygiene,
+        // media card dedup (prefix/shared poster), incomplete comparison guard, and caller-tune spam filtering.
+        assertEquals("Oppenheimer", OrynQueryRouter.stripYearQualifier("Oppenheimer (2025)"))
+        assertEquals("Dune", OrynQueryRouter.stripYearQualifier("Dune 2024"))
+        assertEquals("1917", OrynQueryRouter.stripYearQualifier("1917"))
+
+        assertEquals("The Independent Critic", OrynQueryRouter.humanizeDomainSlug("theindependentcritic"))
+        assertEquals("Independent Critic", OrynQueryRouter.formatInlinePublisherLabel("Theindependentcritic"))
+        assertEquals("Independent Critic", OrynQueryRouter.formatInlinePublisherLabel("The Independent Critic"))
+        assertEquals("Allfootballapp", OrynQueryRouter.formatInlinePublisherLabel("Allfootballapp"))
+
+        assertEquals("film by Christopher Nolan", OrynQueryRouter.cleanCardSubtitle("2014 film by Christopher Nolan", "2014"))
+        assertEquals("", OrynQueryRouter.cleanCardSubtitle("speculative...", ""))
+        assertEquals("Sci-fi action", OrynQueryRouter.cleanCardSubtitle("Sci-fi action thriller...", ""))
+
+        val dedupSpider = OrynCardEligibility.dedupeMediaEntries(
+            listOf(
+                OrynMediaDedupEntry("Spider-Man", yearTag = "2026", artUrl = "https://img/sp.jpg", hasImage = true, metaRichness = 20),
+                OrynMediaDedupEntry("Spider-Man: Brand New Day", yearTag = "2026", artUrl = "https://img/sp.jpg", hasImage = true, metaRichness = 80)
+            )
+        )
+        assertEquals(listOf(1), dedupSpider)
+
+        val dedupFranchise = OrynCardEligibility.dedupeMediaEntries(
+            listOf(
+                OrynMediaDedupEntry("Dune", yearTag = "2021", artUrl = "https://img/dune1.jpg", hasImage = true, metaRichness = 50),
+                OrynMediaDedupEntry("Dune: Part Two", yearTag = "2024", artUrl = "https://img/dune2.jpg", hasImage = true, metaRichness = 60)
+            )
+        )
+        assertEquals(listOf(0, 1), dedupFranchise)
+
+        assertTrue(OrynCardEligibility.shouldHideIncompleteComparison(isComparisonDisplay = true, count = 1, hasAnyImage = false))
+        assertTrue(OrynCardEligibility.shouldHideIncompleteComparison(isComparisonDisplay = true, count = 2, hasAnyImage = false))
+        assertFalse(OrynCardEligibility.shouldHideIncompleteComparison(isComparisonDisplay = true, count = 2, hasAnyImage = true))
+        assertFalse(OrynCardEligibility.shouldHideIncompleteComparison(isComparisonDisplay = false, count = 1, hasAnyImage = false))
+
+        val spamCleaned = FokkAiEngine.sanitizeWebpageNoise(
+            "Main song story line.\nSet this song as your caller tune today\nSMS ABC123 to 56789\nReal credits line."
+        )
+        assertTrue(spamCleaned.contains("Main song story line."))
+        assertTrue(spamCleaned.contains("Real credits line."))
+        assertFalse(spamCleaned.contains("caller tune", ignoreCase = true))
+        assertFalse(spamCleaned.contains("56789"))
     }
 }

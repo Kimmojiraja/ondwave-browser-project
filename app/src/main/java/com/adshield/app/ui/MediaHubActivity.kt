@@ -21441,7 +21441,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 chatSession.pageContext = lastAiPageContext
             }
 
-            val sheetDialog = BottomSheetDialog(this)
+            val sheetDialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
             activeAiSummarySheetDialog = sheetDialog
             val activeStreamHandlers = mutableListOf<Pair<Handler, Runnable>>()
             val activeChatListenChips = mutableMapOf<String, TextView>()
@@ -21704,13 +21704,31 @@ open class MediaHubActivity : AppCompatActivity() {
                 val bsView = sheetDialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
                 if (bsView != null) {
                     bsView.setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#06080D"))
+                    val fullH = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                        windowManager.currentWindowMetrics.bounds.height()
+                    } else {
+                        resources.displayMetrics.heightPixels
+                    }
                     val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(bsView)
-                    bsView.layoutParams.height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                    behavior.peekHeight = android.view.WindowManager.LayoutParams.MATCH_PARENT
-                    behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                    bsView.layoutParams = bsView.layoutParams.apply {
+                        height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
+                    }
+                    behavior.isFitToContents = false
+                    behavior.expandedOffset = 0
+                    // Never pass ViewGroup.LayoutParams.MATCH_PARENT (-1): BottomSheetBehavior treats -1 as PEEK_HEIGHT_AUTO.
+                    behavior.peekHeight = fullH
                     behavior.skipCollapsed = true
                     // Disable sheet drag-intercept so NestedScrollViews scroll at silky 120fps with zero stutter
                     behavior.isDraggable = false
+                    behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                    bsView.requestLayout()
+                    bsView.post {
+                        if (sheetDialog.isShowing) {
+                            val parentH = (bsView.parent as? android.view.View)?.height?.takeIf { it > 0 } ?: fullH
+                            behavior.peekHeight = parentH
+                            behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+                        }
+                    }
                 }
             }
 
@@ -25245,11 +25263,22 @@ open class MediaHubActivity : AppCompatActivity() {
                                     else -> com.adshield.app.engine.OrynQueryRouter.formatInlinePublisherLabel(fullPub)
                                 }.ifBlank { "Src" }
                                 val badgeChar = shortChipLabel
-                                ssb.replace(start, end, badgeChar)
-                                if (start > 0 && ssb[start - 1] == ' ') {
-                                    ssb.replace(start - 1, start, "\u00A0")
+                                val lookStart = (start - 48).coerceAtLeast(0)
+                                val prefixText = ssb.subSequence(lookStart, start).toString()
+                                val dupPubRx = Regex(
+                                    """[ \t\u00A0]*\(\s*(?:${Regex.escape(fullPub)}|${Regex.escape(shortChipLabel)})\s*\)[ \t\u00A0]*$""",
+                                    RegexOption.IGNORE_CASE
+                                )
+                                val dupMatch = dupPubRx.find(prefixText)
+                                var replaceStart = if (dupMatch != null) lookStart + dupMatch.range.first else start
+                                ssb.replace(replaceStart, end, badgeChar)
+                                if (replaceStart > 0 && ssb[replaceStart - 1] == ' ') {
+                                    ssb.replace(replaceStart - 1, replaceStart, "\u00A0")
+                                } else if (dupMatch != null && replaceStart > 0 && ssb[replaceStart - 1] != '\u00A0' && ssb[replaceStart - 1] != '\n') {
+                                    ssb.insert(replaceStart, "\u00A0")
+                                    replaceStart += 1
                                 }
-                                val newEnd = start + badgeChar.length
+                                val newEnd = replaceStart + badgeChar.length
                                 val pillBg = Color.parseColor(if (isLight) "#F1F5F9" else "#162032")
                                 val pillStroke = Color.parseColor(if (isLight) "#CBD5E1" else "#2A3952")
                                 val pillFg = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
@@ -25282,7 +25311,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         canvas.drawText(badgeChar, textX, textBaseY, lp)
                                     }
                                 }
-                                val claimPos = start.coerceIn(0, ssb.length)
+                                val claimPos = replaceStart.coerceIn(0, ssb.length)
                                 val plainNow = ssb.toString()
                                 val lineStart = plainNow.lastIndexOf('\n', (claimPos - 1).coerceAtLeast(0)).let { if (it < 0) 0 else it + 1 }
                                 val lineEnd = plainNow.indexOf('\n', claimPos).let { if (it < 0) plainNow.length else it }
@@ -25296,8 +25325,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                                 // Clean up any stray spaces left before punctuation or double spaces collapsed by removed duplicate pills
-                                ssb.setSpan(pillSpan, start, newEnd, flags)
-                                ssb.setSpan(clickableSpan, start, newEnd, flags)
+                                ssb.setSpan(pillSpan, replaceStart, newEnd, flags)
+                                ssb.setSpan(clickableSpan, replaceStart, newEnd, flags)
                             } else {
                                 ssb.replace(start, end, "")
                             }
@@ -25892,7 +25921,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     val openUrl: String,
                     val yearTag: String = "",
                     val premise: String = "",
-                    val metaLine: String = ""
+                    val metaLine: String = "",
+                    val artUrl: String = ""
                 )
 
                 fun renderMediaDiscoveryStrip(
@@ -26294,17 +26324,25 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     fun extractMetaSubline(item: MediaRowItem): String {
                         val metaParts = item.subtitle.split(" · ").map { it.trim() }.filter { it.isNotBlank() }
-                        val rawNonYearMeta = metaParts.firstOrNull { !it.equals(item.yearTag, true) }.orEmpty()
-                            .replace(Regex("""^\d{4}(?:[–-](?:\d{4}|present))?\s+""", RegexOption.IGNORE_CASE), "")
+                        val rawNonYearMeta = com.adshield.app.engine.OrynQueryRouter.cleanCardSubtitle(
+                            metaParts.firstOrNull { !it.equals(item.yearTag, true) }.orEmpty(),
+                            item.yearTag
+                        )
                             .replace(Regex("""^(?:American|British|Indian|South Korean|Japanese)\s+""", RegexOption.IGNORE_CASE), "")
                         val wikiDirectorMatch = Regex("""(?i)\b(?:film|movie|series|show)\s+by\s+([A-Z][A-Za-z.\s'-]{2,28})$""").find(rawNonYearMeta)
                         val vagueSubPhraseRx = Regex("""(?i)\b(?:meaningful\s+themes?|engaging\s+film|gripping\s+narrative|worth\s+watching|must[\s-]?watch|top\s+pick|unique\s+twist|critical\s+acclaim|emotional\s+depth|strong\s+action|listed\s+among|top\s+lists?|awaited|highly[\s-]?rated|notable\s+film|crowd\s+pleaser)\b""")
-                        val cleanGenreRaw = rawNonYearMeta
-                            .replace(Regex("""(?i)\b(film|movie|series|show|book|novel|song|album|game)\s+by\s+[A-Z][A-Za-z.\s'-]+$"""), "$1")
-                            .replaceFirstChar { it.uppercase() }
-                            .trim()
+                        val cleanGenreRaw = com.adshield.app.engine.OrynQueryRouter.cleanCardSubtitle(
+                            rawNonYearMeta
+                                .replace(Regex("""(?i)\b(film|movie|series|show|book|novel|song|album|game)\s+by\s+[A-Z][A-Za-z.\s'-]+$"""), "$1")
+                                .replaceFirstChar { it.uppercase() }
+                                .trim(),
+                            item.yearTag
+                        )
                         val cleanGenre = if (vagueSubPhraseRx.containsMatchIn(cleanGenreRaw)) "" else cleanGenreRaw
-                        val metaLineRaw = stripCardMarkup(stripOrynRatingMeta(item.metaLine))
+                        val metaLineRaw = com.adshield.app.engine.OrynQueryRouter.cleanCardSubtitle(
+                            stripCardMarkup(stripOrynRatingMeta(item.metaLine)),
+                            item.yearTag
+                        )
                         val metaLineClean = if (vagueSubPhraseRx.containsMatchIn(metaLineRaw) || metaLineRaw.length > 36) "" else metaLineRaw
                         val dirFromPremise = Regex("""(?:\bDir\.|directed\s+by)\s+([A-Z][\p{L}'’ .\-]+?)(?=\s*(?:·|—|–|,|\.\s|$))""", RegexOption.IGNORE_CASE)
                             .find(item.premise)?.groupValues?.get(1)?.trim()?.let { "Dir. $it" }.orEmpty()
@@ -26464,7 +26502,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                         chipRow.setPadding(0, 0, 0, (6 * density).toInt())
                                         mediaRowsContainer.addView(chipRow)
                                     }
-                                    val heroPremiseOk = cleanPremise.length >= 10 && Regex("""\p{L}{3,}""").containsMatchIn(cleanPremise)
+                                    val heroPremiseOk = cleanPremise.length >= 10 &&
+                                        Regex("""\p{L}{3,}""").containsMatchIn(cleanPremise) &&
+                                        !isRedundantWikiBylinePremise(cleanPremise)
                                     if (heroPremiseOk && !isPremiseDupOfLead(cleanPremise)) {
                                         mediaRowsContainer.addView(TextView(this@MediaHubActivity).apply {
                                             text = cleanPremise
@@ -28102,6 +28142,22 @@ open class MediaHubActivity : AppCompatActivity() {
                                                                         break
                                                                     }
                                                                 }
+                                                                // Sole-year fallback when a query carried a wrong year (e.g. "Oppenheimer (2025)" -> real 2023 film)
+                                                                // while staying strict whenever multiple distinct release years (remakes) exist.
+                                                                if (obj == null) {
+                                                                    val titleMatches = (0 until arr.length())
+                                                                        .map { arr.getJSONObject(it) }
+                                                                        .filter { cand ->
+                                                                            artTitleMatches(cand.optString("trackName", cand.optString("collectionName", "")))
+                                                                        }
+                                                                    val distinctYears = titleMatches
+                                                                        .map { it.optString("releaseDate", "").take(4) }
+                                                                        .filter { it.length == 4 }
+                                                                        .toSet()
+                                                                    if (distinctYears.size == 1 && titleMatches.isNotEmpty()) {
+                                                                        obj = titleMatches.first()
+                                                                    }
+                                                                }
                                                             } else {
                                                                 for (k in 0 until arr.length()) {
                                                                     val cand = arr.getJSONObject(k)
@@ -28445,7 +28501,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 .distinct()
                                                 .joinToString(" · ")
                                             if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank() || effectiveMeta.isNotBlank()) {
-                                                MediaRowItem(displayTitle, subtitle, bmp, previewUrl, openUrl, extractedYearTag, rawPremise, effectiveMeta)
+                                                MediaRowItem(displayTitle, subtitle, bmp, previewUrl, openUrl, extractedYearTag, rawPremise, effectiveMeta, artUrl.ifBlank { rescuedArt })
                                             } else null
                                         } finally {
                                             lookupSemaphore.release()
@@ -28457,12 +28513,26 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (resolvedRows.isNotEmpty()) {
                                 val isRankingOrTopQuery = !isComparisonDisplay &&
                                     Regex("""\b(top\s*\d*|b\s?e?\s?st|rank(?:ing|ings|ed)?|greatest|richest|most\s+popular|leaders?|winners?)\b""").containsMatchIn(qMetaLower)
-                                val uniqueRows = resolvedRows.distinctBy {
-                                    "${it.title.replace(Regex("""\s*\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)}|${it.yearTag}"
+                                val dedupEntries = resolvedRows.map { r ->
+                                    com.adshield.app.engine.OrynMediaDedupEntry(
+                                        title = r.title,
+                                        yearTag = r.yearTag,
+                                        artUrl = r.artUrl,
+                                        hasImage = r.bmp != null,
+                                        metaRichness = r.metaLine.length + r.subtitle.length + r.premise.length
+                                    )
                                 }
+                                val uniqueRows = com.adshield.app.engine.OrynCardEligibility.dedupeMediaEntries(dedupEntries)
+                                    .map { resolvedRows[it] }
                                 val rowsWithImages = uniqueRows.filter { it.bmp != null }
                                 val rawDisplayRows = when {
-                                    isComparisonDisplay -> uniqueRows
+                                    isComparisonDisplay -> if (
+                                        com.adshield.app.engine.OrynCardEligibility.shouldHideIncompleteComparison(
+                                            isComparisonDisplay = true,
+                                            count = uniqueRows.size,
+                                            hasAnyImage = rowsWithImages.isNotEmpty()
+                                        )
+                                    ) emptyList() else uniqueRows.take(2)
                                     isMovieListQuery && rowsWithImages.size in 1..3 && uniqueRows.size > rowsWithImages.size -> {
                                         // Only pad with monogram thumbs for cards carrying VERIFIED cinema metadata (never bare CB/FH stubs!)
                                         val verifiedNoImg = uniqueRows.filter {
@@ -28541,6 +28611,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     return@launch
                                 }
+                                if (isComparisonDisplay) return@launch
                             }
                             val (discTitle, discItems, discKind) = fetchPlatformDiscoveryItems()
                             withContext(Dispatchers.Main) {
@@ -33737,8 +33808,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 bottomMargin = (14 * density).toInt()
                             }
                         }
+                        var hasSeenCategory = false
                         rows.forEachIndexed { rIdx, rCells ->
-                            if (rIdx > 0) {
+                            val c0Raw = rCells.getOrElse(0) { "" }.trim()
+                            val c0Plain = c0Raw.replace(Regex("""[*_`#\s]+"""), "").trim()
+                            val isRankColZero = headers.size >= 3 && Regex("""^\d{1,2}$""").matches(c0Plain)
+                            val isContinuationBlank = !isRankColZero && (c0Raw.isBlank() || placeholderCellRegex.matches(c0Raw))
+                            if (rIdx > 0 && !isContinuationBlank) {
                                 stackedWrap.addView(View(this@MediaHubActivity).apply {
                                     layoutParams = LinearLayout.LayoutParams(
                                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -33749,24 +33825,39 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             val rowCard = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.VERTICAL
-                                setPadding(0, ((if (rIdx == 0) 4 else 11) * density).toInt(), 0, (11 * density).toInt())
+                                val topPadDp = when {
+                                    rIdx == 0 -> 4
+                                    isContinuationBlank -> 0
+                                    else -> 11
+                                }
+                                setPadding(0, (topPadDp * density).toInt(), 0, (11 * density).toInt())
                                 layoutParams = LinearLayout.LayoutParams(
                                     ViewGroup.LayoutParams.MATCH_PARENT,
                                     ViewGroup.LayoutParams.WRAP_CONTENT
                                 )
                             }
-                            val c0Plain = rCells.getOrElse(0) { "" }.replace(Regex("""[*_`#\s]+"""), "").trim()
-                            val isRankColZero = headers.size >= 3 && Regex("""^\d{1,2}$""").matches(c0Plain)
-                            val cardTitleRaw = if (isRankColZero) {
-                                val c1 = rCells.getOrElse(1) { "" }.trim()
-                                if (c1.isNotBlank()) "$c0Plain. $c1" else "$c0Plain."
-                            } else {
-                                rCells.getOrElse(0) { "" }.ifBlank { "—" }
+                            val cardTitleRaw = when {
+                                isRankColZero -> {
+                                    hasSeenCategory = true
+                                    val c1 = rCells.getOrElse(1) { "" }.trim()
+                                    if (c1.isNotBlank()) "$c0Plain. $c1" else "$c0Plain."
+                                }
+                                !isContinuationBlank -> {
+                                    hasSeenCategory = true
+                                    c0Raw
+                                }
+                                !hasSeenCategory -> {
+                                    hasSeenCategory = true
+                                    headers.getOrElse(0) { "Details" }.replace("**", "").trim().ifBlank { "Details" }
+                                }
+                                else -> ""
                             }
-                            rowCard.addView(makeStyledTv(renderSpanned(cardTitleRaw), 14.5f, isSemiBold = true).apply {
-                                setLineSpacing(2.2f * density, 1.12f)
-                                setPadding(0, 0, 0, (6 * density).toInt())
-                            })
+                            if (cardTitleRaw.isNotBlank()) {
+                                rowCard.addView(makeStyledTv(renderSpanned(cardTitleRaw), 14.5f, isSemiBold = true).apply {
+                                    setLineSpacing(2.2f * density, 1.12f)
+                                    setPadding(0, 0, 0, (6 * density).toInt())
+                                })
+                            }
                             val startDetailIdx = if (isRankColZero) 2 else 1
                             var renderedDetailCount = 0
                             for (cIdx in startDetailIdx until headers.size) {

@@ -778,10 +778,12 @@ object FokkSearchAggregator {
                     .filter { it.isNotBlank() }
                     .joinToString(" ") { w ->
                         val wLow = w.lowercase(Locale.ROOT)
-                        if (w.length == 2 && w.all { it.isLetter() } && wLow !in setOf("go", "my", "to", "in", "on", "of", "by", "at", "up", "no")) {
-                            w.uppercase(Locale.ROOT)
-                        } else {
-                            w.replaceFirstChar { it.uppercase() }
+                        when {
+                            w.length == 2 && w.all { it.isLetter() } && wLow !in setOf("go", "my", "to", "in", "on", "of", "by", "at", "up", "no") ->
+                                w.uppercase(Locale.ROOT)
+                            w.length >= 16 && w.all { it.isLetter() } ->
+                                OrynQueryRouter.humanizeDomainSlug(w)
+                            else -> w.replaceFirstChar { it.uppercase() }
                         }
                     }
             }
@@ -4692,11 +4694,28 @@ object FokkSearchAggregator {
                     if (items.isEmpty() && searchQ != q) {
                         items = fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)
                     }
+                    // If a query carried a stale/wrong 4-digit year (e.g. "Oppenheimer (2025)") and returned empty,
+                    // retry cleanly without the year qualifier so real artwork is recovered instead of a blank monogram.
+                    val yearlessQ = OrynQueryRouter.stripYearQualifier(q)
+                    if (items.isEmpty() && yearlessQ.isNotBlank() && yearlessQ != q) {
+                        val strippedYear = Regex("""\b(?:19|20)\d{2}\b(?=\s*\)?\s*$)""").find(q)?.value.orEmpty()
+                        val yearlessCtx = if (strippedYear.isNotBlank()) {
+                            contextText.replace(Regex("""\b$strippedYear\b"""), " ")
+                        } else contextText
+                        items = fetchSingleWikipediaVisual(yearlessQ, originalEntity = yearlessQ, contextHint = normalizedHint, contextText = yearlessCtx, wikiLang = wikiLang)
+                    }
                     if (items.isEmpty() && wikiLang != "en") {
                         val enQ = if (normalizedHint.isNotBlank() && !q.lowercase(Locale.ROOT).contains(normalizedHint)) "$q $normalizedHint" else q
                         items = fetchSingleWikipediaVisual(enQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = "en")
                         if (items.isEmpty() && enQ != q) {
                             items = fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = "en")
+                        }
+                        if (items.isEmpty() && yearlessQ.isNotBlank() && yearlessQ != q) {
+                            val strippedYear = Regex("""\b(?:19|20)\d{2}\b(?=\s*\)?\s*$)""").find(q)?.value.orEmpty()
+                            val yearlessCtx = if (strippedYear.isNotBlank()) {
+                                contextText.replace(Regex("""\b$strippedYear\b"""), " ")
+                            } else contextText
+                            items = fetchSingleWikipediaVisual(yearlessQ, originalEntity = yearlessQ, contextHint = normalizedHint, contextText = yearlessCtx, wikiLang = "en")
                         }
                     }
                     items

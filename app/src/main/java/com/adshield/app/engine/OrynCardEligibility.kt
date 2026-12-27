@@ -48,11 +48,88 @@ data class OrynCardDecision(
     }
 }
 
+data class OrynMediaDedupEntry(
+    val title: String,
+    val yearTag: String = "",
+    val artUrl: String = "",
+    val hasImage: Boolean = false,
+    val metaRichness: Int = 0
+)
+
 /**
  * Pure Kotlin card/showcase/visual-strip eligibility evaluator for Oryn AI.
  * Zero Android dependencies so CI JUnit tests verify every edge case directly.
  */
 object OrynCardEligibility {
+
+    private fun normalizeDedupTitle(raw: String): String = raw
+        .replace(Regex("""\s*\([^)]*\)"""), "")
+        .lowercase(Locale.ROOT)
+        .replace(Regex("""[^\p{L}\p{N}]+"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+
+    /**
+     * Returns kept original indices (preserving order) after removing exact duplicates,
+     * duplicate-poster entries (e.g. "Spider-Man" + "Spider-Man: Brand New Day" sharing art),
+     * and shorter un-pictured stub prefixes when a richer subtitle-qualified entry exists.
+     * Distinct franchise works with different years and different posters (e.g. "Dune (2021)"
+     * vs "Dune: Part Two (2024)") are both preserved.
+     */
+    fun dedupeMediaEntries(entries: List<OrynMediaDedupEntry>): List<Int> {
+        if (entries.size <= 1) return entries.indices.toList()
+        data class Indexed(val idx: Int, val e: OrynMediaDedupEntry, val normTitle: String, val normArt: String)
+        val items = entries.mapIndexed { idx, e ->
+            Indexed(idx, e, normalizeDedupTitle(e.title), e.artUrl.trim().lowercase(Locale.ROOT))
+        }
+        fun richnessScore(x: Indexed): Int =
+            (if (x.e.hasImage) 1000 else 0) +
+                (if (x.e.yearTag.isNotBlank()) 100 else 0) +
+                (x.e.metaRichness * 10) +
+                x.normTitle.length
+
+        val dropped = BooleanArray(items.size)
+        for (i in items.indices) {
+            if (dropped[i]) continue
+            val a = items[i]
+            for (j in i + 1 until items.size) {
+                if (dropped[j]) continue
+                val b = items[j]
+                val sameArt = a.normArt.isNotBlank() && a.normArt == b.normArt
+                val sameTitle = a.normTitle.isNotBlank() && a.normTitle == b.normTitle
+                val yearA = a.e.yearTag.trim()
+                val yearB = b.e.yearTag.trim()
+                val compatibleYear = yearA == yearB || yearA.isBlank() || yearB.isBlank()
+                val isExactDup = sameTitle && compatibleYear
+                val aPrefixOfB = a.normTitle.length >= 3 && b.normTitle.startsWith("${a.normTitle} ")
+                val bPrefixOfA = b.normTitle.length >= 3 && a.normTitle.startsWith("${b.normTitle} ")
+                val prefixDup = (aPrefixOfB && (sameArt || (yearA.isNotBlank() && yearA == yearB) || (yearA.isBlank() && !a.e.hasImage))) ||
+                    (bPrefixOfA && (sameArt || (yearB.isNotBlank() && yearA == yearB) || (yearB.isBlank() && !b.e.hasImage)))
+                if (isExactDup || sameArt || prefixDup) {
+                    val dropI = when {
+                        aPrefixOfB && (sameArt || (yearA.isNotBlank() && yearA == yearB) || (yearA.isBlank() && !a.e.hasImage)) -> true
+                        bPrefixOfA && (sameArt || (yearB.isNotBlank() && yearA == yearB) || (yearB.isBlank() && !b.e.hasImage)) -> false
+                        else -> richnessScore(b) > richnessScore(a)
+                    }
+                    if (dropI) {
+                        dropped[i] = true
+                        break
+                    } else {
+                        dropped[j] = true
+                    }
+                }
+            }
+        }
+        return items.filterNot { dropped[it.idx] }.map { it.idx }
+    }
+
+    /**
+     * Prevents lonely grey monogram cards (e.g. single "AA" box when the second compared
+     * device failed lookup) from rendering below a comparison verdict.
+     */
+    fun shouldHideIncompleteComparison(isComparisonDisplay: Boolean, count: Int, hasAnyImage: Boolean): Boolean {
+        return isComparisonDisplay && (count < 2 || !hasAnyImage)
+    }
 
     private val MEDIA_CLUES_RX = Regex(
         """\b(?:directed\s+by|starring|screenplay|box\s+office|theatrical|runtime|episodes?|tv\s+season|season\s+\d+|new\s+season|final\s+season|spin-?off|imdb|rotten\s+tomatoes|animated\s+feature|live-?action|filmography|blockbuster|imax|trilogy|film\s+saga|movie\s+series|adaptation|filming|published\s+in\s+(?:19|20)\d{2}\s+by|novel\s+by)\b"""

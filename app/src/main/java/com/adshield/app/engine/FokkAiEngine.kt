@@ -795,10 +795,14 @@ object FokkAiEngine {
             """^(?:follow|following|followers|subscribe|subscribed|repost|reposts|like|likes|liked by.*|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|sign in|post|conversation|quote|quotes|translate post|see translation|see more|show more|read more|relevant|view quotes|discover more|suggested for you|sponsored|promoted|advertisement|accept all cookies|cookie settings|privacy policy|terms of service|all rights reserved|view all \d+ comments|add a comment|\d+(?:\.\d+)?[kmb]?\s*(?:likes|views|comments|reposts|retweets|shares)?)$""",
             RegexOption.IGNORE_CASE
         )
+        val promoSpamLine = Regex(
+            """(?:set\s+(?:this\s+)?(?:song\s+|track\s+)?as\s+(?:your\s+)?(?:caller\s*tune|hello\s*tune|ringback\s*tone|dialer\s*tone)|(?:hello\s*tune|caller\s*tune|crbt|dialer\s*tone)\s*(?:code|sms|dial)|sms\s+[A-Z0-9]{2,14}\s+to\s+\d{4,6}|\bdial\s+\d{5,}(?:\s+to\s+set)?|\bfor\s+caller\s*tunes?\b)""",
+            RegexOption.IGNORE_CASE
+        )
         val cleanedLines = normalized.lines()
             .map { it.replace(Regex("""[ \t]{2,}"""), " ").trim() }
             .filter { line ->
-                line.isBlank() || (!uiJunkLine.matches(line) && !line.matches(Regex("""^[^\p{L}\p{N}]{2,}$""")))
+                line.isBlank() || (!uiJunkLine.matches(line) && !promoSpamLine.containsMatchIn(line) && !line.matches(Regex("""^[^\p{L}\p{N}]{2,}$""")))
             }
         return cleanDropCaps(cleanedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim())
     }
@@ -3078,11 +3082,11 @@ object FokkAiEngine {
                 "  • Chosen Format (Records & Tactical Breakdown — Table): Lead directly with the sourced result/record, show one compact 3–4 column Markdown table of verified figures (no placeholder `—` rows), and add a brief localized analysis heading only if helpful.\n"
             }
             AnswerFormatMode.SONG_MEANING_AND_CRAFT ->
-                "  • Chosen Format (Thematic & Credits Breakdown): Explain what the work actually conveys FIRST (content before metadata), optionally cite one short verified quote, then list only source-confirmed credits concisely under `### Credits`.\n"
+                "  • Chosen Format (Thematic & Credits Breakdown): Put `### Main Points` explaining what the work/video actually conveys FIRST (content before metadata), optionally cite one short verified quote, then list only source-confirmed credits concisely under `### Credits` (skip telecom/caller-tune promo codes).\n"
             AnswerFormatMode.DEBATE_PERSPECTIVES ->
                 "  • Chosen Format (Balanced Perspectives): Frame the core issue neutrally in sentence 1, contrast `- **Case For:**` and `- **Case Against:**`, then note briefly under `### Where Evidence Lands` what sources actually support.\n"
             AnswerFormatMode.SOCIAL_POST_DECODER ->
-                "  • Chosen Format (Post / Clip Context): Explain directly what the exact post, frame, or clip shows first, then add concise verified context under `### Backstory` (no `Confirmed:`/`Missing Context:` boxes).\n"
+                "  • Chosen Format (Post / Clip Context): Explain directly what the exact post, embedded image/screenshot, or clip shows first (flagging fabricated/edited quote cards or satire cues when present), then add concise verified context under `### Backstory` (no `Confirmed:`/`Missing Context:` boxes, no `Bottom Line:` footer).\n"
             AnswerFormatMode.MECHANISM_EXPLAINER ->
                 "  • Chosen Format (Clear Explainer): State the core mechanism in sentence 1, break down the stages clearly with numbered items or concise `###` headings, and keep interpretation separate from settled facts.\n"
             AnswerFormatMode.MODULAR_BRIEF -> when (v) {
@@ -3212,7 +3216,7 @@ object FokkAiEngine {
             append("8. QUOTE ACCURATELY: Place quotation marks ONLY around exact verbatim text from the page or sources. Never paraphrase inside quotes or complete truncated `...` quotes from memory.\n")
             when (effectiveCognitiveMode) {
                 CognitiveMode.MATH_LOGIC -> {
-                    append("9. CLARITY & STEP-BY-STEP RIGOR (MATH & LOGIC MODE): Lead with the exact final result clearly highlighted, followed by a clean, concise step-by-step derivation using every number and condition from the user's question (e.g. Original price -> Discount -> Subtotal -> Tax/GST -> Final amount). Use clean readable Unicode math (`v₀²`, `√`, `×`, `÷`, `≈`, `≤`, `≥`) instead of raw LaTeX where possible. Compute exact arithmetic carefully and verify that EVERY number in your prose, comparison table, and any generated code matches identically before replying.\n")
+                    append("9. CLARITY & STEP-BY-STEP RIGOR (MATH & LOGIC MODE): Show the clean, concise step-by-step derivation FIRST using every number and condition from the user's question (e.g. Original price -> Discount -> Subtotal -> Tax/GST -> Final amount -> Installment), computing exact arithmetic at each step—NEVER guess or print a final result before completing the steps. Use clean readable Unicode math (`v₀²`, `√`, `×`, `÷`, `≈`, `≤`, `≥`) instead of raw LaTeX where possible. Verify that every intermediate and final number agrees identically, then end with one crisp bold final line (e.g., `**Final Total:** ...`).\n")
                     append("10. IGNORE UNRELATED SNIPPETS: If any incidental web snippets are attached, only use an explicit tax/rate policy if relevant—NEVER refuse or drop calculations on user-given numbers, and NEVER replace solving the math problem with generic rate definitions.\n\n")
                 }
                 CognitiveMode.CODE_TECHNICAL -> {

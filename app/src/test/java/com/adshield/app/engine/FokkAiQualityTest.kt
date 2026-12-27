@@ -1607,5 +1607,22 @@ class FokkAiQualityTest {
         assertTrue(spamCleaned.contains("Real credits line."))
         assertFalse(spamCleaned.contains("caller tune", ignoreCase = true))
         assertFalse(spamCleaned.contains("56789"))
+
+        // 15. Scaled metric parsing ($1B > $689M), summary-table widget guard, word-safe truncation,
+        // ±3y remake guard (Oppenheimer 2025->2023 OK, Odyssey 2026->1997 blocked), and shorter editorial slugs.
+        assertEquals(1_000_000_000.0, OrynQueryRouter.parseScaledMetricNumber("≈ $1 billion (crossed the $1 B mark)")!!, 1.0)
+        assertEquals(689_000_000.0, OrynQueryRouter.parseScaledMetricNumber("$689 million, 8th-highest-grossing")!!, 1.0)
+        assertEquals(124.0, OrynQueryRouter.parseScaledMetricNumber("124 min (standard theatrical cut)")!!, 0.001)
+        assertEquals(2_800_000_000.0, OrynQueryRouter.parseScaledMetricNumber("Rs 280 crore")!!, 1.0)
+        assertTrue(OrynQueryRouter.isDescriptiveSummaryTableHeaders(listOf("Item", "Key Metric", "Why")))
+        assertFalse(OrynQueryRouter.isDescriptiveSummaryTableHeaders(listOf("Aspect", "The Odyssey", "Project Hail Mary")))
+        assertEquals("124 min…", OrynQueryRouter.truncateAtWord("124 min (standard theatrical cut)", 26))
+        assertTrue(OrynQueryRouter.isYearWithinTolerance(2025, 2023, maxDrift = 3))
+        assertFalse(OrynQueryRouter.isYearWithinTolerance(2026, 1997, maxDrift = 3))
+        assertEquals("Prestige Online", OrynQueryRouter.humanizeDomainSlug("prestigeonline"))
+        assertEquals("Lifestyle Asia", OrynQueryRouter.humanizeDomainSlug("lifestyleasia"))
+        assertEquals("Fandom Wire", OrynQueryRouter.humanizeDomainSlug("fandomwire"))
+        assertEquals("Allfootballapp", OrynQueryRouter.humanizeDomainSlug("Allfootballapp"))
+        assertEquals("THR India", FokkSearchAggregator.cleanPublisherName("www.hollywoodreporterindia.com"))
     }
 }

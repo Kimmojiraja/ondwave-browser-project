@@ -333,6 +333,7 @@
         }
         body.light-theme .dial-title {
             color: #0F172A !important;
+            text-shadow: 0 1px 6px rgba(255, 255, 255, 0.85) !important;
         }
 
         body.light-theme .home-trending-meta {
@@ -343,7 +344,12 @@
             background: #E2E8F0 !important;
         }
 
-        body.light-theme .dial-card,
+        body.light-theme .dial-card {
+            background: transparent !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+
         body.light-theme .speed-dial-card {
             background: #FFFFFF !important;
             border: 1px solid #E2E8F0 !important;
@@ -352,8 +358,8 @@
 
         body.light-theme .dial-card:hover,
         body.light-theme .dial-card:active {
-            background: #F8FAFC !important;
-            border-color: #CBD5E1 !important;
+            background: transparent !important;
+            border: none !important;
         }
 
         body.light-theme .dial-icon-box {
@@ -3728,17 +3734,23 @@
             align-items: center;
             justify-content: space-between;
             gap: 10px;
+            margin-top: 10px;
             padding: 0 2px;
         }
         .home-trending-dots {
             display: inline-flex;
             align-items: center;
+            height: 28px;
             gap: 5px;
-            padding: 6px 9px;
+            padding: 0 10px;
             border-radius: 999px;
-            background: rgba(15, 23, 42, 0.56);
+            background: rgba(15, 23, 42, 0.48);
+            border: 1px solid rgba(255, 255, 255, 0.10);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
             min-width: 0;
             overflow: hidden;
+            box-sizing: border-box;
         }
         .home-trending-dot {
             width: 5px;
@@ -3746,12 +3758,12 @@
             border-radius: 999px;
             border: none;
             padding: 0;
-            background: rgba(255, 255, 255, 0.42);
+            background: rgba(255, 255, 255, 0.36);
             cursor: pointer;
-            transition: width 0.16s ease, background 0.16s ease;
+            transition: width 0.18s ease, background 0.18s ease;
         }
         .home-trending-dot.active {
-            width: 15px;
+            width: 14px;
             background: #38BDF8;
         }
         .home-trending-actions {
@@ -3763,51 +3775,67 @@
         .home-trending-nav-btn {
             width: 28px;
             height: 28px;
-            border-radius: 8px;
-            border: 1px solid rgba(148, 163, 184, 0.22);
-            background: #141926;
-            color: #E2E8F0;
+            border-radius: 999px;
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            background: rgba(15, 23, 42, 0.50);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            color: rgba(241, 245, 249, 0.90);
             display: inline-flex;
             align-items: center;
             justify-content: center;
             cursor: pointer;
             padding: 0;
+            transition: transform 0.14s ease, opacity 0.14s ease, background 0.14s ease;
         }
         .home-trending-nav-btn:active {
-            opacity: 0.8;
+            transform: scale(0.92);
+            opacity: 0.85;
         }
         .home-trending-brief-btn {
             height: 28px;
-            padding: 0 10px;
-            border-radius: 8px;
-            border: 1px solid rgba(148, 163, 184, 0.22);
-            background: #141926;
-            color: #38BDF8;
+            padding: 0 11px 0 12px;
+            border-radius: 999px;
+            border: 1px solid rgba(56, 189, 248, 0.24);
+            background: rgba(15, 23, 42, 0.52);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            color: #7DD3FC;
             font-size: 11.5px;
-            font-weight: 700;
+            font-weight: 600;
+            letter-spacing: 0.01em;
             display: inline-flex;
             align-items: center;
             gap: 3px;
             cursor: pointer;
+            transition: transform 0.14s ease, opacity 0.14s ease, background 0.14s ease;
         }
         .home-trending-brief-btn:active {
-            opacity: 0.82;
+            transform: scale(0.95);
+            opacity: 0.85;
         }
         body.light-theme .home-trending-dots {
-            background: rgba(255, 255, 255, 0.85) !important;
-            border: 1px solid #E2E8F0 !important;
+            background: rgba(255, 255, 255, 0.76) !important;
+            border: 1px solid rgba(15, 23, 42, 0.08) !important;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
         }
         body.light-theme .home-trending-dot {
-            background: rgba(100, 116, 139, 0.38) !important;
+            background: rgba(100, 116, 139, 0.34) !important;
         }
         body.light-theme .home-trending-dot.active {
             background: #0F172A !important;
         }
-        body.light-theme .home-trending-nav-btn,
+        body.light-theme .home-trending-nav-btn {
+            background: rgba(255, 255, 255, 0.78) !important;
+            border-color: rgba(15, 23, 42, 0.09) !important;
+            color: #334155 !important;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+        }
         body.light-theme .home-trending-brief-btn {
-            background: #FFFFFF !important;
-            border-color: #E2E8F0 !important;
-            color: #0F172A !important;
+            background: rgba(255, 255, 255, 0.80) !important;
+            border-color: rgba(15, 23, 42, 0.10) !important;
+            color: #0369A1 !important;
+            box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
         }
 
         /* AUTHENTIC BRAND LOGOS FOR NEWS SOURCES */
@@ -9755,7 +9783,7 @@
             const briefBtn = document.createElement('button');
             briefBtn.type = 'button';
             briefBtn.className = 'home-trending-brief-btn';
-            briefBtn.textContent = 'Brief ›';
+            briefBtn.innerHTML = '<span>Brief</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>';
             briefBtn.onclick = (e) => {
                 if (e) e.stopPropagation();
                 openLivePulseHub();

@@ -1903,8 +1903,11 @@ object FokkSearchAggregator {
                 "usa", "america", "india", "uk", "britain", "europe", "politics", "political",
                 "business", "economy", "tech", "technology", "science", "entertainment", "sports"
             )
+            val cleanQueryCoreTokens = cleanQuery.lowercase(Locale.ROOT)
+                .split(Regex("[^\\p{L}\\p{N}]+"))
+                .filter { it.length >= 3 && !isFunctionalStopWord(it) && !genericTemporalOrMetaWords.contains(it) && !it.all { c -> c.isDigit() } }
             val isBroadNewsRoundup = isNewsIntent && !isMatchupQuery &&
-                coreKeywords.filterNot { it in broadNewsModifiers }.isEmpty()
+                cleanQueryCoreTokens.filterNot { it in broadNewsModifiers }.isEmpty()
             val isLiveTodayIntent = requiresFreshEvidence
             val isComparisonQuery = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|better\s+than|difference\s+between|which\s+(?:is\s+|one\s+is\s+)?(?:best|better))\b""")
                 .containsMatchIn(qLower)
@@ -2098,6 +2101,16 @@ object FokkSearchAggregator {
                     }
                     if (gateHits == 0) return
                 }
+                // Hard-drop generic site homepages (e.g. "IMDb: Ratings, Reviews, and Where to Watch the Best Movies")
+                if (Regex("""(?i)^(?:imdb:\s*ratings,\s*reviews,\s*and\s+where\s+to\s+watch|rotten\s+tomatoes:\s*movies\s*\|\s*tv|metacritic\s*-\s*movie\s+reviews)""").containsMatchIn(src.title)) {
+                    return
+                }
+                // On broad breaking-news roundups, reject SEO school-assembly digests and ancient articles (> 30 days old)
+                if (isBroadNewsRoundup && !isHistoricalQuery && src.sourceType == "NEWS") {
+                    if (Regex("""(?i)\bschool\s+assembly\s+news\b""").containsMatchIn(src.title)) return
+                    val artMs = if (src.timestamp.isNotBlank()) parseSourceTimestampMs(src.timestamp) else null
+                    if (artMs != null && (System.currentTimeMillis() - artMs) > 30L * 86_400_000L) return
+                }
                 // Prefer fresh dated reporting for update-seeking queries, but NEVER drop all
                 // undated DDG/Bing/Wiki or slightly older articles if we still have < 6 sources.
                 if (requiresFreshEvidence && !isFreshEnoughForUpdate(src) && candidates.size >= 6) {
@@ -2168,7 +2181,7 @@ object FokkSearchAggregator {
                     }
                 } else coreHits
 
-                if (subjectEntityKeywords.isNotEmpty() && src.sourceType != "FACT_DB") {
+                if (!isBroadNewsRoundup && subjectEntityKeywords.isNotEmpty() && src.sourceType != "FACT_DB") {
                     val minSubjRequired = if (subjectEntityKeywords.size >= 3) 2 else 1
                     if (subjectHits < minSubjRequired) return
                 }
@@ -3863,15 +3876,17 @@ object FokkSearchAggregator {
                     }
                 }
                 // Sort newest-first and prefer articles from the last 3 days so breaking-news roundups stay fresh
-                val dateFmt = java.text.SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss Z", Locale.US)
                 val nowMs = System.currentTimeMillis()
                 val sortedWithAge = results.map { src ->
-                    val tsMs = runCatching { dateFmt.parse(src.timestamp)?.time ?: 0L }.getOrDefault(0L)
+                    val tsMs = parseSourceTimestampMs(src.timestamp) ?: 0L
                     src to tsMs
                 }.sortedByDescending { it.second }
                 val freshOnly = sortedWithAge.filter { (_, tsMs) -> tsMs > 0L && (nowMs - tsMs) <= 3L * 86_400_000L }
                 results.clear()
                 results.addAll((if (freshOnly.isNotEmpty()) freshOnly else sortedWithAge).take(max).map { it.first })
+            }
+            if (results.isEmpty() && country != "US" && !queryLower.contains("india") && !queryLower.contains("uk") && !queryLower.contains("usa")) {
+                return fetchGoogleNewsHeadlines("$queryLower usa", max = max)
             }
         } catch (_: Exception) {
         } finally {

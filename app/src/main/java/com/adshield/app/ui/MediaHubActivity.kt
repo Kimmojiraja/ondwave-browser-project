@@ -26258,7 +26258,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     fun isRedundantWikiBylinePremise(premise: String): Boolean {
                         return premise.length <= 95 &&
-                            Regex("""(?i)^\s*(?:19|20)\d{2}(?:\s+[\p{L}\-]+){0,3}\s+(?:film|movie|documentary(?:\s+film)?|animated\s+film|series|tv\s+series|show|miniseries|novel|book|video\s+game|game|song|album)\s+(?:by|directed\s+by|written\s+by|created\s+by|from)\s+.{2,80}$""")
+                            Regex("""(?i)^\s*(?:(?:19|20)\d{2}\s+)?(?:[\p{L}\-]+\s+){0,3}(?:film|movie|documentary(?:\s+film)?|animated\s+film|series|tv\s+series|show|miniseries|novel|book|video\s+game|game|song|album)\s+(?:by|directed\s+by|written\s+by|created\s+by|from)\s+.{2,80}$""")
                                 .matches(premise.trim().trimEnd('.'))
                     }
 
@@ -31951,7 +31951,7 @@ open class MediaHubActivity : AppCompatActivity() {
         var i = 0
         val sepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
         val placeholderCellRegex = Regex(
-            """^(?:\s*|—|–|-+|\.{2,}|…|N/?A|TBD|None|Unknown|Not\s+(?:cited|specified|available|found|disclosed|confirmed|listed|known)|No\s+(?:goal\s+cited|data|record(?:\s+cited)?|source|info|information)\.?|Unavailable|Pending)$""",
+            """^(?:\s*|—|–|-+|\.{2,}|…|N/?A|TBD|None|Unknown|Not\s+(?:cited|specified|available|found|disclosed|confirmed|listed|known)(?:\s+in\s+(?:the\s+)?(?:available\s+|retrieved\s+)?sources?)?\.?|No\s+(?:goal\s+cited|data|record(?:\s+cited)?|source|info|information)(?:\s+in\s+(?:the\s+)?(?:available\s+|retrieved\s+)?sources?)?\.?|Unavailable|Pending)$""",
             RegexOption.IGNORE_CASE
         )
 
@@ -33076,7 +33076,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val lines = normalized.split("\n")
         val sepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
         val placeholderCellRegex = Regex(
-            """^(?:\s*|—|–|-+|\.{2,}|…|N/?A|TBD|None|Unknown|Not\s+(?:cited|specified|available|found|disclosed|confirmed|listed|known)|No\s+(?:goal\s+cited|data|record(?:\s+cited)?|source|info|information)\.?|Unavailable|Pending)$""",
+            """^(?:\s*|—|–|-+|\.{2,}|…|N/?A|TBD|None|Unknown|Not\s+(?:cited|specified|available|found|disclosed|confirmed|listed|known)(?:\s+in\s+(?:the\s+)?(?:available\s+|retrieved\s+)?sources?)?\.?|No\s+(?:goal\s+cited|data|record(?:\s+cited)?|source|info|information)(?:\s+in\s+(?:the\s+)?(?:available\s+|retrieved\s+)?sources?)?\.?|Unavailable|Pending)$""",
             RegexOption.IGNORE_CASE
         )
         fun parseTableRow(line: String): List<String> {
@@ -33615,7 +33615,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     val allPlainLens = rows.flatMap { r -> headers.indices.map { c -> r.getOrElse(c) { "" }.replace(Regex("""\[[^\]]*]|\*\*|==|__"""), "").trim().length } }
                     val avgCellLen = if (allPlainLens.isNotEmpty()) allPlainLens.average() else 0.0
                     val maxCellLen = allPlainLens.maxOrNull() ?: 0
-                    val useStackedMobileCards = headers.size >= 3 && (avgCellLen >= 18.0 || maxCellLen >= 36)
+                    val useStackedMobileCards =
+                        headers.size == 1 ||
+                        (headers.size == 2 && (avgCellLen >= 28.0 || maxCellLen >= 42)) ||
+                        (headers.size >= 3 && (avgCellLen >= 18.0 || maxCellLen >= 36))
                     if (useStackedMobileCards) {
                         // Wide text-heavy comparison tables render in an open hairline-divided layout (zero boxed cards, zero clipping!)
                         val stackedWrap = LinearLayout(this@MediaHubActivity).apply {

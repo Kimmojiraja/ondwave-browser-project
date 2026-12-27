@@ -890,6 +890,8 @@ object FokkAiEngine {
         s = s.replace(Regex("""(?i)\s*All\s+(?:listed|mentioned)\s+\w+\s+are\s+confirmed\s+via\s+verified\s+sources?[—–\-,\s]*no\s+speculative\s+rankings?\s+included\.?"""), "")
         // Strip trailing multi-line follow-up bullets ending in "|" ONLY at very end of response (\z)
         s = s.replace(Regex("""(?:\r?\n\s*[-*•]\s*[^\n]+\|\s*)+\z"""), "")
+        // Strip empty parenthetical meta-disclaimer list stubs (e.g. "1. (Other games mentioned in sources but not specifically ranked)")
+        s = s.replace(Regex("""(?im)^[ \t]*(?:[-*•▸‣]|\d+\.)[ \t]*\(\s*(?:other|more|no\s+other|additional)\b[^)\n]{8,140}(?:not\s+(?:specifically\s+)?(?:ranked|listed|specified|named)|in\s+(?:the\s+)?(?:sources?|results?))[^)\n]*\)\s*$(?:\r?\n)?"""), "")
         // Fix orphan bullet dots/numbers followed by a newline ("•\nRumour:" -> "- Rumour:") and strip bare empty bullets
         s = s.replace(Regex("""(?m)^([ \t]*(?:[-*•▸‣]|\d+\.))[ \t]*\r?\n[ \t]*(?=\S)"""), "$1 ")
         s = s.replace(Regex("""(?m)^[ \t]*[-*•▸‣][ \t]*$(?:\r?\n)?"""), "")

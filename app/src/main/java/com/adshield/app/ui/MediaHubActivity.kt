@@ -4798,15 +4798,28 @@ open class MediaHubActivity : AppCompatActivity() {
             if (System.currentTimeMillis() - activity.lastManualBgPlayMs < 6_000L) return false
             val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
             if (am.mode != AudioManager.MODE_NORMAL) return true
-            // Do not mistake our own draining WebView audio track for another app during Home/lock transitions.
-            val ownAudioRecentlyActive = activity.isMediaPlaying || (System.currentTimeMillis() - activity.lastMediaPlayingTime < 1_500L)
-            return am.isMusicActive && !ownAudioRecentlyActive
+            // Immediate check during Home/lock transitions: never treat our own single draining
+            // WebView AudioTrack (count == 1) as another app; only yield instantly if a call is
+            // active or 2+ concurrent media tracks are outputting audio.
+            return activity.activeMediaPlaybackCount >= 2
+        }
+
+        @JavascriptInterface
+        fun isExternalAudioAfterDrain(): Boolean {
+            if (System.currentTimeMillis() - activity.lastManualBgPlayMs < 6_000L) return false
+            val am = activity.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            if (am.mode != AudioManager.MODE_NORMAL) return true
+            // Called only after all local <video>/<audio> elements have been paused past AudioTrack
+            // drain; do NOT mask with stuck activity.isMediaPlaying == true.
+            return am.isMusicActive
         }
 
         @JavascriptInterface
         fun notifyFocusLossPaused() {
             activity.runOnUiThread {
                 if (activity.backgroundPlaybackArmed && !activity.pausedByAudioFocusLoss) {
+                    activity.pausedFocusWasTransient = false
+                    activity.duckedByAudioFocus = false
                     activity.pauseForExternalAudio()
                 }
             }
@@ -10506,6 +10519,23 @@ open class MediaHubActivity : AppCompatActivity() {
         )
         val isJs = !isVast && !isVmap && !isJson && !isSvg && !isPixelImage && (cleanPath.endsWith(".js") || urlStr.contains(".js?") || urlStr.contains("ima3"))
         val isCss = !isVast && !isVmap && !isJson && !isSvg && !isPixelImage && !isJs && (cleanPath.endsWith(".css") || urlStr.contains(".css?"))
+        val isBlockedVideoMedia = !isVast && !isVmap && !isJson && !isSvg && !isPixelImage && !isJs && !isCss && (
+            cleanPath.endsWith(".mp4") || cleanPath.endsWith(".m3u8") || cleanPath.endsWith(".mpd") ||
+                cleanPath.endsWith(".webm") || cleanPath.endsWith(".m4v") || cleanPath.endsWith(".mov") ||
+                cleanPath.endsWith(".flv") || cleanPath.endsWith(".ts") || cleanPath.endsWith(".m4s")
+            )
+        if (isBlockedVideoMedia) {
+            // Return 404 immediately so HTML5/HLS players abort the blocked pre-roll ad in 0ms
+            // instead of stalling 1-2s trying to decode an empty 200 text/plain response.
+            return WebResourceResponse(
+                "text/plain",
+                "UTF-8",
+                404,
+                "Not Found",
+                buildCorsHeaders(originHeader),
+                ByteArrayInputStream(ByteArray(0))
+            )
+        }
         if (isPixelImage) {
             return WebResourceResponse(
                 "image/gif",
@@ -12960,11 +12990,28 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         val isLight = isAppInLightMode()
+        val accentHex = if (isLight) "#0284C7" else "#38BDF8"
+        val activeTabTextColor = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
+        val inactiveTabTextColor = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#8A9AB2")
+        val dividerLineColor = if (isLight) Color.parseColor("#E2E8F0") else Color.parseColor("#1E293B")
+        val accentColorInt = Color.parseColor(accentHex)
         if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
             sheetBinding.btnClearHistory.setTextColor(Color.parseColor("#DC2626"))
             sheetBinding.btnClearHistory.strokeColor = ColorStateList.valueOf(Color.parseColor("#40DC2626"))
         }
+        sheetBinding.viewHistoryTabsDivider.setBackgroundColor(dividerLineColor)
+        var isSearchOpen = false
+        fun syncSearchButtonTint() {
+            sheetBinding.btnToggleHistorySearch.imageTintList = ColorStateList.valueOf(
+                when {
+                    isSearchOpen -> accentColorInt
+                    isLight -> Color.parseColor("#334155")
+                    else -> Color.parseColor("#CBD5E1")
+                }
+            )
+        }
+        syncSearchButtonTint()
 
         var currentTab = initialTab
         val density = resources.displayMetrics.density
@@ -12972,9 +13019,6 @@ open class MediaHubActivity : AppCompatActivity() {
         val rippleColor = if (isLight) Color.parseColor("#140284C7") else Color.parseColor("#1E38BDF8")
         val titleColor = if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F1F5F9")
         val subColor = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#8A9AB2")
-        val badgeBgColor = if (isLight) Color.parseColor("#F1F5F9") else Color.parseColor("#141E30")
-        val badgeTextColor = if (isLight) Color.parseColor("#0369A1") else Color.parseColor("#38BDF8")
-        val deleteTintColor = if (isLight) Color.parseColor("#94A3B8") else Color.parseColor("#5C6E87")
 
         fun createRowBackground(): android.graphics.drawable.Drawable {
             val mask = android.graphics.drawable.GradientDrawable().apply {
@@ -13014,22 +13058,18 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         fun updateTabIndicators() {
-            val selBg = if (isLight) R.drawable.bg_ai_tab_selected_light else R.drawable.bg_engine_capsule
-            val selTxt = if (isLight) Color.parseColor("#0F172A") else Color.WHITE
-            val unselTxt = if (isLight) Color.parseColor("#64748B") else Color.parseColor("#94A3B8")
-
             if (currentTab == 0) {
-                sheetBinding.btnTabBrowsingHistory.setBackgroundResource(selBg)
-                sheetBinding.btnTabBrowsingHistory.setTextColor(selTxt)
-                sheetBinding.btnTabAiHistory.background = null
-                sheetBinding.btnTabAiHistory.setTextColor(unselTxt)
+                sheetBinding.btnTabBrowsingHistory.setTextColor(activeTabTextColor)
+                sheetBinding.indicatorBrowsingHistory.setBackgroundColor(accentColorInt)
+                sheetBinding.btnTabAiHistory.setTextColor(inactiveTabTextColor)
+                sheetBinding.indicatorAiHistory.setBackgroundColor(Color.TRANSPARENT)
                 sheetBinding.editHistorySearch.hint = "Search visited sites..."
                 sheetBinding.textHistoryEmpty.text = "No browsing history yet"
             } else {
-                sheetBinding.btnTabAiHistory.setBackgroundResource(selBg)
-                sheetBinding.btnTabAiHistory.setTextColor(selTxt)
-                sheetBinding.btnTabBrowsingHistory.background = null
-                sheetBinding.btnTabBrowsingHistory.setTextColor(unselTxt)
+                sheetBinding.btnTabAiHistory.setTextColor(activeTabTextColor)
+                sheetBinding.indicatorAiHistory.setBackgroundColor(accentColorInt)
+                sheetBinding.btnTabBrowsingHistory.setTextColor(inactiveTabTextColor)
+                sheetBinding.indicatorBrowsingHistory.setBackgroundColor(Color.TRANSPARENT)
                 sheetBinding.editHistorySearch.hint = "Search Oryn AI history..."
                 sheetBinding.textHistoryEmpty.text = "No Oryn AI history yet"
             }
@@ -13070,7 +13110,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             )
-                            setPadding((4 * density).toInt(), (11 * density).toInt(), (2 * density).toInt(), (11 * density).toInt())
+                            setPadding((6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt())
                             background = createRowBackground()
                             isClickable = true
                             isFocusable = true
@@ -13081,7 +13121,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val infoCol = LinearLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
                                 marginStart = (12 * density).toInt()
-                                marginEnd = (6 * density).toInt()
+                                marginEnd = (4 * density).toInt()
                             }
                             orientation = LinearLayout.VERTICAL
                         }
@@ -13104,38 +13144,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             setPadding(0, (2 * density).toInt(), 0, 0)
                         }
 
-                        val deleteBtn = ImageButton(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
-                            setImageResource(R.drawable.ic_close)
-                            imageTintList = ColorStateList.valueOf(deleteTintColor)
-                            background = android.graphics.drawable.RippleDrawable(
-                                ColorStateList.valueOf(rippleColor),
-                                null,
-                                android.graphics.drawable.GradientDrawable().apply {
-                                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                                    setColor(Color.WHITE)
-                                }
-                            )
-                            scaleType = ImageView.ScaleType.CENTER_INSIDE
-                            setPadding((9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt())
-                            contentDescription = "Delete history item"
-                            setOnClickListener {
-                                confirmDestructiveAction(
-                                    title = "Delete History Item?",
-                                    message = "Remove \"$title\" from your browsing history?",
-                                    positiveLabel = "Delete"
-                                ) {
-                                    deleteBrowsingHistoryItem(url, ts)
-                                    loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
-                                }
-                            }
-                        }
-
                         infoCol.addView(titleTv)
                         infoCol.addView(urlTv)
                         row.addView(faviconView)
                         row.addView(infoCol)
-                        row.addView(deleteBtn)
 
                         row.setOnClickListener {
                             dialog.dismiss()
@@ -13148,6 +13160,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             updateUrlBar(url, title)
                         }
                         row.setOnLongClickListener {
+                            row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                             confirmDestructiveAction(
                                 title = "Delete History Item?",
                                 message = "Remove \"$title\" from your browsing history?",
@@ -13193,7 +13206,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             )
-                            setPadding((6 * density).toInt(), (11 * density).toInt(), (2 * density).toInt(), (11 * density).toInt())
+                            setPadding((6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt())
                             background = createRowBackground()
                             isClickable = true
                             isFocusable = true
@@ -13201,7 +13214,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         val infoCol = LinearLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                marginEnd = (6 * density).toInt()
+                                marginEnd = (4 * density).toInt()
                             }
                             orientation = LinearLayout.VERTICAL
                         }
@@ -13239,38 +13252,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             setPadding(0, (2 * density).toInt(), 0, 0)
                         }
 
-                        val deleteBtn = ImageButton(this).apply {
-                            layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
-                            setImageResource(R.drawable.ic_close)
-                            imageTintList = ColorStateList.valueOf(deleteTintColor)
-                            background = android.graphics.drawable.RippleDrawable(
-                                ColorStateList.valueOf(rippleColor),
-                                null,
-                                android.graphics.drawable.GradientDrawable().apply {
-                                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                                    setColor(Color.WHITE)
-                                }
-                            )
-                            scaleType = ImageView.ScaleType.CENTER_INSIDE
-                            setPadding((9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt(), (9 * density).toInt())
-                            contentDescription = "Delete AI check"
-                            setOnClickListener {
-                                confirmDestructiveAction(
-                                    title = "Delete AI Analysis?",
-                                    message = "Remove \"$title\" from your Oryn AI history?",
-                                    positiveLabel = "Delete"
-                                ) {
-                                    deleteAiHistoryItem(id)
-                                    loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
-                                    Toast.makeText(this@MediaHubActivity, "AI analysis removed", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-
                         infoCol.addView(titleTv)
                         infoCol.addView(verdictTv)
                         row.addView(infoCol)
-                        row.addView(deleteBtn)
 
                         row.setOnClickListener {
                             dialog.dismiss()
@@ -13287,6 +13271,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
 
                         row.setOnLongClickListener {
+                            row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
                             confirmDestructiveAction(
                                 title = "Delete AI Analysis?",
                                 message = "Remove \"$title\" from your Oryn AI history?",
@@ -13316,26 +13301,55 @@ open class MediaHubActivity : AppCompatActivity() {
         updateTabIndicators()
         loadList()
 
-        sheetBinding.btnTabBrowsingHistory.setOnClickListener {
+        val switchToTab0 = {
             if (currentTab != 0) {
                 currentTab = 0
                 updateTabIndicators()
                 loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
             }
         }
-
-        sheetBinding.btnTabAiHistory.setOnClickListener {
+        val switchToTab1 = {
             if (currentTab != 1) {
                 currentTab = 1
                 updateTabIndicators()
                 loadList(sheetBinding.editHistorySearch.text?.toString()?.trim() ?: "")
             }
         }
+        sheetBinding.tabWrapBrowsingHistory.setOnClickListener { switchToTab0() }
+        sheetBinding.btnTabBrowsingHistory.setOnClickListener { switchToTab0() }
+        sheetBinding.tabWrapAiHistory.setOnClickListener { switchToTab1() }
+        sheetBinding.btnTabAiHistory.setOnClickListener { switchToTab1() }
+
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+        sheetBinding.btnToggleHistorySearch.setOnClickListener {
+            isSearchOpen = !isSearchOpen
+            syncSearchButtonTint()
+            if (isSearchOpen) {
+                sheetBinding.layoutHistorySearchBar.visibility = View.VISIBLE
+                sheetBinding.editHistorySearch.requestFocus()
+                sheetBinding.editHistorySearch.post {
+                    imm?.showSoftInput(sheetBinding.editHistorySearch, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }
+            } else {
+                imm?.hideSoftInputFromWindow(sheetBinding.editHistorySearch.windowToken, 0)
+                sheetBinding.editHistorySearch.clearFocus()
+                if (!sheetBinding.editHistorySearch.text.isNullOrEmpty()) {
+                    sheetBinding.editHistorySearch.setText("")
+                }
+                sheetBinding.layoutHistorySearchBar.visibility = View.GONE
+            }
+        }
+
+        sheetBinding.btnClearHistorySearch.setOnClickListener {
+            sheetBinding.editHistorySearch.setText("")
+        }
 
         sheetBinding.editHistorySearch.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                loadList(s?.toString()?.trim() ?: "")
+                val query = s?.toString()?.trim() ?: ""
+                sheetBinding.btnClearHistorySearch.visibility = if (query.isNotEmpty()) View.VISIBLE else View.GONE
+                loadList(query)
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -36606,10 +36620,10 @@ open class MediaHubActivity : AppCompatActivity() {
         pausedFocusWasTransient = false
         duckedByAudioFocus = false
         audioFocusSilentTicks = 0
-        // Request real Android AudioFocus ONLY while backgrounded so other apps (YouTube, Instagram
-        // video unmute, WhatsApp voice notes, Maps) cleanly pause or duck Ondwave playback and resume
-        // on AUDIOFOCUS_GAIN without fighting Chromium WebView clicks in the foreground.
-        requestMediaAudioFocus()
+        // Let Chromium WebView keep its native C++ AudioFocus directly so pressing Home or locking
+        // the phone NEVER self-evicts WebView playback. When another app (YouTube, Spotify,
+        // Instagram unmute, call) actually takes AudioFocus, Android pauses Chromium directly and
+        // our drained-audio check cleanly yields without stealing focus back.
         if (mediaWakeLock?.isHeld == false) {
             try { mediaWakeLock?.acquire(3 * 60 * 60 * 1000L) } catch (_: Exception) {}
         }
@@ -37795,7 +37809,6 @@ open class MediaHubActivity : AppCompatActivity() {
             isMediaPlaying = true
             if (!isActivityResumed && prefs.getBoolean("fokk_background_audio", true)) {
                 backgroundPlaybackArmed = true
-                requestMediaAudioFocus()
             }
             updateMediaSessionPlaybackState(isPlaying = true)
             if (prefs.getBoolean("fokk_background_audio", true)) {

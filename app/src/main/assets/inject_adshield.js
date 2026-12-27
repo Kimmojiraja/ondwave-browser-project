@@ -1201,16 +1201,21 @@
             }, 140);
         }
 
-        // Wait 800ms (past Chromium AudioTrack drain) before attributing a sustained pause to an external app.
+        // Wait 600ms (past Chromium AudioTrack drain) before attributing a sustained pause to an external app.
         if (!media._fokkExternalAudioTimer) {
             media._fokkExternalAudioTimer = setTimeout(function() {
                 media._fokkExternalAudioTimer = null;
                 if (!fokkIsBgPrefEnabled() || !fokkInBackgroundTransition() || window.__fokk_paused_by_focus || media._fokkUserPaused || media.ended || !media.paused) {
                     return;
                 }
+                const anyLocalPlaying = Array.from(document.querySelectorAll('audio, video')).some(function(m) {
+                    return m && !m.paused && !m.ended && !m.muted;
+                });
                 let otherAudioActive = false;
                 try {
-                    if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function') {
+                    if (!anyLocalPlaying && window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioAfterDrain === 'function') {
+                        otherAudioActive = !!window.FokkMediaBridge.isExternalAudioAfterDrain();
+                    } else if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function') {
                         otherAudioActive = !!window.FokkMediaBridge.isExternalAudioPlaying();
                     }
                 } catch (e) {}
@@ -1225,7 +1230,7 @@
                 } else {
                     fokkTryResumeMediaEl(media);
                 }
-            }, 800);
+            }, 600);
         }
     }, true);
 
@@ -1321,9 +1326,16 @@
             hasLiveMedia = true;
             if (media.paused && !media._fokkFocusPaused) {
                 const inGrace = (Date.now() - (window.__fokk_bg_started_at || 0)) < 8000;
+                const anyLocalNow = Array.from(document.querySelectorAll('audio, video')).some(function(m) {
+                    return m && !m.paused && !m.ended && !m.muted;
+                });
                 let otherAudio = false;
                 try {
-                    otherAudio = !!(window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function' && window.FokkMediaBridge.isExternalAudioPlaying());
+                    if (!anyLocalNow && window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioAfterDrain === 'function') {
+                        otherAudio = !!window.FokkMediaBridge.isExternalAudioAfterDrain();
+                    } else if (window.FokkMediaBridge && typeof window.FokkMediaBridge.isExternalAudioPlaying === 'function') {
+                        otherAudio = !!window.FokkMediaBridge.isExternalAudioPlaying();
+                    }
                 } catch (e) {}
                 if (otherAudio) {
                     window.__fokk_paused_by_focus = true;
@@ -2402,6 +2414,10 @@
                     '[id^="under-video-ad" i]:not(:has(video)), [class~="bottom-banner-ad" i]:not(:has(video)), [id^="bottom-banner-ad" i]:not(:has(video)),',
                     '[class~="mobile-footer-ad" i]:not(:has(video)), [class~="betting-banner" i]:not(:has(article)):not(:has(h1)):not(:has(main)), [class~="casino-banner" i]:not(:has(article)):not(:has(h1)):not(:has(main)),',
                     '[class~="ad-strip" i]:not(:has(video)), [class~="sticky-banner-ad" i]:not(:has(video)),',
+                    '[class*="preroll-overlay" i]:not(:has(video)), [class*="video-ad-overlay" i]:not(:has(video)), [class*="vast-overlay" i]:not(:has(video)),',
+                    '[class*="exo-banner" i]:not(:has(video)), [class*="tj-banner" i]:not(:has(video)), [id*="ts_ad_" i]:not(:has(video)), [class*="ts_ad_" i]:not(:has(video)),',
+                    '[data-ad-type]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)), [data-banner-id]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
+                    'video[src*="preroll" i], video[src*="advideo" i], video[src*="exosrv" i], video[src*="magsrv" i], video[src*="realsrv" i], video[src*="tsyndicate" i],',
                     'ins.adsbygoogle, [data-ad-slot]:not(:has(video)):not(:has(iframe)), [data-ad-unit]:not(:has(video)):not(:has(iframe)),',
                     '[class~="ad-wrap" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
                     '[class~="ad-wrapper" i]:not(:has(video)):not(:has(article)):not(:has(h1)):not(:has(main)),',
@@ -2417,11 +2433,34 @@
                     '  overflow: hidden !important;',
                     '}'
                 ].join('\n');
-                (document.head || document.documentElement).appendChild(style);
+                var cssTarget = document.head || document.documentElement;
+                if (cssTarget) {
+                    cssTarget.appendChild(style);
+                } else if (window.MutationObserver) {
+                    var styleBootObs = new MutationObserver(function() {
+                        var rt = document.head || document.documentElement;
+                        if (rt) {
+                            styleBootObs.disconnect();
+                            if (!document.getElementById('fokk-cosmetic-banners')) rt.appendChild(style);
+                        }
+                    });
+                    styleBootObs.observe(document, { childList: true, subtree: true });
+                }
             }
         } catch (e) {}
     }
     scrubThirdPartyBanners();
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', function() {
+            var dh = (window.location.hostname || '').toLowerCase();
+            if (!dh || dh.includes('youtube.com') || dh.includes('youtu.be') ||
+                dh.includes('instagram.com') || dh.includes('x.com') ||
+                dh.includes('twitter.com') || dh.includes('facebook.com') ||
+                dh.includes('google.') || dh.includes('bing.com')) return;
+            scrubThirdPartyBanners();
+            scrubAdultAndStreamingAds();
+        }, { once: true });
+    }
 
     // =========================================================================
     // News & Content Site Ad Container Scrubber (pure hide, never .remove() —
@@ -3108,6 +3147,50 @@
         } catch(e) {}
     }
 
+    var AD_VIDEO_SRC_RX = /(?:preroll|pre-roll|\/vast|\/vpaid|advideo|ad-video|ad_video|exosrv|magsrv|realsrv|tsyndicate|trafficjunky|juicyads)/i;
+    var AD_VIDEO_CONTAINER_RX = /(?:^|[^a-z])(?:preroll|pre-roll|vast|vpaid|ad[-_]?player|video[-_]?ad)(?:$|[^a-z])/i;
+    var AD_NODE_HINT_RX = /(?:^|[^a-z])(?:ads?|banners?|promo|preroll|pre-roll|vast|vpaid|cams?|spots?|exo|tj|juicy|sponsor|skip)/i;
+
+    function isConfirmedPrerollAdVideo(v) {
+        if (!v || v.tagName !== 'VIDEO') return false;
+        try {
+            var src = (v.currentSrc || v.getAttribute('src') || '').toLowerCase();
+            if (src && AD_VIDEO_SRC_RX.test(src)) return true;
+            var sources = v.querySelectorAll ? v.querySelectorAll('source[src]') : [];
+            for (var si = 0; si < sources.length; si++) {
+                var sUrl = (sources[si].getAttribute('src') || '').toLowerCase();
+                if (sUrl && AD_VIDEO_SRC_RX.test(sUrl)) return true;
+            }
+            var cur = v;
+            for (var depth = 0; cur && cur !== document.body && depth < 5; depth++, cur = cur.parentElement) {
+                if (cur.hasAttribute && cur.hasAttribute('data-ad-player')) return true;
+                var clsId = ((typeof cur.className === 'string' ? cur.className : '') + ' ' + (cur.id || '')).toLowerCase();
+                if (clsId && AD_VIDEO_CONTAINER_RX.test(clsId)) return true;
+            }
+            if (v.matches && v.matches('[class*="skip-ad" i] ~ video')) return true;
+        } catch (_) {}
+        return false;
+    }
+
+    function neutralizeAdVideoNow(v) {
+        if (!isConfirmedPrerollAdVideo(v)) return false;
+        try {
+            v.muted = true;
+            v.volume = 0;
+            v.playbackRate = 16;
+            var dur = v.duration;
+            if (isFinite(dur) && dur > 0 && dur <= 45) {
+                try { v.currentTime = Math.max(0, dur - 0.05); } catch (_) {}
+                try { v.dispatchEvent(new Event('ended')); } catch (_) {}
+            } else if (v.readyState >= 1) {
+                try { v.dispatchEvent(new Event('ended')); } catch (_) {}
+            }
+            return true;
+        } catch (_) {
+            return false;
+        }
+    }
+
     function skipNonYouTubePrerollAds() {
         try {
             var h = (window.location.hostname || '').toLowerCase();
@@ -3127,23 +3210,29 @@
                     try { btn.click(); } catch (_) {}
                 }
             }
-            // 2. Mute & jump to end ONLY for confirmed short pre-roll videos explicitly wrapped in an ad/preroll/VAST node
-            var adVideos = document.querySelectorAll(
-                '[class*="preroll" i] video, [class*="pre-roll" i] video, [class*="vast" i] video, ' +
-                '[class*="ad-player" i] video, [class*="video-ad" i] video, [data-ad-player] video, ' +
-                '[class*="skip-ad" i] ~ video, video[src*="vast" i], video[src*="preroll" i], video[src*="magsrv" i], video[src*="exosrv" i], video[src*="realsrv" i], video[src*="tsyndicate" i]'
-            );
-            for (var j = 0; j < adVideos.length; j++) {
-                var v = adVideos[j];
-                if (!v || v.ended) continue;
-                var dur = v.duration;
-                if (isFinite(dur) && dur > 0 && dur <= 40) {
-                    v.muted = true;
-                    try { v.currentTime = Math.max(0, dur - 0.1); } catch (_) {}
-                }
+            // 2. Mute, accelerate, & finish ONLY confirmed short pre-roll videos wrapped in an ad/VAST node or ad-network src
+            var allVideos = document.querySelectorAll('video');
+            for (var j = 0; j < allVideos.length; j++) {
+                neutralizeAdVideoNow(allVideos[j]);
             }
         } catch (e) {}
     }
+
+    // Zero-delay capture-phase listeners: neutralize pre-roll ad videos before frame 1 renders
+    try {
+        var hostCap = (window.location.hostname || '').toLowerCase();
+        if (hostCap && !hostCap.includes('youtube.com') && !hostCap.includes('youtu.be') &&
+            !hostCap.includes('instagram.com') && !hostCap.includes('x.com') &&
+            !hostCap.includes('twitter.com') && !hostCap.includes('facebook.com')) {
+            ['loadstart', 'loadedmetadata', 'durationchange', 'play'].forEach(function(evtName) {
+                document.addEventListener(evtName, function(e) {
+                    if (e && e.target && e.target.tagName === 'VIDEO') {
+                        if (neutralizeAdVideoNow(e.target)) skipNonYouTubePrerollAds();
+                    }
+                }, true);
+            });
+        }
+    } catch (_) {}
 
     function scrubAdultAndStreamingAds() {
         try {
@@ -3186,7 +3275,36 @@
         const host = window.location.hostname;
         let pendingSweep = false;
         let lastSweepAt = 0;
-        const observer = new MutationObserver(function() {
+        let fastAdScheduled = false;
+        const observer = new MutationObserver(function(mutations) {
+            if (!host.includes('google.') && !host.includes('bing.com') &&
+                !host.includes('youtube.com') && !host.includes('instagram.com') &&
+                !host.includes('x.com') && !host.includes('twitter.com') && !host.includes('facebook.com')) {
+                var sawUrgentAdNode = false;
+                for (var mi = 0; mi < mutations.length && !sawUrgentAdNode; mi++) {
+                    var added = mutations[mi].addedNodes;
+                    if (!added) continue;
+                    for (var ai = 0; ai < added.length; ai++) {
+                        var nd = added[ai];
+                        if (!nd || nd.nodeType !== 1) continue;
+                        var tName = nd.tagName;
+                        if (tName === 'VIDEO' || tName === 'IFRAME' || tName === 'INS' ||
+                            AD_NODE_HINT_RX.test(((typeof nd.className === 'string' ? nd.className : '') + ' ' + (nd.id || '')))) {
+                            sawUrgentAdNode = true;
+                            break;
+                        }
+                    }
+                }
+                if (sawUrgentAdNode && !fastAdScheduled) {
+                    fastAdScheduled = true;
+                    setTimeout(function() {
+                        fastAdScheduled = false;
+                        if (document.hidden) return;
+                        scrubThirdPartyBanners();
+                        skipNonYouTubePrerollAds();
+                    }, 30);
+                }
+            }
             if (pendingSweep) return;
             pendingSweep = true;
             const sinceLast = Date.now() - lastSweepAt;

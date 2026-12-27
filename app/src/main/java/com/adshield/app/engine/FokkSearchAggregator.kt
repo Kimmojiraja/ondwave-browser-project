@@ -1992,19 +1992,21 @@ object FokkSearchAggregator {
             } else null
             val currentYearNow = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
+                val isHardwareSpecCompare = Regex("""\b(price|battery|camera|specs?|benchmark|performance|chip|processor|display|charging|ram|storage|phone|laptop|tablet|headphones?|earbuds?|watch|review)\b""").containsMatchIn(qLower)
                 val contextHint = when {
                     Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|match|season|points|runs|wickets|record)\b""").containsMatchIn(qLower) ->
                         if (isHistoricalQuery) "stats record" else "$currentYearNow stats record"
-                    Regex("""\b(price|battery|camera|specs|benchmark|performance|review)\b""").containsMatchIn(qLower) ->
-                        if (isHistoricalQuery) "specs price review" else "$currentYearNow specs price review"
+                    isHardwareSpecCompare ->
+                        "full specifications camera battery price"
                     Regex("""\b(movie|film|series|show|anime|book|game)\b""").containsMatchIn(qLower) ->
                         "rating review where to watch"
                     else -> if (isHistoricalQuery) "overview stats" else "$currentYearNow latest comparison"
                 }
+                val wantFreshComp = !isHistoricalQuery && !isHardwareSpecCompare && (isLiveTodayIntent || isComparisonQuery)
                 comparisonEntities.take(4).mapIndexed { idx, entity ->
                     entity to async {
                         kotlinx.coroutines.delay((idx + 1) * 140L)
-                        fetchDuckDuckGoHtml("$entity $contextHint", max = 5, freshOnly = !isHistoricalQuery && (isLiveTodayIntent || isComparisonQuery))
+                        fetchDuckDuckGoHtml("$entity $contextHint", max = 6, freshOnly = wantFreshComp)
                     }
                 }
             } else emptyList()

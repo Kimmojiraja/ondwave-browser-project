@@ -3060,9 +3060,9 @@ object FokkAiEngine {
             AnswerFormatMode.HOWTO_PLAYBOOK ->
                 "  • Chosen Format (Step-by-Step Guide): State the direct outcome first, list numbered `1.` steps under `### Step-by-Step` (with fenced code blocks for commands when relevant), and add `- **Watch Out:**` only when genuinely important.\n"
             AnswerFormatMode.SPORTS_DOSSIER -> if (v % 2 == 0) {
-                "  • Chosen Format (Records & Tactical Breakdown — Stats): Lead directly with the sourced result/record, list verified metrics under `### Key Numbers` (`- **Label** — exact figure`), and separate commentary under `### Analysis`.\n"
+                "  • Chosen Format (Records & Tactical Breakdown — Stats): Lead directly with the sourced result/record, list verified metrics under a localized key-numbers heading (matching the user's language, e.g. `- **Label** — exact figure`), and separate commentary under a localized analysis heading.\n"
             } else {
-                "  • Chosen Format (Records & Tactical Breakdown — Table): Lead directly with the sourced result/record, show one compact 3–4 column Markdown table of verified figures (no placeholder `—` rows), and add brief `### Analysis` only if helpful.\n"
+                "  • Chosen Format (Records & Tactical Breakdown — Table): Lead directly with the sourced result/record, show one compact 3–4 column Markdown table of verified figures (no placeholder `—` rows), and add a brief localized analysis heading only if helpful.\n"
             }
             AnswerFormatMode.SONG_MEANING_AND_CRAFT ->
                 "  • Chosen Format (Thematic & Credits Breakdown): Explain what the work actually conveys FIRST (content before metadata), optionally cite one short verified quote, then list only source-confirmed credits concisely under `### Credits`.\n"
@@ -3073,11 +3073,11 @@ object FokkAiEngine {
             AnswerFormatMode.MECHANISM_EXPLAINER ->
                 "  • Chosen Format (Clear Explainer): State the core mechanism in sentence 1, break down the stages clearly with numbered items or concise `###` headings, and keep interpretation separate from settled facts.\n"
             AnswerFormatMode.MODULAR_BRIEF -> when (v) {
-                0 -> "  • Chosen Format (Structured Brief — Key Points): Lead directly with the answer in sentence 1, organize needed sections under clear `###` headings (short prose + concise bullets), and omit unnecessary footers.\n"
-                1 -> "  • Chosen Format (Structured Brief — Key Numbers): Lead directly with the answer, list verified figures under `### Key Numbers` when relevant, and separate interpretation under `### Analysis`.\n"
-                2 -> "  • Chosen Format (Structured Brief — Explainer): Lead directly with the answer, break down the core idea under `### How It Works` or `### Key Details`, and skip filler closings.\n"
-                3 -> "  • Chosen Format (Structured Brief — Overview & Context): Lead directly with the answer, separate core facts from `### Context` / `### Analysis`, and keep paragraphs to 1–3 sentences.\n"
-                else -> "  • Chosen Format (Structured Brief — Concise Breakdown): Lead directly with the answer, present only the sections the question genuinely requires under clear `###` headings, and avoid unneeded fluff.\n"
+                0 -> "  • Chosen Format (Structured Brief — Key Points): Lead directly with the answer in sentence 1, organize needed sections under clear localized `###` headings matching the user's language (short prose + concise bullets), and omit unnecessary footers.\n"
+                1 -> "  • Chosen Format (Structured Brief — Key Numbers): Lead directly with the answer, list verified figures under a localized key-numbers heading when relevant, and separate interpretation under a localized analysis heading (ALWAYS translate headings into the user's language — never write English `Key Numbers` or `Analysis` in non-English replies).\n"
+                2 -> "  • Chosen Format (Structured Brief — Explainer): Lead directly with the answer, break down the core idea under clear localized `###` headings matching the user's language, and skip filler closings.\n"
+                3 -> "  • Chosen Format (Structured Brief — Overview & Context): Lead directly with the answer, separate core facts from localized context/analysis headings matching the user's language, and keep paragraphs to 1–3 sentences.\n"
+                else -> "  • Chosen Format (Structured Brief — Concise Breakdown): Lead directly with the answer, present only the sections the question genuinely requires under clear localized `###` headings, and avoid unneeded fluff.\n"
             }
         }
         val sectionDiscipline = if (mode == AnswerFormatMode.LYRICS_SHEET || mode == AnswerFormatMode.QUICK_DIRECT_FACT) {
@@ -3193,7 +3193,7 @@ object FokkAiEngine {
             append("2. LEAD WITH THE ANSWER: Put the direct answer in sentence 1. Skip atmospheric hooks, warm-up intros, and robotic labels ('Answer:', 'Verdict:', 'Confirmed:').\n")
             append("3. ANSWER THE EXACT PAGE/VIDEO/POST: When ACTIVE WEBPAGE CONTEXT is provided and the user asks about this video, post, or page, anchor every claim to that exact focal item first (main caption/post, transcript, description). NEVER treat `Unverified User Replies` / comments (often sarcasm, memes, or references to OTHER players/people) as facts about the subject, nationality, controversies, or quotes unless the user explicitly asks what commenters said. Never print internal tags like `[ACTIVE WEBPAGE]` in your reply. Never substitute a different upload, remix, cover, or generic summary for what this exact item says.\n")
             append("4. CONTENT BEFORE METADATA: Explain what the content/video/post/work actually says, shows, or answers BEFORE secondary metadata (release date, album, credits, runtime, specs) unless the user specifically asked for metadata.\n")
-            append("5. SEPARATE FACTS FROM INTERPRETATION: Keep sourced facts (numbers, dates, quotes, direct events) separate from analysis, opinion, or implications—put interpretation under its own concise heading (e.g. `### Analysis` or `### What This Means`) or clearly label it so the reader can tell them apart.\n")
+            append("5. SEPARATE FACTS FROM INTERPRETATION: Keep sourced facts (numbers, dates, quotes, direct events) separate from analysis, opinion, or implications—put interpretation under its own concise heading written in the user's language (never print English headings inside non-English answers).\n")
             append("6. CALIBRATE CERTAINTY: Match your phrasing strength to evidence strength—distinguish multi-source confirmed facts, single-source reports, headline-only leads, and general background knowledge. Never overstate certainty or imply memory-based claims are verified by sources.\n")
             append("7. ADMIT MISSING INFORMATION PLAINLY: If a requested detail, figure, quote, or recent fact isn't in the retrieved evidence, state that gap plainly in 1 concise natural sentence (no robotic 'Confirmed:' / 'Missing Context:' boxes). Never fabricate or guess.\n")
             append("8. QUOTE ACCURATELY: Place quotation marks ONLY around exact verbatim text from the page or sources. Never paraphrase inside quotes or complete truncated `...` quotes from memory.\n")
@@ -3335,7 +3335,7 @@ object FokkAiEngine {
             }
             append("- Typography: ZERO emojis. Bold key names, creators, titles, awards, and dates where helpful for rapid scanning; use **only** plain clean `- **Exact Title (Year)** — ...` bullet leads when listing works. ALWAYS name each recommended or discussed item explicitly inside its own entry—never describe an unnamed entry only as 'this film', 'this pick', or 'it'.\n")
             append(OrynStructuredBlocks.promptInstructionForQuery(userQuery, externalSources.isNotEmpty(), externalSources.size))
-            append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`).")
+            append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`, zero template placeholders like `[your region]` or `[city]`).")
         }
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)

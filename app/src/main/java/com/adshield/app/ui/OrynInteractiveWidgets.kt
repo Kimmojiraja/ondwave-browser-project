@@ -478,8 +478,11 @@ object OrynInteractiveWidgets {
                     tv.text = ""
                 }
             }
+            val fmtLo = formatCurrency(totLo, curSym)
+            val fmtHi = formatCurrency(totHi, curSym)
+            val sumText = if (fmtLo == fmtHi) fmtLo else "$fmtLo–$fmtHi"
             summaryTv.text = if (hasBudget) {
-                "$checkedCount/${checkBoxes.size} · Sum ${formatCurrency(totLo, curSym)}–${formatCurrency(totHi, curSym)}"
+                "$checkedCount/${checkBoxes.size} · Sum $sumText"
             } else {
                 "$checkedCount/${checkBoxes.size} done"
             }
@@ -654,13 +657,13 @@ object OrynInteractiveWidgets {
 
         fun shortenWinnerLabel(raw: String): String {
             val stripped = raw.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()
-            if (stripped.length <= 22) return stripped
+            if (stripped.length <= 28) return stripped
             val afterColon = stripped.substringAfter(":", "").trim()
-            if (afterColon.length in 4..22) return afterColon
+            if (afterColon.length in 4..28) return afterColon
             val compactGen = stripped.replace(Regex("""\s+Carbon\s+""", RegexOption.IGNORE_CASE), " ")
                 .replace(Regex("""\s+Gen\s+(\d+)""", RegexOption.IGNORE_CASE), " G$1")
-            if (compactGen.length <= 22) return compactGen
-            val cut = compactGen.take(22)
+            if (compactGen.length <= 28) return compactGen
+            val cut = compactGen.take(28)
             return cut.substringBeforeLast(" ").ifBlank { cut }
         }
         val shortOpts = optNames.map(::shortenWinnerLabel)
@@ -765,16 +768,30 @@ object OrynInteractiveWidgets {
                         textSize = 11.8f
                         setTypeface(null, Typeface.BOLD)
                         setTextColor(Color.parseColor(titleCol))
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    })
-                    head.addView(TextView(context).apply {
-                        text = if (wonLabels.isNotEmpty()) "${winCounts[oi]}/${dims.size} wins · ${wonLabels.joinToString(", ")}" else "0/${dims.size} wins"
-                        textSize = 10.6f
-                        setTextColor(Color.parseColor(mutedCol))
                         maxLines = 1
                         ellipsize = TextUtils.TruncateAt.END
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
+                    })
+                    head.addView(TextView(context).apply {
+                        text = "${winCounts[oi]}/${dims.size} wins"
+                        textSize = 10.6f
+                        setTypeface(null, Typeface.BOLD)
+                        setTextColor(Color.parseColor(if (oi in leaders) winBarHex else mutedCol))
+                        maxLines = 1
                     })
                     row.addView(head)
+                    if (wonLabels.isNotEmpty()) {
+                        row.addView(TextView(context).apply {
+                            text = wonLabels.joinToString(" · ")
+                            textSize = 10.4f
+                            setTextColor(Color.parseColor(mutedCol))
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, (1 * density).toInt(), 0, 0)
+                        })
+                    }
                     val track = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL
                         background = roundedBg(loseBarHex, loseBarHex, 999f, 0)
@@ -813,19 +830,36 @@ object OrynInteractiveWidgets {
                         gravity = Gravity.CENTER_VERTICAL
                     }
                     head.addView(TextView(context).apply {
-                        text = if (isWin) "${shortOpts[oi]}  ·  Winner" else shortOpts[oi]
+                        text = shortOpts[oi]
                         textSize = 11.8f
                         setTypeface(null, if (isWin) Typeface.BOLD else Typeface.NORMAL)
                         setTextColor(Color.parseColor(if (isWin) winBarHex else titleCol))
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            marginEnd = (8 * density).toInt()
+                        }
                     })
-                    head.addView(TextView(context).apply {
-                        text = dim.rawCells[oi]
-                        textSize = 11.2f
-                        setTypeface(null, if (isWin) Typeface.BOLD else Typeface.NORMAL)
-                        setTextColor(Color.parseColor(if (isWin) titleCol else mutedCol))
-                    })
+                    if (isWin) {
+                        head.addView(TextView(context).apply {
+                            text = "Winner"
+                            textSize = 10.2f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.parseColor(winBarHex))
+                            maxLines = 1
+                        })
+                    }
                     row.addView(head)
+                    if (dim.rawCells[oi].isNotBlank()) {
+                        row.addView(TextView(context).apply {
+                            text = dim.rawCells[oi]
+                            textSize = 10.8f
+                            setTextColor(Color.parseColor(mutedCol))
+                            maxLines = 2
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, (1 * density).toInt(), 0, 0)
+                        })
+                    }
                     val barFrac = (0.18f + 0.82f * dim.normScores[oi].toFloat()).coerceIn(0.18f, 1f)
                     val track = LinearLayout(context).apply {
                         orientation = LinearLayout.HORIZONTAL

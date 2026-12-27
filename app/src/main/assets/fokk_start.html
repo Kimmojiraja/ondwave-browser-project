@@ -5572,95 +5572,75 @@
             width: 100% !important;
             height: 44px !important;
             min-height: 44px !important;
-            background: transparent !important;
-            backdrop-filter: none !important;
-            -webkit-backdrop-filter: none !important;
-            border: none !important;
-            box-shadow: none !important;
-            padding: 0 !important;
-            gap: 6px !important;
+            background: rgba(18, 24, 38, 0.92) !important;
+            backdrop-filter: blur(22px) saturate(165%) !important;
+            -webkit-backdrop-filter: blur(22px) saturate(165%) !important;
+            border: 1px solid rgba(148, 163, 184, 0.20) !important;
+            border-radius: 22px !important;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+            padding: 0 5px 0 6px !important;
+            gap: 2px !important;
             display: flex !important;
             align-items: center !important;
+            box-sizing: border-box !important;
+            transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease !important;
         }
 
         .command-url-pod,
         .command-actions-pod {
-            height: 44px;
-            min-height: 44px;
-            border-radius: 22px;
+            height: 100%;
+            min-height: 0;
+            border-radius: 0;
             display: flex;
             align-items: center;
             box-sizing: border-box;
-            background: linear-gradient(180deg, rgba(32, 33, 39, 0.95), rgba(23, 24, 29, 0.95));
-            backdrop-filter: blur(22px) saturate(160%);
-            -webkit-backdrop-filter: blur(22px) saturate(160%);
-            border: 1px solid rgba(255, 255, 255, 0.11);
-            box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
-            transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+            background: transparent;
+            backdrop-filter: none;
+            -webkit-backdrop-filter: none;
+            border: none;
+            box-shadow: none;
         }
 
         .command-url-pod {
             flex: 1;
             min-width: 0;
-            padding: 0 6px 0 5px;
-            gap: 4px;
+            padding: 0;
+            gap: 3px;
         }
 
         .command-actions-pod {
             flex-shrink: 0;
-            padding: 0 5px 0 5px;
-            gap: 1px;
+            padding: 0 0 0 2px;
+            gap: 0;
         }
 
         .start-command-card.expanded,
         .start-command-card:focus-within {
-            background: transparent !important;
-            border: none !important;
-            box-shadow: none !important;
-        }
-
-        .start-command-card.expanded .command-url-pod,
-        .start-command-card:focus-within .command-url-pod {
-            background: linear-gradient(180deg, rgba(36, 38, 46, 0.98), rgba(26, 28, 35, 0.98));
-            border-color: rgba(255, 255, 255, 0.20);
-            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.50);
+            background: rgba(20, 27, 43, 0.98) !important;
+            border-color: rgba(148, 163, 184, 0.34) !important;
+            box-shadow: 0 10px 28px rgba(0, 0, 0, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
         }
 
         body.light-theme .start-command-card {
-            background: transparent !important;
+            background: #FFFFFF !important;
             backdrop-filter: none !important;
             -webkit-backdrop-filter: none !important;
-            border: none !important;
-            box-shadow: none !important;
+            border: 1px solid #E2E8F0 !important;
+            box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08) !important;
         }
 
-        body.light-theme .command-url-pod,
-        body.light-theme .command-actions-pod {
-            background: rgba(255, 255, 255, 0.92);
-            border: 1px solid rgba(15, 23, 42, 0.10);
-            box-shadow: 0 8px 22px rgba(15, 23, 42, 0.08);
-        }
-
-        body.light-theme .start-command-card.expanded .command-url-pod,
-        body.light-theme .start-command-card:focus-within .command-url-pod {
-            background: #FFFFFF;
-            border-color: rgba(15, 23, 42, 0.18);
+        body.light-theme .start-command-card.expanded,
+        body.light-theme .start-command-card:focus-within {
+            background: #FFFFFF !important;
+            border-color: #CBD5E1 !important;
+            box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12) !important;
         }
 
         body.incognito-stealth-mode .start-command-card,
         body.light-theme.incognito-stealth-mode .start-command-card {
-            background: transparent !important;
-            border: none !important;
-            box-shadow: none !important;
-        }
-
-        body.incognito-stealth-mode .command-url-pod,
-        body.incognito-stealth-mode .command-actions-pod,
-        body.light-theme.incognito-stealth-mode .command-url-pod,
-        body.light-theme.incognito-stealth-mode .command-actions-pod {
-            background: linear-gradient(180deg, rgba(28, 16, 42, 0.94), rgba(20, 11, 32, 0.94));
-            border: 1px solid rgba(168, 85, 247, 0.34);
-            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.54);
+            background: rgba(26, 15, 40, 0.92) !important;
+            border: 1px solid rgba(168, 85, 247, 0.34) !important;
+            box-shadow: 0 10px 26px rgba(0, 0, 0, 0.50) !important;
         }
 
         .command-url-pod .engine-selector-capsule {
@@ -5668,7 +5648,7 @@
             padding: 0 6px !important;
             gap: 3px !important;
             border-radius: 15px !important;
-            background: rgba(255, 255, 255, 0.07) !important;
+            background: rgba(148, 163, 184, 0.12) !important;
             border: none !important;
             flex-shrink: 0;
         }
@@ -5677,11 +5657,11 @@
         }
         .command-url-pod .engine-logo-slot,
         .command-url-pod .engine-logo-slot svg {
-            width: 18px !important;
-            height: 18px !important;
+            width: 17px !important;
+            height: 17px !important;
         }
         .command-url-pod .start-command-input {
-            font-size: 13.5px !important;
+            font-size: 13px !important;
             font-weight: 500 !important;
             padding: 0 2px 0 4px !important;
             letter-spacing: -0.01em;
@@ -5694,14 +5674,14 @@
         }
         .command-url-pod #commandVoiceBtn,
         .command-url-pod #commandClearBtn {
-            width: 30px !important;
-            min-width: 30px !important;
+            width: 28px !important;
+            min-width: 28px !important;
             height: 32px !important;
             padding: 0 !important;
         }
         .command-url-pod #commandVoiceBtn svg {
-            width: 17px;
-            height: 17px;
+            width: 16px;
+            height: 16px;
         }
         body.light-theme .command-url-pod #commandVoiceBtn,
         body.light-theme .command-url-pod #commandClearBtn,
@@ -5711,22 +5691,22 @@
         .command-actions-pod .tabs-badge-btn,
         .command-actions-pod .ai-dock-btn,
         .command-actions-pod .menu-dots-btn {
-            width: 31px !important;
-            min-width: 31px !important;
+            width: 29px !important;
+            min-width: 29px !important;
             height: 34px !important;
             padding: 0 !important;
             border-radius: 17px;
             color: rgba(255, 255, 255, 0.92);
         }
         .command-actions-pod .tab-badge-num {
-            width: 21px !important;
-            height: 21px !important;
-            min-width: 21px !important;
+            width: 20px !important;
+            height: 20px !important;
+            min-width: 20px !important;
             border: 1.6px solid rgba(255, 255, 255, 0.88) !important;
             border-radius: 6px !important;
             background: transparent !important;
             color: #FFFFFF !important;
-            font-size: 10.5px !important;
+            font-size: 10px !important;
             font-weight: 800 !important;
         }
         body.light-theme .command-actions-pod .tab-badge-num {
@@ -5744,8 +5724,50 @@
         .start-command-card.typing-active .command-actions-pod {
             display: none !important;
         }
-        .start-command-card.typing-active .command-url-pod {
-            padding: 0 10px 0 6px;
+        .start-command-card.typing-active {
+            padding: 0 10px 0 6px !important;
+        }
+
+        /* Subtle vertical separator between search input and dock actions */
+        .command-actions-pod::before {
+            content: '';
+            width: 1px;
+            height: 18px;
+            margin-right: 3px;
+            background: rgba(148, 163, 184, 0.22);
+            flex-shrink: 0;
+        }
+        body.light-theme .command-actions-pod::before {
+            background: rgba(15, 23, 42, 0.12);
+        }
+
+        /* Balanced Home vertical rhythm (prevents hollow gap above Manage Shortcuts) */
+        .brand-hero-center {
+            margin-top: clamp(10px, 2.8vh, 26px);
+            margin-bottom: 14px;
+        }
+        body.has-live-sports .brand-hero-center {
+            margin-top: clamp(4px, 1.4vh, 14px);
+            margin-bottom: 10px;
+        }
+        .command-card-container {
+            margin: 4px 0 12px 0;
+        }
+        .home-live-sports-section {
+            margin: 10px auto 6px;
+        }
+        .home-trending-section {
+            margin: 8px auto 10px;
+        }
+        .hero-spacer {
+            flex: 0.45 1 12px;
+            min-height: 10px;
+            max-height: 36px;
+        }
+        .shortcuts-bottom-section {
+            margin-top: clamp(8px, 2vh, 22px);
+            gap: 10px;
+            padding-bottom: 6px;
         }
 
         /* Adaptive Home Customization visibility & smooth centering */

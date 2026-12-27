@@ -2692,8 +2692,12 @@
             const durMs = (activeMedia && isFinite(activeMedia.duration) && activeMedia.duration > 0) ? Math.round(activeMedia.duration * 1000) : 0;
             const info = resolveMediaDetailsForHost(activeMedia);
 
+            const isMutedNow = !activeMedia || !!activeMedia.muted || activeMedia.volume < 0.02;
             const bridge = window.FokkMediaBridge || window.FokkShieldBridge;
             if (bridge) {
+                if (typeof bridge.reportMediaMuted === 'function') {
+                    bridge.reportMediaMuted(isMutedNow);
+                }
                 if (typeof bridge.reportMediaPlaybackState === 'function') {
                     bridge.reportMediaPlaybackState(isPlaying, hasActiveVideo, info.title, info.artist, posMs, durMs, info.artworkUrl);
                 } else if (typeof bridge.reportMediaPlayback === 'function') {
@@ -2809,6 +2813,7 @@
         media.addEventListener('seeked', function() { updateState(true); });
         media.addEventListener('durationchange', function() { updateState(true); });
         media.addEventListener('loadedmetadata', function() { updateState(true); });
+        media.addEventListener('volumechange', function() { updateState(true); });
         media.addEventListener('timeupdate', function() { updateState(false); });
 
         if (!media.paused && !media.ended) {

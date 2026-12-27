@@ -663,6 +663,9 @@ open class MediaHubActivity : AppCompatActivity() {
     private var isDarkMode = false
     private var showingPrivateTabs = false
     private var isMediaPlaying = false
+    @Volatile private var isWebMediaMuted = false
+    private var lastHaloMuteObserved = false
+    private var lastHaloMuteCheckMs = 0L
     private var mediaSession: MediaSession? = null
     private var mediaWakeLock: PowerManager.WakeLock? = null
     private var currentMediaTitle: String = ""
@@ -4010,6 +4013,13 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun reportMediaMuted(muted: Boolean) {
+            activity.runOnUiThread {
+                activity.onMediaMutedUpdated(muted)
+            }
+        }
+
+        @JavascriptInterface
         fun getCustomShortcuts(): String {
             return activity.prefs.getString("custom_startpage_shortcuts", "[]") ?: "[]"
         }
@@ -4808,6 +4818,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     durationMs = durationMs,
                     artworkUrl = artworkUrl
                 )
+            }
+        }
+
+        @JavascriptInterface
+        fun reportMediaMuted(muted: Boolean) {
+            activity.runOnUiThread {
+                activity.onMediaMutedUpdated(muted)
             }
         }
 
@@ -5919,11 +5936,32 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun isEffectivelyMuted(): Boolean {
+        if (isWebMediaMuted) return true
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        return (am?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: 1) <= 0
+    }
+
+    fun onMediaMutedUpdated(muted: Boolean) {
+        if (isWebMediaMuted == muted) return
+        isWebMediaMuted = muted
+        syncHaloAmbientUi()
+    }
+
     private val haloLyricsTickRunnable = object : Runnable {
         override fun run() {
             if (!haloLyricsTickActive || isFinishing || isDestroyed || !isActivityResumed) {
                 haloLyricsTickActive = false
                 return
+            }
+            val nowMs = android.os.SystemClock.uptimeMillis()
+            if (nowMs - lastHaloMuteCheckMs >= 450L) {
+                lastHaloMuteCheckMs = nowMs
+                val mutedNow = isEffectivelyMuted()
+                if (mutedNow != lastHaloMuteObserved) {
+                    lastHaloMuteObserved = mutedNow
+                    syncHaloAmbientUi()
+                }
             }
             refreshHaloLyricStage()
             checkHaloSleepFade()
@@ -5976,42 +6014,84 @@ open class MediaHubActivity : AppCompatActivity() {
         haloLyricsFetchInFlight = true
         haloLastLyricIndex = -99
         val captionFallbackUrl = if (lastAiYouTubeCaptionPageUrl == url) lastAiYouTubeCaptionUrl else ""
+        val isYouTubeWatch = url.contains("youtube.com/watch") || url.contains("youtube.com/shorts") || url.contains("youtu.be/")
 
-        lifecycleScope.launch(Dispatchers.IO) {
-            val localLrc = com.adshield.app.engine.FokkHaloEngine.loadCustomLrcForTrack(this@MediaHubActivity, key)
-            var loaded = if (localLrc.isNotBlank()) {
-                com.adshield.app.engine.FokkHaloEngine.parseLrcLyrics(localLrc)
-            } else {
-                emptyList()
-            }
+        fun fetchLyricsWithCaptionUrl(resolvedCaptionUrl: String) {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val localLrc = com.adshield.app.engine.FokkHaloEngine.loadCustomLrcForTrack(this@MediaHubActivity, key)
+                var loaded = if (localLrc.isNotBlank()) {
+                    com.adshield.app.engine.FokkHaloEngine.parseLrcLyrics(localLrc)
+                } else {
+                    emptyList()
+                }
 
-            if (loaded.size < 2 && captionFallbackUrl.isNotBlank()) {
-                val body = runCatching {
-                    val sep = if (captionFallbackUrl.contains("?")) "&" else "?"
-                    val jUrl = if (captionFallbackUrl.contains("fmt=")) captionFallbackUrl else "${captionFallbackUrl}${sep}fmt=json3"
-                    val conn = (URL(jUrl).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 3500
-                        readTimeout = 4000
-                        setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                if (loaded.size < 2 && resolvedCaptionUrl.isNotBlank()) {
+                    val body = runCatching {
+                        val sep = if (resolvedCaptionUrl.contains("?")) "&" else "?"
+                        val jUrl = if (resolvedCaptionUrl.contains("fmt=")) resolvedCaptionUrl else "${resolvedCaptionUrl}${sep}fmt=json3"
+                        val conn = (URL(jUrl).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 3500
+                            readTimeout = 4000
+                            setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                        }
+                        try {
+                            if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                        } finally {
+                            conn.disconnect()
+                        }
+                    }.getOrDefault("")
+                    if (body.isNotBlank()) {
+                        loaded = com.adshield.app.engine.FokkHaloEngine.parseYouTubeTimedTextLyrics(body)
                     }
+                }
+
+                withContext(Dispatchers.Main) {
+                    haloLyricsFetchInFlight = false
+                    if (!isFinishing && !isDestroyed && key == haloLyricsFetchKey) {
+                        haloSyncedLyrics = loaded
+                        refreshHaloLyricStage()
+                    }
+                }
+            }
+        }
+
+        if (captionFallbackUrl.isBlank() && isYouTubeWatch && activeWebView != null) {
+            val probeCapJs = """
+                (function(){
                     try {
-                        if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else ""
-                    } finally {
-                        conn.disconnect()
-                    }
-                }.getOrDefault("")
-                if (body.isNotBlank()) {
-                    loaded = com.adshield.app.engine.FokkHaloEngine.parseYouTubeTimedTextLyrics(body)
+                        var u = new URL(location.href);
+                        var vid = u.searchParams.get('v') || '';
+                        if (!vid) {
+                            var sm = u.pathname.match(/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/);
+                            if (sm) vid = sm[1];
+                        }
+                        if (!vid && u.hostname.indexOf('youtu.be') !== -1) {
+                            var bm = u.pathname.match(/^\/([A-Za-z0-9_-]{6,})/);
+                            if (bm) vid = bm[1];
+                        }
+                        var mp = document.querySelector('#movie_player');
+                        var livePr = (mp && typeof mp.getPlayerResponse === 'function') ? mp.getPlayerResponse() : null;
+                        var initPr = window.ytInitialPlayerResponse;
+                        var pr = (livePr && livePr.videoDetails && vid && String(livePr.videoDetails.videoId || '') === vid)
+                            ? livePr
+                            : ((initPr && initPr.videoDetails && vid && String(initPr.videoDetails.videoId || '') === vid) ? initPr : null);
+                        var tracks = pr && pr.captions && pr.captions.playerCaptionsTracklistRenderer && pr.captions.playerCaptionsTracklistRenderer.captionTracks;
+                        if (!Array.isArray(tracks) || tracks.length === 0) return '';
+                        var en = tracks.find(function(tr){ return tr && /^en/i.test(tr.languageCode || '') && tr.baseUrl; }) || tracks.find(function(tr){ return tr && tr.baseUrl; });
+                        return (en && en.baseUrl) ? String(en.baseUrl) : '';
+                    } catch(_) { return ''; }
+                })();
+            """.trimIndent()
+            activeWebView?.evaluateJavascript(probeCapJs) { raw ->
+                val found = runCatching { org.json.JSONTokener(raw).nextValue()?.toString().orEmpty() }.getOrDefault("").trim()
+                if (found.startsWith("http")) {
+                    lastAiYouTubeCaptionUrl = found
+                    lastAiYouTubeCaptionPageUrl = url
                 }
+                fetchLyricsWithCaptionUrl(found)
             }
-
-            withContext(Dispatchers.Main) {
-                haloLyricsFetchInFlight = false
-                if (!isFinishing && !isDestroyed && key == haloLyricsFetchKey) {
-                    haloSyncedLyrics = loaded
-                    refreshHaloLyricStage()
-                }
-            }
+        } else {
+            fetchLyricsWithCaptionUrl(captionFallbackUrl)
         }
     }
 
@@ -6121,12 +6201,18 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         val settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
         val inPip = Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && isInPictureInPictureMode
-        val showFullscreenGlow = settings.enabled && isFullscreenCustomView && !inPip
+        val audioMuted = isEffectivelyMuted()
+        lastHaloMuteObserved = audioMuted
+        val isAudioReactivePreset = settings.presetMode == com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE ||
+            settings.presetMode == com.adshield.app.engine.HaloPresetMode.SPECTRUM_DRIFT
+        val showFullscreenGlow = settings.enabled && isFullscreenCustomView && !inPip &&
+            !(audioMuted && isAudioReactivePreset)
         val showPortraitGlow = settings.enabled &&
             !isFullscreenCustomView &&
             !inPip &&
             settings.glowInPortraitMedia &&
             isMediaPlaying &&
+            !audioMuted &&
             !isHomePageUrl(activeTab?.url)
 
         val fullscreenIconTint = if (settings.enabled) Color.parseColor("#2DD4BF") else Color.parseColor("#CBD5E1")
@@ -6160,6 +6246,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sensitivity = settings.sensitivity
             )
             activeOverlay.setMediaPlaying(isMediaPlaying || showFullscreenGlow)
+            activeOverlay.setAudioMuted(audioMuted)
             if (haloManualLocked) activeOverlay.applyTempoLock(haloManualBpm)
             val palette = resolvePaletteForSettings(settings)
             if (settings.presetMode != com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC) {
@@ -6184,7 +6271,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val audioPermGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
         val wantMicBeat = isActivityResumed && settings.enabled && settings.beatSyncEnabled && settings.micBeatEnabled &&
-            audioPermGranted && activeOverlay != null && isMediaPlaying
+            audioPermGranted && activeOverlay != null && isMediaPlaying && !audioMuted
         if (wantMicBeat) {
             haloMicOverlay = activeOverlay
             activeOverlay?.setMicBeatActive(true)
@@ -6214,8 +6301,11 @@ open class MediaHubActivity : AppCompatActivity() {
             haloHandler.removeCallbacks(haloSampleRunnable)
         }
 
-        val wantLyricsTick = isActivityResumed && settings.enabled && activeOverlay != null && isMediaPlaying &&
-            (settings.lyricMode != com.adshield.app.engine.HaloLyricMode.OFF || haloSleepDeadlineMs > 0L)
+        val wantLyricsTick = isActivityResumed && settings.enabled && isMediaPlaying &&
+            (settings.lyricMode != com.adshield.app.engine.HaloLyricMode.OFF ||
+                haloSleepDeadlineMs > 0L ||
+                settings.glowInPortraitMedia ||
+                isFullscreenCustomView)
         if (wantLyricsTick && !haloLyricsTickActive) {
             haloLyricsTickActive = true
             haloHandler.post(haloLyricsTickRunnable)
@@ -7280,7 +7370,7 @@ open class MediaHubActivity : AppCompatActivity() {
             if (isPro) syncHaloAmbientUi()
         }
 
-        addToggleRow("Live Audio Beat Sync (Direct Mix FFT + 3-Band Mic)", settings.micBeatEnabled) { checked ->
+        addToggleRow("Live Audio Beat Sync (Microphone 3-Band)", settings.micBeatEnabled) { checked ->
             settings = settings.copy(micBeatEnabled = checked)
             requestHaloMicBeat(checked)
         }
@@ -15007,8 +15097,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         v.iconTint = ColorStateList.valueOf(fg)
                         val sc = v.strokeColor?.defaultColor
                         if (sc != null) {
-                            lightSafeAccentColor(sc)?.let { v.strokeColor = ColorStateList.valueOf(it) }
-                                ?: if (Color.alpha(sc) > 0 && sc == Color.WHITE) v.strokeColor = ColorStateList.valueOf(colorBorder)
+                            val mappedStroke = lightSafeAccentColor(sc)
+                            if (mappedStroke != null) {
+                                v.strokeColor = ColorStateList.valueOf(mappedStroke)
+                            } else if (Color.alpha(sc) > 0 && sc == Color.WHITE) {
+                                v.strokeColor = ColorStateList.valueOf(colorBorder)
+                            }
                         }
                     }
                 }
@@ -19013,15 +19107,24 @@ open class MediaHubActivity : AppCompatActivity() {
             typeface = orynTypeface(bold = true)
             letterSpacing = -0.02f
         })
-        titleColBox.addView(TextView(this).apply {
-            text = "Monitors, snapshots & privacy"
-            setTextColor(subCol)
-            textSize = 11f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
-            typeface = orynTypeface()
-        })
         header.addView(titleColBox)
+
+        val btnSearchEpoch = ImageButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply {
+                marginEnd = dp(6)
+            }
+            setImageResource(R.drawable.ic_search)
+            imageTintList = ColorStateList.valueOf(titleCol)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(7), dp(7), dp(7), dp(7))
+            contentDescription = "Search snapshots or watched pages"
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(pillBgCol)
+                setStroke(dp(1), strokeCol)
+                cornerRadius = 15f * d
+            }
+        }
+        header.addView(btnSearchEpoch)
 
         val btnCheckNow = TextView(this).apply {
             text = "Check"
@@ -19164,13 +19267,14 @@ open class MediaHubActivity : AppCompatActivity() {
         statsStrip.addView(notifTile)
         root.addView(statsStrip)
 
-        // Minimal Search Input
+        // Collapsible Search Input (toggled smoothly from the top search button)
         val searchBox = EditText(this).apply {
             hint = "Search snapshots or watched pages..."
             setHintTextColor(subCol)
             setTextColor(titleCol)
             textSize = 13.5f
             isSingleLine = true
+            visibility = View.GONE
             setPadding(dp(14), dp(10), dp(14), dp(10))
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(pillBgCol)
@@ -19834,6 +19938,41 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
+        btnSearchEpoch.setOnClickListener {
+            val expanding = searchBox.visibility != View.VISIBLE
+            android.transition.TransitionManager.beginDelayedTransition(
+                root,
+                android.transition.AutoTransition().apply { duration = 180L }
+            )
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+            if (expanding) {
+                searchBox.visibility = View.VISIBLE
+                btnSearchEpoch.imageTintList = ColorStateList.valueOf(accentCol)
+                btnSearchEpoch.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(accentSoftCol)
+                    setStroke(dp(1), accentCol)
+                    cornerRadius = 15f * d
+                }
+                searchBox.requestFocus()
+                searchBox.postDelayed({
+                    imm?.showSoftInput(searchBox, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+                }, 80L)
+            } else {
+                imm?.hideSoftInputFromWindow(searchBox.windowToken, 0)
+                if (searchBox.text?.isNotEmpty() == true) {
+                    searchBox.setText("")
+                }
+                searchBox.clearFocus()
+                searchBox.visibility = View.GONE
+                btnSearchEpoch.imageTintList = ColorStateList.valueOf(titleCol)
+                btnSearchEpoch.background = android.graphics.drawable.GradientDrawable().apply {
+                    setColor(pillBgCol)
+                    setStroke(dp(1), strokeCol)
+                    cornerRadius = 15f * d
+                }
+            }
+        }
+
         btnCheckNow.setOnClickListener {
             btnCheckNow.isEnabled = false
             btnCheckNow.text = "Checking..."
@@ -19910,7 +20049,7 @@ open class MediaHubActivity : AppCompatActivity() {
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(Color.parseColor(if (isLight) "#0F172A" else "#1E293B"))
-                setStroke(dp(1), Color.parseColor(if (isLight) "#334155" else "#38BDF8"))
+                setStroke(dp(1), Color.parseColor("#334155"))
             }
             elevation = 8f * d
             isClickable = true

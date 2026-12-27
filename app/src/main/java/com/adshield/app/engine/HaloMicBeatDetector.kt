@@ -149,6 +149,7 @@ class HaloMicBeatDetector {
         val cHigh1 = precomputeCoeff(3400f, sampleRate)
         val cHigh2 = precomputeCoeff(6200f, sampleRate)
         var bassEnvelope = 0f
+        var avgFlux = 0.04f
         var bassPeak = 0.08f
         var midPeak = 0.07f
         var highPeak = 0.05f
@@ -171,6 +172,24 @@ class HaloMicBeatDetector {
                     i++
                 }
                 val rms = sqrt(sum / n)
+                val now = SystemClock.uptimeMillis()
+                // Silence gate: emit clean zeros when muted or silent so Halo rests instead of fluttering on room noise.
+                if (rms < 0.012f) {
+                    bassEnvelope *= 0.85f
+                    if (now - lastEmitMs >= 50L) {
+                        lastEmitMs = now
+                        listener?.onMicBeatBands(
+                            bass = 0f,
+                            mid = 0f,
+                            high = 0f,
+                            level = 0f,
+                            bpm = tracker.bpm,
+                            confidence = tracker.confidence,
+                            onset = false
+                        )
+                    }
+                    continue
+                }
                 val level = (rms * 5f).coerceIn(0f, 1f)
 
                 val rawBass = (goertzelMag(norm, n, cBass1) + goertzelMag(norm, n, cBass2)) * 0.5f
@@ -181,17 +200,18 @@ class HaloMicBeatDetector {
                 midPeak = max(0.025f, max(rawMid, midPeak * 0.990f))
                 highPeak = max(0.02f, max(rawHigh, highPeak * 0.990f))
 
-                val bass = if (rms < 0.008f) 0f else (rawBass / bassPeak).coerceIn(0f, 1f)
-                val mid = if (rms < 0.008f) 0f else (rawMid / midPeak).coerceIn(0f, 1f)
-                val high = if (rms < 0.008f) 0f else (rawHigh / highPeak).coerceIn(0f, 1f)
-                val weighted = (bass * 0.62f + mid * 0.28f + high * 0.10f)
+                val bass = (rawBass / bassPeak).coerceIn(0f, 1f)
+                val mid = (rawMid / midPeak).coerceIn(0f, 1f)
+                val high = (rawHigh / highPeak).coerceIn(0f, 1f)
+                val weighted = (bass * 0.65f + mid * 0.25f + high * 0.10f)
 
-                val now = SystemClock.uptimeMillis()
                 val flux = maxOf(0f, weighted - bassEnvelope)
-                bassEnvelope = bassEnvelope * 0.78f + weighted * 0.22f
-                val onset = flux > 0.11f && rms > 0.015f && now - lastOnsetMs > 190L
+                bassEnvelope = bassEnvelope * 0.76f + weighted * 0.24f
+                avgFlux = avgFlux * 0.92f + flux * 0.08f
+                val adaptiveThreshold = max(0.10f, avgFlux * 1.45f)
+                val onset = flux > adaptiveThreshold && rms > 0.018f && now - lastOnsetMs > 165L
                 if (onset) lastOnsetMs = now
-                tracker.push(min(1f, flux * 4.5f), now)
+                tracker.push(min(1f, flux * 4.8f), now)
                 if (onset || now - lastEmitMs >= 32L) {
                     lastEmitMs = now
                     listener?.onMicBeatBands(

@@ -1508,5 +1508,60 @@ class FokkAiQualityTest {
         assertEquals("Allfootballapp", OrynQueryRouter.formatInlinePublisherLabel("Allfootballapp"))
         assertTrue(FokkSearchAggregator.isStalePastYearTitledArticle("Year in Review: Our Top Stories of 2024", "https://example.org/2024", 2026))
         assertFalse(FokkSearchAggregator.isStalePastYearTitledArticle("Major summit opens in Geneva in December 2026", "https://example.org/2026", 2026))
+
+        // 13. Current-year enforcement blocks stale router years (e.g. 2024) while preserving explicit past-year asks
+        assertEquals(
+            listOf("best movies of 2026"),
+            OrynQueryRouter.enforceCurrentYearInPlannedQueries(
+                queries = listOf("best movies of 2024"),
+                userQuery = "best movies of the year",
+                prevTurnHadCurrentYear = false,
+                isContinuation = false,
+                currentYear = 2026
+            )
+        )
+        assertEquals(
+            listOf("best movies 2026"),
+            OrynQueryRouter.enforceCurrentYearInPlannedQueries(
+                queries = listOf("best movies"),
+                userQuery = "best movies of the year",
+                prevTurnHadCurrentYear = false,
+                isContinuation = false,
+                currentYear = 2026
+            )
+        )
+        assertEquals(
+            listOf("best movies of 2024"),
+            OrynQueryRouter.enforceCurrentYearInPlannedQueries(
+                queries = listOf("best movies of 2024"),
+                userQuery = "best movies of 2024",
+                prevTurnHadCurrentYear = false,
+                isContinuation = false,
+                currentYear = 2026
+            )
+        )
+        assertEquals(
+            listOf("South Indian movies 2026"),
+            OrynQueryRouter.enforceCurrentYearInPlannedQueries(
+                queries = listOf("South Indian movies 2024"),
+                userQuery = "What about South Indian movies?",
+                prevTurnHadCurrentYear = true,
+                isContinuation = true,
+                currentYear = 2026
+            )
+        )
+        assertEquals(
+            listOf("Samsung Galaxy S25 Ultra vs iPhone 16 Pro Max full specifications"),
+            OrynQueryRouter.enforceCurrentYearInPlannedQueries(
+                queries = listOf("Samsung Galaxy S25 Ultra vs iPhone 16 Pro Max full specifications"),
+                userQuery = "Compare Samsung Galaxy S25 Ultra vs iPhone 16 Pro Max",
+                prevTurnHadCurrentYear = true,
+                isContinuation = false,
+                currentYear = 2026
+            )
+        )
+        assertTrue(FokkSearchAggregator.isStalePastYearTitledArticle("Best Movies of 2024", "https://example.org/best-movies-2024", 2026))
+        assertTrue(FokkSearchAggregator.isStalePastYearTitledArticle("Best Movies of 2025", "https://example.org/best-movies-2025", 2026))
+        assertFalse(FokkSearchAggregator.isStalePastYearTitledArticle("Best Movies of 2026", "https://example.org/best-movies-2026", 2026))
     }
 }

@@ -30582,16 +30582,14 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                         else -> emptyList()
                     }
-                    // Resolve relative "this year" -> currentYrStr and carry year into immediate follow-ups like "What about South Indian movies"
-                    val effectivePlannedQueries = baseEffectivePlannedQueries.map { qStr ->
-                        val withYr = qStr.replace(Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year)\b""", RegexOption.IGNORE_CASE), currentYrStr)
-                        val carryYrNow = prevTurnHadCurrentYear && (if (queryPlan.isPlannedByLlm) queryPlan.isContinuation else isContinuationFromHistory)
-                        if (carryYrNow && !Regex("""\b20\d{2}\b""").containsMatchIn(withYr)) {
-                            "$withYr $currentYrStr".replace(Regex("""\s+"""), " ").trim()
-                        } else {
-                            withYr.replace(Regex("""\s+"""), " ").trim()
-                        }
-                    }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.take(3)
+                    // Resolve relative "this year"/"of the year" -> currentYear, fix any stale year hallucinated by the router model, and carry year into immediate follow-ups
+                    val effectivePlannedQueries = com.adshield.app.engine.OrynQueryRouter.enforceCurrentYearInPlannedQueries(
+                        queries = baseEffectivePlannedQueries,
+                        userQuery = cleanQuery,
+                        prevTurnHadCurrentYear = prevTurnHadCurrentYear,
+                        isContinuation = if (queryPlan.isPlannedByLlm) queryPlan.isContinuation else isContinuationFromHistory,
+                        currentYear = currentYrStr.toIntOrNull() ?: java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                    )
                     val effectiveSearchQuery = effectivePlannedQueries.firstOrNull().orEmpty()
                     val effectiveAnchorTitle = if (queryPlan.isPlannedByLlm) {
                         if (attachPage) queryPlan.anchorTitle.ifBlank { searchTopic } else ""

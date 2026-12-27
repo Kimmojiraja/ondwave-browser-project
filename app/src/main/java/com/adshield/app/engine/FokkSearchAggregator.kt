@@ -1716,7 +1716,7 @@ object FokkSearchAggregator {
             .containsMatchIn(qLowerCheck)
         val isUpdateSeekingQuery = hasCurrentYearCue || explicitRequestedYear != null && explicitRequestedYear >= currentYearNowTop || Regex("""\b(today|tonight|yesterday|last night|live|right now|now|current|currently|latest|recent|recently|update|updated|updates|new|newest|breaking|just happened|what happened|rate|rates|price|prices|weather|forecast|score|scores)\b""")
             .containsMatchIn(qLowerCheck)
-        val isStrictLiveUpdateQuery = hasCurrentYearCue || (explicitRequestedYear != null && explicitRequestedYear >= currentYearNowTop && !isHistoricalQuery) || Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|scored|goal|goals|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|elections|vote|votes|voting|ballot|poll|polls|president|prime\s+minister|chancellor|minister|senate|congress|parliament|cabinet|policy|bill|law|supreme\s+court|court|ruling|verdict|indictment|arrest|arrested|charged|statement|announced|announcement|speech|press\s+conference|resign(?:ed|ation)?|fired|sacked|impeach(?:ed|ment)?|war|ceasefire|strike|attack|sanctions?|tariffs?|inflation|gdp|budget|economy|fed|interest\s+rate|summit|treaty|protest|protests|scandal|investigation|controversy|backlash|viral|trending|claim|claims|fact[\s-]?check|missing\s+context|debunk|outage|recall|ban|banned|deal|merger|acquisition|ipo|earnings|layoffs?|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|retentions?|injury|injuries|lineup|standings|2026|2027)\b""")
+        val isStrictLiveUpdateQuery = hasCurrentYearCue || (explicitRequestedYear != null && explicitRequestedYear >= currentYearNowTop && !isHistoricalQuery) || Regex("""\b(breaking|tonight|yesterday|last night|right now|just happened|what happened|score|scores|scored|goal|goals|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|elections|vote|votes|voting|ballot|poll|polls|president|prime\s+minister|chancellor|minister|senate|congress|parliament|cabinet|policy|bill|law|supreme\s+court|court|ruling|verdict|indictment|arrest|arrested|charged|statement|announced|announcement|speech|press\s+conference|resign(?:ed|ation)?|fired|sacked|impeach(?:ed|ment)?|war|ceasefire|strike|attack|sanctions?|tariffs?|inflation|gdp|budget|economy|fed|interest\s+rate|summit|treaty|protest|protests|scandal|investigation|controversy|backlash|viral|trending|claim|claims|fact[\s-]?check|missing\s+context|debunk|outage|recall|ban|banned|deal|merger|acquisition|ipo|earnings|layoffs?|news|latest|transfer|transfers|target|targets|signing|signings|window|auction|retentions?|injury|injuries|lineup|standings|$currentYearNowTop|${currentYearNowTop + 1})\b""")
             .containsMatchIn(qLowerCheck) ||
             (Regex("""\blast\b""").containsMatchIn(qLowerCheck) && Regex("""\b(?:scored?|goal|goals|match|game|played|won|vote|election|speech|statement|meeting|quarter|week|month)\b""").containsMatchIn(qLowerCheck))
         val isPopularOrEvergreenQuery = Regex("""\b(popular|famous|best|top|greatest|legend|history|meaning|lyrics|recommend|movies?|songs?)\b""")
@@ -1741,6 +1741,12 @@ object FokkSearchAggregator {
                 )
             )
         val requiresFreshEvidence = !isHistoricalQuery && !isPopularOrEvergreenQuery && (isStrictLiveUpdateQuery || isCurrentSocialPost)
+        val hasSubYearLiveCue = Regex("""\b(today|tonight|yesterday|last night|right now|now|breaking|live|this\s+week|this\s+month|just\s+happened|what\s+happened|score|scores|scored|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|elections|news|latest|transfer|transfers|signing|injury|lineup|claim|claims|fact[\s-]?check|debunk)\b""")
+            .containsMatchIn(qLowerCheck)
+        // Full-year roundups (e.g. "best movies 2026", "top games 2026") need full-year search
+        // coverage rather than DuckDuckGo's 7-day df=w or Tavily's 3-day window.
+        val isYearAnchoredCatalogQuery = !isHistoricalQuery && !isCurrentSocialPost && !hasSubYearLiveCue &&
+            (hasCurrentYearCue || (explicitRequestedYear != null && explicitRequestedYear >= currentYearNowTop))
         val isLiveTodayGlobal = requiresFreshEvidence || isUpdateSeekingQuery
         val asksAboutAuthor = Regex("""\b(?:who\s+(?:posted|wrote|runs|owns|is\s+@)|track\s+record|credib(?:le|ility)\s+of\s+(?:this\s+)?(?:account|author|poster)|source\s+reliability)\b""")
             .containsMatchIn(qLowerCheck)
@@ -1963,10 +1969,10 @@ object FokkSearchAggregator {
                 async { runCatching { fetchSongLyricsSource(routingSeedQuery) }.getOrDefault(emptyList()) }
             } else null
             val ddgInstantDeferred = async { fetchDuckDuckGoInstant(primaryQuery) }
-            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 12, freshOnly = isLiveTodayIntent) }
+            val ddgHtmlDeferred = async { fetchDuckDuckGoHtml(effectivePrimaryQuery, max = 12, freshOnly = isLiveTodayIntent && !isYearAnchoredCatalogQuery) }
             val secondaryDdgQuery = searchVariants.firstOrNull { !it.equals(effectivePrimaryQuery, ignoreCase = true) }
             val ddgHtmlSecondaryDeferred = if (!secondaryDdgQuery.isNullOrBlank()) {
-                async { fetchDuckDuckGoHtml(secondaryDdgQuery, max = 10, freshOnly = isLiveTodayIntent || isSocialContextQuery) }
+                async { fetchDuckDuckGoHtml(secondaryDdgQuery, max = 10, freshOnly = (isLiveTodayIntent && !isYearAnchoredCatalogQuery) || isSocialContextQuery) }
             } else null
             val tertiaryDdgQuery = searchVariants.getOrNull(2)?.takeIf {
                 it.isNotBlank() && !it.equals(effectivePrimaryQuery, ignoreCase = true) && !it.equals(secondaryDdgQuery, ignoreCase = true)
@@ -2310,8 +2316,8 @@ object FokkSearchAggregator {
                         recencyBoost = 15
                     }
                 }
-                if (isLiveTodayIntent && explicitRequestedYear == null && !isHistoricalQuery &&
-                    isStalePastYearTitledArticle(src.title, normUrl, currentYearNow)
+                if ((isLiveTodayIntent || (explicitRequestedYear != null && explicitRequestedYear >= currentYearNow)) && !isHistoricalQuery &&
+                    isStalePastYearTitledArticle(src.title, normUrl, explicitRequestedYear ?: currentYearNow)
                 ) {
                     return
                 }
@@ -2321,11 +2327,15 @@ object FokkSearchAggregator {
                     val yearsInTitleUrl = oldYearsRx.findAll("${src.title} $normUrl").mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
                     val hasTargetOrNewerInTitleUrl = yearsInTitleUrl.any { it >= targetYr }
                     val hasOnlyOlderInTitleUrl = yearsInTitleUrl.isNotEmpty() && !hasTargetOrNewerInTitleUrl && yearsInTitleUrl.all { it < targetYr }
+                    if (isYearAnchoredCatalogQuery && targetYr >= currentYearNow && hasOnlyOlderInTitleUrl) {
+                        return
+                    }
                     if (hasOnlyOlderInTitleUrl) {
                         score -= 320
                     } else {
-                        val mentionsOldYear = Regex("""\b202[0-5]\b""").containsMatchIn("$haystack $normUrl")
-                        val mentionsCurrentOrFutureYear = Regex("""\b202[6-9]\b""").containsMatchIn("$haystack $normUrl")
+                        val allYearsInHay = oldYearsRx.findAll("$haystack $normUrl").mapNotNull { it.groupValues[1].toIntOrNull() }.toList()
+                        val mentionsOldYear = allYearsInHay.any { it in (targetYr - 6) until targetYr }
+                        val mentionsCurrentOrFutureYear = allYearsInHay.any { it >= targetYr }
                         if (mentionsOldYear && !mentionsCurrentOrFutureYear) {
                             score -= 180
                         }
@@ -2514,7 +2524,7 @@ object FokkSearchAggregator {
                         fetchTavilySearch(
                             query = tavilyQuery,
                             max = maxOf(4, minOf(maxResults, 6)),
-                            freshOnly = !isHistoricalQuery && (isLiveTodayIntent || isNewsIntent),
+                            freshOnly = !isHistoricalQuery && ((isLiveTodayIntent && !isYearAnchoredCatalogQuery) || isNewsIntent),
                             newsTopic = isNewsIntent && !isComparisonQuery
                         )
                     }.getOrDefault(emptyList())

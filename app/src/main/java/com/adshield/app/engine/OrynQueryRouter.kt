@@ -283,6 +283,48 @@ object OrynQueryRouter {
         return if (fmtLo == fmtHi) fmtLo else "$fmtLo–$fmtHi"
     }
 
+    private val RELATIVE_CURRENT_YEAR_RX = Regex(
+        """\b(?:this\s+year|current\s+year|of\s+the\s+year|this\s+season|so\s+far|to\s+date)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val FOUR_DIGIT_YEAR_RX = Regex("""\b(19\d{2}|20\d{2})\b""")
+
+    /**
+     * Guards planned search queries against router models with stale training cutoffs
+     * (e.g. turning "best movies of the year" in 2026 into "best movies 2024" or "best movies").
+     * Never overrides an explicit year typed by the user (e.g. "best movies of 2024").
+     */
+    fun enforceCurrentYearInPlannedQueries(
+        queries: List<String>,
+        userQuery: String,
+        prevTurnHadCurrentYear: Boolean,
+        isContinuation: Boolean,
+        currentYear: Int
+    ): List<String> {
+        val yrStr = currentYear.toString()
+        val userExplicitYear = FOUR_DIGIT_YEAR_RX.find(userQuery)?.groupValues?.get(1)?.toIntOrNull()
+        val hasRelativeCue = RELATIVE_CURRENT_YEAR_RX.containsMatchIn(userQuery)
+        val wantsCurrentYear = userExplicitYear == null && (hasRelativeCue || (prevTurnHadCurrentYear && isContinuation))
+        return queries.map { qStr ->
+            val withPhraseResolved = qStr.replace(
+                Regex("""\b(?:this\s+year|current\s+year|of\s+the\s+year)\b""", RegexOption.IGNORE_CASE),
+                yrStr
+            )
+            val corrected = if (wantsCurrentYear) {
+                val fixedStaleYear = FOUR_DIGIT_YEAR_RX.replace(withPhraseResolved) { m ->
+                    val y = m.groupValues[1].toIntOrNull() ?: return@replace m.value
+                    if (y in 2015 until currentYear) yrStr else m.value
+                }
+                if (!FOUR_DIGIT_YEAR_RX.containsMatchIn(fixedStaleYear)) {
+                    "$fixedStaleYear $yrStr"
+                } else fixedStaleYear
+            } else withPhraseResolved
+            corrected.replace(Regex("""\b$yrStr(?:\s+$yrStr)+\b"""), yrStr)
+                .replace(Regex("""\s+"""), " ").trim()
+        }.filter { it.isNotBlank() }.distinctBy { it.lowercase(Locale.ROOT) }.take(3)
+    }
+
     fun formatInlinePublisherLabel(fullPub: String): String {
         if (fullPub.isBlank()) return "Src"
         if (fullPub.length <= 18) return fullPub

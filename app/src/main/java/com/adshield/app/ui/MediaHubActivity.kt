@@ -25827,6 +25827,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 val questionMentionsTitleCasedName = cardDecision.questionMentionsTitleCasedName
                 val isTravelOrItineraryPrompt = cardDecision.isTravelOrItineraryPrompt
                 val showcaseEligible = cardDecision.showcaseEligible && !isOpenEndedMusicTurn
+                val answerLooksLikeTracklist = cardDecision.answerLooksLikeTracklist
+                val answerIsClarification = cardDecision.answerIsClarification
                 val isSingleSongMeaningQ = isSongListQuery &&
                     Regex("""\b(about|meaning|lyrics?|theme|themes|symbolism|story\s+behind|explain\s+(?:this|the)|who\s+(?:are|is|sang|wrote|produced|directed))\b""").containsMatchIn(qMetaLower) &&
                     !Regex("""\b((?:any\s+)?(?:other|more|all)\s+(?:(?:best|top|popular|famous)\s+)?(?:songs?|hits?|tracks?)|all\s+songs?|discography|tracklist|playlist|top\s+\d+|best\s+songs?)\b""").containsMatchIn(qMetaLower)

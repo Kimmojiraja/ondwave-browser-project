@@ -28804,7 +28804,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 val effectiveFollowUps = followUps.ifEmpty {
                     FokkAiHonestyEngine.buildIntentAwareFollowUps(question, cleanAnswerText)
                 }
-                val cleanFollowUps = effectiveFollowUps.map { stripEmojis(it).trim() }.filter { it.length > 6 }.take(4)
+                val cleanFollowUps = effectiveFollowUps.map { raw ->
+                    stripEmojis(raw)
+                        .replace(Regex("""\s+(?:in|for|at|from|near)\s+\[(?:your\s+)?(?:region|country|city|area|location|language|device|budget|date|topic|name|currency|platform)[^\[\]]*\]""", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("""\[(?:your\s+)?(?:region|country|city|area|location|language|device|budget|date|topic|name|currency|platform)[^\[\]]*\]""", RegexOption.IGNORE_CASE), "")
+                        .replace(Regex("""\s+\?"""), "?")
+                        .replace(Regex("""\s{2,}"""), " ")
+                        .trim()
+                }.filter { it.length > 6 }.take(4)
                 if (cleanFollowUps.isNotEmpty()) {
                     val followUpsLabel = TextView(this@MediaHubActivity).apply {
                         text = "Related"

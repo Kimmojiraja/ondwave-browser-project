@@ -1794,31 +1794,15 @@ object FokkSearchAggregator {
                 add(focalEntityPhrases.take(2).joinToString(" "))
             }
             if (isSocialContextQuery && focalEntityPhrases.isNotEmpty()) {
-                val quotedClause = Regex("""[“"]([^”"]{8,120})[”"]""")
-                    .findAll(focalPostText)
-                    .map { it.groupValues[1].trim() }
-                    .maxByOrNull { it.length }
-                    .orEmpty()
-                if (quotedClause.isNotBlank()) {
-                    val quoteTerms = quotedClause.lowercase(Locale.ROOT)
-                        .split(Regex("""[^\p{L}\p{N}]+"""))
-                        .filter { it.length >= 4 && !isFunctionalStopWord(it) && it !in effectiveExcludeAuthorTerms }
-                        .distinct()
-                        .take(5)
-                    val qEntities = focalEntityPhrases.take(2).joinToString(" ")
-                    if (quoteTerms.size >= 2) {
-                        add("$qEntities ${quoteTerms.joinToString(" ")} $currentYearNowTop".trim())
-                    }
-                    // Short exact-anchor query helps Google/Bing News surface post-match press conference reports immediately
-                    val exactShortQuote = quotedClause
-                        .split(Regex("""[.!?]"""))
-                        .map { it.trim() }
-                        .firstOrNull { it.length in 10..42 && it.split(Regex("""\s+""")).size in 2..6 }
-                        .orEmpty()
-                    if (exactShortQuote.isNotBlank()) {
-                        add("$qEntities \"$exactShortQuote\"".trim())
-                    }
-                }
+                addAll(
+                    OrynQueryRouter.buildSocialQuoteQueries(
+                        focalPostText = focalPostText,
+                        focalEntities = focalEntityPhrases,
+                        currentYear = currentYearNowTop,
+                        excludedTerms = effectiveExcludeAuthorTerms,
+                        stopWordFn = ::isFunctionalStopWord
+                    )
+                )
             }
             if (explicitRequestedYear != null && !isHistoricalQuery) {
                 val yrStr = explicitRequestedYear.toString()
@@ -1903,11 +1887,8 @@ object FokkSearchAggregator {
                 "usa", "america", "india", "uk", "britain", "europe", "politics", "political",
                 "business", "economy", "tech", "technology", "science", "entertainment", "sports"
             )
-            val cleanQueryCoreTokens = cleanQuery.lowercase(Locale.ROOT)
-                .split(Regex("[^\\p{L}\\p{N}]+"))
-                .filter { it.length >= 3 && !isFunctionalStopWord(it) && !genericTemporalOrMetaWords.contains(it) && !it.all { c -> c.isDigit() } }
             val isBroadNewsRoundup = isNewsIntent && !isMatchupQuery &&
-                cleanQueryCoreTokens.filterNot { it in broadNewsModifiers }.isEmpty()
+                OrynQueryRouter.isBroadNewsBriefQuery(cleanQuery, isSocialAttach = isSocialContextQuery)
             val isLiveTodayIntent = requiresFreshEvidence
             val isComparisonQuery = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|better\s+than|difference\s+between|which\s+(?:is\s+|one\s+is\s+)?(?:best|better))\b""")
                 .containsMatchIn(qLower)
@@ -1995,17 +1976,12 @@ object FokkSearchAggregator {
             } else null
             val currentYearNow = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
             val comparisonDeferreds = if (comparisonEntities.size >= 2) {
-                val isHardwareSpecCompare = Regex("""\b(price|battery|camera|specs?|benchmark|performance|chip|processor|display|charging|ram|storage|phone|laptop|tablet|headphones?|earbuds?|watch|review)\b""").containsMatchIn(qLower)
-                val contextHint = when {
-                    Regex("""\b(goals|assists|stats|statistically|winger|striker|midfielder|match|season|points|runs|wickets|record)\b""").containsMatchIn(qLower) ->
-                        if (isHistoricalQuery) "stats record" else "$currentYearNow stats record"
-                    isHardwareSpecCompare ->
-                        "full specifications camera battery price"
-                    Regex("""\b(movie|film|series|show|anime|book|game)\b""").containsMatchIn(qLower) ->
-                        "rating review where to watch"
-                    else -> if (isHistoricalQuery) "overview stats" else "$currentYearNow latest comparison"
-                }
-                val wantFreshComp = !isHistoricalQuery && !isHardwareSpecCompare && (isLiveTodayIntent || isComparisonQuery)
+                val (contextHint, wantFreshComp) = OrynQueryRouter.resolveComparisonSearchHint(
+                    query = cleanQuery,
+                    isHistorical = isHistoricalQuery,
+                    currentYear = currentYearNow,
+                    isLiveTodayIntent = isLiveTodayIntent
+                )
                 comparisonEntities.take(4).mapIndexed { idx, entity ->
                     entity to async {
                         kotlinx.coroutines.delay((idx + 1) * 140L)

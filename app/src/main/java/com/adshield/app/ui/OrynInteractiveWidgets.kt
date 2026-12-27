@@ -478,9 +478,10 @@ object OrynInteractiveWidgets {
                     tv.text = ""
                 }
             }
-            val fmtLo = formatCurrency(totLo, curSym)
-            val fmtHi = formatCurrency(totHi, curSym)
-            val sumText = if (fmtLo == fmtHi) fmtLo else "$fmtLo–$fmtHi"
+            val sumText = com.adshield.app.engine.OrynQueryRouter.formatTrackerSum(
+                formatCurrency(totLo, curSym),
+                formatCurrency(totHi, curSym)
+            )
             summaryTv.text = if (hasBudget) {
                 "$checkedCount/${checkBoxes.size} · Sum $sumText"
             } else {
@@ -655,17 +656,8 @@ object OrynInteractiveWidgets {
         val winBarHex = if (isLight) "#10B981" else "#34D399"
         val loseBarHex = if (isLight) "#CBD5E1" else "#263349"
 
-        fun shortenWinnerLabel(raw: String): String {
-            val stripped = raw.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()
-            if (stripped.length <= 28) return stripped
-            val afterColon = stripped.substringAfter(":", "").trim()
-            if (afterColon.length in 4..28) return afterColon
-            val compactGen = stripped.replace(Regex("""\s+Carbon\s+""", RegexOption.IGNORE_CASE), " ")
-                .replace(Regex("""\s+Gen\s+(\d+)""", RegexOption.IGNORE_CASE), " G$1")
-            if (compactGen.length <= 28) return compactGen
-            val cut = compactGen.take(28)
-            return cut.substringBeforeLast(" ").ifBlank { cut }
-        }
+        fun shortenWinnerLabel(raw: String): String =
+            com.adshield.app.engine.OrynQueryRouter.shortenWidgetOptionLabel(raw)
         val shortOpts = optNames.map(::shortenWinnerLabel)
 
         val card = LinearLayout(context).apply {

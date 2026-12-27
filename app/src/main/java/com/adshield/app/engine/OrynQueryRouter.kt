@@ -1,0 +1,292 @@
+package com.adshield.app.engine
+
+import java.util.Locale
+
+enum class OrynDataPath {
+    NEWS_BRIEFING,
+    HARDWARE_SPECS,
+    SOCIAL_FACT_CHECK,
+    MEDIA_CATALOG,
+    SINGLE_WORK_REVIEW,
+    TRAVEL_ITINERARY,
+    GENERAL_WEB
+}
+
+data class OrynRoute(
+    val path: OrynDataPath,
+    val isBroadNewsRoundup: Boolean,
+    val isBreakingOrNewsQuery: Boolean,
+    val isHardwareSpecCompare: Boolean,
+    val isVerificationOrFactCheck: Boolean,
+    val isSingleWorkReview: Boolean,
+    val isTravelItinerary: Boolean,
+    val isSocialContextCheck: Boolean,
+    val hasExplicitMediaWord: Boolean,
+    val useFreshWebSearch: Boolean,
+    val regionKey: String,
+    val newsCategory: String
+)
+
+/**
+ * Pure Kotlin single-source-of-truth intent & data-path router for Oryn AI.
+ * Has ZERO Android framework dependencies so every routing rule is exercised
+ * directly by JUnit tests in CI before any APK is built.
+ */
+object OrynQueryRouter {
+
+    private val SUPPORTED_BRIEF_REGIONS = setOf(
+        "uk", "in", "ca", "de", "au", "fr", "jp", "sg",
+        "ae", "br", "za", "nz", "ie", "nl", "kr", "mx"
+    )
+
+    private val BROAD_NEWS_STOP_TOKENS = setOf(
+        "what", "which", "who", "when", "where", "tell", "give", "show", "get", "me", "the", "are",
+        "is", "for", "and", "with", "about", "today", "todays", "tonight", "now", "right", "latest",
+        "breaking", "news", "headline", "headlines", "story", "stories", "biggest", "major", "main",
+        "top", "daily", "morning", "evening", "current", "events", "happened", "update", "updates",
+        "world", "global", "international", "tech", "technology", "business", "economy", "economic",
+        "markets", "sports", "sport", "science", "politics", "political", "entertainment", "culture",
+        "health", "lifestyle", "gaming", "india", "indian", "usa", "america", "american", "uk",
+        "britain", "british", "canada", "canadian", "germany", "german", "australia", "australian",
+        "france", "french", "japan", "japanese", "singapore", "uae", "dubai", "brazil", "ireland",
+        "irish", "netherlands", "dutch", "korea", "korean", "mexico", "mexican", "new", "zealand",
+        "south", "africa"
+    )
+
+    private val BROAD_NEWS_PHRASE_RX = Regex(
+        """\b(?:breaking\s+news|latest\s+(?:[a-z]+\s+)?news|top\s+(?:[a-z]+\s+){0,2}(?:news|stories|headlines?)|news\s+today|headlines?\s+today|today'?s?\s+(?:[a-z]+\s+)?news|world\s+news|daily\s+news|current\s+events?|what\s+happened\s+today|news\s+updates?|biggest\s+(?:breaking\s+)?news|main\s+news|morning\s+news|evening\s+news)\b"""
+    )
+
+    private val EXPLICIT_MEDIA_WORD_RX = Regex(
+        """\b(movies?|films?|series|shows?|web\s+series|watchlist|franchise|trilogy|saga|anime|animated|k-?drama|kdrama|cinema|director|filmography)\b"""
+    )
+
+    private val VERIFICATION_FACT_CHECK_RX = Regex(
+        """\b(?:real\s+or\s+fake|fake\s+or\s+real|is\s+(?:this|it)\s+(?:true|real|fake|ai|edited|photoshopped|legit|confirmed|accurate|a\s+hoax|misleading)|fact[\s-]?check|missing\s+context|debunk|verify|hoax|rumou?r|ai[\s-]?generated|manipulated|doctored|out\s+of\s+context)\b"""
+    )
+
+    private val SINGLE_WORK_REVIEW_RX = Regex(
+        """\b(?:is\s+(?:this|it|that)\s+(?:movie|film|show|series|book|game|song|app)\s+(?:worth|good)|worth\s+(?:a\s+)?watch(?:ing)?|should\s+i\s+watch)\b"""
+    )
+
+    private val TRAVEL_ITINERARY_RX = Regex(
+        """\b(?:itinerary|\d+[\s-]*days?\s+(?:trip|road\s+trip|in|to)|road\s+trip|travel\s+plan|day[\s-]+trip|weekend\s+in|street\s+foods?|estimated\s+daily\s+budget)\b|여행\s*코스|박\s*\d+\s*일|길거리\s*음식|여행|旅行|観光|itinerario|voyage|reise"""
+    )
+
+    private val COMPARISON_RX = Regex(
+        """\b(vs\.?|versus|compare|comparison|compared|better\s+than|difference\s+between|which\s+(?:is\s+|one\s+is\s+)?(?:best|better))\b"""
+    )
+
+    private val SPORTS_STATS_COMPARE_RX = Regex(
+        """\b(goals|assists|stats|statistically|winger|striker|midfielder|match|season|points|runs|wickets|record|trophies?|career)\b"""
+    )
+
+    private val HARDWARE_SPEC_COMPARE_RX = Regex(
+        """\b(price|battery|camera|specs?|specifications?|benchmark|performance|chip|processor|display|charging|ram|storage|phone|iphone|galaxy|pixel|samsung|laptop|macbook|tablet|ipad|headphones?|earbuds?|watch|camera\s+sensor|review)\b"""
+    )
+
+    private val PLACEHOLDER_BRACKET_RX = Regex(
+        """\[(?:your\s+)?(?:region|country|city|area|location|language|device|budget|date|topic|name|currency|platform)[^\[\]]*\]""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val PLACEHOLDER_PREP_RX = Regex(
+        """\s+(?:in|for|at|from|near)\s+\[(?:your\s+)?(?:region|country|city|area|location|language|device|budget|date|topic|name|currency|platform)[^\[\]]*\]""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun detectBriefRegion(queryLower: String, deviceCountry: String = Locale.getDefault().country): String {
+        return when {
+            Regex("""\b(?:india|indian|delhi|mumbai|bengaluru|bangalore|hyderabad|chennai|kolkata)\b""").containsMatchIn(queryLower) -> "in"
+            Regex("""\b(?:uk|britain|british|england|london|scotland)\b""").containsMatchIn(queryLower) -> "uk"
+            Regex("""\b(?:canada|canadian|toronto|ottawa)\b""").containsMatchIn(queryLower) -> "ca"
+            Regex("""\b(?:germany|german|berlin|deutschland)\b""").containsMatchIn(queryLower) -> "de"
+            Regex("""\b(?:australia|australian|sydney|melbourne)\b""").containsMatchIn(queryLower) -> "au"
+            Regex("""\b(?:france|french|paris)\b""").containsMatchIn(queryLower) -> "fr"
+            Regex("""\b(?:japan|japanese|tokyo)\b""").containsMatchIn(queryLower) -> "jp"
+            Regex("""\b(?:singapore)\b""").containsMatchIn(queryLower) -> "sg"
+            Regex("""\b(?:uae|dubai|abu\s+dhabi|emirates)\b""").containsMatchIn(queryLower) -> "ae"
+            Regex("""\b(?:brazil|brazilian)\b""").containsMatchIn(queryLower) -> "br"
+            Regex("""\b(?:south\s+africa)\b""").containsMatchIn(queryLower) -> "za"
+            Regex("""\b(?:new\s+zealand|nz)\b""").containsMatchIn(queryLower) -> "nz"
+            Regex("""\b(?:ireland|irish|dublin)\b""").containsMatchIn(queryLower) -> "ie"
+            Regex("""\b(?:netherlands|dutch|amsterdam)\b""").containsMatchIn(queryLower) -> "nl"
+            Regex("""\b(?:korea|korean|seoul)\b""").containsMatchIn(queryLower) -> "kr"
+            Regex("""\b(?:mexico|mexican)\b""").containsMatchIn(queryLower) -> "mx"
+            Regex("""\b(?:world|global|international)\b""").containsMatchIn(queryLower) -> "global"
+            else -> {
+                val dev = deviceCountry.lowercase(Locale.ROOT)
+                if (dev in SUPPORTED_BRIEF_REGIONS) dev else "global"
+            }
+        }
+    }
+
+    fun detectBriefCategory(queryLower: String): String {
+        return when {
+            Regex("""\b(?:tech|technology|ai|gadgets?)\b""").containsMatchIn(queryLower) -> "tech"
+            Regex("""\b(?:business|economy|economic|markets?|finance)\b""").containsMatchIn(queryLower) -> "business"
+            Regex("""\b(?:sports?|cricket|football|soccer|f1|tennis)\b""").containsMatchIn(queryLower) -> "sports"
+            Regex("""\b(?:science|space|climate|environment)\b""").containsMatchIn(queryLower) -> "science"
+            Regex("""\b(?:entertainment|culture|cinema|movies?|music|arts?)\b""").containsMatchIn(queryLower) -> "culture"
+            Regex("""\b(?:gaming|games?)\b""").containsMatchIn(queryLower) -> "gaming"
+            Regex("""\b(?:health|lifestyle|wellness)\b""").containsMatchIn(queryLower) -> "lifestyle"
+            Regex("""\b(?:world|global|international)\b""").containsMatchIn(queryLower) -> "world"
+            else -> "trending"
+        }
+    }
+
+    fun isBroadNewsBriefQuery(query: String, isSocialAttach: Boolean = false): Boolean {
+        if (isSocialAttach) return false
+        val qLow = query.lowercase(Locale.ROOT)
+        if (!BROAD_NEWS_PHRASE_RX.containsMatchIn(qLow)) return false
+        val nonGenericTokens = qLow.split(Regex("""[^\p{L}\p{N}]+""")).filter { tok ->
+            tok.length >= 3 && tok !in BROAD_NEWS_STOP_TOKENS
+        }
+        return nonGenericTokens.isEmpty()
+    }
+
+    fun route(
+        query: String,
+        isSocialAttach: Boolean = false,
+        isHistorical: Boolean = false,
+        hasLiveTodayCue: Boolean = false,
+        deviceCountry: String = Locale.getDefault().country
+    ): OrynRoute {
+        val qLow = query.lowercase(Locale.ROOT)
+        val hasExplicitMediaWord = EXPLICIT_MEDIA_WORD_RX.containsMatchIn(qLow)
+        val isVerification = VERIFICATION_FACT_CHECK_RX.containsMatchIn(qLow)
+        val isSingleWorkReview = SINGLE_WORK_REVIEW_RX.containsMatchIn(qLow)
+        val isTravel = TRAVEL_ITINERARY_RX.containsMatchIn(qLow)
+        val isBroadNews = !hasExplicitMediaWord && isBroadNewsBriefQuery(query, isSocialAttach = isSocialAttach)
+        val isBreakingOrNews = !hasExplicitMediaWord && BROAD_NEWS_PHRASE_RX.containsMatchIn(qLow)
+        val isCompare = COMPARISON_RX.containsMatchIn(qLow)
+        val isSportsCompare = isCompare && SPORTS_STATS_COMPARE_RX.containsMatchIn(qLow)
+        val isHardwareSpecCompare = isCompare && !isSportsCompare && HARDWARE_SPEC_COMPARE_RX.containsMatchIn(qLow)
+        val isSocialContextCheck = isSocialAttach && (isVerification || Regex("""\b(?:what|who|why|when|where|context|true|real|fake|happened)\b""").containsMatchIn(qLow))
+
+        val path = when {
+            isSocialContextCheck -> OrynDataPath.SOCIAL_FACT_CHECK
+            isBroadNews -> OrynDataPath.NEWS_BRIEFING
+            isSingleWorkReview -> OrynDataPath.SINGLE_WORK_REVIEW
+            isTravel -> OrynDataPath.TRAVEL_ITINERARY
+            isHardwareSpecCompare -> OrynDataPath.HARDWARE_SPECS
+            hasExplicitMediaWord && !isVerification -> OrynDataPath.MEDIA_CATALOG
+            else -> OrynDataPath.GENERAL_WEB
+        }
+
+        // Critical separation: evergreen hardware spec comparisons MUST NOT use freshOnly=true
+        // (7-day windows drop GSMArena / Apple / Samsung launch spec sheets!).
+        val useFresh = !isHistorical && !isHardwareSpecCompare && (
+            path == OrynDataPath.NEWS_BRIEFING ||
+                path == OrynDataPath.SOCIAL_FACT_CHECK ||
+                isBreakingOrNews ||
+                hasLiveTodayCue
+            )
+
+        return OrynRoute(
+            path = path,
+            isBroadNewsRoundup = isBroadNews,
+            isBreakingOrNewsQuery = isBreakingOrNews,
+            isHardwareSpecCompare = isHardwareSpecCompare,
+            isVerificationOrFactCheck = isVerification,
+            isSingleWorkReview = isSingleWorkReview,
+            isTravelItinerary = isTravel,
+            isSocialContextCheck = isSocialContextCheck,
+            hasExplicitMediaWord = hasExplicitMediaWord,
+            useFreshWebSearch = useFresh,
+            regionKey = detectBriefRegion(qLow, deviceCountry),
+            newsCategory = detectBriefCategory(qLow)
+        )
+    }
+
+    fun resolveComparisonSearchHint(
+        query: String,
+        isHistorical: Boolean,
+        currentYear: Int,
+        isLiveTodayIntent: Boolean
+    ): Pair<String, Boolean> {
+        val qLow = query.lowercase(Locale.ROOT)
+        val isSports = SPORTS_STATS_COMPARE_RX.containsMatchIn(qLow)
+        val isHardwareSpec = !isSports && HARDWARE_SPEC_COMPARE_RX.containsMatchIn(qLow)
+        val hint = when {
+            isSports -> if (isHistorical) "stats record" else "$currentYear stats record"
+            isHardwareSpec -> "full specifications camera battery price"
+            Regex("""\b(movie|film|series|show|anime|book|game)\b""").containsMatchIn(qLow) -> "rating review where to watch"
+            else -> if (isHistorical) "overview stats" else "$currentYear latest comparison"
+        }
+        val wantFresh = !isHistorical && !isHardwareSpec && (isLiveTodayIntent || COMPARISON_RX.containsMatchIn(qLow))
+        return hint to wantFresh
+    }
+
+    fun extractQuotedClause(focalPostText: String): String {
+        return Regex("""[“"]([^”"]{8,120})[”"]""")
+            .findAll(focalPostText)
+            .map { it.groupValues[1].trim() }
+            .maxByOrNull { it.length }
+            .orEmpty()
+    }
+
+    fun buildSocialQuoteQueries(
+        focalPostText: String,
+        focalEntities: List<String>,
+        currentYear: Int,
+        excludedTerms: Set<String> = emptySet(),
+        stopWordFn: (String) -> Boolean = { it.length < 4 }
+    ): List<String> {
+        if (focalEntities.isEmpty()) return emptyList()
+        val quoted = extractQuotedClause(focalPostText)
+        if (quoted.isBlank()) return emptyList()
+        val entities = focalEntities.take(2).joinToString(" ")
+        val out = mutableListOf<String>()
+        val quoteTerms = quoted.lowercase(Locale.ROOT)
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 4 && !stopWordFn(it) && it !in excludedTerms }
+            .distinct()
+            .take(5)
+        if (quoteTerms.size >= 2) {
+            out.add("$entities ${quoteTerms.joinToString(" ")} $currentYear".trim())
+        }
+        val exactShort = quoted
+            .split(Regex("""[.!?]"""))
+            .map { it.trim() }
+            .firstOrNull { it.length in 10..42 && it.split(Regex("""\s+""")).size in 2..6 }
+            .orEmpty()
+        if (exactShort.isNotBlank()) {
+            out.add("$entities \"$exactShort\"".trim())
+        }
+        return out.distinctBy { it.lowercase(Locale.ROOT) }
+    }
+
+    fun stripFollowUpPlaceholders(raw: String): String {
+        return raw
+            .replace(PLACEHOLDER_PREP_RX, "")
+            .replace(PLACEHOLDER_BRACKET_RX, "")
+            .replace(Regex("""\s+\?"""), "?")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+    }
+
+    fun shortenWidgetOptionLabel(raw: String, maxLen: Int = 28): String {
+        val stripped = raw.replace(Regex("""\s*\(\d{4}\)\s*$"""), "").trim()
+        if (stripped.length <= maxLen) return stripped
+        val afterColon = stripped.substringAfter(":", "").trim()
+        if (afterColon.length in 4..maxLen) return afterColon
+        val compactGen = stripped
+            .replace(Regex("""\s+Carbon\s+""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s+Gen\s+(\d+)""", RegexOption.IGNORE_CASE), " G$1")
+        if (compactGen.length <= maxLen) return compactGen
+        val cut = compactGen.take(maxLen)
+        return cut.substringBeforeLast(" ").ifBlank { cut }
+    }
+
+    fun formatTrackerSum(fmtLo: String, fmtHi: String): String {
+        return if (fmtLo == fmtHi) fmtLo else "$fmtLo–$fmtHi"
+    }
+
+    fun formatInlinePublisherLabel(fullPub: String): String {
+        if (fullPub.isBlank()) return "Src"
+        if (fullPub.length <= 18) return fullPub
+        val firstWord = fullPub.split(" ", "-").first()
+        return if (firstWord.length in 2..16) firstWord else firstWord.take(14) + "…"
+    }
+}

@@ -31399,7 +31399,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             turn1Route.path == com.adshield.app.engine.OrynDataPath.HARDWARE_SPECS ||
                             turn1Route.path == com.adshield.app.engine.OrynDataPath.TRAVEL_ITINERARY ||
                             turn1Route.path == com.adshield.app.engine.OrynDataPath.MEDIA_CATALOG)
-                    val queryPlan = if (clarificationAnswer.isNotBlank() || isEpochDiagnosticUrl || isPureOcrImageQuery || (isMathOrCodePrompt && attachedBmp == null) || canSkipPlanTurn) {
+                    val rawQueryPlan = if (clarificationAnswer.isNotBlank() || isEpochDiagnosticUrl || isPureOcrImageQuery || (isMathOrCodePrompt && attachedBmp == null) || canSkipPlanTurn) {
                         fallbackPlan
                     } else {
                         FokkAiEngine.planTurn(
@@ -31415,6 +31415,22 @@ open class MediaHubActivity : AppCompatActivity() {
                             requestControl = requestControl
                         ) ?: fallbackPlan
                     }
+                    // Universal guard: bare subjectless prompts ("What happened", "Explain", "Context?")
+                    // on an active social post, video, or article tab must anchor to the open page.
+                    val queryPlan = if (
+                        !isInternalOrHomePage &&
+                        rawQueryPlan.scope == "WEB_ONLY" &&
+                        cleanPageCtxForSearch.isNotBlank() &&
+                        com.adshield.app.engine.OrynQueryRouter.isBareDeicticPageQuestion(cleanQuery)
+                    ) {
+                        val anchoredQ = extractedPageClaimQuery.ifBlank { searchTopic }.take(140)
+                        rawQueryPlan.copy(
+                            scope = if (anchoredQ.isNotBlank()) "PAGE_AND_WEB" else "PAGE_ONLY",
+                            searchQueries = listOf(anchoredQ).filter { it.isNotBlank() },
+                            anchorTitle = rawQueryPlan.anchorTitle.ifBlank { searchTopic.ifBlank { title } },
+                            needsPageMedia = true
+                        )
+                    } else rawQueryPlan
                     val attachPage = !isInternalOrHomePage && (queryPlan.scope == "PAGE_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
 
                     // Fetch YouTube spoken/lyric captions on demand ONLY when bound to the exact active URL
@@ -31545,7 +31561,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val authorExcludeForSearch = if (isSocialAttach && !asksAboutAuthorNow) {
                         FokkSearchAggregator.extractSocialAuthorTokens(cleanPageCtxForSearch, focalCaptionForSearch)
                     } else emptySet()
-                    val sanitizedPlannedQueries = if (authorExcludeForSearch.isNotEmpty()) {
+                    val baseSanitizedPlannedQueries = if (authorExcludeForSearch.isNotEmpty()) {
                         effectivePlannedQueries.map { qStr ->
                             val kept = qStr.split(Regex("""\s+""")).filterNot { tok ->
                                 val cleanTok = tok.trimStart('@').lowercase(Locale.ROOT).replace(Regex("""[^\p{L}\p{N}]+"""), "")
@@ -31554,6 +31570,15 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (kept.split(Regex("""\s+""")).count { it.length >= 3 } >= 2) kept else qStr
                         }
                     } else effectivePlannedQueries
+                    val metricFollowUpQuery = com.adshield.app.engine.OrynQueryRouter.buildEntityMetricFollowUpQuery(
+                        userQuery = cleanQuery,
+                        lastAssistantReply = historySnapshot.lastOrNull()?.second.orEmpty()
+                    )
+                    val sanitizedPlannedQueries = if (metricFollowUpQuery.isNotBlank()) {
+                        (listOf(metricFollowUpQuery) + baseSanitizedPlannedQueries)
+                            .distinctBy { it.lowercase(Locale.ROOT) }
+                            .take(3)
+                    } else baseSanitizedPlannedQueries
                     val effectiveSearchForAggregate = sanitizedPlannedQueries.firstOrNull().orEmpty().ifBlank { effectiveSearchQuery }
                     val isBroadNewsBriefQuery = shouldRunWebSearch &&
                         com.adshield.app.engine.OrynQueryRouter.isBroadNewsBriefQuery(cleanQuery, isSocialAttach = isSocialAttach)
@@ -34503,62 +34528,53 @@ open class MediaHubActivity : AppCompatActivity() {
                         break
                     }
                 }
-                val qText = qLines.joinToString("\n").trim()
+                val rawQText = qLines.joinToString("\n").trim()
+                val qText = rawQText
+                    .replace(Regex("""^\*+|\*+$"""), "")
+                    .trim()
                 if (qText.isNotBlank()) {
                     val nonEmptyQLines = qLines.filter { it.isNotBlank() }
                     val isLyricStanza = Regex("""(?im)^(?:\[?(?:verse|chorus|pre-chorus|bridge|outro|intro|hook)[^\]]*\]?|♪)""").containsMatchIn(qText) ||
                         (nonEmptyQLines.size >= 3 && nonEmptyQLines.all { it.length <= 72 })
-                    val quoteBg = if (isLyricStanza) {
-                        Color.parseColor(if (isLight) "#ECFDF5" else "#0C1D18")
-                    } else {
-                        Color.parseColor(if (isLight) "#F1F5F9" else "#111827")
-                    }
-                    val quoteStroke = if (isLyricStanza) {
-                        Color.parseColor(if (isLight) "#A7F3D0" else "#1E3A2F")
-                    } else {
-                        borderCol
-                    }
                     val railHex = if (isLyricStanza) {
                         if (isLight) "#059669" else "#34D399"
                     } else {
-                        if (isLight) "#64748B" else "#94A3B8"
+                        if (isLight) "#94A3B8" else "#475569"
                     }
-                    val quoteCard = LinearLayout(this@MediaHubActivity).apply {
+                    // Unboxed clean editorial italic quote (zero background fill, zero card border)
+                    val quoteRow = LinearLayout(this@MediaHubActivity).apply {
                         tag = "oryn_code_or_quote"
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.TOP
                         isBaselineAligned = false
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 12 * density
-                            setColor(quoteBg)
-                            setStroke((1 * density).toInt().coerceAtLeast(1), quoteStroke)
-                        }
-                        setPadding((12 * density).toInt(), (11 * density).toInt(), (14 * density).toInt(), (11 * density).toInt())
+                        setPadding((2 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt())
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
                         ).apply {
-                            topMargin = (4 * density).toInt()
-                            bottomMargin = (10 * density).toInt()
+                            marginStart = (4 * density).toInt()
+                            topMargin = (6 * density).toInt()
+                            bottomMargin = (12 * density).toInt()
                         }
                     }
-                    // Uniform sleek accent bar inside every lyric/quote block so multi-stanza songs look unified
-                    quoteCard.addView(View(this@MediaHubActivity).apply {
+                    quoteRow.addView(View(this@MediaHubActivity).apply {
                         layoutParams = LinearLayout.LayoutParams(
-                            (3 * density).toInt().coerceAtLeast(2),
+                            (2 * density).toInt().coerceAtLeast(2),
                             ViewGroup.LayoutParams.MATCH_PARENT
-                        ).apply { marginEnd = (11 * density).toInt() }
+                        ).apply { marginEnd = (12 * density).toInt() }
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = 99f
                             setColor(Color.parseColor(railHex))
                         }
                     })
-                    val qTv = makeStyledTv(renderSpanned(qText), 13.8f).apply {
-                        setLineSpacing(3.2f * density, 1.22f)
+                    val qTv = makeStyledTv(renderSpanned(qText), 14.2f).apply {
+                        setTypeface(orynTypeface(medium = false), Typeface.ITALIC)
+                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                        setLineSpacing(3.2f * density, 1.24f)
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     }
-                    quoteCard.addView(qTv)
-                    addToTarget(quoteCard)
+                    quoteRow.addView(qTv)
+                    addToTarget(quoteRow)
                     hasTextSinceLastVisual = false
                 }
                 continue

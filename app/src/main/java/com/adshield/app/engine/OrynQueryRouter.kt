@@ -332,7 +332,7 @@ object OrynQueryRouter {
         "digital", "science", "culture", "studios", "markets", "gadgets", "stories", "sports",
         "movies", "weekly", "global", "herald", "mirror", "digest", "critic", "review", "report",
         "studio", "online", "gaming", "cinema", "street", "times", "daily", "world", "india",
-        "lifestyle", "prestige", "regional", "fandom", "hollywood", "professor", "authority",
+        "lifestyle", "prestige", "regional", "fandom", "hollywood", "professor", "authority", "complete",
         "guide", "today", "watch", "pulse", "scope", "media", "sport", "movie", "music", "tech",
         "android", "mobile", "pocket", "archive",
         "lyrics", "lyric", "songs", "song", "pop",
@@ -569,6 +569,153 @@ object OrynQueryRouter {
             }
         }
         return if (s.length <= maxChars) s else truncateAtWord(s, maxChars)
+    }
+
+    /**
+     * Detects bare subjectless questions (e.g. "What happened", "Explain", "Context?",
+     * "Is this true?") that refer to the currently open social post, video, or article.
+     */
+    fun isBareDeicticPageQuestion(query: String): Boolean {
+        val clean = query.trim().lowercase(Locale.ROOT)
+            .replace(Regex("""[^\p{L}\p{N}'’\s]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (clean.isBlank()) return false
+        val words = clean.split(" ")
+        if (words.size > 5) return false
+        val bareRx = Regex(
+            """^(?:what\s+happened(?:\s+here)?|what(?:'s|\s+is)\s+going\s+on|what(?:'s|\s+is)\s+this|what\s+does\s+this\s+mean|explain(?:\s+this|\s+please)?|context|summary|summarize|summarise|tl\s*dr|why|how|is\s+(?:this|it)\s+(?:true|real|fake|legit|accurate)|real\s+or\s+fake|fact\s*check(?:\s+this)?|verify(?:\s+this)?|check\s+(?:this|it)(?:\s+post)?|who\s+is\s+(?:this|he|she)|source)$"""
+        )
+        return bareRx.matches(clean)
+    }
+
+    /**
+     * Builds a targeted live score/result search query when a follow-up asks for
+     * a match result, final score, or goalscorers referencing a matchup in the prior turn.
+     */
+    fun buildSportsScoreFollowUpQuery(userQuery: String, lastAssistantReply: String): String {
+        val qLow = userQuery.trim().lowercase(Locale.ROOT)
+        val asksScore = Regex(
+            """\b(?:match\s+result|final\s+score|what(?:'s|\s+is|\s+was)\s+the\s+(?:final\s+)?score|scoreline|who\s+won|goal\s*scorers?|scorers?)\b"""
+        ).containsMatchIn(qLow)
+        if (!asksScore || lastAssistantReply.isBlank()) return ""
+        val reply = lastAssistantReply.replace(Regex("""\*+"""), "")
+        val possessiveMatch = Regex(
+            """\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)(?:'s|’s)\s+[^.\n'’]{0,48}?\bmatch\s+(?:against|vs\.?|versus)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)"""
+        ).find(reply)
+        val vsMatch = if (possessiveMatch == null) {
+            Regex(
+                """\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)\s+(?:vs\.?|versus|against)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)"""
+            ).find(reply)
+        } else null
+        val match = possessiveMatch ?: vsMatch ?: return ""
+        val teamA = match.groupValues[1].trim()
+        val teamB = match.groupValues[2].trim()
+        val badTeamWords = setOf("the", "this", "that", "their", "his", "her", "match", "game", "opponent", "report", "premier", "league")
+        if (teamA.lowercase(Locale.ROOT) in badTeamWords || teamB.lowercase(Locale.ROOT) in badTeamWords) return ""
+        val dateStr = Regex(
+            """\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},?\s+20\d{2}\b"""
+        ).find(reply)?.value.orEmpty()
+        val scoreTerms = if (qLow.contains("scorer")) "score goalscorers result" else "final score result"
+        return "$teamA vs $teamB $scoreTerms${if (dateStr.isNotBlank()) " $dateStr" else ""}".trim()
+    }
+
+    private val GENERIC_BOLD_LABELS = setOf(
+        "main points", "overview", "backstory", "key highlights", "key context", "match summary",
+        "bottom line", "missing detail", "missing details", "note", "summary", "verdict",
+        "genre", "artist", "artists", "release date", "album", "director", "cast", "price",
+        "rating", "ratings", "score", "result", "date", "opponent", "venue", "availability",
+        "credits", "metadata", "visual style", "song background", "theme summary",
+        "why this match", "media consensus", "key specifications", "flight history",
+        "total launches", "successful flights", "failures", "reusability", "payload capacity",
+        "engines", "stages", "launch vehicle type", "pros", "cons", "where"
+    )
+
+    private val METRIC_FOLLOWUP_SPECS: List<Pair<Regex, String>> = listOf(
+        Regex("""\b(?:final\s+)?(?:price|cost|mrp)\b|\bhow\s+much\s+(?:is|does|did|was)\s+(?:it|this|that)\b""") to "price",
+        Regex("""\b(?:release\s+date|launch\s+date|when\s+(?:does|did|is|was)\s+(?:it|this|that)\s+(?:come\s+out|release[d]?|launch(?:ed)?))\b""") to "release date",
+        Regex("""\b(?:box\s+office|worldwide\s+gross|total\s+collection|gross\s+collection)\b""") to "box office collection",
+        Regex("""\b(?:ratings?|imdb|rotten\s+tomatoes|review\s+score|metacritic)\b""") to "rating reviews",
+        Regex("""\b(?:where\s+(?:to|can\s+i)\s+watch|streaming|ott\s+release|which\s+platform)\b""") to "where to watch streaming",
+        Regex("""\b(?:who\s+directed|director)\b""") to "director",
+        Regex("""\b(?:cast|who\s+stars|starring)\b""") to "cast",
+        Regex("""\b(?:stock\s+price|share\s+price|market\s+cap)\b""") to "stock price",
+        Regex("""\b(?:net\s+worth)\b""") to "net worth",
+        Regex("""\b(?:battery\s+(?:capacity|life|size)|mah)\b""") to "battery capacity specs",
+        Regex("""\b(?:camera\s+specs?|camera)\b""") to "camera specs",
+        Regex("""\b(?:chip(?:set)?|processor|soc)\b""") to "processor chip specs",
+        Regex("""\b(?:ceo|founder)\b""") to "CEO founder",
+        Regex("""\b(?:population)\b""") to "population",
+        Regex("""\b(?:capital)\b""") to "capital",
+        Regex("""\b(?:calories|nutrition)\b""") to "calories nutrition"
+    )
+
+    /**
+     * Universal follow-up query builder: handles sports match scores/results AND short
+     * subjectless fact follow-ups (price, release date, rating, box office, streaming,
+     * cast, director, specs, stock price, net worth, CEO, population, etc.) by carrying
+     * the focal entity from the previous assistant reply into live search.
+     */
+    fun buildEntityMetricFollowUpQuery(userQuery: String, lastAssistantReply: String): String {
+        if (userQuery.isBlank() || lastAssistantReply.isBlank()) return ""
+        val scoreQ = buildSportsScoreFollowUpQuery(userQuery, lastAssistantReply)
+        if (scoreQ.isNotBlank()) return scoreQ
+
+        val cleanQ = userQuery.trim()
+        val words = cleanQ.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        if (words.size > 7) return ""
+        // Skip if the user already supplied an explicit named entity (capitalized/camelCase brand token after word 1)
+        val hasExplicitEntity = words.drop(1).any { raw ->
+            val t = raw.replace(Regex("""[^\p{L}\p{N}]"""), "")
+            t.length >= 2 && t.any { it.isUpperCase() } && t.lowercase(Locale.ROOT) !in setOf(
+                "i", "imdb", "ott", "ceo", "tv", "usd", "inr", "eur", "gbp", "mah", "ram", "gpu", "cpu", "soc"
+            )
+        }
+        if (hasExplicitEntity) return ""
+
+        val qLow = cleanQ.lowercase(Locale.ROOT)
+        val metric = METRIC_FOLLOWUP_SPECS.firstOrNull { (rx, _) -> rx.containsMatchIn(qLow) }?.second ?: return ""
+
+        // Extract focal entity: (1) first non-generic **Bold** span (allow colons inside titles like "Dune: Part Three", reject trailing ":"), (2) short quoted title, (3) proper-noun phrase in sentence 1
+        val boldEntity = Regex("""\*\*([^*\n]{2,48}?)\*\*""").findAll(lastAssistantReply)
+            .map { it.groupValues[1].trim() }
+            .filterNot { it.endsWith(":") || it.endsWith("?") }
+            .map { it.trim(' ', '.', ',', ':', ';', '-', '–', '—', '"', '“', '”') }
+            .firstOrNull { cand ->
+                val low = cand.lowercase(Locale.ROOT)
+                cand.length >= 2 &&
+                    low !in GENERIC_BOLD_LABELS &&
+                    cand.split(Regex("""\s+""")).size <= 5 &&
+                    !Regex("""^(?:confirmed|partially|unverified|refuted|note|tip)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cand)
+            }
+        val quotedEntity = if (boldEntity.isNullOrBlank()) {
+            Regex("""["“]([^"”\n]{2,42})["”]""").findAll(lastAssistantReply.take(400))
+                .map { it.groupValues[1].trim(' ', '.', ',', ';', ':') }
+                .firstOrNull { cand ->
+                    val tokCount = cand.split(Regex("""\s+""")).size
+                    tokCount in 1..5 && cand.any { it.isLetter() }
+                }
+        } else null
+        val firstSentence = lastAssistantReply.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.length >= 12 && !it.startsWith("#") && !it.startsWith(">") }
+            .orEmpty()
+            .replace(Regex("""\*+"""), "")
+            .substringBefore(". ")
+        val properEntity = if (boldEntity.isNullOrBlank() && quotedEntity.isNullOrBlank()) {
+            Regex("""\b([A-Z][A-Za-z0-9'’.-]+(?:\s+[A-Z0-9][A-Za-z0-9'’.-]*){1,3})\b""")
+                .findAll(firstSentence)
+                .map { it.groupValues[1].trim(' ', '.', ',', ':', ';') }
+                .firstOrNull { cand ->
+                    val firstWordLow = cand.substringBefore(" ").lowercase(Locale.ROOT)
+                    firstWordLow !in setOf("the", "this", "that", "these", "those", "according", "while", "however", "despite", "outlets", "based") &&
+                        cand.lowercase(Locale.ROOT) !in GENERIC_BOLD_LABELS
+                }
+        } else null
+
+        val entity = (boldEntity ?: quotedEntity ?: properEntity)?.trim().orEmpty()
+        if (entity.length < 2) return ""
+        return "$entity $metric".take(120)
     }
 
     /**

@@ -1749,5 +1749,70 @@ class FokkAiQualityTest {
                 "SpaceX Starship Flight 16: Why Reusable Rockets Matter"
             )
         )
+
+        // 20. Bare deictic page prompts, sports score follow-up query builder, and Complete Sports slug
+        assertEquals("Complete Sports", OrynQueryRouter.humanizeDomainSlug("completesports"))
+        assertTrue(OrynQueryRouter.isBareDeicticPageQuestion("What happened"))
+        assertTrue(OrynQueryRouter.isBareDeicticPageQuestion("Is this true?"))
+        assertTrue(OrynQueryRouter.isBareDeicticPageQuestion("Context?"))
+        assertFalse(OrynQueryRouter.isBareDeicticPageQuestion("What happened to SpaceX Starship flight 16?"))
+        assertEquals(
+            "Arsenal vs Crystal Palace final score result December 27, 2026",
+            OrynQueryRouter.buildSportsScoreFollowUpQuery(
+                "What's the match result",
+                "Mikel Arteta's quote refers to Arsenal's Premier League match against Crystal Palace on December 27, 2026."
+            )
+        )
+        assertEquals(
+            "",
+            OrynQueryRouter.buildSportsScoreFollowUpQuery(
+                "What did he say?",
+                "Arsenal's Premier League match against Crystal Palace on December 27, 2026."
+            )
+        )
+
+        // 21. Universal entity + metric follow-up carry-over (movies, phones, stocks, sports)
+        assertEquals(
+            "OnePlus 13 price",
+            OrynQueryRouter.buildEntityMetricFollowUpQuery(
+                "What's the price?",
+                "**OnePlus 13** launched with a 6.82-inch OLED display and Snapdragon 8 Elite."
+            )
+        )
+        assertEquals(
+            "Dune: Part Three release date",
+            OrynQueryRouter.buildEntityMetricFollowUpQuery(
+                "When does it release?",
+                "**Dune: Part Three** continues Denis Villeneuve's sci-fi trilogy."
+            )
+        )
+        assertEquals(
+            "Jailer 2 box office collection",
+            OrynQueryRouter.buildEntityMetricFollowUpQuery(
+                "What's the box office?",
+                "The sequel \"Jailer 2\" became one of the year's biggest South Indian releases."
+            )
+        )
+        assertEquals(
+            "Nvidia stock price",
+            OrynQueryRouter.buildEntityMetricFollowUpQuery(
+                "What's the stock price?",
+                "**Nvidia** unveiled its next-generation GPU roadmap for data centers."
+            )
+        )
+        assertEquals(
+            "",
+            OrynQueryRouter.buildEntityMetricFollowUpQuery(
+                "What's the price of iPhone 16?",
+                "**OnePlus 13** launched with a 6.82-inch OLED display."
+            )
+        )
+        assertEquals(
+            "Arsenal vs Crystal Palace final score result December 27, 2026",
+            OrynQueryRouter.buildEntityMetricFollowUpQuery(
+                "What's the match result",
+                "Mikel Arteta's quote refers to Arsenal's Premier League match against Crystal Palace on December 27, 2026."
+            )
+        )
     }
 }

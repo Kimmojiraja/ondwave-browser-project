@@ -49,6 +49,7 @@ class HaloAudioAnalyzer {
 
     val isRunning: Boolean get() = running.get()
     val hasLiveSignal: Boolean get() = running.get() && signalActive
+    val isPlaybackMixBlocked: Boolean get() = running.get() && !signalActive && zeroFrameStreak > 24
 
     fun start(audioSessionId: Int = 0): Boolean {
         if (running.get()) return true
@@ -162,9 +163,9 @@ class HaloAudioAnalyzer {
         val rawMid = if (midCount > 0) midSum / midCount else 0f
         val rawHigh = if (highCount > 0) highSum / highCount else 0f
 
-        bassPeak = max(12f, max(rawBass, bassPeak * 0.992f))
-        midPeak = max(10f, max(rawMid, midPeak * 0.992f))
-        highPeak = max(8f, max(rawHigh, highPeak * 0.992f))
+        bassPeak = max(12f, max(rawBass, bassPeak * 0.985f))
+        midPeak = max(10f, max(rawMid, midPeak * 0.985f))
+        highPeak = max(8f, max(rawHigh, highPeak * 0.985f))
 
         val bass = (rawBass / bassPeak).coerceIn(0f, 1f)
         val mid = (rawMid / midPeak).coerceIn(0f, 1f)
@@ -173,9 +174,9 @@ class HaloAudioAnalyzer {
 
         val now = SystemClock.uptimeMillis()
         val flux = max(0f, kickEnergy - envelope)
-        envelope = envelope * 0.78f + kickEnergy * 0.22f
+        envelope = envelope * 0.76f + kickEnergy * 0.24f
 
-        val onset = flux > 0.075f && kickEnergy > 0.16f && now - lastOnsetMs > 185L
+        val onset = flux > 0.068f && kickEnergy > 0.14f && now - lastOnsetMs > 170L
         if (onset) lastOnsetMs = now
 
         tracker.push(min(1f, flux * 5.2f), now)

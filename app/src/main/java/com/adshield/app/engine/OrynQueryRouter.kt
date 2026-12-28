@@ -545,6 +545,33 @@ object OrynQueryRouter {
     }
 
     /**
+     * Cleans news/web card snippets by replacing raw pipe delimiters and dropping snippets
+     * that merely repeat the headline verbatim.
+     */
+    fun cleanCardSnippet(rawSnippet: String, headline: String, maxChars: Int = 140): String {
+        var s = rawSnippet
+            .replace(Regex("""\s*\|\s*"""), " · ")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '·', '|', '-', '–', '—')
+        if (s.isBlank()) return ""
+        val headNorm = headline.lowercase(Locale.ROOT).replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        val snipNorm = s.lowercase(Locale.ROOT).replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+        if (headNorm.length >= 16) {
+            val headPrefix = headNorm.take(minOf(headNorm.length, 48))
+            if (snipNorm.startsWith(headPrefix) && snipNorm.length <= headNorm.length + 28) {
+                return ""
+            }
+            val headTokens = headNorm.split(" ").filter { it.length >= 4 }.toSet()
+            val snipTokens = snipNorm.split(" ").filter { it.length >= 4 }.toSet()
+            if (headTokens.size >= 3 && snipTokens.isNotEmpty()) {
+                val overlap = snipTokens.count { it in headTokens }.toDouble() / snipTokens.size.toDouble()
+                if (overlap >= 0.85) return ""
+            }
+        }
+        return if (s.length <= maxChars) s else truncateAtWord(s, maxChars)
+    }
+
+    /**
      * Detects captionless video pages or thin/boilerplate webpages where a general summary
      * request ("Summarize this video", "Summarize the main points", "TL;DR") would otherwise
      * stall on hashtags, crew lists, streaming links, or a 1-line stub instead of web context.

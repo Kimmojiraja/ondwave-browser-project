@@ -871,8 +871,8 @@ object FokkAiEngine {
         // Strip "I cannot generate/provide/display images" robotic refusals → clean redirect
         s = s.replace(Regex("""(?im)I cannot (?:generate|provide|display|show|access|retrieve|fetch)\s+(?:or\s+\w+\s+)?images?\s+(?:directly\s*)?[,.]?[^.\n]*\.""", RegexOption.IGNORE_CASE), "Images are not embedded in these sources directly.")
         s = s.replace(Regex("""(?im)^including those of [^.\n]+\.\s*"""), "")
-        // Replace stale internal "provided sources" / "retrieved results" / "retrieved live web source" labels with natural phrasing
-        s = s.replace(Regex("""(?i)\bthe\s+(?:provided\s+(?:live\s+web\s+|web\s+)?(?:sources?|webpage\s+content|page\s+content)|retrieved\s+(?:results|live\s+web\s+sources?|web\s+sources?))\b"""), "these sources")
+        // Replace stale internal "provided sources" / "retrieved results" / "retrieved sources" labels with natural phrasing
+        s = s.replace(Regex("""(?i)\bthe\s+(?:provided\s+(?:live\s+web\s+|web\s+)?(?:sources?|webpage\s+content|page\s+content)|retrieved\s+(?:results|(?:live\s+web\s+|web\s+)?sources?))\b"""), "these sources")
         // Strip leaked out-loud self-talk lines when a model argues with an ambiguous snippet
         s = s.replace(Regex("""(?im)^(?:Let's\s+re-read\s+carefully|Actually,\s+looking\s+closely\s+at\s+the\s+snippet)[^.\n]*[.:]\s*[^\n]*$"""), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
@@ -1840,7 +1840,7 @@ object FokkAiEngine {
             if (isActivePageOrVideoQuery) {
                 "The active page or video metadata doesn't contain enough directly verifiable text to confirm those specific figures or quotes. Open the full transcript or article text for a more detailed breakdown."
             } else {
-                "I found relevant sources, but not enough direct evidence to repeat every number safely. I’ve omitted unsupported conversions or estimates rather than calculating them."
+                "I couldn't verify an exact count or figure from these sources yet—try clarifying the name, title, or specific detail."
             }
         } else {
             answer

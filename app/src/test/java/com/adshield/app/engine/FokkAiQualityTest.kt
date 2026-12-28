@@ -1733,5 +1733,21 @@ class FokkAiQualityTest {
         )
         assertTrue(tableKept.contains("121 m"))
         assertTrue(tableKept.contains("74.4 MN"))
+
+        // 19. Related Coverage snippet cleanup (headline dedupe + raw pipe delimiter cleanup)
+        assertEquals(
+            "",
+            OrynQueryRouter.cleanCardSnippet(
+                "Elon Musk Says Starship Beat Every Rocket Except Falcon in 2026 Payload Race, Despite Just Three",
+                "Elon Musk Says Starship Beat Every Rocket Except Falcon in 2026 Payload Race, Despite..."
+            )
+        )
+        assertEquals(
+            "Starship aims for full reuse · According to analysts it cuts launch costs.",
+            OrynQueryRouter.cleanCardSnippet(
+                "Starship aims for full reuse | According to analysts it cuts launch costs.",
+                "SpaceX Starship Flight 16: Why Reusable Rockets Matter"
+            )
+        )
     }
 }

@@ -846,8 +846,9 @@ object FokkAiEngine {
         if (finalMarker != null && finalMarker.range.last + 1 < s.length - 40) {
             s = s.substring(finalMarker.range.last + 1).trim()
         }
-        // Strip leaked mid-response scratchpad / self-debating reasoning lines
+        // Strip leaked mid-response scratchpad / self-debating reasoning lines & parenthetical prompt-instruction echoes
         s = s.replace(Regex("""(?im)^(?:\*{0,2}|#{1,4}\s*)(?:thinking process|here'?s a thinking process|correction/refinement[^\n]*|re-evaluating the source claim|alternative interpretation|most likely scenario|hypothesis|answer formulation)\*{0,2}:?.*(?:\r?\n|$)"""), "")
+        s = s.replace(Regex("""(?im)\s*\(\s*(?:in\s+(?:the\s+)?user'?s?\s+language|localized(?:\s+heading)?|translated(?:\s+to\s+user'?s?\s+language)?)\s*\)"""), "")
         s = s.replace(Regex("""(?im)^(?:No,\s*wait\.|Wait,\s+(?:let's|the\s+source|what|is|if)|Let's\s+(?:re-verify|check\s+the\s+math|check\s+if)|Given\s+the\s+strict\s+instruction\b).*$(?:\r?\n)?"""), "")
         // Strip trailing empty/orphan heading ONLY at the very end of the entire response (\z, NOT multiline $!)
         // Previously (?m)...$ deleted EVERY mid-answer ### heading & standalone **Bold** heading (Day 1/2/3, dish names, section splits)!
@@ -1647,13 +1648,25 @@ object FokkAiEngine {
                 } else if (normQuoteEvidence.contains(normQuote, ignoreCase = true)) {
                     false
                 } else {
-                    // Allow truncated snippet matches ONLY when the quote's opening matches right up to the ellipsis in evidence
-                    val prefixWords = words.take(minOf(words.size, 5)).joinToString(" ")
-                    val ellipsisPrefixRx = Regex(
-                        Regex.escape(prefixWords) + """[^.\n]{0,60}(?:\.\.\.|…)""",
-                        RegexOption.IGNORE_CASE
-                    )
-                    !ellipsisPrefixRx.containsMatchIn(normQuoteEvidence)
+                    // Allow short paraphrased media/work titles (<= 6 words) whose distinctive words
+                    // largely appear in evidence (e.g. "Until I Found You (Official Video)" vs title)
+                    val distinctive = words.map { it.lowercase(Locale.ROOT).replace(Regex("""[^\p{L}\p{N}]"""), "") }
+                        .filter { it.length >= 3 && it !in setOf("the", "and", "for", "with", "from", "official", "video", "lyric", "lyrics", "audio", "feat", "version") }
+                    val evLow = normQuoteEvidence.lowercase(Locale.ROOT)
+                    val titleOverlap = if (distinctive.size in 1..6) {
+                        distinctive.count { evLow.contains(it) }.toFloat() / distinctive.size.toFloat()
+                    } else 0f
+                    if (titleOverlap >= 0.70f) {
+                        false
+                    } else {
+                        // Allow truncated snippet matches ONLY when the quote's opening matches right up to the ellipsis in evidence
+                        val prefixWords = words.take(minOf(words.size, 5)).joinToString(" ")
+                        val ellipsisPrefixRx = Regex(
+                            Regex.escape(prefixWords) + """[^.\n]{0,60}(?:\.\.\.|…)""",
+                            RegexOption.IGNORE_CASE
+                        )
+                        !ellipsisPrefixRx.containsMatchIn(normQuoteEvidence)
+                    }
                 }
             }
 
@@ -1695,6 +1708,27 @@ object FokkAiEngine {
 
             if (shouldDrop) {
                 droppedNumericLine = true
+                // Sentence-level pruning on multi-sentence prose prevents one bad figure/quote
+                // from wiping out an entire valid active-page or video summary paragraph.
+                val trimmedLine = workingLine.trim()
+                val isListOrTable = trimmedLine.startsWith("-") || trimmedLine.startsWith("*") ||
+                    trimmedLine.startsWith("•") || trimmedLine.startsWith("|") ||
+                    Regex("""^\d+[.)]\s+""").containsMatchIn(trimmedLine)
+                val sentences = if (!isListOrTable) workingLine.split(Regex("""(?<=[.!?])\s+(?=[A-Z0-9"'“])""")) else emptyList()
+                if (sentences.size >= 2) {
+                    val safeSentences = sentences.filterNot { sent ->
+                        val sMeas = numericEvidenceTokens(sent, includeBareNumbers = false).filter { it !in allMeasuredNumbers }
+                        val sBadPrice = sMeas.any { it.startsWith("inr:") || it.startsWith("usd:") || it.startsWith("eur:") || it.startsWith("gbp:") }
+                        val sBadScore = isSportsScoreContext && sources.isNotEmpty() && matchLineCueRx.containsMatchIn(sent) &&
+                            extractMatchScoreTokens(sent).any { it !in allScoreTokens }
+                        val sBadQuote = hasUnverifiedQuote && quotePattern.containsMatchIn(sent)
+                        val sBadCount = !isPlanningOrEstimateQuery && sMeas.isNotEmpty() && (highRiskLine.containsMatchIn(sent) || sMeas.size >= 2)
+                        sBadPrice || sBadScore || sBadQuote || sBadCount
+                    }
+                    if (safeSentences.isNotEmpty()) {
+                        cleanedLines.add(safeSentences.joinToString(" ").trim())
+                    }
+                }
             } else if (hasUnverifiedEventClaim) {
                 cleanedLines.add("${workingLine.trimEnd()} *(unconfirmed)*")
             } else {
@@ -3223,7 +3257,7 @@ object FokkAiEngine {
                 "  • Chosen Format (Clear Explainer): State the core mechanism in sentence 1, break down the stages clearly with numbered items or concise `###` headings, and keep interpretation separate from settled facts.\n"
             AnswerFormatMode.MODULAR_BRIEF -> when (v) {
                 0 -> "  • Chosen Format (Structured Brief — Key Points): Lead directly with the answer in sentence 1, organize needed sections under clear localized `###` headings matching the user's language (short prose + concise bullets), and omit unnecessary footers.\n"
-                1 -> "  • Chosen Format (Structured Brief — Key Numbers): Lead directly with the answer, list verified figures under a localized key-numbers heading when relevant, and separate interpretation under a localized analysis heading (ALWAYS translate headings into the user's language — never write English `Key Numbers` or `Analysis` in non-English replies).\n"
+                1 -> "  • Chosen Format (Structured Brief — Key Numbers): Lead directly with the answer, list verified figures under a natural heading matching the reply's language, and separate analysis under its own concise heading (never echo meta-labels or English headings inside non-English replies).\n"
                 2 -> "  • Chosen Format (Structured Brief — Explainer): Lead directly with the answer, break down the core idea under clear localized `###` headings matching the user's language, and skip filler closings.\n"
                 3 -> "  • Chosen Format (Structured Brief — Overview & Context): Lead directly with the answer, separate core facts from localized context/analysis headings matching the user's language, and keep paragraphs to 1–3 sentences.\n"
                 else -> "  • Chosen Format (Structured Brief — Concise Breakdown): Lead directly with the answer, present only the sections the question genuinely requires under clear localized `###` headings, and avoid unneeded fluff.\n"
@@ -3232,7 +3266,7 @@ object FokkAiEngine {
         val sectionDiscipline = if (mode == AnswerFormatMode.LYRICS_SHEET || mode == AnswerFormatMode.QUICK_DIRECT_FACT) {
             ""
         } else {
-            "  • MULTI-PART SECTION & HEADING RULE: Whenever the question asks for two or more distinct parts (e.g., background/details AND recommendations, day-by-day itineraries like `### Day 1 — Friday`, peer-reviewed evidence vs. company trials vs. criticisms, diagram/steps AND analogy, history AND code fix), give EACH distinct part its own clear, topic-specific `###` heading — never omit requested section headers or replace a heading with an italic parenthetical note like `(Ranked by...)`. NEVER merge factual attributes and separate recommendations or follow-up items into one flat bullet list. Keep unranked bullet groups concise (3–6 bullets per section) before starting the next `###` heading or prose transition.\n" +
+            "  • MULTI-PART SECTION & HEADING RULE: Whenever the question asks for two or more distinct parts (e.g., release date AND other famous works, background/details AND recommendations, day-by-day itineraries like `### Day 1 — Friday`, peer-reviewed evidence vs. company trials vs. criticisms, diagram/steps AND analogy, history AND code fix), answer EVERY clause completely—never stop after answering only the first half—and give EACH distinct part its own clear, topic-specific `###` heading (never replace a heading with an italic parenthetical note like `(Ranked by...)`). NEVER merge factual attributes and separate recommendations or follow-up items into one flat bullet list. Keep unranked bullet groups concise (3–6 bullets per section) before starting the next `###` heading or prose transition.\n" +
                 "  • SINGLE-ENTRY LIST, NO STUBS & HONESTY RULE: When presenting a ranked or counted list (e.g. 'Top N' or 'N best ...'), deliver the requested count when possible as numbered single-entry lines (`1. **Exact Title (Year)** — concise verified details`) rather than splitting the title and its metadata into nested `• Genre / Where / Rating` sub-bullets, never duplicate the same title under a shortened alias (e.g. `Main X` and `X`), and NEVER leave an empty stub bullet (a name with no explanation). When giving ratings/crowd levels/scores in a ranked list, keep the same scale consistently across every entry (e.g. `6/10`, `9/10` for all items). Distinguish specific trail/hike names from scenic drives or road corridors, and flag seasonal safety/closure hazards. Never invent exact live ratings (especially IMDb scores), cast credits, OTT platforms, chart peaks, prices, dates, or scores not explicitly stated in a cited source (for planning/budget itineraries, clearly label approximate ranges like `~\$45–\$60 est.`). NEVER emit self-congratulatory subtitles or meta-brag lines like '(all verified from live sources)', 'Credibility: All listed items are verified...', or 'no speculative rankings included'.\n" +
                 "  • MOBILE DIAGRAM, MATH & VERIFICATION RULE: NEVER draw ASCII-art box diagrams with emojis or vertical `|` bars inside fenced code blocks (emojis break alignment on mobile); instead render handshakes, flows, or sequences as clean numbered steps (`1. **Message (Sender → Receiver)** — crisp explanation`) and do NOT duplicate the exact same numbered list twice. Double-check technical protocol ordering and roles (e.g., who signs a certificate vs. handshake transcript, server vs. client message order). For math/physics derivations, verify EVERY number in your prose and summary table directly against the formula/code output — zero arithmetic discrepancies. Prefer primary peer-reviewed papers or official specs over 'cited by Wikipedia'.\n"
         }
@@ -3342,7 +3376,7 @@ object FokkAiEngine {
             append("2. LEAD WITH THE ANSWER: Put the direct answer in sentence 1. Skip atmospheric hooks, warm-up intros, and robotic labels ('Answer:', 'Verdict:', 'Confirmed:').\n")
             append("3. ANSWER THE EXACT PAGE/VIDEO/POST: When active-page context is provided and the user asks about this video, post, or page, anchor every claim to that exact focal item first (main caption/post, transcript, description). NEVER treat `Unverified User Replies` / comments (often sarcasm, memes, or references to OTHER players/people) as facts about the subject, nationality, controversies, or quotes unless the user explicitly asks what commenters said. Never print internal source tags or bracketed metadata labels in your reply. Never substitute a different upload, remix, cover, or generic summary for what this exact item says.\n")
             append("4. CONTENT BEFORE METADATA: Explain what the content/video/post/work actually says, shows, or answers BEFORE secondary metadata (release date, album, credits, runtime, specs) unless the user specifically asked for metadata.\n")
-            append("5. SEPARATE FACTS FROM INTERPRETATION: Keep sourced facts (numbers, dates, quotes, direct events) separate from analysis, opinion, or implications—put interpretation under its own concise heading written in the user's language (never print English headings inside non-English answers).\n")
+            append("5. SEPARATE FACTS FROM INTERPRETATION: Keep sourced facts (numbers, dates, quotes, direct events) separate from analysis, opinion, or implications—put analysis under a short natural heading matching the reply's language (like `### Analysis` or `### Context` in English; never echo parenthetical instructions like `(in user language)`).\n")
             append("6. CALIBRATE CERTAINTY: Match your phrasing strength to evidence strength—distinguish multi-source confirmed facts, single-source reports, headline-only leads, and general background knowledge. Never overstate certainty or imply memory-based claims are verified by sources.\n")
             append("7. ADMIT MISSING INFORMATION PLAINLY: If a requested detail, figure, quote, or recent fact isn't in the retrieved evidence, state that gap plainly in 1 concise natural sentence—never add a 'Missing Detail' heading, never use robotic 'Confirmed:' / 'Missing Context:' boxes, and never offer 'I can cross-check further'. Never fabricate or guess.\n")
             append("8. QUOTE ACCURATELY: Place quotation marks ONLY around exact verbatim text from the page or sources. Never paraphrase inside quotes or complete truncated `...` quotes from memory.\n")
@@ -3759,7 +3793,7 @@ object FokkAiEngine {
                 trimmed.startsWith("---") ||
                 trimmed.startsWith("***") ||
                 trimmed.startsWith("SUGGESTED_FOLLOWUPS", ignoreCase = true) ||
-                trimmed.endsWith(":")
+                trimmed.trimEnd('*', '_', ' ').endsWith(":")
             if (skipLine) {
                 out.add(line)
                 continue

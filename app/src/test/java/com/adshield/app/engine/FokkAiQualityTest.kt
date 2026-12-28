@@ -1702,5 +1702,36 @@ class FokkAiQualityTest {
         val prunedSnippet = FokkAiEngine.compressSnippetForPrompt(longSnippet, "Billboard Hot 100 peak", maxChars = 220)
         assertTrue(prunedSnippet.contains("Billboard Hot 100"))
         assertTrue(prunedSnippet.length <= 220)
+
+        // 18. Same-video title dedupe, ISO date cleanup, Android Authority slug split, and table priority on specs/spacs queries
+        assertEquals("Android Authority", OrynQueryRouter.humanizeDomainSlug("androidauthority"))
+        assertEquals("21 Jan 2025", OrynQueryRouter.formatDisplayDate("2025-01-21T05:04"))
+        assertEquals("21 Jan 2025", OrynQueryRouter.formatDisplayDate("2025-01-21T05:04:00Z"))
+        assertTrue(
+            OrynQueryRouter.isSameMediaTitle(
+                "The Weeknd - Reminder (Music Video) | Featuring Drake, ASAP Rocky",
+                "The Weeknd - Reminder (Official Video) - YouTube"
+            )
+        )
+        assertFalse(
+            OrynQueryRouter.isSameMediaTitle(
+                "The Weeknd - Starboy (Official Video) ft. Daft Punk",
+                "The Weeknd - Reminder (Official Video) - YouTube"
+            )
+        )
+        val tableHeavyPage = buildString {
+            append("# SpaceX Starship\n\n")
+            repeat(10) { i ->
+                append("History paragraph $i describing early prototypes, test stand preparation, launch pad concrete work, and logistics milestones across South Texas facilities during development.\n\n")
+            }
+            append("| Parameter | Value |\n| --- | --- |\n| Height | 121 m |\n| Thrust | 74.4 MN |\n")
+        }
+        val tableKept = FokkAiEngine.selectRelevantPageContext(
+            pageContext = tableHeavyPage,
+            query = "Summarize the key spacs or major figures in the table on this page",
+            maxChars = 1000
+        )
+        assertTrue(tableKept.contains("121 m"))
+        assertTrue(tableKept.contains("74.4 MN"))
     }
 }

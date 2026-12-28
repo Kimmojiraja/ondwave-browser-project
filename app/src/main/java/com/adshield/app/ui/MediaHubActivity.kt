@@ -24560,7 +24560,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     val candYtId = Regex("""(?:v=|youtu\.be/|shorts/)([A-Za-z0-9_-]{11})""").find(src.url)?.groupValues?.getOrNull(1)
                     val isSameCurrentVideo = isSiteYouTube && (
                         src.url == pageSourceUrl ||
-                            (candYtId != null && (activeUrl.contains(candYtId) || pageSourceUrl.contains(candYtId)))
+                            (candYtId != null && (activeUrl.contains(candYtId) || pageSourceUrl.contains(candYtId))) ||
+                            com.adshield.app.engine.OrynQueryRouter.isSameMediaTitle(src.title, title)
                         )
                     if (isSameCurrentVideo) return@firstOrNull false
                     if (isVideoRequest) return@firstOrNull true
@@ -26115,7 +26116,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     for (m in strayNumericCites.reversed()) {
                         ssb.delete(m.range.first, m.range.last + 1)
                     }
-                    // Final post-pill pass: normalize double horizontal spaces and remove ANY horizontal whitespace immediately before punctuation
+                    // Final post-pill pass: normalize double horizontal spaces, collapse duplicate commas, remove stray "per sources" before pills, and strip ANY horizontal whitespace before punctuation
+                    val perSourcesRx = Regex("""(?i)\bper\s+sources?\s+""")
+                    for (m in perSourcesRx.findAll(ssb.toString()).toList().reversed()) {
+                        ssb.delete(m.range.first, m.range.last + 1)
+                    }
                     fun isHorizSpace(c: Char): Boolean = c != '\n' && c != '\r' && (c.isWhitespace() || Character.isSpaceChar(c) || c == '\u200B' || c == '\uFEFF')
                     var pIdx = ssb.length - 1
                     while (pIdx > 0) {
@@ -26124,6 +26129,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             while (pIdx > 0 && isHorizSpace(ssb[pIdx - 1])) {
                                 ssb.delete(pIdx - 1, pIdx)
                                 pIdx--
+                            }
+                            if (ch == ',' && pIdx > 0 && ssb[pIdx - 1] == ',') {
+                                ssb.delete(pIdx, pIdx + 1)
                             }
                         } else if (isHorizSpace(ch) && isHorizSpace(ssb[pIdx - 1])) {
                             ssb.delete(pIdx - 1, pIdx)
@@ -28013,9 +28021,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     val curYtId = Regex("""(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})""").find(pageSourceUrl.ifBlank { activeUrl })?.groupValues?.getOrNull(1).orEmpty()
                     if (isVideoPlatform) {
                         val ytCands = allSources.filter { src ->
+                            val candId = Regex("""(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})""").find(src.url)?.groupValues?.getOrNull(1).orEmpty()
                             (src.domain.contains("youtube.com", true) || src.domain.contains("youtu.be", true)) &&
                                 src.url != pageSourceUrl &&
                                 (curYtId.isBlank() || !src.url.contains(curYtId)) &&
+                                (candId.isBlank() || candId !in chatSession.shownVideoKeys) &&
+                                !com.adshield.app.engine.OrynQueryRouter.isSameMediaTitle(src.title, title) &&
                                 FokkSearchAggregator.isCandidateRelevantToQuery(discoveryRelevanceAnchor, src.title, src.snippet, src.sourceType)
                         }.distinctBy {
                             Regex("""(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})""").find(it.url)?.groupValues?.getOrNull(1) ?: it.url
@@ -28030,8 +28041,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                             decodeSampledOrynBitmap(thumbUrl, maxW = 480, maxH = 270, connectMs = 2400, readMs = 2400)
                                         } else null
                                         val cleanT = src.title.replace(Regex("""\s*[-–|]\s*YouTube.*$""", RegexOption.IGNORE_CASE), "").trim()
+                                        val displayDate = com.adshield.app.engine.OrynQueryRouter.formatDisplayDate(src.timestamp)
                                         if (cleanT.length < 4 || bmp == null) null
-                                        else MediaRowItem(cleanT, "YouTube${if (src.timestamp.isNotBlank()) " · ${src.timestamp.take(16)}" else ""}", bmp, "", src.url, "", src.snippet.take(130), "YouTube")
+                                        else {
+                                            if (vidId.isNotBlank()) chatSession.shownVideoKeys.add(vidId)
+                                            MediaRowItem(cleanT, "YouTube${if (displayDate.isNotBlank()) " · $displayDate" else ""}", bmp, "", src.url, "", src.snippet.take(130), "YouTube")
+                                        }
                                     }
                                 }.awaitAll().filterNotNull()
                             }
@@ -37130,25 +37145,63 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (ytParts.length > 0) return ytParts.join('\n\n').substring(0, 10000);
                     }
 
-                    // 6. Intent-driven clean Markdown extraction (reading mode: headings, lists, tables, code blocks, zero clutter)
-                    var containers = document.querySelectorAll('article,[role="main"],main,.article-body,.post-content,.entry-content,[itemprop="articleBody"]');
+                    // 6. Intent-driven clean Markdown extraction (reading mode: preserves collapsed/accordion tables, headings, lists, code blocks, zero clutter)
+                    var containers = document.querySelectorAll('article,[role="main"],main,.mw-parser-output,.article-body,.post-content,.entry-content,[itemprop="articleBody"]');
                     var root = null;
                     for (var i = 0; i < containers.length; i++) {
-                        if (containers[i].querySelectorAll('p').length >= 2) { root = containers[i]; break; }
+                        if (containers[i].querySelectorAll('p, table').length >= 2) { root = containers[i]; break; }
                     }
                     if (!root) root = document.body;
-                    var skipSel = 'nav, footer, aside, [role="navigation"], [role="banner"], [role="complementary"], .cookie-banner, .newsletter, .related-posts, .share, .social-share, .comments, #comments, .ad, .ads, .advertisement, .promo, .sidebar, script, style, noscript, svg';
+                    var skipSel = 'nav, footer, aside, [role="navigation"], [role="banner"], [role="complementary"], .cookie-banner, .newsletter, .related-posts, .share, .social-share, .comments, #comments, .ad, .ads, .advertisement, .promo, .sidebar, .navbox, .ambox, .ombox, .mbox, .sistersitebox, .metadata, script, style, noscript, svg';
                     var boilerRx = /^(sign in|log in|subscribe|cookie|accept all|terms of service|privacy policy|follow us|all rights reserved|advertisement|sponsored|read more|related articles|share this)/i;
                     var mdLines = [];
+                    var tableBlocks = [];
                     var seenMd = {};
-                    var nodes = root.querySelectorAll('h1, h2, h3, p, blockquote, li, pre, table');
-                    for (var j = 0; j < nodes.length && mdLines.length < 110; j++) {
+                    // Extract structured tables first (including infoboxes & collapsed mobile Wikipedia/accordion tables!)
+                    var allTables = root.querySelectorAll('table');
+                    var tableChars = 0;
+                    for (var tIdx = 0; tIdx < allTables.length && tableBlocks.length < 8 && tableChars < 6500; tIdx++) {
+                        var tbl = allTables[tIdx];
+                        if (tbl.closest(skipSel)) continue;
+                        if (tbl.getAttribute('role') === 'presentation' || tbl.getAttribute('aria-hidden') === 'true') continue;
+                        if (tbl.parentElement && tbl.parentElement.closest('table')) continue;
+                        var rows = tbl.querySelectorAll('tr');
+                        if (rows.length < 2) continue;
+                        var tRows = [];
+                        for (var r = 0; r < rows.length && tRows.length < 25; r++) {
+                            var cells = rows[r].querySelectorAll('th, td');
+                            if (cells.length === 0) continue;
+                            var vals = [];
+                            for (var c = 0; c < cells.length && c < 8; c++) {
+                                var cellRaw = (cells[c].innerText || '').trim();
+                                if (!cellRaw) cellRaw = (cells[c].textContent || '').replace(/\.mw-parser-output[^{]*\{[^}]*\}/g, '');
+                                vals.push(cellRaw.replace(/\s+/g, ' ').replace(/\|/g, '/').trim().substring(0, 80));
+                            }
+                            if (vals.some(function(v){ return v.length > 0; })) {
+                                tRows.push('| ' + vals.join(' | ') + ' |');
+                                if (tRows.length === 1 && rows[r].querySelectorAll('th').length > 0) {
+                                    tRows.push('| ' + vals.map(function(){ return '---'; }).join(' | ') + ' |');
+                                }
+                            }
+                        }
+                        if (tRows.length >= 2) {
+                            var tblMd = tRows.join('\n');
+                            var tblKey = tblMd.toLowerCase().substring(0, 140);
+                            if (!seenMd[tblKey]) {
+                                seenMd[tblKey] = 1;
+                                tableBlocks.push(tblMd);
+                                tableChars += tblMd.length + 2;
+                            }
+                        }
+                    }
+                    // Extract prose, headings, lists, quotes, and code blocks (ignore ancestor collapsed display:none on mobile Wikipedia!)
+                    var nodes = root.querySelectorAll('h1, h2, h3, p, blockquote, li, pre');
+                    var proseChars = 0;
+                    for (var j = 0; j < nodes.length && mdLines.length < 110 && proseChars < 9000; j++) {
                         var el = nodes[j];
                         if (el.closest(skipSel)) continue;
-                        if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') continue;
-                        var cs = null;
-                        try { cs = window.getComputedStyle(el); } catch (_) {}
-                        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+                        if (el.getAttribute('aria-hidden') === 'true') continue;
+                        if (el.style && (el.style.display === 'none' || el.style.visibility === 'hidden')) continue;
                         var tag = (el.tagName || '').toUpperCase();
                         var enclosing = el.parentElement ? el.parentElement.closest('table, pre, blockquote') : null;
                         if (enclosing && root.contains(enclosing)) continue;
@@ -37158,24 +37211,6 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (codeTxt.length > 0) {
                                 outLine = '```\n' + codeTxt.substring(0, 1800) + '\n```';
                             }
-                        } else if (tag === 'TABLE') {
-                            var rows = el.querySelectorAll('tr');
-                            var tRows = [];
-                            for (var r = 0; r < rows.length && tRows.length < 20; r++) {
-                                var cells = rows[r].querySelectorAll('th, td');
-                                if (cells.length === 0) continue;
-                                var vals = [];
-                                for (var c = 0; c < cells.length && c < 8; c++) {
-                                    vals.push((cells[c].innerText || '').replace(/\s+/g, ' ').replace(/\|/g, '/').trim().substring(0, 80));
-                                }
-                                if (vals.some(function(v){ return v.length > 0; })) {
-                                    tRows.push('| ' + vals.join(' | ') + ' |');
-                                    if (tRows.length === 1 && rows[r].querySelectorAll('th').length > 0) {
-                                        tRows.push('| ' + vals.map(function(){ return '---'; }).join(' | ') + ' |');
-                                    }
-                                }
-                            }
-                            if (tRows.length >= 2) outLine = tRows.join('\n');
                         } else {
                             var txt = (el.innerText || '')
                                 .replace(/\s+/g, ' ')
@@ -37201,9 +37236,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (seenMd[dedupeKey]) continue;
                         seenMd[dedupeKey] = 1;
                         mdLines.push(outLine);
+                        proseChars += outLine.length + 2;
                     }
-                    if (mdLines.length > 0) {
-                        return mdLines.join('\n\n').substring(0, 12000);
+                    var combinedMd = mdLines.concat(tableBlocks);
+                    if (combinedMd.length > 0) {
+                        return combinedMd.join('\n\n').substring(0, 16000);
                     }
 
                     // 7. Fallback: preserve line breaks while trimming junk

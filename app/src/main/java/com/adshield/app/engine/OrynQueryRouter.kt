@@ -332,8 +332,9 @@ object OrynQueryRouter {
         "digital", "science", "culture", "studios", "markets", "gadgets", "stories", "sports",
         "movies", "weekly", "global", "herald", "mirror", "digest", "critic", "review", "report",
         "studio", "online", "gaming", "cinema", "street", "times", "daily", "world", "india",
-        "lifestyle", "prestige", "regional", "fandom", "hollywood", "professor",
+        "lifestyle", "prestige", "regional", "fandom", "hollywood", "professor", "authority",
         "guide", "today", "watch", "pulse", "scope", "media", "sport", "movie", "music", "tech",
+        "android", "mobile", "pocket", "archive",
         "lyrics", "lyric", "songs", "song", "pop",
         "news", "post", "press", "star", "wire", "lens", "blog", "auto", "film", "life", "beat",
         "city", "live", "plus", "data", "club", "desk", "line", "page", "site", "info", "feed",
@@ -500,6 +501,47 @@ object OrynQueryRouter {
             .replace(Regex("""\s+"""), " ")
             .trim(' ', '-', '–', '—', '|', ':')
             .take(160)
+    }
+
+    private val MEDIA_TITLE_NOISE_WORDS = setOf(
+        "official", "video", "music", "song", "lyric", "lyrics", "audio", "feat", "featuring",
+        "remastered", "live", "version", "full", "the", "and", "for", "with", "from", "hd", "4k"
+    )
+
+    /**
+     * Checks whether a candidate video/song title refers to the same track or video already
+     * open in the active tab (catches re-uploads/Vevo mirrors with different video IDs).
+     */
+    fun isSameMediaTitle(candidateTitle: String, activeTitle: String): Boolean {
+        val candClean = cleanMediaSearchTitle(candidateTitle).lowercase(Locale.ROOT)
+        val actClean = cleanMediaSearchTitle(activeTitle).lowercase(Locale.ROOT)
+        if (candClean.length < 4 || actClean.length < 4) return false
+        if (candClean == actClean) return true
+        val candTokens = candClean.split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 && it !in MEDIA_TITLE_NOISE_WORDS }
+            .toSet()
+        val actTokens = actClean.split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 && it !in MEDIA_TITLE_NOISE_WORDS }
+            .toSet()
+        if (candTokens.size < 2 || actTokens.size < 2) return false
+        val overlap = candTokens.count { it in actTokens }
+        val minSize = minOf(candTokens.size, actTokens.size)
+        return overlap >= 2 && overlap.toDouble() / minSize.toDouble() >= 0.75
+    }
+
+    /**
+     * Formats ISO-8601 timestamps (e.g. "2025-01-21T05:04" or "2025-01-21T05:04:00Z")
+     * into readable dates ("21 Jan 2025") so raw ISO strings never leak onto UI cards.
+     */
+    fun formatDisplayDate(raw: String): String {
+        val s = raw.trim()
+        if (s.isBlank()) return ""
+        val isoMatch = Regex("""^(\d{4})-(\d{2})-(\d{2})(?:[T\s].*)?$""").find(s) ?: return s.take(24)
+        val year = isoMatch.groupValues[1]
+        val monthIdx = isoMatch.groupValues[2].toIntOrNull() ?: return s.take(10)
+        val day = isoMatch.groupValues[3].toIntOrNull() ?: return s.take(10)
+        val months = arrayOf("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        return if (monthIdx in 1..12 && day in 1..31) "$day ${months[monthIdx]} $year" else s.take(10)
     }
 
     /**

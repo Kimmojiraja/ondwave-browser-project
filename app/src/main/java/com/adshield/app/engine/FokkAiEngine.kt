@@ -1432,11 +1432,14 @@ object FokkAiEngine {
             else -> compact
         }
         return withCurrency
+            .replace("+", "")
             .replace(Regex("""(\d+)\.0+(?!\d)"""), "$1")
             .replace("litres", "l").replace("liters", "l").replace("litre", "l").replace("liter", "l")
             .replace("milliliters", "ml").replace("millilitres", "ml")
             .replace("cups", "cup").replace("titles", "title").replace("points", "point")
             .replace("years", "year").replace("months", "month").replace("days", "day").replace("hours", "hour")
+            .replace("crores", "crore").replace("lakhs", "lakh")
+            .replace("billions", "billion").replace("millions", "million").replace("thousands", "thousand")
             .replace("mps", "mp")
             .replace(Regex("""(\d)(?:bn|b)$"""), "$1billion")
             .replace(Regex("""(\d)m$"""), "$1million")
@@ -1479,7 +1482,7 @@ object FokkAiEngine {
             // Expand hyphenated ranges/seasons like 2025-26 or 0.3–0.5 into individual numbers too
             .replace(Regex("""(\d)[–—-](\d)"""), "$1 $2")
         val measuredRegex = Regex(
-            """(?<![\p{L}\p{N}])(?:(?:₹|\$|€|£|(?:inr|rs\.?|usd|eur|gbp)\s*)\d+(?:,\d{2,3})*(?:\.\d+)?(?:\s*(?:billion|bn\b|million|thousand|crore|lakh|[kmb](?![\p{L}])))?|\d+(?:,\d{2,3})*(?:\.\d+)?\s*(?:%|°\s?[cf]|(?:milli|kilo)?lit(?:er|re)s?|ml|l\b|cups?|billion|bn\b|million|thousand|crore|lakh|oz\b|kg\b|g\b|mg\b|km\b|mi\b|mp(?:s)?\b|seats?|titles?|points?|[mbk]\b(?=\s+(?:likes?|views?|subs(?:cribers?)?|followers?|comments?|streams?|plays?|reposts?|shares?|downloads?|users?))))""",
+            """(?<![\p{L}\p{N}])(?:(?:₹|\$|€|£|(?:inr|rs\.?|usd|eur|gbp)\s*)\d+(?:,\d{2,3})*(?:\.\d+)?(?:\s*\+)?(?:\s*(?:billions?|bn\b|millions?|thousands?|crores?|lakhs?|[kmb](?![\p{L}])))?|\d+(?:,\d{2,3})*(?:\.\d+)?(?:\s*\+)?\s*(?:%|°\s?[cf]|(?:milli|kilo)?lit(?:er|re)s?|ml|l\b|cups?|billions?|bn\b|millions?|thousands?|crores?|lakhs?|oz\b|kg\b|g\b|mg\b|km\b|mi\b|mp(?:s)?\b|seats?|titles?|points?|[mbk]\b(?=\s+(?:likes?|views?|subs(?:cribers?)?|followers?|comments?|streams?|plays?|reposts?|shares?|downloads?|users?))))""",
             RegexOption.IGNORE_CASE
         )
         measuredRegex.findAll(cleaned).forEach { match ->
@@ -1847,7 +1850,22 @@ object FokkAiEngine {
             prunedLines.add(tablePrunedLines[i])
         }
 
-        val safeBody = restoreGateCode(prunedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim())
+        val renumberedLines = if (droppedNumericLine) {
+            val numItemRx = Regex("""^(\s*)(\d+)([.)])(\s+.*)$""")
+            var nextNum = 0
+            prunedLines.map { l ->
+                val m = numItemRx.matchEntire(l)
+                val tr = l.trim()
+                if (m != null) {
+                    nextNum = if (m.groupValues[2] == "1" && nextNum > 0) 1 else nextNum + 1
+                    "${m.groupValues[1]}$nextNum${m.groupValues[3]}${m.groupValues[4]}"
+                } else {
+                    if (tr.startsWith("#") || (tr.isNotBlank() && !l.startsWith(" ") && !l.startsWith("\t"))) nextNum = 0
+                    l
+                }
+            }
+        } else prunedLines
+        val safeBody = restoreGateCode(renumberedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim())
         val consistentBody = applyNumericConsistencyGate(safeBody)
 
         if (consistentBody.length >= 24) return consistentBody
@@ -3674,6 +3692,17 @@ object FokkAiEngine {
      */
     internal fun ensureInlineCitations(answer: String, sources: List<CorroboratedSource>): String {
         if (answer.isBlank() || sources.isEmpty()) return answer
+        // Never attach inline source pills to internal canned refusal/status messages
+        val trimmedStart = answer.trimStart()
+        val isCannedRefusal = listOf(
+            "The active page or video metadata doesn't contain",
+            "I couldn't verify",
+            "I couldn't retrieve",
+            "Complete verbatim lyrics were not retrieved",
+            "Ask Oryn AI page analysis is unavailable",
+            "Oryn AI cannot generate"
+        ).any { trimmedStart.startsWith(it, ignoreCase = true) }
+        if (isCannedRefusal) return answer
         val maxIdx = sources.size
         // Count valid [n] tags strictly outside fenced code blocks and inline code spans
         var scrubbedForCount = Regex("""(?s)```[^\n]*\n.*?(?:```|$)|```[^`\n]+```""").replace(answer, " ")

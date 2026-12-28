@@ -1874,5 +1874,50 @@ class FokkAiQualityTest {
             pageContext = "Stream the new single Feels now on all platforms. Valuation reported at $5.1B. @khalid 5.1m likes 1.3bn views."
         )
         assertEquals(followUpAnswer, gatedFollowUp)
+
+        // 24. Plus-suffix & plural Indian/global magnitudes ("40.20+ Crores" <-> "40.20 crore"), refusal never gets [n] pill, list renumbers cleanly
+        val realitySummary = "Reality crossed 40.20 crore worldwide in 3 days after strong audience turnout."
+        val gatedReality = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "Summarize the main points",
+            answer = realitySummary,
+            sources = emptyList(),
+            pageContext = "BLOCKBUSTER Served #Reality 3 Days Worldwide Gross stands at 40.20+ Crores powered by audience love."
+        )
+        assertEquals(realitySummary, gatedReality)
+
+        val refusalMsg = "The active page or video metadata doesn't contain enough directly verifiable text to confirm those specific figures or quotes. Open the full transcript or article text for a more detailed breakdown."
+        val citedRefusal = FokkAiEngine.ensureInlineCitations(
+            refusalMsg,
+            listOf(
+                CorroboratedSource(
+                    title = "Detailed Breakdown Archive",
+                    url = "https://example.com/archive",
+                    domain = "example.com",
+                    snippet = "Metadata transcript video breakdown detailed text.",
+                    sourceType = "WEB"
+                )
+            )
+        )
+        assertEquals(refusalMsg, citedRefusal)
+
+        val renumbered = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "List the main items",
+            answer = """
+                1. Alpha item is verified here.
+                2. Beta item costs ₹999 crore unverified.
+                3. Gamma item is verified here.
+            """.trimIndent(),
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Overview",
+                    url = "https://example.com/overview",
+                    domain = "example.com",
+                    snippet = "Alpha item and Gamma item are verified.",
+                    sourceType = "WEB"
+                )
+            )
+        )
+        assertTrue("Expected renumbered item 2, got:\n$renumbered", renumbered.contains("2. Gamma item"))
+        assertFalse("Did not expect stale item 3, got:\n$renumbered", renumbered.contains("3. Gamma item"))
     }
 }

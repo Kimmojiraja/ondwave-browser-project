@@ -646,6 +646,21 @@ object OrynQueryRouter {
     }
 
     /**
+     * Detects follow-up questions that explicitly reference the open thread's replies/comments/options
+     * (e.g. "Which option do most replies recommend and why?") so they stay anchored to the active
+     * Reddit/X/forum page instead of drifting off to unrelated web search results.
+     */
+    fun isThreadReplyReferenceQuestion(query: String): Boolean {
+        val clean = query.trim().lowercase(Locale.ROOT)
+        if (clean.isBlank()) return false
+        val externalPivot = Regex("""\b(?:compare|vs\.?|versus|latest\s+news|today'?s|official\s+statement|stock\s+price)\b""").containsMatchIn(clean)
+        if (externalPivot) return false
+        return Regex(
+            """\b(?:(?:most|top|other|the|these|those)\s+(?:replies|comments?|commenters?|users?|people\s+here|posters?|responses?)|in\s+(?:the|this)\s+(?:thread|comments?|replies|discussion)|which\s+option\s+do\s+(?:most\s+)?(?:replies|comments?|people|users?))\b"""
+        ).containsMatchIn(clean)
+    }
+
+    /**
      * Builds a targeted live score/result search query when a follow-up asks for
      * a match result, final score, or goalscorers referencing a matchup in the prior turn.
      */

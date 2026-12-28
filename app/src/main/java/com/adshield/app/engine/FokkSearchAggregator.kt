@@ -1998,22 +1998,49 @@ object FokkSearchAggregator {
                     }
                 }
             } else emptyList()
-            val cleanWikiEntityQuery = if (subjectEntityKeywords.size >= 2) {
-                subjectEntityKeywords.take(4).joinToString(" ")
-            } else ""
-            val wikiQueryTarget = (searchVariants.lastOrNull {
+            val wikiMetaNoiseRx = Regex(
+                """\b(?:fact[\s-]?check(?:ing)?|what\s+actually\s+happened|what\s+happened|whatever\s+happened|tell\s+me|this\s+(?:post|tweet|thread|article|video|clip|page)|is\s+this\s+(?:true|real|fake|legit)|real\s+or\s+fake|actually|happened|verify|consensus|disagreements?|summarize|summarise|main\s+points?|replies|comments?)\b""",
+                RegexOption.IGNORE_CASE
+            )
+            fun sanitizeWikiTarget(raw: String): String = raw
+                .replace(wikiMetaNoiseRx, " ")
+                .replace(Regex("""[^\p{L}\p{N}\s'-]+"""), " ")
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+            val rawWikiTarget = (searchVariants.lastOrNull {
                 !it.equals(effectivePrimaryQuery, ignoreCase = true) && !it.startsWith("current ", ignoreCase = true)
             } ?: searchVariants.getOrNull(1) ?: primaryQuery)
+            val wikiQueryTarget = sanitizeWikiTarget(rawWikiTarget)
+            val cleanWikiEntityQuery = if (subjectEntityKeywords.size >= 2) {
+                sanitizeWikiTarget(subjectEntityKeywords.take(4).joinToString(" "))
+            } else ""
+            val wikiBadMetaTitleRx = Regex(
+                """^(?:what\s+happened|fact[\s-]?check(?:ing)?|happened[\s-]before|disambiguation)$""",
+                RegexOption.IGNORE_CASE
+            )
+            fun filterWikiMetaJunk(list: List<CorroboratedSource>): List<CorroboratedSource> = list.filterNot { src ->
+                val cleanT = src.title.replace(Regex("""\s*[-–—]\s*(?:Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\s*\(Entity Record\)\s*$""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                wikiBadMetaTitleRx.matches(cleanT) && !qLower.contains("what is fact") && !qLower.contains("happened-before")
+            }
             val wikiDeferred = async {
-                val primaryWiki = fetchWikipedia(wikiQueryTarget, max = 5, focusQuery = cleanQuery)
-                if (cleanWikiEntityQuery.isNotBlank() && !cleanWikiEntityQuery.equals(wikiQueryTarget, ignoreCase = true)) {
-                    val entityWiki = fetchWikipedia(cleanWikiEntityQuery, max = 3, focusQuery = cleanQuery)
+                if (wikiQueryTarget.length < 4 && cleanWikiEntityQuery.length < 4) return@async emptyList<CorroboratedSource>()
+                val primaryWiki = if (wikiQueryTarget.length >= 4) {
+                    filterWikiMetaJunk(fetchWikipedia(wikiQueryTarget, max = 5, focusQuery = cleanQuery))
+                } else emptyList()
+                if (cleanWikiEntityQuery.length >= 4 && !cleanWikiEntityQuery.equals(wikiQueryTarget, ignoreCase = true)) {
+                    val entityWiki = filterWikiMetaJunk(fetchWikipedia(cleanWikiEntityQuery, max = 3, focusQuery = cleanQuery))
                     (entityWiki + primaryWiki).distinctBy { it.url }
                 } else {
                     primaryWiki
                 }
             }
-            val wikidataDeferred = async { fetchWikidata(cleanWikiEntityQuery.ifBlank { wikiQueryTarget }, max = 1) }
+            val wikidataDeferred = async {
+                val wdTarget = cleanWikiEntityQuery.ifBlank { wikiQueryTarget }
+                if (wdTarget.length < 4) emptyList<CorroboratedSource>()
+                else filterWikiMetaJunk(fetchWikidata(wdTarget, max = 1))
+            }
             // Per-entity Wikipedia bio grounding: ensures multi-entity social posts and breaking
             // queries (e.g. two athletes, politicians, or CEOs mentioned together) ALWAYS receive each
             // named entity's real current club/team/role/office rather than forcing the LLM to guess.

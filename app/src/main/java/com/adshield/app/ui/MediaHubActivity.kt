@@ -31487,20 +31487,31 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     // Universal guard: bare subjectless prompts ("What happened", "Explain", "Context?")
                     // on an active social post, video, or article tab must anchor to the open page.
-                    val queryPlan = if (
+                    val queryPlan = when {
                         !isInternalOrHomePage &&
-                        rawQueryPlan.scope == "WEB_ONLY" &&
-                        cleanPageCtxForSearch.isNotBlank() &&
-                        com.adshield.app.engine.OrynQueryRouter.isBareDeicticPageQuestion(cleanQuery)
-                    ) {
-                        val anchoredQ = extractedPageClaimQuery.ifBlank { searchTopic }.take(140)
-                        rawQueryPlan.copy(
-                            scope = if (anchoredQ.isNotBlank()) "PAGE_AND_WEB" else "PAGE_ONLY",
-                            searchQueries = listOf(anchoredQ).filter { it.isNotBlank() },
-                            anchorTitle = rawQueryPlan.anchorTitle.ifBlank { searchTopic.ifBlank { title } },
-                            needsPageMedia = true
-                        )
-                    } else rawQueryPlan
+                            rawQueryPlan.scope == "WEB_ONLY" &&
+                            cleanPageCtxForSearch.isNotBlank() &&
+                            com.adshield.app.engine.OrynQueryRouter.isThreadReplyReferenceQuestion(cleanQuery) ->
+                            rawQueryPlan.copy(
+                                scope = "PAGE_ONLY",
+                                searchQueries = emptyList(),
+                                anchorTitle = rawQueryPlan.anchorTitle.ifBlank { searchTopic.ifBlank { title } },
+                                needsPageMedia = false
+                            )
+                        !isInternalOrHomePage &&
+                            rawQueryPlan.scope == "WEB_ONLY" &&
+                            cleanPageCtxForSearch.isNotBlank() &&
+                            com.adshield.app.engine.OrynQueryRouter.isBareDeicticPageQuestion(cleanQuery) -> {
+                            val anchoredQ = extractedPageClaimQuery.ifBlank { searchTopic }.take(140)
+                            rawQueryPlan.copy(
+                                scope = if (anchoredQ.isNotBlank()) "PAGE_AND_WEB" else "PAGE_ONLY",
+                                searchQueries = listOf(anchoredQ).filter { it.isNotBlank() },
+                                anchorTitle = rawQueryPlan.anchorTitle.ifBlank { searchTopic.ifBlank { title } },
+                                needsPageMedia = true
+                            )
+                        }
+                        else -> rawQueryPlan
+                    }
                     val attachPage = !isInternalOrHomePage && (queryPlan.scope == "PAGE_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
 
                     // Fetch YouTube spoken/lyric captions on demand ONLY when bound to the exact active URL
@@ -33195,7 +33206,7 @@ open class MediaHubActivity : AppCompatActivity() {
         return f.replace(Regex("""[ \t]{2,}"""), " ").trim()
     }
 
-    private fun formatLatexMathInProse(text: String): String {
+    internal fun formatLatexMathInProse(text: String): String {
         var out = text
         // Display math blocks: $$...$$ and \[...\]
         out = Regex("""(?s)\$\$(.+?)\$\$""").replace(out) { m -> "\n${convertLatexFormula(m.groupValues[1])}\n" }
@@ -33209,6 +33220,29 @@ open class MediaHubActivity : AppCompatActivity() {
                 inner.contains('=') || Regex("""^[a-zA-Z][0-9']?$""").matches(inner.trim()) ||
                 (inner.any { it.isLetter() } && inner.any { it in "+-*/()" })
             if (looksLikeMath) convertLatexFormula(inner) else m.value
+        }
+        // Standalone LaTeX math commands that leaked outside math delimiters (e.g. "$1,200 \times 0.15 = $180.00")
+        repeat(2) {
+            out = out.replace(Regex("""(?<![A-Za-z0-9_:\\])\\frac\{([^{}]+)\}\{([^{}]+)\}""")) { m ->
+                val num = m.groupValues[1].trim()
+                val den = m.groupValues[2].trim()
+                val n = if (num.any { it in "+- " } && !(num.startsWith("(") && num.endsWith(")"))) "($num)" else num
+                val d = if (den.any { it in "+- " } && !(den.startsWith("(") && den.endsWith(")"))) "($den)" else den
+                "$n / $d"
+            }
+            out = out.replace(Regex("""(?<![A-Za-z0-9_:\\])\\sqrt\{([^{}]+)\}""")) { m -> "√(${m.groupValues[1].trim()})" }
+        }
+        val bareSymbolMap = listOf(
+            "times" to "×", "cdot" to "·", "div" to "÷", "pm" to "±", "mp" to "∓",
+            "approx" to "≈", "leq" to "≤", "le" to "≤", "geq" to "≥", "ge" to "≥",
+            "neq" to "≠", "ne" to "≠", "infty" to "∞", "rightarrow" to "→", "to" to "→",
+            "leftarrow" to "←", "leftrightarrow" to "↔", "Rightarrow" to "⇒",
+            "Delta" to "Δ", "delta" to "δ", "theta" to "θ", "alpha" to "α",
+            "beta" to "β", "gamma" to "γ", "sigma" to "σ", "lambda" to "λ",
+            "omega" to "ω", "mu" to "μ", "pi" to "π"
+        )
+        for ((cmd, sym) in bareSymbolMap) {
+            out = out.replace(Regex("""(?<![A-Za-z0-9_:\\])\\$cmd(?![A-Za-z])"""), sym)
         }
         return out
     }

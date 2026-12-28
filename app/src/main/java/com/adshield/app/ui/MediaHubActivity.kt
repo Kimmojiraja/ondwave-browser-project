@@ -27735,27 +27735,6 @@ open class MediaHubActivity : AppCompatActivity() {
                                     })
                                     addOrynImageRimOverlay(thumbBox, 10f, isLight)
                                     row.addView(thumbBox)
-                                } else if (displayRows.any { it.bmp != null }) {
-                                    val fallbackBadge = android.widget.FrameLayout(this@MediaHubActivity).apply {
-                                        background = android.graphics.drawable.GradientDrawable().apply {
-                                            cornerRadius = 10 * density
-                                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121A2B"))
-                                            setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#1F2B42"))
-                                        }
-                                        layoutParams = LinearLayout.LayoutParams((82 * density).toInt(), (58 * density).toInt()).apply {
-                                            marginStart = (12 * density).toInt()
-                                        }
-                                    }
-                                    val pubInitial = FokkSearchAggregator.cleanPublisherName(dom.ifBlank { item.subtitle }).trim().take(2).uppercase(Locale.ROOT).ifBlank { "WEB" }
-                                    fallbackBadge.addView(TextView(this@MediaHubActivity).apply {
-                                        text = pubInitial
-                                        textSize = 13f
-                                        typeface = orynTypeface(bold = true, mono = true)
-                                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
-                                        gravity = Gravity.CENTER
-                                        layoutParams = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                    })
-                                    row.addView(fallbackBadge)
                                 }
                                 mediaRowsContainer.addView(row)
                             }
@@ -31262,11 +31241,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 val extractedPageClaimQuery = if ((FokkSearchAggregator.isSocialDomain(sourceHost) || isGenericSocialTitle) && cleanPageCtxForSearch.isNotBlank()) {
                     val uiNoiseLine = Regex("""^(?:follow|following|followers|subscribe|subscribed|repost|reposts|like|likes|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|sign in|post|conversation|quote|quotes|translate post|see translation|see more|show more|read more|relevant|view quotes|discover more|suggested for you|sponsored|promoted|sourced from across.*|from\s+\S+\.\S+|\d+(?:\.\d+)?[kmb]?(?:\s+views)?|\d{1,2}:\d{2}\s*(?:am|pm)?.*|@\w+.*)$""", RegexOption.IGNORE_CASE)
                     val uiBannerPhrase = Regex("""(?i)\b(?:keyboard\s+shortcuts|press\s+question\s+mark|don['’]t\s+miss\s+what['’]s\s+happening|people\s+on\s+x\s+are\s+the\s+first|accept\s+(?:all\s+)?cookies|cookie\s+policy|privacy\s+policy|terms\s+of\s+service|create\s+an?\s+account|log\s+in\s+to|sign\s+up\s+for|enable\s+javascript)\b""")
+                    val genericTags = setOf("breaking", "viral", "trending", "news", "update", "exclusive", "fyp", "reels", "shorts", "blockbuster", "cinema", "cinemas", "movies", "movie", "watch", "promo", "teaser", "trailer", "official", "follow", "subscribe", "mustwatch")
                     val candidateLines = cleanPageCtxForSearch.lines()
                         .map { line ->
                             line.trim()
                                 .replace(Regex("""https?://\S+"""), "")
-                                .replace(Regex("""#\S+"""), "")
+                                .replace(Regex("""#(\S+)""")) { hm ->
+                                    val tag = hm.groupValues[1].trim()
+                                    val tl = tag.lowercase(Locale.ROOT)
+                                    // Preserve meaningful entity/title hashtags (e.g. #Reality, #Starship) while dropping generic hype tags
+                                    if (tag.length >= 3 && tl !in genericTags && tag.any { it.isLetter() }) tag else ""
+                                }
                                 .replace(Regex("""^[^\p{L}\p{N}]+"""), "")
                                 .replace(Regex("""\s+"""), " ")
                                 .trim()
@@ -31284,7 +31269,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val rawClaimText = (if (fullLines.isNotEmpty()) fullLines else candidateLines)
                         .take(2)
                         .joinToString(" ")
-                        .replace(Regex("""(?i)^(?:author\s*:\s*[^\n]+\n+|breaking(?:\s+news)?|shocking|confirmed|exclusive|just\s+in|update|report|alert|watch|revealed|omg|must\s+see|viral)\s*[:\-–—]?\s*"""), "")
+                        .replace(Regex("""(?i)^(?:author\s*:\s*[^\n]+\n+|breaking(?:\s+news)?|shocking|confirmed|exclusive|just\s+in|update|report|alert|watch|revealed|omg|must\s+see|viral|blockbuster(?:\s+served)?)\s*[:\-–—]?\s*"""), "")
                         .replace(Regex("""https?://\S+|\S+\.(?:al|ly|co|gl)/\S+"""), " ")
                         .replace(Regex("""\s+"""), " ")
                         .trim()

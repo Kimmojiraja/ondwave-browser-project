@@ -6279,7 +6279,7 @@
             padding-bottom: calc(20px + var(--fokk-safe-bottom, 0px)) !important;
         }
 
-        /* Modern Manage Shortcuts modal (flat hairline list + keyboard-safe form) */
+        /* Modern Manage Shortcuts modal (flat hairline list + pinned keyboard-safe form) */
         .shortcuts-modal-card {
             padding: 18px 18px 16px 18px !important;
             gap: 12px !important;
@@ -6287,18 +6287,18 @@
             display: flex !important;
             flex-direction: column !important;
         }
-        .shortcuts-modal-body {
+        .shortcuts-existing-section {
             flex: 1 1 auto;
             min-height: 0;
             overflow-y: auto;
             overscroll-behavior: contain;
             -webkit-overflow-scrolling: touch;
             scrollbar-width: none;
-            display: flex;
-            flex-direction: column;
-            gap: 14px;
         }
-        .shortcuts-modal-body::-webkit-scrollbar { display: none; }
+        .shortcuts-existing-section::-webkit-scrollbar { display: none; }
+        .shortcuts-add-form {
+            flex-shrink: 0;
+        }
         .shortcuts-section-label {
             font-size: 11px;
             font-weight: 600;
@@ -6421,14 +6421,98 @@
             color: #FFFFFF;
         }
         .shortcuts-primary-btn:active { opacity: 0.82; }
-        /* While typing a custom shortcut, pin the form clearly above the keyboard */
-        .shortcuts-modal-card.input-focused .shortcuts-existing-section {
-            display: none;
+        /* Modern shared modal polish (Region, Weather City, Wallpapers) */
+        .country-picker-card {
+            background: var(--surface-card) !important;
+            border: 1px solid var(--card-border) !important;
+            border-radius: 24px !important;
+            padding: 18px !important;
+            gap: 12px !important;
+            box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45) !important;
         }
-        .shortcuts-modal-card.input-focused .shortcuts-add-form {
-            padding-top: 0;
-            border-top: none;
+        body.light-theme .country-picker-card {
+            background: #FFFFFF !important;
+            border: 1px solid rgba(15, 23, 42, 0.08) !important;
+            box-shadow: 0 20px 50px rgba(15, 23, 42, 0.14) !important;
         }
+        .country-search-input {
+            background: rgba(148, 163, 184, 0.12) !important;
+            border: 1px solid transparent !important;
+            border-radius: 12px !important;
+            padding: 11px 13px !important;
+            font-size: 14px !important;
+        }
+        .country-search-input:focus { border-color: rgba(148, 163, 184, 0.42) !important; }
+        body.light-theme .country-search-input {
+            background: #F1F5F9 !important;
+            border-color: transparent !important;
+            color: #0F172A !important;
+        }
+        .city-chip-row {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 7px;
+            margin-top: 2px;
+        }
+        .city-chip-btn {
+            padding: 7px 12px;
+            border-radius: 999px;
+            border: none;
+            background: rgba(148, 163, 184, 0.12);
+            color: var(--text-primary);
+            font-family: inherit;
+            font-size: 12.5px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 0.15s ease;
+        }
+        .city-chip-btn:active { opacity: 0.72; }
+        .city-chip-btn.active {
+            background: rgba(56, 189, 248, 0.18);
+            color: #7DD3FC;
+            font-weight: 600;
+        }
+        body.light-theme .city-chip-btn {
+            background: #F1F5F9;
+            color: #334155;
+        }
+        body.light-theme .city-chip-btn.active {
+            background: #E0F2FE;
+            color: #0369A1;
+        }
+        .modal-secondary-btn {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 7px;
+            width: 100%;
+            background: rgba(148, 163, 184, 0.12);
+            color: var(--text-primary);
+            border: none;
+            border-radius: 12px;
+            padding: 11px 14px;
+            font-family: inherit;
+            font-size: 13.5px;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        body.light-theme .modal-secondary-btn {
+            background: #F1F5F9;
+            color: #0F172A;
+        }
+        .modal-secondary-btn:active { opacity: 0.75; }
+        .wallpaper-card.upload-card {
+            background: rgba(148, 163, 184, 0.10) !important;
+            border: 1.5px dashed rgba(148, 163, 184, 0.35) !important;
+            color: var(--text-primary) !important;
+        }
+        body.light-theme .wallpaper-card.upload-card {
+            background: #F8FAFC !important;
+            border-color: #CBD5E1 !important;
+            color: #0F172A !important;
+        }
+        .wallpaper-card.upload-card svg { stroke: currentColor !important; }
+        .wallpaper-card.upload-card .wp-title { color: currentColor !important; }
 
         .modal-overlay {
             padding: calc(16px + var(--fokk-safe-top, 0px)) 16px calc(16px + max(var(--fokk-safe-bottom, 0px), var(--fokk-ime-bottom, 0px))) 16px !important;
@@ -7044,30 +7128,28 @@
 
     <!-- Modals -->
 
-    <div class="modal-overlay" id="shortcutsModal" onclick="closeModalOnBg(event)">
+    <div class="modal-overlay" id="shortcutsModal" onmousedown="_modalBgDown(event)" onclick="closeModalOnBg(event)">
         <div class="modal-card shortcuts-modal-card" id="shortcutsModalCard">
             <div class="modal-title">
                 <span>Manage Shortcuts</span>
                 <button class="modal-close" onclick="closeShortcutsManager()" aria-label="Close">&times;</button>
             </div>
 
-            <div class="shortcuts-modal-body" id="shortcutsModalBody">
-                <!-- Existing Shortcuts Grouped List -->
-                <div class="shortcuts-existing-section">
-                    <div class="shortcuts-section-label">Shortcuts</div>
-                    <div class="shortcuts-group-list" id="shortcutsManagerList"></div>
-                </div>
+            <!-- Scrollable Existing Shortcuts Grouped List -->
+            <div class="shortcuts-existing-section" id="shortcutsExistingSection">
+                <div class="shortcuts-section-label">Shortcuts</div>
+                <div class="shortcuts-group-list" id="shortcutsManagerList"></div>
+            </div>
 
-                <!-- Add Custom Shortcut Form -->
-                <div class="shortcuts-add-form">
-                    <div class="shortcuts-section-label" style="margin-bottom:2px;">Add Custom URL</div>
-                    <input type="text" id="newShortcutTitle" class="modal-input" placeholder="Title (e.g. My Website)"
-                           onfocus="onShortcutInputFocus(this)" onblur="onShortcutInputBlur()">
-                    <input type="url" id="newShortcutUrl" class="modal-input" placeholder="URL (e.g. https://example.com)"
-                           onfocus="onShortcutInputFocus(this)" onblur="onShortcutInputBlur()"
-                           onkeydown="if(event.key==='Enter'){event.preventDefault();addNewShortcut();}">
-                    <button type="button" class="shortcuts-primary-btn" onclick="addNewShortcut()">Add Shortcut</button>
-                </div>
+            <!-- Pinned Add Custom Shortcut Form (never shifts modal into backdrop) -->
+            <div class="shortcuts-add-form">
+                <div class="shortcuts-section-label" style="margin-bottom:2px;">Add Custom URL</div>
+                <input type="text" id="newShortcutTitle" class="modal-input" placeholder="Title (e.g. My Website)"
+                       onfocus="onShortcutInputFocus(this)">
+                <input type="url" id="newShortcutUrl" class="modal-input" placeholder="URL (e.g. https://example.com)"
+                       onfocus="onShortcutInputFocus(this)"
+                       onkeydown="if(event.key==='Enter'){event.preventDefault();addNewShortcut();}">
+                <button type="button" class="shortcuts-primary-btn" onclick="addNewShortcut()">Add Shortcut</button>
             </div>
         </div>
     </div>
@@ -7502,11 +7584,11 @@
     </div>
 
     <!-- CUSTOM COUNTRY & LANGUAGE PICKER MODAL -->
-    <div class="modal-overlay" id="countryPickerModal" onclick="closeModalOnBg(event)">
+    <div class="modal-overlay" id="countryPickerModal" onmousedown="_modalBgDown(event)" onclick="closeModalOnBg(event)">
         <div class="modal-card country-picker-card">
             <div class="modal-title">
                 <span>Region &amp; News Sources</span>
-                <button class="modal-close" onclick="closeCountryPickerModal()">&times;</button>
+                <button class="modal-close" onclick="closeCountryPickerModal()" aria-label="Close">&times;</button>
             </div>
             <input type="text" id="countrySearchInput" class="country-search-input" placeholder="Search country, language, or publisher..." oninput="renderCountryPickerList(this.value)">
             <div class="country-picker-list" id="countryPickerList"></div>
@@ -7514,43 +7596,49 @@
     </div>
 
     <!-- CITY PICKER MODAL -->
-    <div class="modal-overlay" id="cityPickerModal" onclick="closeModalOnBg(event)">
-        <div class="modal-card">
+    <div class="modal-overlay" id="cityPickerModal" onmousedown="_modalBgDown(event)" onclick="closeModalOnBg(event)">
+        <div class="modal-card shortcuts-modal-card">
             <div class="modal-title">
                 <span>Select Weather City</span>
-                <button class="modal-close" onclick="closeCityPickerModal()">&times;</button>
+                <button class="modal-close" onclick="closeCityPickerModal()" aria-label="Close">&times;</button>
             </div>
-            <div style="display:flex; flex-direction:column; gap:10px;">
-                <input type="text" id="inputCustomCity" class="modal-input" placeholder="Type city (e.g. London, Tokyo, Mumbai)">
-                <button class="modal-btn" onclick="saveCustomCity()">Set Custom City</button>
+            <div class="shortcuts-add-form" style="border-top:none; padding-top:0;">
+                <input type="text" id="inputCustomCity" class="modal-input" placeholder="City (e.g. London, Tokyo, Mumbai)"
+                       onkeydown="if(event.key==='Enter'){event.preventDefault();saveCustomCity();}">
+                <button type="button" class="shortcuts-primary-btn" onclick="saveCustomCity()">Set City</button>
             </div>
-            <div style="display:flex; flex-wrap:wrap; gap:6px; margin-top:8px;">
-                <button class="pulse-seg-btn" onclick="selectQuickCity('New York, US', '24°C', 'Sunny', 'Humidity 42% • Wind 11 km/h')">New York</button>
-                <button class="pulse-seg-btn" onclick="selectQuickCity('London, UK', '18°C', 'Partly Cloudy', 'Humidity 68% • Wind 15 km/h')">London</button>
-                <button class="pulse-seg-btn" onclick="selectQuickCity('New Delhi, IN', '31°C', 'Hazy Sunshine', 'Humidity 54% • Wind 8 km/h')">New Delhi</button>
-                <button class="pulse-seg-btn" onclick="selectQuickCity('Toronto, CA', '19°C', 'Mild Breeze', 'Humidity 48% • Wind 12 km/h')">Toronto</button>
-                <button class="pulse-seg-btn" onclick="selectQuickCity('Berlin, DE', '21°C', 'Clear', 'Humidity 50% • Wind 10 km/h')">Berlin</button>
-                <button class="pulse-seg-btn" onclick="selectQuickCity('Sydney, AU', '23°C', 'Pleasant', 'Humidity 55% • Wind 14 km/h')">Sydney</button>
-                <button class="pulse-seg-btn" onclick="selectQuickCity('Tokyo, JP', '22°C', 'Clear Skies', 'Humidity 45% • Wind 9 km/h')">Tokyo</button>
+            <div class="shortcuts-section-label" style="margin-bottom:0;">Quick Cities</div>
+            <div class="city-chip-row">
+                <button type="button" class="city-chip-btn" onclick="selectQuickCity('New York, US', '24°C', 'Sunny', 'Humidity 42% • Wind 11 km/h')">New York</button>
+                <button type="button" class="city-chip-btn" onclick="selectQuickCity('London, UK', '18°C', 'Partly Cloudy', 'Humidity 68% • Wind 15 km/h')">London</button>
+                <button type="button" class="city-chip-btn" onclick="selectQuickCity('New Delhi, IN', '31°C', 'Hazy Sunshine', 'Humidity 54% • Wind 8 km/h')">New Delhi</button>
+                <button type="button" class="city-chip-btn" onclick="selectQuickCity('Toronto, CA', '19°C', 'Mild Breeze', 'Humidity 48% • Wind 12 km/h')">Toronto</button>
+                <button type="button" class="city-chip-btn" onclick="selectQuickCity('Berlin, DE', '21°C', 'Clear', 'Humidity 50% • Wind 10 km/h')">Berlin</button>
+                <button type="button" class="city-chip-btn" onclick="selectQuickCity('Sydney, AU', '23°C', 'Pleasant', 'Humidity 55% • Wind 14 km/h')">Sydney</button>
+                <button type="button" class="city-chip-btn" onclick="selectQuickCity('Tokyo, JP', '22°C', 'Clear Skies', 'Humidity 45% • Wind 9 km/h')">Tokyo</button>
             </div>
-            <button class="modal-btn" onclick="detectDeviceLocation()" style="background: rgba(0, 229, 255, 0.15); color: var(--fokk-cyan); border: 1px solid rgba(0,229,255,0.3);">Use Current Location</button>
+            <button type="button" class="modal-secondary-btn" onclick="detectDeviceLocation()">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/><circle cx="12" cy="11" r="2.5"/></svg>
+                <span>Use Current Location</span>
+            </button>
         </div>
     </div>
 
-<div class="modal-overlay" id="themeModal" onclick="closeModalOnBg(event)">
-        <div class="modal-card">
+<div class="modal-overlay" id="themeModal" onmousedown="_modalBgDown(event)" onclick="closeModalOnBg(event)">
+        <div class="modal-card shortcuts-modal-card">
             <div class="modal-title">
                 <span>Wallpapers &amp; Themes</span>
-                <button class="modal-close" onclick="closeThemeModal()">&times;</button>
+                <button class="modal-close" onclick="closeThemeModal()" aria-label="Close">&times;</button>
             </div>
+            <div class="shortcuts-existing-section">
             <div class="wallpaper-grid">
-                <div class="wallpaper-card upload-card" onclick="triggerCustomWallpaperUpload()" style="background: rgba(255, 255, 255, 0.04); border: 2px dashed rgba(255, 255, 255, 0.22); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer;">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--fokk-cyan)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <div class="wallpaper-card upload-card" onclick="triggerCustomWallpaperUpload()" style="display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; cursor: pointer;">
+                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                         <rect width="18" height="18" x="3" y="3" rx="2" ry="2"/>
                         <circle cx="9" cy="9" r="2"/>
                         <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>
                     </svg>
-                    <span class="wp-title" style="font-size: 11px; font-weight: 700; color: var(--fokk-cyan);">Upload Image</span>
+                    <span class="wp-title" style="font-size: 11px; font-weight: 600;">Upload Image</span>
                 </div>
                 <div class="wallpaper-card active" onclick="setWallpaper('default')" style="background: #000000; color: #fff;">
                     <span class="wp-title">Obsidian Noir</span>
@@ -7583,8 +7671,9 @@
                     <span class="wp-title">Aegean Breeze</span>
                 </div>
             </div>
+            </div>
             <input type="file" id="wallpaperFileInput" accept="image/*" style="display:none;" onchange="handleWallpaperFileSelected(event)">
-            <button class="modal-btn" onclick="closeThemeModal()" style="margin-top: 10px;">Done</button>
+            <button type="button" class="shortcuts-primary-btn" onclick="closeThemeModal()" style="margin-top: 2px;">Done</button>
         </div>
     </div>
 
@@ -8587,35 +8676,20 @@
             openVisualHub();
         }
 
-        let _shortcutBlurTimer = null;
         function onShortcutInputFocus(el) {
-            if (_shortcutBlurTimer) { clearTimeout(_shortcutBlurTimer); _shortcutBlurTimer = null; }
-            const card = document.getElementById('shortcutsModalCard');
-            if (card) card.classList.add('input-focused');
+            // Do NOT collapse the list on focus (that shrank the card under the user's tap and hit the overlay backdrop).
+            // The list scrolls independently while the form stays pinned right above the keyboard.
             setTimeout(() => {
-                try { if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch(_) {}
+                try { if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch(_) {}
             }, 180);
-        }
-        function onShortcutInputBlur() {
-            if (_shortcutBlurTimer) clearTimeout(_shortcutBlurTimer);
-            _shortcutBlurTimer = setTimeout(() => {
-                const active = document.activeElement;
-                if (active && (active.id === 'newShortcutTitle' || active.id === 'newShortcutUrl')) return;
-                const card = document.getElementById('shortcutsModalCard');
-                if (card) card.classList.remove('input-focused');
-            }, 200);
         }
 
         function openShortcutsManager() {
-            const card = document.getElementById('shortcutsModalCard');
-            if (card) card.classList.remove('input-focused');
             renderShortcutsManagerList();
             document.getElementById('shortcutsModal').classList.add('active');
         }
 
         function closeShortcutsManager() {
-            const card = document.getElementById('shortcutsModalCard');
-            if (card) card.classList.remove('input-focused');
             const t = document.getElementById('newShortcutTitle');
             const u = document.getElementById('newShortcutUrl');
             if (t) t.blur();
@@ -8756,10 +8830,16 @@
             document.getElementById('themeModal').classList.remove('active');
         }
 
+        let _modalBgDownTarget = null;
+        function _modalBgDown(e) {
+            _modalBgDownTarget = e.target;
+        }
         function closeModalOnBg(e) {
-            if (e.target.classList.contains('modal-overlay')) {
+            // Only dismiss when the gesture actually began on the backdrop itself (guards against layout shifts).
+            if (e.target.classList.contains('modal-overlay') && _modalBgDownTarget === e.target) {
                 e.target.classList.remove('active');
             }
+            _modalBgDownTarget = null;
         }
 
         // WALLPAPER & MULTI-TAB THEME ENGINE

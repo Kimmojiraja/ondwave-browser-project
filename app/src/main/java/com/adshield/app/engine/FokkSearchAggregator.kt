@@ -2475,21 +2475,27 @@ object FokkSearchAggregator {
                 }
             }
 
-            // 2-Hop Gap-Fill: if a compared entity still has 0 matching sources, run a broader unfiltered search for it
+            // 2-Hop Gap-Fill: if a compared entity still has 0 matching sources, run an evergreen web search + Wikipedia bio lookup
+            // so classic/older subjects (e.g. Breaking Bad vs a trending 2026 show) never end up with "No recent source provided".
             if (comparisonEntities.size >= 2) {
                 val missingEntities = comparisonEntities.filter { entity ->
                     val tokensE = entity.lowercase(Locale.ROOT).split(Regex("\\s+")).filter { it.length >= 3 }
                     candidates.none { (src, _, _) ->
-                        val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
-                        tokensE.any { t -> hay.contains(t) }
+                        val titleLow = src.title.lowercase(Locale.ROOT)
+                        tokensE.isNotEmpty() && tokensE.all { t -> titleLow.contains(t) }
                     }
                 }
                 if (missingEntities.isNotEmpty()) {
-                    val gapHint = if (isHistoricalQuery) "overview stats" else "$currentYearNow latest"
-                    val gapResults = missingEntities.map { ent ->
-                        async { fetchDuckDuckGoHtml("$ent $gapHint", max = 3, freshOnly = !isHistoricalQuery && (isLiveTodayIntent || isComparisonQuery)) }
-                    }.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) }
-                    gapResults.forEach { evaluateAndAdd(it, baseScore = 70, strictRelevance = false) }
+                    val gapHint = if (isLiveTodayIntent && !isHistoricalQuery) "$currentYearNow latest" else "overview rating reviews"
+                    val gapWebDeferreds = missingEntities.map { ent ->
+                        async { fetchDuckDuckGoHtml("$ent $gapHint", max = 3, freshOnly = isLiveTodayIntent && !isHistoricalQuery) }
+                    }
+                    val gapWikiDeferreds = missingEntities.map { ent ->
+                        async { fetchWikipediaEntityBio(ent) }
+                    }
+                    val gapResults = gapWebDeferreds.flatMap { runCatching { it.await() }.getOrDefault(emptyList()) } +
+                        gapWikiDeferreds.mapNotNull { runCatching { it.await() }.getOrNull() }
+                    gapResults.forEach { evaluateAndAdd(it, baseScore = 76, strictRelevance = false) }
                 }
             }
 

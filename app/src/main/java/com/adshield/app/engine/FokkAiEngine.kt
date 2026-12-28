@@ -2078,7 +2078,7 @@ object FokkAiEngine {
                 append("EXTERNAL CORROBORATING SOURCES:\n")
                 externalSources.forEachIndexed { i, s ->
                     append("[${i + 1}] ${s.title} (${s.domain})")
-                    if (s.snippet.isNotBlank()) append(" — ${compressSnippetForPrompt(s.snippet, userQuery)}")
+                    if (s.snippet.isNotBlank()) append(" — ${compressSnippetForPrompt(s.snippet, pageTitle)}")
                     append("\n")
                 }
                 append("\n")

@@ -2691,7 +2691,8 @@ object FokkAiEngine {
             """^(?:subscribe(?:\s+to)?|sign\s+up\s+for|click\s+here|read\s+more|share\s+this|follow\s+us|all\s+rights\s+reserved|advertisement|sponsored(?:\s+content)?|related\s+(?:articles|stories|posts)|newsletter|cookie\s+preferences?|terms\s+of\s+(?:use|service)|privacy\s+policy)\b""",
             RegexOption.IGNORE_CASE
         )
-        val rawParagraphs = cleanPage.split(Regex("""\n{2,}|\r?\n(?=[A-Z#•\-|>`])"""))
+        // Keep Markdown table rows (lines starting with '|') grouped as one block
+        val rawParagraphs = cleanPage.split(Regex("""\n{2,}|\r?\n(?=[A-Z#•\-`>])"""))
             .map { it.trim() }
             .filter { it.isNotBlank() }
         val paragraphs = if (isCodeHeavy) {
@@ -2736,19 +2737,20 @@ object FokkAiEngine {
             base * kotlin.math.ln(1.0 + totalChunks / df.toDouble())
         }
 
+        val wantsTable = Regex("""\b(?:tables?|specs?|spacs?|specifications?|figures?|stats?|dimensions?|battery|price|prices|compare|comparison)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query)
         val selectedIndices = linkedSetOf(0)
         var usedChars = chunks[0].length
-        val keepSecond = chunks.size <= 4 ||
-            lowerChunks[1].startsWith("description:") ||
+        val isChunk1Meta = lowerChunks[1].startsWith("description:") ||
             lowerChunks[1].startsWith("channel:") ||
             lowerChunks[1].startsWith("transcript:")
+        val keepSecond = (isChunk1Meta || (!wantsTable && chunks.size <= 4)) &&
+            (usedChars + chunks[1].length + 2 <= maxChars)
         val scoreStartIdx = if (keepSecond) {
             selectedIndices.add(1)
             usedChars += chunks[1].length + 2
             2
         } else 1
 
-        val wantsTable = Regex("""\b(?:tables?|specs?|spacs?|specifications?|figures?|stats?|dimensions?|battery|price|prices|compare|comparison)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query)
         val scored = chunks.indices.drop(scoreStartIdx).map { idx ->
             val lower = lowerChunks[idx]
             val termScore = termWeight.entries.sumOf { (term, w) ->

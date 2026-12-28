@@ -1749,5 +1749,26 @@ class FokkAiQualityTest {
                 "SpaceX Starship Flight 16: Why Reusable Rockets Matter"
             )
         )
+
+        // 20. Bare deictic page prompts, sports score follow-up query builder, and Complete Sports slug
+        assertEquals("Complete Sports", OrynQueryRouter.humanizeDomainSlug("completesports"))
+        assertTrue(OrynQueryRouter.isBareDeicticPageQuestion("What happened"))
+        assertTrue(OrynQueryRouter.isBareDeicticPageQuestion("Is this true?"))
+        assertTrue(OrynQueryRouter.isBareDeicticPageQuestion("Context?"))
+        assertFalse(OrynQueryRouter.isBareDeicticPageQuestion("What happened to SpaceX Starship flight 16?"))
+        assertEquals(
+            "Arsenal vs Crystal Palace final score result December 27, 2026",
+            OrynQueryRouter.buildSportsScoreFollowUpQuery(
+                "What's the match result",
+                "Mikel Arteta's quote refers to Arsenal's Premier League match against Crystal Palace on December 27, 2026."
+            )
+        )
+        assertEquals(
+            "",
+            OrynQueryRouter.buildSportsScoreFollowUpQuery(
+                "What did he say?",
+                "Arsenal's Premier League match against Crystal Palace on December 27, 2026."
+            )
+        )
     }
 }

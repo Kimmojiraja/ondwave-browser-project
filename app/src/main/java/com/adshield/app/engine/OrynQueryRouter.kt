@@ -332,7 +332,7 @@ object OrynQueryRouter {
         "digital", "science", "culture", "studios", "markets", "gadgets", "stories", "sports",
         "movies", "weekly", "global", "herald", "mirror", "digest", "critic", "review", "report",
         "studio", "online", "gaming", "cinema", "street", "times", "daily", "world", "india",
-        "lifestyle", "prestige", "regional", "fandom", "hollywood", "professor", "authority",
+        "lifestyle", "prestige", "regional", "fandom", "hollywood", "professor", "authority", "complete",
         "guide", "today", "watch", "pulse", "scope", "media", "sport", "movie", "music", "tech",
         "android", "mobile", "pocket", "archive",
         "lyrics", "lyric", "songs", "song", "pop",
@@ -569,6 +569,55 @@ object OrynQueryRouter {
             }
         }
         return if (s.length <= maxChars) s else truncateAtWord(s, maxChars)
+    }
+
+    /**
+     * Detects bare subjectless questions (e.g. "What happened", "Explain", "Context?",
+     * "Is this true?") that refer to the currently open social post, video, or article.
+     */
+    fun isBareDeicticPageQuestion(query: String): Boolean {
+        val clean = query.trim().lowercase(Locale.ROOT)
+            .replace(Regex("""[^\p{L}\p{N}'’\s]+"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (clean.isBlank()) return false
+        val words = clean.split(" ")
+        if (words.size > 5) return false
+        val bareRx = Regex(
+            """^(?:what\s+happened(?:\s+here)?|what(?:'s|\s+is)\s+going\s+on|what(?:'s|\s+is)\s+this|what\s+does\s+this\s+mean|explain(?:\s+this|\s+please)?|context|summary|summarize|summarise|tl\s*dr|why|how|is\s+(?:this|it)\s+(?:true|real|fake|legit|accurate)|real\s+or\s+fake|fact\s*check(?:\s+this)?|verify(?:\s+this)?|check\s+(?:this|it)(?:\s+post)?|who\s+is\s+(?:this|he|she)|source)$"""
+        )
+        return bareRx.matches(clean)
+    }
+
+    /**
+     * Builds a targeted live score/result search query when a follow-up asks for
+     * a match result, final score, or goalscorers referencing a matchup in the prior turn.
+     */
+    fun buildSportsScoreFollowUpQuery(userQuery: String, lastAssistantReply: String): String {
+        val qLow = userQuery.trim().lowercase(Locale.ROOT)
+        val asksScore = Regex(
+            """\b(?:match\s+result|final\s+score|what(?:'s|\s+is|\s+was)\s+the\s+(?:final\s+)?score|scoreline|who\s+won|goal\s*scorers?|scorers?)\b"""
+        ).containsMatchIn(qLow)
+        if (!asksScore || lastAssistantReply.isBlank()) return ""
+        val reply = lastAssistantReply.replace(Regex("""\*+"""), "")
+        val possessiveMatch = Regex(
+            """\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)(?:'s|’s)\s+[^.\n'’]{0,48}?\bmatch\s+(?:against|vs\.?|versus)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)"""
+        ).find(reply)
+        val vsMatch = if (possessiveMatch == null) {
+            Regex(
+                """\b([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)\s+(?:vs\.?|versus|against)\s+([A-Z][A-Za-z]+(?:\s+[A-Z][A-Za-z]+)?)"""
+            ).find(reply)
+        } else null
+        val match = possessiveMatch ?: vsMatch ?: return ""
+        val teamA = match.groupValues[1].trim()
+        val teamB = match.groupValues[2].trim()
+        val badTeamWords = setOf("the", "this", "that", "their", "his", "her", "match", "game", "opponent", "report", "premier", "league")
+        if (teamA.lowercase(Locale.ROOT) in badTeamWords || teamB.lowercase(Locale.ROOT) in badTeamWords) return ""
+        val dateStr = Regex(
+            """\b(?:January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s+\d{1,2},?\s+20\d{2}\b"""
+        ).find(reply)?.value.orEmpty()
+        val scoreTerms = if (qLow.contains("scorer")) "score goalscorers result" else "final score result"
+        return "$teamA vs $teamB $scoreTerms${if (dateStr.isNotBlank()) " $dateStr" else ""}".trim()
     }
 
     /**

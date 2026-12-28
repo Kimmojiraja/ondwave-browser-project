@@ -212,9 +212,11 @@ object OrynQueryRouter {
             isSports -> if (isHistorical) "stats record" else "$currentYear stats record"
             isHardwareSpec -> "full specifications camera battery price"
             Regex("""\b(movie|film|series|show|anime|book|game)\b""").containsMatchIn(qLow) -> "rating review where to watch"
-            else -> if (isHistorical) "overview stats" else "$currentYear latest comparison"
+            else -> if (isHistorical) "overview stats" else if (isLiveTodayIntent) "$currentYear latest comparison" else "overview rating reviews"
         }
-        val wantFresh = !isHistorical && !isHardwareSpec && (isLiveTodayIntent || COMPARISON_RX.containsMatchIn(qLow))
+        // Only force recency-filtered DDG search on comparisons when the user explicitly asks for current/live data.
+        // Forcing freshOnly=true on evergreen comparisons (e.g. "Stranger Things vs Breaking Bad") starves older classics.
+        val wantFresh = !isHistorical && !isHardwareSpec && isLiveTodayIntent
         return hint to wantFresh
     }
 

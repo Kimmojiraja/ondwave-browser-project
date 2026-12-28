@@ -36176,15 +36176,18 @@ open class MediaHubActivity : AppCompatActivity() {
             .replace(Regex("(?i)^(compare|which is better|what is better|difference between)\\s+"), "")
             .replace("?", "")
             .trim()
-        val match = Regex("(?i)^(.{2,42}?)\\s+(?:vs\\.?|versus)\\s+(.{2,42})$").find(cleaned) ?: return null
+        val match = Regex("(?i)^(.{2,42}?)\\s+(?:vs\\.?|versus)\\s+(.{2,64})$").find(cleaned) ?: return null
         fun tidy(raw: String): String = raw.trim()
+            .replace(Regex("(?i)\\s+(?:which|what|who|where|when|how)\\b.*$"), "")
+            .replace(Regex("(?i)\\s+(?:is|are)\\s+(?:good|better|best|worth(?:\\s+it)?|stronger|faster|nicer).*$"), "")
+            .replace(Regex("(?i)\\s+(?:for|on|in\\s+terms\\s+of)\\s+.*$"), "")
             .trim(',', '.', ':', '-', ' ')
             .replace(Regex("(?i)^(the|a|an)\\s+"), "")
             .trim()
         val left = tidy(match.groupValues[1])
         val right = tidy(match.groupValues[2])
         if (left.isBlank() || right.isBlank()) return null
-        if (left.split(" ").size > 5 || right.split(" ").size > 5) return null
+        if (left.split(Regex("\\s+")).size > 5 || right.split(Regex("\\s+")).size > 5) return null
         return left to right
     }
 

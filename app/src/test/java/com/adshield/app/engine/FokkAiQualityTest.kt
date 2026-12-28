@@ -1919,5 +1919,16 @@ class FokkAiQualityTest {
         )
         assertTrue("Expected renumbered item 2, got:\n$renumbered", renumbered.contains("2. Gamma item"))
         assertFalse("Did not expect stale item 3, got:\n$renumbered", renumbered.contains("3. Gamma item"))
+
+        // 25. Evergreen comparisons must NOT force freshOnly=true or "2026 latest comparison" (which starves completed classics)
+        val (tvHint, tvFresh) = OrynQueryRouter.resolveComparisonSearchHint(
+            query = "Stranger Things vs Breaking Bad which is good",
+            isHistorical = false,
+            currentYear = 2026,
+            isLiveTodayIntent = false
+        )
+        assertFalse("Evergreen comparison should not force freshOnly", tvFresh)
+        assertFalse("Evergreen comparison hint should not force current year", tvHint.contains("2026"))
+        assertTrue("Expected overview/rating hint, got: $tvHint", tvHint.contains("rating") || tvHint.contains("overview"))
     }
 }

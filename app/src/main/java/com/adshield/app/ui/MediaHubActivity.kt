@@ -25196,11 +25196,16 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (bmp != null && bmp.width >= 180 && bmp.height >= 120 && aspectOk) {
                                         val cleanEntityTitle = vItem.title
                                             .replace(Regex("""\s*\([^)]+\)\s*$"""), "")
+                                            .replace(Regex("""\s+(?:discography|filmography|bibliography|videography)\s*$""", RegexOption.IGNORE_CASE), "")
                                             .trim()
+                                        val wordSafePill = if (cleanEntityTitle.length > 24) {
+                                            val cut = cleanEntityTitle.take(24)
+                                            cut.substringBeforeLast(" ").ifBlank { cut }.trimEnd(',', '-', '·')
+                                        } else cleanEntityTitle
                                         loadedCards.add(
                                             VisualStripCard(
                                                 bmp = bmp,
-                                                pillLabel = cleanEntityTitle.ifBlank { "Wikipedia" }.take(24),
+                                                pillLabel = wordSafePill.ifBlank { "Wikipedia" },
                                                 previewTitle = "${vItem.title} — ${vItem.caption}",
                                                 sourceDomain = runCatching { Uri.parse(vItem.sourceUrl).host?.removePrefix("www.").orEmpty() }.getOrDefault("").ifBlank { "Wikipedia" },
                                                 targetUrl = vItem.sourceUrl.ifBlank { imgUrl }
@@ -29331,8 +29336,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 .filter { it.isNotBlank() }
                                                 .distinct()
                                                 .joinToString(" · ")
+                                            val isNonDatedEntityCard = !isMovieListQuery && !isSongListQuery && !isBookListQuery &&
+                                                Regex("""\b(?:multinational\s+technology|technology\s+company|software\s+company|company|corporation|manufacturer|conglomerate|bank|airline|telecom|politician|entrepreneur|executive|country|city|capital|sovereign\s+state)\b""", RegexOption.IGNORE_CASE)
+                                                    .containsMatchIn("$subtitle $rawPremise")
+                                            val finalDisplayTitle = if (isNonDatedEntityCard && extractedYearTag.isNotBlank()) {
+                                                displayTitle.replace(Regex("""\s*\(${Regex.escape(extractedYearTag)}\)\s*$"""), "").trim()
+                                            } else displayTitle
+                                            val finalYearTag = if (isNonDatedEntityCard) "" else extractedYearTag
                                             if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank() || effectiveMeta.isNotBlank()) {
-                                                MediaRowItem(displayTitle, subtitle, bmp, previewUrl, openUrl, extractedYearTag, rawPremise, effectiveMeta, artUrl.ifBlank { rescuedArt })
+                                                MediaRowItem(finalDisplayTitle, subtitle, bmp, previewUrl, openUrl, finalYearTag, rawPremise, effectiveMeta, artUrl.ifBlank { rescuedArt })
                                             } else null
                                         } finally {
                                             lookupSemaphore.release()
@@ -31507,7 +31519,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     val hasPageTranscript = ytTranscript.isNotBlank() ||
                         pageCtx.contains("Transcript:", ignoreCase = true) ||
                         pageCtx.contains("Auto-Captions", ignoreCase = true)
+                    val isExplicitPageOnlyRequest = !isInternalOrHomePage &&
+                        cleanPageCtxForSearch.isNotBlank() &&
+                        Regex("""\b(?:from|on|in)\s+(?:this|the)\s+(?:page|article|post|video|clip|report|document|story|thread)\b|\bonly\s+(?:from\s+)?(?:this|the)\s+(?:page|article|post|video)\b""", RegexOption.IGNORE_CASE)
+                            .containsMatchIn(cleanQuery) &&
+                        !Regex("""\b(?:fact[\s-]?check|verify|confirm|debunk|compare|versus|vs\.?|external|other\s+sources?|latest|today'?s|web)\b""", RegexOption.IGNORE_CASE)
+                            .containsMatchIn(cleanQuery)
                     val baseShouldRunWebSearch = clarificationAnswer.isBlank() &&
+                        !isExplicitPageOnlyRequest &&
                         !activeUrl.startsWith("epoch://") &&
                         !isPureOcrImageQuery &&
                         !isMathOrCodePrompt &&
@@ -31515,6 +31534,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         (hasTimeAnchoredCue || queryPlan.scope == "WEB_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
                     val thinSummaryAugmentQuery = if (
                         !baseShouldRunWebSearch &&
+                        !isExplicitPageOnlyRequest &&
                         !isInternalOrHomePage &&
                         clarificationAnswer.isBlank() &&
                         !activeUrl.startsWith("epoch://") &&
@@ -35988,8 +36008,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     Regex("""^\*{0,2}[A-Za-z0-9]""").containsMatchIn(contentRaw)
                 if (isStandaloneSubheading) {
                     val subHeadText = strippedBulletCheck.removeSuffix(":")
-                        .replace("**", "")
-                        .replace(Regex("""^\*+|\*+$"""), "")
+                        .replace(Regex("""\*+"""), "")
+                        .replace(Regex("""\s{2,}"""), " ")
                         .trim()
                     val subHeadTv = TextView(this@MediaHubActivity).apply {
                         text = subHeadText

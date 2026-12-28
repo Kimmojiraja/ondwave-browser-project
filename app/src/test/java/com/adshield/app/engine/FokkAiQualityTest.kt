@@ -1930,5 +1930,37 @@ class FokkAiQualityTest {
         assertFalse("Evergreen comparison should not force freshOnly", tvFresh)
         assertFalse("Evergreen comparison hint should not force current year", tvHint.contains("2026"))
         assertTrue("Expected overview/rating hint, got: $tvHint", tvHint.contains("rating") || tvHint.contains("overview"))
+
+        // 26. Strip leaked "(in user language)" meta-heading instructions & never attach [n] to bold colon lead-in bullets
+        val cleanedPromptLeak = FokkAiEngine.sanitizeLlmOutput("### Interpretation (in user language)\nMicrosoft's valuation reflects diversification.")
+        assertFalse("Should strip leaked prompt hint: $cleanedPromptLeak", cleanedPromptLeak.contains("user language", ignoreCase = true))
+        val colonBulletAnswer = "• **Pick Stranger Things if you want:**\n- Sci-fi mystery with heartfelt friendships."
+        val colonCited = FokkAiEngine.ensureInlineCitations(
+            colonBulletAnswer,
+            listOf(
+                CorroboratedSource(
+                    title = "Stranger Things Review",
+                    url = "https://example.com/st",
+                    domain = "example.com",
+                    snippet = "Pick Stranger Things if you want sci-fi mystery.",
+                    sourceType = "WEB"
+                )
+            )
+        )
+        assertFalse(
+            "Should not append [1] onto bold colon lead-in line: $colonCited",
+            colonCited.lines().first().contains("[1]")
+        )
+
+        // 27. Paraphrased short title quotes & sentence-level pruning prevent wiping out valid active-page summaries
+        val ytTitleAnswer = """This clip features "Until I Found You (Official Lyric Video)" by Stephen Sanchez and Em Beihold. It also earned $999 billion in fake sales."""
+        val ytGated = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What is this video about and who created it?",
+            answer = ytTitleAnswer,
+            sources = emptyList(),
+            pageContext = "Stephen Sanchez, Em Beihold - Until I Found You (Lyrics) uploaded by @alphanoise2273 with 198k likes 26m views 3 yr ago."
+        )
+        assertTrue("Valid sentence should survive sentence-level pruning: $ytGated", ytGated.contains("Stephen Sanchez and Em Beihold"))
+        assertFalse("Unverified currency sentence should still be dropped: $ytGated", ytGated.contains("999 billion"))
     }
 }

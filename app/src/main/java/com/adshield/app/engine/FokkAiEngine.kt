@@ -1438,6 +1438,9 @@ object FokkAiEngine {
             .replace("cups", "cup").replace("titles", "title").replace("points", "point")
             .replace("years", "year").replace("months", "month").replace("days", "day").replace("hours", "hour")
             .replace("mps", "mp")
+            .replace(Regex("""(\d)(?:bn|b)$"""), "$1billion")
+            .replace(Regex("""(\d)m$"""), "$1million")
+            .replace(Regex("""(\d)k$"""), "$1thousand")
     }
 
     /**
@@ -1476,7 +1479,7 @@ object FokkAiEngine {
             // Expand hyphenated ranges/seasons like 2025-26 or 0.3–0.5 into individual numbers too
             .replace(Regex("""(\d)[–—-](\d)"""), "$1 $2")
         val measuredRegex = Regex(
-            """(?<![\p{L}\p{N}])(?:(?:₹|\$|€|£|(?:inr|rs\.?|usd|eur|gbp)\s*)\d+(?:,\d{2,3})*(?:\.\d+)?|\d+(?:,\d{2,3})*(?:\.\d+)?\s*(?:%|°\s?[cf]|(?:milli|kilo)?lit(?:er|re)s?|ml|l\b|cups?|oz|kg|g\b|mg|km|mi|mp(?:s)?|seats?|titles?|points?|billion|million|thousand|crore|lakh))""",
+            """(?<![\p{L}\p{N}])(?:(?:₹|\$|€|£|(?:inr|rs\.?|usd|eur|gbp)\s*)\d+(?:,\d{2,3})*(?:\.\d+)?(?:\s*(?:billion|bn\b|million|thousand|crore|lakh|[kmb](?![\p{L}])))?|\d+(?:,\d{2,3})*(?:\.\d+)?\s*(?:%|°\s?[cf]|(?:milli|kilo)?lit(?:er|re)s?|ml|l\b|cups?|billion|bn\b|million|thousand|crore|lakh|oz\b|kg\b|g\b|mg\b|km\b|mi\b|mp(?:s)?\b|seats?|titles?|points?|[mbk]\b(?=\s+(?:likes?|views?|subs(?:cribers?)?|followers?|comments?|streams?|plays?|reposts?|shares?|downloads?|users?))))""",
             RegexOption.IGNORE_CASE
         )
         measuredRegex.findAll(cleaned).forEach { match ->
@@ -1614,9 +1617,16 @@ object FokkAiEngine {
             val unsupportedMeasured = remainingMeasured.filter { tok -> tok !in allMeasuredNumbers }
             val citedIdxs = sourceIndexesCitedBy(workingLine, sources.size)
             val quoteEvidence = if (citedIdxs.isNotEmpty()) {
-                citedIdxs.joinToString("\n") { idx ->
-                    val s = sources[idx]
-                    "${s.title}\n${s.snippet}\n${s.timestamp}"
+                buildString {
+                    // Always retain attached pageContext so quotes from the active page/video/post
+                    // (including follow-ups without trigger keywords) aren't dropped when citing [n].
+                    if (pageContext.isNotBlank()) {
+                        append(pageContext).append('\n')
+                    }
+                    citedIdxs.forEach { idx ->
+                        val s = sources[idx]
+                        append(s.title).append('\n').append(s.snippet).append('\n').append(s.timestamp).append('\n')
+                    }
                 }
             } else {
                 allEvidence

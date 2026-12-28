@@ -6279,6 +6279,157 @@
             padding-bottom: calc(20px + var(--fokk-safe-bottom, 0px)) !important;
         }
 
+        /* Modern Manage Shortcuts modal (flat hairline list + keyboard-safe form) */
+        .shortcuts-modal-card {
+            padding: 18px 18px 16px 18px !important;
+            gap: 12px !important;
+            overflow: hidden !important;
+            display: flex !important;
+            flex-direction: column !important;
+        }
+        .shortcuts-modal-body {
+            flex: 1 1 auto;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            -webkit-overflow-scrolling: touch;
+            scrollbar-width: none;
+            display: flex;
+            flex-direction: column;
+            gap: 14px;
+        }
+        .shortcuts-modal-body::-webkit-scrollbar { display: none; }
+        .shortcuts-section-label {
+            font-size: 11px;
+            font-weight: 600;
+            letter-spacing: 0.06em;
+            text-transform: uppercase;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+        }
+        .shortcuts-group-list {
+            background: rgba(148, 163, 184, 0.08);
+            border-radius: 16px;
+            overflow: hidden;
+        }
+        body.light-theme .shortcuts-group-list {
+            background: #F8FAFC;
+        }
+        .shortcut-item-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+            padding: 10px 12px;
+            background: transparent;
+            border: none;
+            border-radius: 0;
+            margin-bottom: 0;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.14);
+        }
+        .shortcut-item-row:last-child { border-bottom: none; }
+        body.light-theme .shortcut-item-row {
+            border-bottom-color: rgba(15, 23, 42, 0.06);
+        }
+        .shortcut-row-icon {
+            width: 34px;
+            height: 34px;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.07);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        body.light-theme .shortcut-row-icon {
+            background: #FFFFFF;
+        }
+        .shortcut-row-icon svg,
+        .shortcut-row-icon img {
+            width: 20px;
+            height: 20px;
+            object-fit: contain;
+            border-radius: 4px;
+        }
+        .shortcut-row-action {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            flex-shrink: 0;
+            transition: background 0.15s ease, color 0.15s ease;
+        }
+        .shortcut-row-action:active { background: rgba(148, 163, 184, 0.18); }
+        .shortcut-row-action.pinned {
+            color: #38BDF8;
+            background: rgba(56, 189, 248, 0.14);
+        }
+        body.light-theme .shortcut-row-action.pinned {
+            color: #0284C7;
+            background: #E0F2FE;
+        }
+        .shortcut-row-action.delete:active {
+            color: #EF4444;
+            background: rgba(239, 68, 68, 0.12);
+        }
+        .shortcuts-add-form {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding-top: 12px;
+            border-top: 1px solid rgba(148, 163, 184, 0.16);
+        }
+        body.light-theme .shortcuts-add-form {
+            border-top-color: rgba(15, 23, 42, 0.08);
+        }
+        .shortcuts-add-form .modal-input {
+            background: rgba(148, 163, 184, 0.12);
+            border: 1px solid transparent;
+            border-radius: 12px;
+            padding: 11px 13px;
+            font-size: 14px;
+            color: var(--text-primary);
+            box-sizing: border-box;
+        }
+        .shortcuts-add-form .modal-input:focus {
+            border-color: rgba(148, 163, 184, 0.42);
+        }
+        body.light-theme .shortcuts-add-form .modal-input {
+            background: #F1F5F9;
+            color: #0F172A;
+        }
+        body.light-theme .shortcuts-add-form .modal-input::placeholder { color: #64748B; }
+        .shortcuts-primary-btn {
+            background: #F1F5F9;
+            color: #0B0F17;
+            font-weight: 600;
+            font-size: 14px;
+            border-radius: 12px;
+            padding: 11px 14px;
+            border: none;
+            cursor: pointer;
+            margin-top: 2px;
+        }
+        body.light-theme .shortcuts-primary-btn {
+            background: #0F172A;
+            color: #FFFFFF;
+        }
+        .shortcuts-primary-btn:active { opacity: 0.82; }
+        /* While typing a custom shortcut, pin the form clearly above the keyboard */
+        .shortcuts-modal-card.input-focused .shortcuts-existing-section {
+            display: none;
+        }
+        .shortcuts-modal-card.input-focused .shortcuts-add-form {
+            padding-top: 0;
+            border-top: none;
+        }
+
         .modal-overlay {
             padding: calc(16px + var(--fokk-safe-top, 0px)) 16px calc(16px + max(var(--fokk-safe-bottom, 0px), var(--fokk-ime-bottom, 0px))) 16px !important;
         }
@@ -6894,24 +7045,30 @@
     <!-- Modals -->
 
     <div class="modal-overlay" id="shortcutsModal" onclick="closeModalOnBg(event)">
-        <div class="modal-card" style="max-height: 85vh; overflow-y: auto;">
+        <div class="modal-card shortcuts-modal-card" id="shortcutsModalCard">
             <div class="modal-title">
                 <span>Manage Shortcuts</span>
-                <button class="modal-close" onclick="closeShortcutsManager()">&times;</button>
+                <button class="modal-close" onclick="closeShortcutsManager()" aria-label="Close">&times;</button>
             </div>
 
-            <!-- Existing Shortcuts List -->
-            <div style="font-size: 11px; font-weight: 700; color: var(--text-secondary); text-transform: uppercase; margin-bottom: 6px;">Current Shortcuts (Pinned on Top)</div>
-            <div id="shortcutsManagerList"></div>
+            <div class="shortcuts-modal-body" id="shortcutsModalBody">
+                <!-- Existing Shortcuts Grouped List -->
+                <div class="shortcuts-existing-section">
+                    <div class="shortcuts-section-label">Shortcuts</div>
+                    <div class="shortcuts-group-list" id="shortcutsManagerList"></div>
+                </div>
 
-            <!-- Add Custom Shortcut Form -->
-            <div style="display:flex; flex-direction:column; gap:8px; margin-top:10px; padding-top:10px; border-top:1px solid var(--card-border);">
-                <span style="font-size:12px; font-weight:700; color:var(--fokk-cyan);">+ Add Custom URL</span>
-                <input type="text" id="newShortcutTitle" class="modal-input" placeholder="Title (e.g. My Website)">
-                <input type="text" id="newShortcutUrl" class="modal-input" placeholder="URL (e.g. https://example.com)">
-                <button class="modal-btn" onclick="addNewShortcut()" style="background: var(--fokk-cyan); color: #000; font-weight: 700;">Add Shortcut</button>
+                <!-- Add Custom Shortcut Form -->
+                <div class="shortcuts-add-form">
+                    <div class="shortcuts-section-label" style="margin-bottom:2px;">Add Custom URL</div>
+                    <input type="text" id="newShortcutTitle" class="modal-input" placeholder="Title (e.g. My Website)"
+                           onfocus="onShortcutInputFocus(this)" onblur="onShortcutInputBlur()">
+                    <input type="url" id="newShortcutUrl" class="modal-input" placeholder="URL (e.g. https://example.com)"
+                           onfocus="onShortcutInputFocus(this)" onblur="onShortcutInputBlur()"
+                           onkeydown="if(event.key==='Enter'){event.preventDefault();addNewShortcut();}">
+                    <button type="button" class="shortcuts-primary-btn" onclick="addNewShortcut()">Add Shortcut</button>
+                </div>
             </div>
-            <button class="modal-btn" onclick="closeShortcutsManager()" style="background: rgba(255,255,255,0.06); color: var(--text-primary); margin-top: 8px;">Done</button>
         </div>
     </div>
 
@@ -8430,12 +8587,39 @@
             openVisualHub();
         }
 
+        let _shortcutBlurTimer = null;
+        function onShortcutInputFocus(el) {
+            if (_shortcutBlurTimer) { clearTimeout(_shortcutBlurTimer); _shortcutBlurTimer = null; }
+            const card = document.getElementById('shortcutsModalCard');
+            if (card) card.classList.add('input-focused');
+            setTimeout(() => {
+                try { if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch(_) {}
+            }, 180);
+        }
+        function onShortcutInputBlur() {
+            if (_shortcutBlurTimer) clearTimeout(_shortcutBlurTimer);
+            _shortcutBlurTimer = setTimeout(() => {
+                const active = document.activeElement;
+                if (active && (active.id === 'newShortcutTitle' || active.id === 'newShortcutUrl')) return;
+                const card = document.getElementById('shortcutsModalCard');
+                if (card) card.classList.remove('input-focused');
+            }, 200);
+        }
+
         function openShortcutsManager() {
+            const card = document.getElementById('shortcutsModalCard');
+            if (card) card.classList.remove('input-focused');
             renderShortcutsManagerList();
             document.getElementById('shortcutsModal').classList.add('active');
         }
 
         function closeShortcutsManager() {
+            const card = document.getElementById('shortcutsModalCard');
+            if (card) card.classList.remove('input-focused');
+            const t = document.getElementById('newShortcutTitle');
+            const u = document.getElementById('newShortcutUrl');
+            if (t) t.blur();
+            if (u) u.blur();
             document.getElementById('shortcutsModal').classList.remove('active');
         }
 
@@ -8446,42 +8630,32 @@
             speedDials.forEach((dial, idx) => {
                 const row = document.createElement('div');
                 row.className = 'shortcut-item-row';
-                row.style.cssText = `
-                    display: flex;
-                    align-items: center;
-                    justify-content: space-between;
-                    padding: 9px 12px;
-                    background: rgba(255,255,255,0.03);
-                    border: 1px solid var(--card-border);
-                    border-radius: 12px;
-                    margin-bottom: 6px;
-                `;
+                let domain = '';
+                try { domain = new URL(dial.url).hostname.replace(/^www\./i, ''); } catch(e) { domain = (dial.url || '').replace(/^https?:\/\/(www\.)?/i, '').split('/')[0]; }
                 let iconPreview = '';
                 if (brandSvgs[dial.icon]) {
                     iconPreview = brandSvgs[dial.icon];
                 } else {
-                    let d = '';
-                    try { d = new URL(dial.url).hostname; } catch(e) { d = (dial.url || '').replace(/^https?:\/\//, '').split('/')[0]; }
-                    const fav = dial.favicon || (d ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(d)}&sz=128` : '');
-                    iconPreview = fav ? `<img src="${fav}" alt="" style="width:24px;height:24px;border-radius:4px;object-fit:contain;" />` : `<svg viewBox="0 0 24 24" fill="#94A3B8" style="width:20px;height:20px;"><circle cx="12" cy="12" r="10"/></svg>`;
+                    const fav = dial.favicon || (domain ? `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128` : '');
+                    iconPreview = fav ? `<img src="${escapeHtml(fav)}" alt="" />` : `<svg viewBox="0 0 24 24" fill="#94A3B8" style="width:18px;height:18px;"><circle cx="12" cy="12" r="10"/></svg>`;
                 }
+                const pinFill = dial.pinned ? 'currentColor' : 'none';
                 row.innerHTML = `
-                    <div style="display:flex; align-items:center; gap:10px; overflow:hidden;">
-                        <div style="width:28px; height:28px; flex-shrink:0; display:flex; align-items:center; justify-content:center;">${iconPreview}</div>
-                        <div style="overflow:hidden;">
-                            <div style="font-weight:700; font-size:13px; color:var(--text-primary); display:flex; align-items:center; gap:6px;">
-                                <span>${dial.title}</span>
-                                ${dial.pinned ? '<span style="font-size:9.5px; background:rgba(0,229,255,0.15); color:var(--fokk-cyan); padding:1px 6px; border-radius:8px;">PINNED</span>' : ''}
+                    <div style="display:flex; align-items:center; gap:11px; min-width:0; flex:1;">
+                        <div class="shortcut-row-icon">${iconPreview}</div>
+                        <div style="min-width:0; flex:1;">
+                            <div style="font-weight:600; font-size:14px; color:var(--text-primary); display:flex; align-items:center; gap:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+                                <span style="overflow:hidden; text-overflow:ellipsis;">${escapeHtml(dial.title)}</span>
                             </div>
-                            <div style="font-size:11px; color:var(--text-secondary); max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${dial.url}</div>
+                            <div style="font-size:11.5px; color:var(--text-secondary); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(domain || dial.url)}</div>
                         </div>
                     </div>
-                    <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-                        <button onclick="togglePinShortcut(${idx})" style="background:${dial.pinned ? 'rgba(0,229,255,0.2)' : 'rgba(255,255,255,0.06)'}; border:1px solid ${dial.pinned ? 'var(--fokk-cyan)' : 'var(--card-border)'}; color:${dial.pinned ? 'var(--fokk-cyan)' : 'var(--text-secondary)'}; font-size:11px; font-weight:700; padding:5px 9px; border-radius:8px; cursor:pointer;">
-                            ${dial.pinned ? 'Unpin' : 'Pin'}
+                    <div style="display:flex; align-items:center; gap:2px; flex-shrink:0;">
+                        <button type="button" class="shortcut-row-action${dial.pinned ? ' pinned' : ''}" onclick="togglePinShortcut(${idx})" title="${dial.pinned ? 'Unpin' : 'Pin'}" aria-label="${dial.pinned ? 'Unpin' : 'Pin'}">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="${pinFill}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
                         </button>
-                        <button onclick="removeShortcut(${idx})" style="background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.3); color:#EF4444; font-size:11px; font-weight:700; padding:5px 9px; border-radius:8px; cursor:pointer;">
-                            Delete
+                        <button type="button" class="shortcut-row-action delete" onclick="removeShortcut(${idx})" title="Delete" aria-label="Delete">
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>
                         </button>
                     </div>
                 `;

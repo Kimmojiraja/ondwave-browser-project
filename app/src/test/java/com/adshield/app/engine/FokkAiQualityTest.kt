@@ -1814,5 +1814,65 @@ class FokkAiQualityTest {
                 "Mikel Arteta's quote refers to Arsenal's Premier League match against Crystal Palace on December 27, 2026."
             )
         )
+
+        // 22. Structural thin-summary augmentation source relevance filter
+        assertFalse(
+            OrynQueryRouter.isRelevantAugmentSource(
+                candidateTitle = "P!nk Unveils Striking Video For 'Hurts 2B Human' Title Track",
+                candidateSnippet = "The album also features Khalid on the collaboration.",
+                candidateUrl = "https://www.billboard.com/music/pink-hurts-2b-human",
+                augmentQuery = "Khalid - Better (Official Video)"
+            )
+        )
+        assertTrue(
+            OrynQueryRouter.isRelevantAugmentSource(
+                candidateTitle = "Better (Khalid song)",
+                candidateSnippet = "Single released in 2018 from Suncity.",
+                candidateUrl = "https://en.wikipedia.org/wiki/Better_(Khalid_song)",
+                augmentQuery = "Khalid - Better (Official Video)"
+            )
+        )
+        assertTrue(
+            OrynQueryRouter.isRelevantAugmentSource(
+                candidateTitle = "I Feel It Coming - Wikipedia",
+                candidateSnippet = "Song by Canadian singer The Weeknd featuring Daft Punk.",
+                candidateUrl = "https://en.wikipedia.org/wiki/I_Feel_It_Coming",
+                augmentQuery = "The Weeknd - I Feel It Coming ft. Daft Punk (Official Video)"
+            )
+        )
+        assertFalse(
+            OrynQueryRouter.isRelevantAugmentSource(
+                candidateTitle = "The Weeknd Announces Stadium World Tour",
+                candidateSnippet = "Tour kicks off next summer.",
+                candidateUrl = "https://www.rollingstone.com/weeknd-tour",
+                augmentQuery = "The Weeknd - I Feel It Coming ft. Daft Punk (Official Video)"
+            )
+        )
+        assertTrue(
+            OrynQueryRouter.isRelevantAugmentSource(
+                candidateTitle = "SpaceX Starship Flight 7 launches from Boca Chica",
+                candidateSnippet = "Full launch summary and booster catch.",
+                candidateUrl = "https://www.space.com/starship-flight-7",
+                augmentQuery = "SpaceX Starship Flight 7 Launch Recap"
+            )
+        )
+
+        // 23. Grounding gate: keeps pageContext quotes on follow-ups without trigger keywords & matches $5.1B <-> $5.1 billion
+        val followUpAnswer = """The video's description states "Stream the new single Feels now on all platforms" [1] and earned $5.1 billion in global valuation with 5.1 million likes and 1.3 billion views."""
+        val gatedFollowUp = FokkAiEngine.applyEvidenceGroundingGate(
+            query = "What's the mood of the video?",
+            answer = followUpAnswer,
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Unrelated External Note",
+                    url = "https://example.com/other",
+                    domain = "example.com",
+                    snippet = "General industry overview.",
+                    sourceType = "WEB"
+                )
+            ),
+            pageContext = "Stream the new single Feels now on all platforms. Valuation reported at $5.1B. @khalid 5.1m likes 1.3bn views."
+        )
+        assertEquals(followUpAnswer, gatedFollowUp)
     }
 }

@@ -11777,7 +11777,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val enginePill = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding((10 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
+            setPadding((9 * density).toInt(), (7 * density).toInt(), (8 * density).toInt(), (7 * density).toInt())
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(pillBg)
                 cornerRadius = 20f * density
@@ -11792,9 +11792,12 @@ open class MediaHubActivity : AppCompatActivity() {
         enginePill.addView(TextView(this).apply {
             text = currentSearchEngine.displayName
             setTextColor(primaryTextColor)
-            textSize = 12.5f
+            textSize = 12f
             setTypeface(null, Typeface.BOLD)
-            setPadding((7 * density).toInt(), 0, (4 * density).toInt(), 0)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            maxWidth = (84 * density).toInt()
+            setPadding((6 * density).toInt(), 0, (4 * density).toInt(), 0)
         })
         enginePill.addView(ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams((10 * density).toInt(), (10 * density).toInt())
@@ -11814,8 +11817,8 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
                 (34 * density).toInt()
-            ).apply { marginStart = (10 * density).toInt() }
-            setPadding((6 * density).toInt(), 0, (8 * density).toInt(), 0)
+            ).apply { marginStart = (6 * density).toInt() }
+            setPadding((5 * density).toInt(), 0, (5 * density).toInt(), 0)
             isClickable = true
             isFocusable = true
             setBackgroundResource(rippleOutValue.resourceId)
@@ -11831,7 +11834,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         askAiBtn.addView(ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams((19 * density).toInt(), (19 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt())
             setImageResource(R.drawable.ic_nav_ai_wave_light)
             imageTintList = if (isLight) null else ColorStateList.valueOf(unboxedTint)
             scaleType = ImageView.ScaleType.FIT_CENTER
@@ -11839,20 +11842,19 @@ open class MediaHubActivity : AppCompatActivity() {
         askAiBtn.addView(TextView(this).apply {
             text = "Ask"
             setTextColor(unboxedTint)
-            textSize = 13.5f
+            textSize = 13f
+            maxLines = 1
             typeface = orynTypeface(semibold = true)
-            setPadding((5 * density).toInt(), 0, 0, 0)
+            setPadding((4 * density).toInt(), 0, 0, 0)
         })
         headerRow.addView(askAiBtn)
 
         val micBtn = ImageButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt()).apply {
-                marginStart = (4 * density).toInt()
-            }
+            layoutParams = LinearLayout.LayoutParams((34 * density).toInt(), (34 * density).toInt())
             setImageResource(R.drawable.ic_mic)
             imageTintList = ColorStateList.valueOf(unboxedTint)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+            setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
             setBackgroundResource(rippleOutValue.resourceId)
             contentDescription = "Voice search"
             setOnClickListener {
@@ -11866,13 +11868,11 @@ open class MediaHubActivity : AppCompatActivity() {
         headerRow.addView(micBtn)
 
         val scannerBtn = ImageButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt()).apply {
-                marginStart = (2 * density).toInt()
-            }
+            layoutParams = LinearLayout.LayoutParams((34 * density).toInt(), (34 * density).toInt())
             setImageResource(R.drawable.ic_qr_code)
             imageTintList = ColorStateList.valueOf(unboxedTint)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+            setPadding((7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt(), (7 * density).toInt())
             setBackgroundResource(rippleOutValue.resourceId)
             contentDescription = "Scan QR code"
             setOnClickListener {
@@ -11893,8 +11893,14 @@ open class MediaHubActivity : AppCompatActivity() {
             text = "Cancel"
             setTextColor(secondaryTextColor)
             textSize = 13f
+            maxLines = 1
+            isSingleLine = true
             setTypeface(null, Typeface.BOLD)
-            setPadding((8 * density).toInt(), (6 * density).toInt(), (4 * density).toInt(), (6 * density).toInt())
+            setPadding((6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt(), (6 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = (4 * density).toInt() }
             setOnClickListener {
                 binding.cardSuggestions.visibility = View.GONE
                 binding.urlInput.clearFocus()
@@ -11964,15 +11970,15 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.layoutSuggestionsList.addView(clipCard)
         }
 
-        // 3. Quick Top Sites Row (when query is empty)
+        // 3. Quick Top Sites Row (real brand logos, clean soft tiles)
         val currentQuery = binding.urlInput.text?.toString()?.trim().orEmpty()
         if (currentQuery.isEmpty() || isHomePageUrl(currentQuery)) {
             val quickSites = listOf(
-                Triple("YouTube", "https://m.youtube.com", "#FF2D55"),
-                Triple("Instagram", "https://www.instagram.com", "#E1306C"),
-                Triple("Google", "https://www.google.com", "#38BDF8"),
-                Triple("Reddit", "https://www.reddit.com", "#FF5722"),
-                Triple("GitHub", "https://github.com", "#9CA3AF")
+                Triple("YouTube", "https://m.youtube.com", R.drawable.ic_youtube),
+                Triple("Instagram", "https://www.instagram.com", R.drawable.ic_instagram),
+                Triple("Google", "https://www.google.com", R.drawable.ic_engine_google),
+                Triple("Reddit", "https://www.reddit.com", R.drawable.ic_reddit),
+                Triple("GitHub", "https://github.com", R.drawable.ic_github)
             )
             val sitesScroll = HorizontalScrollView(this).apply {
                 isHorizontalScrollBarEnabled = false
@@ -11981,44 +11987,48 @@ open class MediaHubActivity : AppCompatActivity() {
                     ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { bottomMargin = (14 * density).toInt() }
             }
-            val sitesRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            for ((sName, sUrl, sCol) in quickSites) {
+            val sitesRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(0, 0, (12 * density).toInt(), 0)
+            }
+            for ((sName, sUrl, sIconRes) in quickSites) {
                 val chip = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(
-                        (68 * density).toInt(),
+                        (64 * density).toInt(),
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { marginEnd = (8 * density).toInt() }
-                    setPadding((6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt())
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(cardBg)
-                        cornerRadius = 14f * density
-                        setStroke((1 * density).toInt().coerceAtLeast(1), cardStroke)
-                    }
+                    ).apply { marginEnd = (10 * density).toInt() }
+                    isClickable = true
+                    isFocusable = true
                     setOnClickListener {
                         binding.cardSuggestions.visibility = View.GONE
                         binding.urlInput.clearFocus()
                         loadUrlInActiveWebView(sUrl)
                     }
                 }
-                chip.addView(TextView(this).apply {
-                    text = sName.take(1)
-                    setTextColor(Color.WHITE)
-                    textSize = 14f
-                    setTypeface(null, Typeface.BOLD)
-                    gravity = Gravity.CENTER
-                    layoutParams = LinearLayout.LayoutParams((32 * density).toInt(), (32 * density).toInt())
+                val iconBox = FrameLayout(this).apply {
+                    layoutParams = LinearLayout.LayoutParams((46 * density).toInt(), (46 * density).toInt())
                     background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(Color.parseColor(sCol))
+                        setColor(if (isLight) Color.parseColor("#F1F5F9") else Color.parseColor("#1E293B"))
+                        cornerRadius = 14f * density
                     }
+                }
+                iconBox.addView(ImageView(this).apply {
+                    setImageResource(sIconRes)
+                    imageTintList = if (sIconRes == R.drawable.ic_github) {
+                        ColorStateList.valueOf(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                    } else null
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                    layoutParams = FrameLayout.LayoutParams((24 * density).toInt(), (24 * density).toInt(), Gravity.CENTER)
                 })
+                chip.addView(iconBox)
                 chip.addView(TextView(this).apply {
                     text = sName
                     setTextColor(secondaryTextColor)
                     textSize = 11f
                     maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
                     gravity = Gravity.CENTER
                     setPadding(0, (6 * density).toInt(), 0, 0)
                 })
@@ -31631,7 +31641,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         runCatching { fetchOndwaveBriefSourcesForAi(cleanQuery, maxResults = maxOf(6, maxSearchResults)) }
                             .getOrDefault(emptyList())
                     } else emptyList()
-                    val sources = when {
+                    val rawSources = when {
                         briefNewsSources.size >= 3 -> briefNewsSources
                         shouldRunWebSearch && effectiveSearchForAggregate.isNotBlank() -> {
                             val agg = FokkSearchAggregator.aggregate(
@@ -31650,6 +31660,17 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         else -> briefNewsSources
                     }
+                    val sources = if (thinSummaryAugmentQuery.isNotBlank() && !baseShouldRunWebSearch) {
+                        rawSources.filter { s ->
+                            com.adshield.app.engine.OrynQueryRouter.isRelevantAugmentSource(
+                                candidateTitle = s.title,
+                                candidateSnippet = s.snippet,
+                                candidateUrl = s.url,
+                                augmentQuery = thinSummaryAugmentQuery,
+                                activePageUrl = if (attachPage) activeUrl else ""
+                            )
+                        }
+                    } else rawSources
 
                     val searchSources = sources.map {
                         BrowserSearchResult(it.title, it.url, it.domain, it.snippet, it.sourceType, it.timestamp)

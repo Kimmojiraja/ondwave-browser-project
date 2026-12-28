@@ -4,18 +4,13 @@
     android:viewportWidth="48"
     android:viewportHeight="48">
     <path
-        android:fillColor="#1F0E26"
-        android:pathData="M24,8 C12,8 4,24 4,24 C4,24 12,40 24,40 C36,40 44,24 44,24 C44,24 36,8 24,8 Z" />
+        android:fillColor="#4A2D4F"
+        android:pathData="M24,0A24,24 0 1,0 24,48A24,24 0 1,0 24,0Z" />
     <path
-        android:strokeColor="#EC4899"
-        android:strokeWidth="2.5"
         android:fillColor="#00000000"
-        android:pathData="M24,8 C12,8 4,24 4,24 C4,24 12,40 24,40 C36,40 44,24 44,24 C44,24 36,8 24,8 Z" />
-    <!-- Iris & Aperture -->
-    <path
-        android:fillColor="#8B5CF6"
-        android:pathData="M24,16 A8,8 0 1,0 24,32 A8,8 0 1,0 24,16 Z" />
-    <path
-        android:fillColor="#F8FAFC"
-        android:pathData="M24,21 A3,3 0 1,0 24,27 A3,3 0 1,0 24,21 Z" />
+        android:strokeColor="#FAF5FF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M29,14 A11,11 0 1,0 34,30 A8.5,8.5 0 1,1 29,14 Z" />
 </vector>

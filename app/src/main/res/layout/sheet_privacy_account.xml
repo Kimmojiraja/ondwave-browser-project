@@ -30,12 +30,12 @@
 
             <com.google.android.material.imageview.ShapeableImageView
                 android:id="@+id/imgAccountAvatar"
-                android:layout_width="64dp"
-                android:layout_height="64dp"
+                android:layout_width="60dp"
+                android:layout_height="60dp"
                 android:scaleType="centerCrop"
                 app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
-                app:strokeColor="#38BDF8"
-                app:strokeWidth="2dp"
+                app:strokeColor="@android:color/transparent"
+                app:strokeWidth="0dp"
                 android:src="@drawable/ic_avatar_falcon"
                 android:contentDescription="Active Avatar" />
 
@@ -60,10 +60,9 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Fokk Privacy Vault · Active"
+                    android:text="ondwave Privacy Vault · Active"
                     android:textColor="@color/text_secondary"
-                    android:textSize="12sp"
-                    android:textStyle="bold" />
+                    android:textSize="12sp" />
             </LinearLayout>
 
             <ImageButton
@@ -77,11 +76,17 @@
         </LinearLayout>
 
         <!-- Avatar Selection Carousel -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginBottom="14dp"
+            android:background="#2694A3B8" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:text="CHOOSE CYBERPUNK IDENTITY BADGE"
+            android:text="AVATAR"
             android:textColor="@color/text_secondary"
             android:textSize="10.5sp"
             android:textStyle="bold"
@@ -91,7 +96,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:scrollbars="none"
-            android:layout_marginBottom="18dp">
+            android:layout_marginBottom="16dp">
 
             <LinearLayout
                 android:layout_width="wrap_content"
@@ -101,73 +106,79 @@
 
                 <ImageView
                     android:id="@+id/optAvatarFalcon"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginEnd="10dp"
-                    android:background="@drawable/bg_stat_chip"
-                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:padding="1dp"
                     android:src="@drawable/ic_avatar_falcon" />
 
                 <ImageView
                     android:id="@+id/optAvatarAegis"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginEnd="10dp"
-                    android:background="@drawable/bg_stat_chip"
-                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:padding="1dp"
                     android:src="@drawable/ic_avatar_aegis" />
 
                 <ImageView
                     android:id="@+id/optAvatarTerminal"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginEnd="10dp"
-                    android:background="@drawable/bg_stat_chip"
-                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:padding="1dp"
                     android:src="@drawable/ic_avatar_terminal" />
 
                 <ImageView
                     android:id="@+id/optAvatarVault"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginEnd="10dp"
-                    android:background="@drawable/bg_stat_chip"
-                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:padding="1dp"
                     android:src="@drawable/ic_avatar_vault" />
 
                 <ImageView
                     android:id="@+id/optAvatarValkyrie"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginEnd="10dp"
-                    android:background="@drawable/bg_stat_chip"
-                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:padding="1dp"
                     android:src="@drawable/ic_avatar_valkyrie" />
 
                 <ImageView
                     android:id="@+id/optAvatarSpectre"
-                    android:layout_width="46dp"
-                    android:layout_height="46dp"
+                    android:layout_width="44dp"
+                    android:layout_height="44dp"
                     android:layout_marginEnd="10dp"
-                    android:background="@drawable/bg_stat_chip"
-                    android:padding="4dp"
+                    android:background="@android:color/transparent"
+                    android:padding="1dp"
                     android:src="@drawable/ic_avatar_spectre" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/btnUploadCustomAvatar"
                     style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                     android:layout_width="wrap_content"
-                    android:layout_height="44dp"
+                    android:layout_height="42dp"
                     android:text="Upload Photo"
                     android:textAllCaps="false"
                     android:textColor="@color/text_primary"
                     android:textSize="12sp"
-                    app:cornerRadius="12dp"
+                    app:cornerRadius="21dp"
                     app:icon="@drawable/ic_add"
                     app:iconTint="@color/text_secondary"
-                    app:strokeColor="#24344D" />
+                    app:strokeColor="#3394A3B8" />
             </LinearLayout>
         </HorizontalScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginBottom="14dp"
+            android:background="#2694A3B8" />
 
         <!-- In-App Shield Filter Row -->
         <LinearLayout
@@ -191,7 +202,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Fokk Advanced Shield Engine"
+                        android:text="Ondwave Shield Engine"
                         android:textColor="@color/text_primary"
                         android:textSize="14.5sp"
                         android:textStyle="bold" />
@@ -232,13 +243,19 @@
         </LinearLayout>
 
         <!-- Shield Defense Metrics Section -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginBottom="14dp"
+            android:background="#2694A3B8" />
+
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="18dp"
             android:orientation="vertical"
             android:paddingHorizontal="4dp"
-            android:paddingVertical="6dp">
+            android:paddingVertical="4dp">
 
             <TextView
                 android:layout_width="wrap_content"
@@ -268,8 +285,8 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="0"
-                        android:textColor="#C084FC"
-                        android:textSize="16sp"
+                        android:textColor="@color/text_primary"
+                        android:textSize="17sp"
                         android:textStyle="bold" />
 
                     <TextView
@@ -334,11 +351,17 @@
         </LinearLayout>
 
         <!-- Encrypted Sync & Vault Backup -->
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginBottom="14dp"
+            android:background="#2694A3B8" />
+
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="10dp"
-            android:text="VAULT SYNC &amp; DEVICE BACKUP"
+            android:text="BACKUP &amp; SYNC"
             android:textColor="@color/text_secondary"
             android:textSize="10.5sp"
             android:textStyle="bold"
@@ -358,31 +381,31 @@
                 android:layout_height="48dp"
                 android:layout_weight="1"
                 android:layout_marginEnd="6dp"
-                android:text="Export Vault (JSON)"
+                android:text="Export Backup"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp"
-                app:cornerRadius="14dp"
+                app:cornerRadius="24dp"
                 app:icon="@drawable/ic_download"
                 app:iconTint="@color/text_primary"
-                app:strokeColor="#24344D" />
+                app:strokeColor="#3394A3B8" />
 
             <!-- Restore Backup -->
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnImportVault"
                 style="@style/Widget.MaterialComponents.Button.OutlinedButton"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:layout_weight="1"
                 android:layout_marginStart="6dp"
-                android:text="Restore Vault"
+                android:text="Restore Backup"
                 android:textAllCaps="false"
                 android:textColor="@color/text_primary"
                 android:textSize="12sp"
-                app:cornerRadius="14dp"
+                app:cornerRadius="24dp"
                 app:icon="@drawable/ic_launch"
                 app:iconTint="@color/text_primary"
-                app:strokeColor="#24344D" />
+                app:strokeColor="#3394A3B8" />
         </LinearLayout>
 
     </LinearLayout>

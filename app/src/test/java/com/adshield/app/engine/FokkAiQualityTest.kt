@@ -1962,5 +1962,63 @@ class FokkAiQualityTest {
         )
         assertTrue("Valid sentence should survive sentence-level pruning: $ytGated", ytGated.contains("Stephen Sanchez and Em Beihold"))
         assertFalse("Unverified currency sentence should still be dropped: $ytGated", ytGated.contains("999 billion"))
+
+        // 28. Thread/reply follow-ups stay anchored to active social page & quoted social post lines never get [Wiki] pills
+        assertTrue(OrynQueryRouter.isThreadReplyReferenceQuestion("Which option do most replies recommend and why?"))
+        assertTrue(OrynQueryRouter.isThreadReplyReferenceQuestion("What do the top comments in this thread say?"))
+        assertFalse(OrynQueryRouter.isThreadReplyReferenceQuestion("Compare the latest news on Meta vs Google"))
+        val socialQuoteLine = "• The X post by Global UPDATES reads: \"BREAKING - US HAS OFFICIALLY ATTACKED CUBA ANOTHER WAR HAS STARTED IN THE WORLD.\""
+        val socialQuoteCited = FokkAiEngine.ensureInlineCitations(
+            socialQuoteLine,
+            listOf(
+                CorroboratedSource(
+                    title = "What Happened - Wikipedia",
+                    url = "https://en.wikipedia.org/wiki/What_Happened",
+                    domain = "wikipedia.org",
+                    snippet = "World war started officially attacked.",
+                    sourceType = "ENCYCLOPEDIA"
+                )
+            )
+        )
+        assertEquals(socialQuoteLine, socialQuoteCited)
+
+        // 29. Round 4 universal math verification/correction, standalone `\times` cleanup, and non-movie follow-ups
+        val laptopWrong = """
+            The final price of the laptop is **${'$'}1,224.00**.
+
+            ### Step-by-Step
+            1. **Calculate the Discount Amount**
+            Calculation: ${'$'}1,200 \times 0.15 = ${'$'}180.00
+            2. **Calculate the Discounted Price**
+            Calculation: ${'$'}1,200 - ${'$'}180.00 = ${'$'}1,020.00
+            3. **Calculate the Tax Amount**
+            Calculation: ${'$'}1,020.00 \times 0.08 = ${'$'}81.60
+            4. **Calculate the Final Price**
+            Calculation: ${'$'}1,020.00 + ${'$'}81.60 = ${'$'}1,224.00
+            **Final Total:** ${'$'}1,224.00
+        """.trimIndent()
+        val reconciled = FokkDeterministicVerifier.reconcileArithmetic(laptopWrong)
+        assertTrue("Reconciled answer should fix final price to 1,101.60: $reconciled", reconciled.contains("${'$'}1,101.60"))
+        assertFalse("Wrong 1,224.00 total should be replaced everywhere: $reconciled", reconciled.contains("${'$'}1,224.00"))
+        assertFalse("Raw \\times should be normalized to ×: $reconciled", reconciled.contains("\\times"))
+        assertTrue("Normalized × operator should remain: $reconciled", reconciled.contains("×"))
+        val laptopReport = FokkDeterministicVerifier.verifyAnswer(reconciled)
+        assertTrue("All 4 currency equations should verify cleanly: ${laptopReport.items}", laptopReport.checksPassed >= 4 && laptopReport.discrepancies.isEmpty())
+        assertTrue(
+            "Standalone percent expressions must not be mis-evaluated",
+            FokkDeterministicVerifier.evaluateExpression("1200 - 15%") == null
+        )
+        val mathFollowUps = FokkAiEngine.buildContextualFollowUps(
+            "",
+            "A laptop costs ${'$'}1,200 with 15% discount and then 8% tax. What is the final price, and show every step clearly",
+            CognitiveMode.MATH_LOGIC
+        )
+        assertFalse("Math prompt must never emit movie follow-ups: $mathFollowUps", mathFollowUps.any { it.contains("thriller", true) || it.contains("comedy", true) })
+        val generalShowFollowUps = FokkAiEngine.buildContextualFollowUps(
+            "",
+            "Explain how photosynthesis works and show every step clearly",
+            CognitiveMode.FACTUAL_GROUNDED
+        )
+        assertFalse("'show every step' must not trigger movie follow-ups: $generalShowFollowUps", generalShowFollowUps.any { it.contains("thriller", true) || it.contains("comedy", true) })
     }
 }

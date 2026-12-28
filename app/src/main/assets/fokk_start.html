@@ -6421,6 +6421,359 @@
             color: #FFFFFF;
         }
         .shortcuts-primary-btn:active { opacity: 0.82; }
+        /* Modern Live Briefing polish (full-bleed thumbnails, calm flat cards, clean pills) */
+        body.light-theme .live-pulse-screen {
+            background: #F8FAFC !important;
+        }
+        .live-pulse-screen .pulse-app-bar {
+            box-shadow: none !important;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.14) !important;
+        }
+        body.light-theme .live-pulse-screen .pulse-app-bar {
+            background: #FFFFFF !important;
+            border-bottom: 1px solid rgba(15, 23, 42, 0.06) !important;
+            box-shadow: none !important;
+        }
+        .live-pulse-screen .pulse-country-wrapper {
+            border: none !important;
+            background: rgba(148, 163, 184, 0.14) !important;
+            box-shadow: none !important;
+            padding: 6px 11px !important;
+            border-radius: 999px !important;
+        }
+        body.light-theme .live-pulse-screen .pulse-country-wrapper {
+            background: #F1F5F9 !important;
+            color: #0F172A !important;
+        }
+        body.light-theme .live-pulse-screen .pulse-country-select,
+        body.light-theme .live-pulse-screen .pulse-country-arrow {
+            color: #334155 !important;
+        }
+        .live-pulse-screen .pulse-home-toggle-btn {
+            border: none !important;
+            background: rgba(148, 163, 184, 0.14) !important;
+            color: #94A3B8 !important;
+            border-radius: 50% !important;
+            width: 34px !important;
+            height: 34px !important;
+            min-width: 34px !important;
+            min-height: 34px !important;
+            box-shadow: none !important;
+        }
+        .live-pulse-screen .pulse-home-toggle-btn.active {
+            background: #F1F5F9 !important;
+            color: #0B0F17 !important;
+        }
+        body.light-theme .live-pulse-screen .pulse-home-toggle-btn {
+            background: #F1F5F9 !important;
+            color: #64748B !important;
+        }
+        body.light-theme .live-pulse-screen .pulse-home-toggle-btn.active {
+            background: #0F172A !important;
+            color: #FFFFFF !important;
+        }
+        .live-pulse-screen .pulse-categories-strip {
+            padding: 10px 22px 10px 14px !important;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important;
+            -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+            mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 22px), transparent 100%);
+        }
+        body.light-theme .live-pulse-screen .pulse-categories-strip {
+            background: #FFFFFF !important;
+            border-bottom-color: rgba(15, 23, 42, 0.06) !important;
+        }
+        .live-pulse-screen .pulse-cat-pill {
+            border: none !important;
+            background: rgba(148, 163, 184, 0.12) !important;
+            color: #CBD5E1 !important;
+            font-weight: 600 !important;
+            font-size: 12.5px !important;
+            padding: 7px 14px !important;
+            box-shadow: none !important;
+        }
+        .live-pulse-screen .pulse-cat-pill.active {
+            background: #F1F5F9 !important;
+            color: #0B0F17 !important;
+            font-weight: 700 !important;
+            box-shadow: none !important;
+        }
+        body.light-theme .live-pulse-screen .pulse-cat-pill {
+            background: #F1F5F9 !important;
+            color: #475569 !important;
+        }
+        body.light-theme .live-pulse-screen .pulse-cat-pill.active {
+            background: #0F172A !important;
+            color: #FFFFFF !important;
+        }
+        .live-pulse-screen .pulse-header-sub,
+        body.light-theme .live-pulse-screen .pulse-header-sub {
+            color: #64748B !important;
+            font-size: 11px !important;
+            font-weight: 600 !important;
+            letter-spacing: 0.06em !important;
+        }
+        /* Fix white gap above every news card thumbnail — true full-bleed top image */
+        .pulse-news-card,
+        body.light-theme .pulse-news-card,
+        body.light-theme .pulse-news-list .pulse-news-card {
+            padding: 0 !important;
+            gap: 0 !important;
+            border-radius: 16px !important;
+            overflow: hidden !important;
+            border: none !important;
+            background: #141926 !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.24) !important;
+        }
+        body.light-theme .pulse-news-card,
+        body.light-theme .pulse-news-list .pulse-news-card {
+            background: #FFFFFF !important;
+            box-shadow: 0 2px 14px rgba(15, 23, 42, 0.06) !important;
+        }
+        .pulse-news-card .pulse-news-img {
+            width: 100% !important;
+            margin: 0 !important;
+            border-radius: 0 !important;
+            object-fit: cover !important;
+            display: block !important;
+        }
+        .pulse-news-card.hero-single .pulse-news-img {
+            height: 204px !important;
+        }
+        .pulse-news-card.hero-single .pulse-news-body {
+            padding: 14px 15px 15px !important;
+            gap: 8px !important;
+        }
+        .pulse-news-card.hero-single .pulse-news-title {
+            font-size: 17px !important;
+            line-height: 1.32 !important;
+            font-weight: 700 !important;
+            letter-spacing: -0.015em !important;
+        }
+        .pulse-news-card:not(.hero-single) .pulse-news-img {
+            height: 118px !important;
+        }
+        .pulse-news-card:not(.hero-single) .pulse-news-body {
+            padding: 11px 12px 12px !important;
+            gap: 7px !important;
+        }
+        .pulse-news-card:not(.hero-single) .pulse-news-title {
+            font-size: 13.5px !important;
+            line-height: 1.34 !important;
+            font-weight: 650 !important;
+        }
+        .pulse-top-news-group,
+        body.light-theme .pulse-top-news-group {
+            border: none !important;
+            border-radius: 18px !important;
+            box-shadow: 0 2px 14px rgba(15, 23, 42, 0.05) !important;
+        }
+        .pulse-top-news-badge {
+            background: rgba(148, 163, 184, 0.14) !important;
+            color: #94A3B8 !important;
+        }
+        body.light-theme .pulse-top-news-badge {
+            background: #F1F5F9 !important;
+            color: #475569 !important;
+        }
+
+        /* Modern Matte Graphite Private Mode (zero purple glow, zero navy-blue wash) */
+        body.incognito-stealth-mode,
+        body.incognito-stealth-mode#pageBody {
+            background: #111113 !important;
+            background-image: none !important;
+            --bg-color: #111113;
+            --surface-card: #1B1B1F;
+            --card-border: rgba(255, 255, 255, 0.08);
+            --text-primary: #F4F4F5;
+            --text-secondary: #A1A1AA;
+            --text-muted: #71717A;
+            --tile-shadow: none;
+            color: #F4F4F5 !important;
+        }
+        body.incognito-stealth-mode .hero-wordmark,
+        body.incognito-stealth-mode .brand-title-hero,
+        body.incognito-stealth-mode .stealth-hero-title {
+            color: #F4F4F5 !important;
+        }
+        body.incognito-stealth-mode .hero-privacy-btn,
+        body.incognito-stealth-mode .hero-privacy-btn.ghost-mode-active,
+        .hero-privacy-btn.ghost-mode-active {
+            background: #27272A !important;
+            border: 1px solid rgba(255, 255, 255, 0.12) !important;
+            box-shadow: none !important;
+            color: #F4F4F5 !important;
+        }
+        body.incognito-stealth-mode .hero-privacy-btn svg path[fill],
+        .hero-privacy-btn.ghost-mode-active svg path[fill] {
+            fill: #F4F4F5 !important;
+            stroke: none !important;
+        }
+        body.incognito-stealth-mode .hero-privacy-btn svg path[stroke],
+        body.incognito-stealth-mode .hero-privacy-btn svg circle,
+        .hero-privacy-btn.ghost-mode-active svg path[stroke],
+        .hero-privacy-btn.ghost-mode-active svg circle {
+            stroke: #F4F4F5 !important;
+        }
+        body.incognito-stealth-mode .hero-livepulse-btn {
+            background: #1B1B1F !important;
+            border: 1px solid rgba(255, 255, 255, 0.08) !important;
+            box-shadow: none !important;
+        }
+        body.incognito-stealth-mode .start-command-card {
+            background: #1B1B1F !important;
+            border: 1px solid rgba(255, 255, 255, 0.10) !important;
+            box-shadow: none !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+        }
+        body.incognito-stealth-mode .start-command-card.expanded,
+        body.incognito-stealth-mode .start-command-card:focus-within {
+            background: #222226 !important;
+            border-color: rgba(255, 255, 255, 0.18) !important;
+            box-shadow: none !important;
+        }
+        body.incognito-stealth-mode .brand-nox-pill,
+        body.light-theme.incognito-stealth-mode .brand-nox-pill {
+            box-shadow: none !important;
+            text-shadow: none !important;
+        }
+        body.incognito-stealth-mode .stealth-hat-badge {
+            width: 68px !important;
+            height: 68px !important;
+            background: #1C1C20 !important;
+            border: 1px solid rgba(255, 255, 255, 0.08) !important;
+            box-shadow: none !important;
+            margin-bottom: 18px !important;
+        }
+        body.incognito-stealth-mode .stealth-hat-badge svg path[fill] { fill: #E4E4E7 !important; }
+        body.incognito-stealth-mode .stealth-hat-badge svg path[stroke],
+        body.incognito-stealth-mode .stealth-hat-badge svg circle { stroke: #E4E4E7 !important; }
+        body.incognito-stealth-mode .stealth-hero-title {
+            font-size: 21px !important;
+            font-weight: 700 !important;
+            letter-spacing: -0.02em !important;
+            margin-bottom: 8px !important;
+        }
+        body.incognito-stealth-mode .stealth-hero-subtitle {
+            color: #A1A1AA !important;
+            font-size: 13.5px !important;
+            line-height: 1.55 !important;
+            max-width: 300px !important;
+            margin-bottom: 24px !important;
+        }
+        body.incognito-stealth-mode .stealth-chip {
+            background: #1B1B1F !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: #D4D4D8 !important;
+            font-weight: 500 !important;
+            font-size: 12px !important;
+            padding: 8px 13px !important;
+            border-radius: 999px !important;
+        }
+        body.incognito-stealth-mode .stealth-chip svg {
+            stroke: #A1A1AA !important;
+        }
+        body.incognito-stealth-mode .command-cancel-btn { color: #A1A1AA !important; }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) {
+            background: #111113 !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .start-command-card {
+            background: #1C1C20 !important;
+            border-color: rgba(255, 255, 255, 0.10) !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill {
+            background: #1C1C20 !important;
+            color: #E4E4E7 !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill.active {
+            background: #F4F4F5 !important;
+            color: #111113 !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .focused-panel-section {
+            border-top-color: rgba(255, 255, 255, 0.08) !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .focused-site-icon {
+            background: #1C1C20 !important;
+        }
+
+        /* Light Private Mode — crisp warm stone & charcoal (zero purple glow) */
+        body.light-theme.incognito-stealth-mode,
+        body.light-theme.incognito-stealth-mode#pageBody {
+            background: #F4F4F5 !important;
+            background-image: none !important;
+            --bg-color: #F4F4F5;
+            --surface-card: #FFFFFF;
+            --card-border: rgba(24, 24, 27, 0.08);
+            --text-primary: #18181B;
+            --text-secondary: #52525B;
+            --text-muted: #71717A;
+            --tile-shadow: none;
+            color: #18181B !important;
+        }
+        body.light-theme.incognito-stealth-mode .hero-wordmark,
+        body.light-theme.incognito-stealth-mode .brand-title-hero,
+        body.light-theme.incognito-stealth-mode .stealth-hero-title {
+            color: #18181B !important;
+        }
+        body.light-theme.incognito-stealth-mode .hero-privacy-btn,
+        body.light-theme.incognito-stealth-mode .hero-privacy-btn.ghost-mode-active,
+        body.light-theme .hero-privacy-btn.ghost-mode-active {
+            background: #18181B !important;
+            border: none !important;
+            box-shadow: none !important;
+            color: #FFFFFF !important;
+        }
+        body.light-theme.incognito-stealth-mode .hero-privacy-btn svg path[fill],
+        body.light-theme .hero-privacy-btn.ghost-mode-active svg path[fill] {
+            fill: #FFFFFF !important;
+        }
+        body.light-theme.incognito-stealth-mode .hero-privacy-btn svg path[stroke],
+        body.light-theme.incognito-stealth-mode .hero-privacy-btn svg circle,
+        body.light-theme .hero-privacy-btn.ghost-mode-active svg path[stroke],
+        body.light-theme .hero-privacy-btn.ghost-mode-active svg circle {
+            stroke: #FFFFFF !important;
+        }
+        body.light-theme.incognito-stealth-mode .start-command-card {
+            background: #FFFFFF !important;
+            border: 1px solid #E4E4E7 !important;
+            box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04) !important;
+        }
+        body.light-theme.incognito-stealth-mode .stealth-hat-badge {
+            background: #E4E4E7 !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+        body.light-theme.incognito-stealth-mode .stealth-hat-badge svg path[fill] { fill: #18181B !important; }
+        body.light-theme.incognito-stealth-mode .stealth-hat-badge svg path[stroke],
+        body.light-theme.incognito-stealth-mode .stealth-hat-badge svg circle { stroke: #18181B !important; }
+        body.light-theme.incognito-stealth-mode .stealth-hero-subtitle { color: #52525B !important; }
+        body.light-theme.incognito-stealth-mode .stealth-chip {
+            background: #E9E9EC !important;
+            border: none !important;
+            color: #27272A !important;
+        }
+        body.light-theme.incognito-stealth-mode .stealth-chip svg { stroke: #52525B !important; }
+        body.light-theme.incognito-stealth-mode .command-cancel-btn { color: #52525B !important; }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) {
+            background: #F4F4F5 !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .start-command-card {
+            background: #FFFFFF !important;
+            border-color: #E4E4E7 !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill {
+            background: #E4E4E7 !important;
+            color: #27272A !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill.active {
+            background: #18181B !important;
+            color: #FFFFFF !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .focused-site-icon {
+            background: #E4E4E7 !important;
+        }
+
         /* Modern shared modal polish (Region, Weather City, Wallpapers) */
         .country-picker-card {
             background: var(--surface-card) !important;
@@ -6947,28 +7300,28 @@
         <!-- INCOGNITO STEALTH HERO (AUTOMATICALLY REPLACES ACTIONS & SHORTCUTS IN PRIVATE MODE) -->
         <div class="incognito-stealth-hero" id="incognitoStealthHero">
             <div class="stealth-hat-badge">
-                <svg width="44" height="44" viewBox="0 0 24 24" fill="none">
-                    <path d="M6 11.5 L7.8 4.8 C8.2 3.8 9.5 3.8 12 3.8 C14.5 3.8 15.8 3.8 16.2 4.8 L18 11.5 Z" fill="#A855F7" stroke="none"/>
-                    <path d="M2.5 12 C6.5 10.5 17.5 10.5 21.5 12" stroke="#A855F7" stroke-width="2.2" stroke-linecap="round"/>
-                    <circle cx="8" cy="16.5" r="2.8" stroke="#A855F7" stroke-width="2" fill="none"/>
-                    <circle cx="16" cy="16.5" r="2.8" stroke="#A855F7" stroke-width="2" fill="none"/>
-                    <path d="M10.8 16.5 Q12 15.2 13.2 16.5" stroke="#A855F7" stroke-width="2" fill="none"/>
+                <svg width="36" height="36" viewBox="0 0 24 24" fill="none">
+                    <path d="M6 11.5 L7.8 4.8 C8.2 3.8 9.5 3.8 12 3.8 C14.5 3.8 15.8 3.8 16.2 4.8 L18 11.5 Z" fill="currentColor" stroke="none"/>
+                    <path d="M2.5 12 C6.5 10.5 17.5 10.5 21.5 12" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                    <circle cx="8" cy="16.5" r="2.7" stroke="currentColor" stroke-width="1.9" fill="none"/>
+                    <circle cx="16" cy="16.5" r="2.7" stroke="currentColor" stroke-width="1.9" fill="none"/>
+                    <path d="M10.7 16.5 Q12 15.3 13.3 16.5" stroke="currentColor" stroke-width="1.9" fill="none"/>
                 </svg>
             </div>
-            <h2 class="stealth-hero-title">Nox Stealth Active</h2>
-            <p class="stealth-hero-subtitle">You are browsing in private Nox stealth mode. Your browsing history, search records, and cookies are never saved.</p>
+            <h2 class="stealth-hero-title">Private Mode</h2>
+            <p class="stealth-hero-subtitle">History, search records, and cookies aren’t saved when you close this tab.</p>
             <div class="stealth-features-badges">
                 <div class="stealth-chip">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#A855F7" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                    <span>Zero History</span>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                    <span>No History</span>
                 </div>
                 <div class="stealth-chip">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#A855F7" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                     <span>Isolated Cookies</span>
                 </div>
                 <div class="stealth-chip">
-                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#A855F7" stroke-width="2.2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
-                    <span>No Cache Tracking</span>
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>
+                    <span>No Cache</span>
                 </div>
             </div>
         </div>
@@ -7576,8 +7929,8 @@
             </div>
 
             <div style="margin-top: 18px; text-align: center; padding-bottom: 24px;">
-                <a href="fokk_about.html" style="font-size: 12.5px; font-weight: 700; color: var(--text-secondary); text-decoration: none;">
-                    About Fokk Shield Browser &bull; Privacy Guarantee &bull; Support
+                <a href="fokk_about.html" style="font-size: 12.5px; font-weight: 600; color: var(--text-secondary); text-decoration: none;">
+                    About ondwave Browser &bull; Privacy Guarantee &bull; Support
                 </a>
             </div>
         </div>

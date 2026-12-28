@@ -6275,14 +6275,22 @@ open class MediaHubActivity : AppCompatActivity() {
             activeOverlay.startGlow()
         }
 
-        // Avoid attaching Visualizer(0) on the playback mix so AudioFlinger FastMixer and WebView MediaCodec stay glitch-free;
-        // rely on our lightweight background 3-band Goertzel analyzer cleanly without start/stop thrashing.
-        stopHaloDirectAudio()
+        // Prefer direct system playback-mix FFT (Visualizer(0)) so Halo reacts strictly to screen/media audio
+        // instead of room voice/microphone noise. Only fall back to mic when playback capture fails/is blocked
+        // AND the user explicitly enabled the mic fallback toggle.
         val audioPermGranted = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
             android.content.pm.PackageManager.PERMISSION_GRANTED
-        val wantMicBeat = isActivityResumed && settings.enabled && settings.beatSyncEnabled && settings.micBeatEnabled &&
-            audioPermGranted && activeOverlay != null && isMediaPlaying && !audioMuted
-        if (wantMicBeat) {
+        val wantAudioSync = isActivityResumed && settings.enabled && settings.beatSyncEnabled &&
+            activeOverlay != null && isMediaPlaying && !audioMuted && audioPermGranted
+        val directOk = if (wantAudioSync && activeOverlay != null) {
+            startHaloDirectAudio(activeOverlay)
+        } else {
+            stopHaloDirectAudio()
+            false
+        }
+        val directMixBlocked = haloAudioAnalyzer?.isPlaybackMixBlocked == true
+        val wantMicFallback = wantAudioSync && settings.micBeatEnabled && (!directOk || directMixBlocked)
+        if (wantMicFallback) {
             haloMicOverlay = activeOverlay
             activeOverlay?.setMicBeatActive(true)
             if (haloMicDetector?.isRunning != true) {
@@ -6547,7 +6555,7 @@ open class MediaHubActivity : AppCompatActivity() {
             return
         }
         com.adshield.app.engine.FokkHaloEngine.saveSettings(this, current.copy(micBeatEnabled = true))
-        showVideoZoomHud("Live Beat Sync active")
+        showVideoZoomHud("Mic fallback enabled (only if playback mix is blocked)")
         syncHaloAmbientUi()
     }
 
@@ -6785,8 +6793,8 @@ open class MediaHubActivity : AppCompatActivity() {
             typeface = orynTypeface(bold = true)
             letterSpacing = -0.02f
         })
-        titleColBox.addView(TextView(this).apply {
-            text = "Dual-engine ambient lighting: Beat Sync & Lyrics Sync"
+            titleColBox.addView(TextView(this).apply {
+            text = "Direct playback audio beat sync & timed lyrics"
             setTextColor(subCol)
             textSize = 11.8f
             typeface = orynTypeface()
@@ -6931,14 +6939,13 @@ open class MediaHubActivity : AppCompatActivity() {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(8), dp(12), dp(8))
+                setPadding(dp(12), dp(10), dp(12), dp(10))
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(pillBgCol)
-                    setStroke(dp(1), strokeCol)
-                    cornerRadius = 12f * d
+                    setColor(if (isLight) Color.parseColor("#F1F5F9") else pillBgCol)
+                    cornerRadius = 14f * d
                 }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(6)
+                    bottomMargin = dp(8)
                 }
             }
             val txtCol = LinearLayout(this).apply {
@@ -6965,7 +6972,7 @@ open class MediaHubActivity : AppCompatActivity() {
             row.addView(sw)
             root.addView(row)
         }
-        addSyncToggleChip("Beat Sync", "Pulse edge lighting with music rhythm & energy", settings.beatSyncEnabled) { checked ->
+        addSyncToggleChip("Beat Sync", "Direct screen/media audio FFT (zero mic pickup)", settings.beatSyncEnabled) { checked ->
             settings = settings.copy(beatSyncEnabled = checked)
             com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
             updateSyncModeUi()
@@ -7380,15 +7387,15 @@ open class MediaHubActivity : AppCompatActivity() {
             if (isPro) syncHaloAmbientUi()
         }
 
-        addToggleRow("Live Audio Beat Sync (Microphone 3-Band)", settings.micBeatEnabled) { checked ->
+        addToggleRow("Mic Fallback (only if playback audio is blocked)", settings.micBeatEnabled) { checked ->
             settings = settings.copy(micBeatEnabled = checked)
             requestHaloMicBeat(checked)
         }
 
         val tapTempoBtn = com.google.android.material.button.MaterialButton(this).apply {
             text = if (haloManualLocked) "Tap to beat · locked" else "Tap to beat"
-            setTextColor(Color.WHITE)
-            backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0F766E"))
+            setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0B0F17"))
+            backgroundTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
             cornerRadius = dp(12)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(44)).apply {
                 topMargin = dp(8)
@@ -18698,6 +18705,17 @@ open class MediaHubActivity : AppCompatActivity() {
             setPadding((18 * density).toInt(), (14 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
         }
 
+        val handle = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (4 * density).toInt()).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = (14 * density).toInt()
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 2f * density
+                setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3549"))
+            }
+        }
+
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -18709,25 +18727,25 @@ open class MediaHubActivity : AppCompatActivity() {
             text = "Downloads"
             setTextColor(titleCol)
             textSize = 20f
-            setTypeface(null, Typeface.BOLD)
+            typeface = orynTypeface(bold = true)
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
         header.addView(TextView(this).apply {
             text = "System Files"
-            setTextColor(accentCol)
-            textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
-            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+            setTextColor(titleCol)
+            textSize = 12f
+            typeface = orynTypeface(semibold = true)
+            setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(cardCol)
-                cornerRadius = 14f * density
-                setStroke((1 * density).toInt().coerceAtLeast(1), strokeCol)
+                setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#1E293B"))
+                cornerRadius = 999f
             }
             setOnClickListener {
                 dialog.dismiss()
                 openSystemDownloads()
             }
         })
+        root.addView(handle)
         root.addView(header)
 
         val filterRow = LinearLayout(this).apply {
@@ -39515,11 +39533,14 @@ open class MediaHubActivity : AppCompatActivity() {
             setPadding((18 * density).toInt(), (12 * density).toInt(), (18 * density).toInt(), (18 * density).toInt())
         }
         val handle = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams((40 * density).toInt(), (4 * density).toInt()).apply {
+            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (4 * density).toInt()).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 bottomMargin = (14 * density).toInt()
             }
-            setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3549"))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 2f * density
+                setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3549"))
+            }
         }
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -39533,13 +39554,13 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val headerTv = TextView(this).apply {
-            text = "Live Sports Scoreboard"
+            text = "Live Sports"
             setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
-            textSize = 19f
-            setTypeface(null, Typeface.BOLD)
+            textSize = 20f
+            typeface = orynTypeface(bold = true)
         }
         val subTv = TextView(this).apply {
-            text = "Real-time scores • Tap any match for details"
+            text = "Live scores · Tap any match for details"
             setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
             textSize = 12f
         }
@@ -39549,13 +39570,12 @@ open class MediaHubActivity : AppCompatActivity() {
         val customizeBtn = TextView(this).apply {
             text = "Customize"
             textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-            setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+            typeface = orynTypeface(semibold = true)
+            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9"))
+            setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.parseColor(if (isLight) "#EFF6FF" else "#152238"))
-                cornerRadius = 14f * density
-                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
+                setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#1E293B"))
+                cornerRadius = 999f
             }
         }
         headerRow.addView(headerCol)

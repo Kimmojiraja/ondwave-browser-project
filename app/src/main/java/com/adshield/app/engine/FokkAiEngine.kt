@@ -376,7 +376,7 @@ object FokkAiEngine {
             if (needsEpistemicAuditLabels) {
                 append("- ACCURACY NOTE: Distinguish clearly between officially announced facts and reported/speculative claims in natural prose (avoid clunky boxed 'Confirmed:' / 'Missing Context:' audit headers unless the user asked for a claim-by-claim verdict).\n")
             } else {
-                append("- ACCURACY & NATURAL VOICE: Ground factual specifics cleanly in the sources above without inventing fake stats or quotes, and NEVER output robotic 'Confirmed:', 'Missing Context:', or 'not explicitly named in the retrieved results' callout boxes.\n")
+                append("- ACCURACY & NATURAL VOICE: Ground factual specifics cleanly in the sources above without inventing fake stats or quotes, and NEVER output robotic 'Confirmed:', 'Missing Context:', or 'not explicitly named in the retrieved results' callout boxes. NEVER think out loud inside the answer (no 'Let's re-read carefully', 'Actually, looking closely at the snippet', 'Item 1:', or contradicting an earlier line—if a snippet is ambiguous, note it once briefly or omit the uncertain figure). Infer obvious single-letter typos from page context (e.g., 'spacs' on a hardware or rocket page means 'specs'). Never repeat identical credits under two separate headings or add '(as listed in the video description)'.\n")
             }
             if (rumourIndices.isNotEmpty()) {
                 append("- RUMOUR DETECTION ALERT: Source(s) ${rumourIndices.joinToString(", ") { "[$it]" }} contain rumour, tabloid, or social-speculation signals. Treat claims from those sources as unconfirmed unless directly corroborated by established primary reporting.\n")
@@ -871,8 +871,10 @@ object FokkAiEngine {
         // Strip "I cannot generate/provide/display images" robotic refusals → clean redirect
         s = s.replace(Regex("""(?im)I cannot (?:generate|provide|display|show|access|retrieve|fetch)\s+(?:or\s+\w+\s+)?images?\s+(?:directly\s*)?[,.]?[^.\n]*\.""", RegexOption.IGNORE_CASE), "Images are not embedded in these sources directly.")
         s = s.replace(Regex("""(?im)^including those of [^.\n]+\.\s*"""), "")
-        // Replace stale internal "provided sources" / "retrieved results" labels with natural phrasing
-        s = s.replace(Regex("""(?i)\bthe\s+(?:provided\s+(?:live\s+web\s+)?sources?|retrieved\s+results)\b"""), "these sources")
+        // Replace stale internal "provided sources" / "retrieved results" / "retrieved live web source" labels with natural phrasing
+        s = s.replace(Regex("""(?i)\bthe\s+(?:provided\s+(?:live\s+web\s+|web\s+)?(?:sources?|webpage\s+content|page\s+content)|retrieved\s+(?:results|live\s+web\s+sources?|web\s+sources?))\b"""), "these sources")
+        // Strip leaked out-loud self-talk lines when a model argues with an ambiguous snippet
+        s = s.replace(Regex("""(?im)^(?:Let's\s+re-read\s+carefully|Actually,\s+looking\s+closely\s+at\s+the\s+snippet)[^.\n]*[.:]\s*[^\n]*$"""), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Strip literal prompt placeholder highlights like "==key insight==" or "==highlight=="
         s = s.replace(Regex("""==\s*(?:key\s+insight|highlight|key\s+figure|core\s+insight)\s*==\s*""", RegexOption.IGNORE_CASE), "")
@@ -882,8 +884,10 @@ object FokkAiEngine {
         // Strip leaked internal knowledge/source markers like "(general-knowledge)", "(source [1])"
         s = s.replace(Regex("""\s*\(\s*(?:from\s+)?general[-_\s]+knowledge\s*\)""", RegexOption.IGNORE_CASE), "")
         s = s.replace(Regex("""\s*\[\s*(?:from\s+)?general[-_\s]+knowledge\s*\]""", RegexOption.IGNORE_CASE), "")
-        s = s.replace(Regex("""\(\s*sources?\s+(\[\d+(?:\s*,\s*\d+)*])\s*\)""", RegexOption.IGNORE_CASE), "$1")
-        s = s.replace(Regex("""\s*\(\s*sources?\s*[,;:\s]*\)""", RegexOption.IGNORE_CASE), "")
+        s = s.replace(Regex("""\(\s*(?:per\s+)?sources?\s+(\[\d+(?:\s*,\s*\d+)*])\s*\)""", RegexOption.IGNORE_CASE), "$1")
+        s = s.replace(Regex("""\(\s*(?:per\s+)?sources?\s+((?:\[\d+][\s,]*)+)\)""", RegexOption.IGNORE_CASE), "$1")
+        s = s.replace(Regex("""\s*\(\s*(?:per\s+)?sources?\s*[,;:\s]*\)""", RegexOption.IGNORE_CASE), "")
+        s = s.replace(Regex("""(?i)\bper\s+sources?\s+(?=\[\d+])"""), "")
         s = s.replace(Regex("""(\b(?:from|via|per|sources?|by))\s*[,;:—–-]+\s*([.)])""", RegexOption.IGNORE_CASE), "$2")
         s = s.replace(Regex(""",\s*,+"""), ",")
         s = s.replace(Regex("""[—–-]\s*all\s+sourced\s*\)\s*$""", RegexOption.MULTILINE), ")")
@@ -2744,15 +2748,19 @@ object FokkAiEngine {
             2
         } else 1
 
+        val wantsTable = Regex("""\b(?:tables?|specs?|spacs?|specifications?|figures?|stats?|dimensions?|battery|price|prices|compare|comparison)\b""", RegexOption.IGNORE_CASE).containsMatchIn(query)
         val scored = chunks.indices.drop(scoreStartIdx).map { idx ->
             val lower = lowerChunks[idx]
             val termScore = termWeight.entries.sumOf { (term, w) ->
                 if (lower.contains(term)) w else 0.0
             }
             val phraseBonus = queryBigrams.count { lower.contains(it) } * 3.5
+            val isTableChunk = lower.contains("\n| ") || lower.startsWith("| ")
             val structBonus = when {
                 lower.startsWith("transcript:") || lower.startsWith("auto-captions") -> 2.0
-                lower.startsWith("#") || lower.contains("\n| ") || lower.startsWith("| ") -> 1.2
+                isTableChunk && wantsTable -> 5.0
+                isTableChunk -> 2.0
+                lower.startsWith("#") -> 1.2
                 else -> 0.0
             }
             val factDensityBonus = if (!isCodeHeavy && Regex("""\b\d{2,}(?:\.\d+)?%?\b""").containsMatchIn(chunks[idx])) 0.8 else 0.0

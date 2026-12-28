@@ -876,7 +876,7 @@ object FokkAiEngine {
         s = s.replace(Regex("""(?i)\bthe\s+(?:provided\s+(?:live\s+web\s+|web\s+)?(?:sources?|webpage\s+content|page\s+content)|retrieved\s+(?:results|(?:live\s+web\s+|web\s+)?sources?))\b"""), "these sources")
         // Strip robotic "If you need ..., I can cross-check further" self-offers and "Missing Detail" filler headings
         s = s.replace(Regex("""(?i)\s*If you need\b[^.\n]*\bI can\s+(?:cross-check|check|look\s+up|verify|fetch)\s+(?:further|more)[^.\n]*\.?"""), "")
-        s = s.replace(Regex("""(?im)^(?:#{1,4}\s*|\*{0,2})Missing\s+Details?(?:\*{0,2})\s*:?\s*$"""), "")
+        s = s.replace(Regex("""(?im)^[ \t]*(?:#{1,4}[ \t]*)?\*{0,2}(?:Missing\s+(?:Details?|Information|Context|Data)|What'?s\s+Missing)\*{0,2}[ \t]*:?[ \t]*$"""), "")
         // Strip leaked out-loud self-talk lines when a model argues with an ambiguous snippet
         s = s.replace(Regex("""(?im)^(?:Let's\s+re-read\s+carefully|Actually,\s+looking\s+closely\s+at\s+the\s+snippet)[^.\n]*[.:]\s*[^\n]*$"""), "")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
@@ -1902,7 +1902,12 @@ object FokkAiEngine {
         val safeBody = restoreGateCode(renumberedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim())
         val consistentBody = applyNumericConsistencyGate(safeBody)
 
-        if (consistentBody.length >= 24) return consistentBody
+                    val nonHeadingChars = consistentBody.lines()
+            .filterNot { it.trim().startsWith("#") || it.trim().isBlank() }
+            .joinToString(" ")
+            .trim()
+            .length
+        if (consistentBody.length >= 24 && nonHeadingChars >= 20) return consistentBody
         return if (droppedNumericLine || strippedUnsupportedConversion) {
             if (isActivePageOrVideoQuery) {
                 "The active page or video metadata doesn't contain enough directly verifiable text to confirm those specific figures or quotes. Open the full transcript or article text for a more detailed breakdown."
@@ -3407,6 +3412,7 @@ object FokkAiEngine {
                     append("11. CONSISTENT EPISTEMIC RIGOR:\n")
                     append("   - Never fabricate exact scores, stats, transfer fees, club transfers, quotes, release dates, cast credits, or URLs—and never treat an Instagram/social caption or speculative transfer blog as a confirmed move or fee unless directly verified in the post itself or primary/reputable reporting. If a figure is missing in evidence, state the verified context and note the single gap in one concise sentence.\n")
                     append("   - CREDIT ROLE & SAME-TITLE DISAMBIGUATION: When listing credits or roles (director, writer, music/composer, cast, producer, author, founder, coach, CEO), place a person under a role ONLY if a source explicitly assigns that exact role to them—never merge names across roles. When multiple works or entities share the same title across years, languages, or regions, verify that any streaming, availability, rating, or credit page matches the exact year and language before stating it; if uncertain or region-specific, say so plainly.\n")
+                    append("   - ARTICLE DATE ≠ RELEASE YEAR & FORMAT LOCK: Never classify an older movie, show, game, book, album, or product as a '$yrNow' release just because a streaming or news article about it was published in $yrNow—verify the original release year before placing it under a '$yrNow Releases' heading (e.g., an older film returning free to streaming in $yrNow is NOT a $yrNow release). Never list a TV series as a movie or vice versa.\n")
                     append("   - EVIDENCE COVERAGE LOCK: Every factual extra—not only the headline answer—must be directly supported by a retrieved source. Copy figures, dates, units, cup counts, prices, rankings, and quotations exactly as written. NEVER invent or guess unverified live prices, seat counts, exchange conversions, or stats; omit an unsupported live figure instead of estimating.\n")
                     append("   - COMPARISON & SCOPE LOCK: When comparing entities within a specific category, region, competition, or exact model/edition/generation, stay strictly locked to the exact models, years, and criteria the user asked for. NEVER substitute specs or comparisons from a newer/older generation/model (e.g. if a snippet discusses a successor or wrong model, ignore that snippet rather than mixing its specs!). Never omit dimensions explicitly requested by the user.\n")
                     append("   - TIME-WINDOW LOCK: When the user specifies a time window (e.g. 'last 6 months', 'past year', 'this week'), include ONLY items whose verified date falls within that window relative to $fullDateTimeStr — never pad the list with older items inside a heading claiming that window.\n")
@@ -3709,7 +3715,7 @@ object FokkAiEngine {
                         .replace("*", "")
                         .trim(' ', '"', '[', ']')
                 }
-                .filter { OrynQueryRouter.isValidUserFollowUp(it) }
+                .filter { OrynQueryRouter.isValidUserFollowUp(it) && !isPresuppositionalRefusalFollowUp(finalAnswer, it) }
                 .take(3)
                 .ifEmpty { buildContextualFollowUps(pageTitle, userQuery, effectiveCognitiveMode) }
         } else {
@@ -3791,7 +3797,10 @@ object FokkAiEngine {
             val alreadyCited = Regex("""\[(\d+)\]""").findAll(line)
                 .any { (it.groupValues[1].toIntOrNull() ?: 0) in 1..maxIdx }
             val isSocialQuoteLine = Regex("""(?i)\b(?:the\s+)?(?:x\s+post|tweet|reddit\s+post|post|thread)\b[^:\n]{0,40}\b(?:reads|says|states|posted|writes|claims)\s*:""").containsMatchIn(trimmed)
-            val skipLine = inCodeFence || added >= 12 || alreadyCited || isSocialQuoteLine ||
+            val isRefusalLine = Regex(
+                """(?i)\b(?:no\s+(?:available|retrieved|reputable|major|credible|verified)\s+(?:source|sources|report|reports|evidence)|i\s+(?:couldn['’]t|could\s+not|cannot|can['’]t)\s+(?:find|verify|confirm|locate|retrieve|supply)|does\s+not\s+(?:contain|include|list|confirm|specify)|not\s+(?:confirmed|verified|backed|supported|listed)\s+by\s+any)\b"""
+            ).containsMatchIn(trimmed)
+            val skipLine = inCodeFence || added >= 12 || alreadyCited || isSocialQuoteLine || isRefusalLine ||
                 trimmed.length < 24 ||
                 trimmed.startsWith("#") ||
                 trimmed.startsWith(">") ||
@@ -3910,6 +3919,37 @@ object FokkAiEngine {
             }
         }
         return Pair(trimmed, "")
+    }
+
+    internal fun isTruncatedFragmentAnswer(rawAnswer: String): Boolean {
+        val body = splitFollowUpsFromAnswer(
+            rawAnswer.replace(Regex("(?s)<think>.*?(?:</think>|$)"), "")
+        ).first
+            .replace(Regex("""(?is)\n*[ \t]*```oryn-data[\s\S]*$"""), "")
+            .trim()
+        if (body.isBlank() || body.length >= 110) return false
+        val lines = body.lines().map { it.trim() }.filter { it.isNotBlank() }
+        if (lines.isEmpty()) return true
+        // Heading-only output with zero content lines
+        if (lines.size == 1 && lines[0].startsWith("#")) return true
+        val lastLine = lines.last()
+        // Abruptly cut off right at a single-word list stub (e.g. "1. Under")
+        if (Regex("""^(?:\d+[.)]|[-*•])\s+[\p{L}\p{N}'’\-]{1,18}$""").matches(lastLine)) return true
+        // Short stub ending on a dangling article/preposition/conjunction with no terminal punctuation
+        if (!Regex("""[.!?)"”\d`]$""").containsMatchIn(lastLine) &&
+            Regex("""(?i)\b(?:the|a|an|of|to|in|on|at|for|with|by|and|or|from|under|over|between|about|into|is|are|was|were)$""").containsMatchIn(lastLine)
+        ) return true
+        return false
+    }
+
+    internal fun isPresuppositionalRefusalFollowUp(answer: String, followUp: String): Boolean {
+        val isRefusalAnswer = Regex(
+            """(?i)\b(?:no\s+(?:available|retrieved|reputable|major|credible)\s+(?:source|sources|report|reports)\s+(?:confirms?|mentions?|supports?)|couldn['’]t\s+(?:find|verify|confirm)\s+any\s+(?:report|official\s+statement|source)|not\s+backed\s+by\s+any\s+verifiable\s+source|cannot\s+verify\s+that)\b"""
+        ).containsMatchIn(answer)
+        if (!isRefusalAnswer) return false
+        return Regex(
+            """(?i)\b(?:which|what)\s+(?:official\s+)?(?:[\p{L}]+\s+){0,2}(?:channel|agency|outlet|source|person)\s+(?:released|issued|made|confirmed|announced)\s+the\s+(?:announcement|statement|report|deal|signing|news)\b|\b(?:what|where|when)\s+did\s+the\s+(?:announcement|statement)\s+say\b"""
+        ).containsMatchIn(followUp)
     }
 
     internal fun buildContextualFollowUps(
@@ -4047,7 +4087,7 @@ object FokkAiEngine {
                 allowDeepReasoning = allowDeepReasoning,
                 jsonMode = jsonMode
             )
-            if (relayResp.isNotBlank()) {
+            if (relayResp.isNotBlank() && (jsonMode || !isTruncatedFragmentAnswer(relayResp))) {
                 lastUsedProviderLabel = "Fokk Edge AI"
                 lastInferenceFailureReason = InferenceFailureReason.NONE
                 return relayResp
@@ -4115,10 +4155,14 @@ object FokkAiEngine {
                     allowDeepReasoning = allowDeepReasoning,
                     jsonMode = jsonMode
                 )
-                if (resp.isNotBlank()) {
+                if (resp.isNotBlank() && (jsonMode || !isTruncatedFragmentAnswer(resp))) {
                     lastUsedProviderLabel = slot.label
                     lastInferenceFailureReason = InferenceFailureReason.NONE
                     return resp
+                }
+                if (resp.isNotBlank() && !jsonMode && isTruncatedFragmentAnswer(resp)) {
+                    // Transient mid-stream cut-off (e.g. "1. Under"): fall through to next provider slot
+                    continue
                 }
                 if (requestControl?.cancelled?.get() == true) return ""
                 if (code != HttpURLConnection.HTTP_OK) {

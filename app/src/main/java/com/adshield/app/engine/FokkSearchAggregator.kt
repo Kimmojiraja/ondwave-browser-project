@@ -254,8 +254,14 @@ object FokkSearchAggregator {
         "cnc.fr", "cinematheque.fr", "allocine.fr", "telerama.fr", "cahiersducinema.com",
         // Film, Music & Entertainment Reference
         "imdb.com", "rottentomatoes.com", "metacritic.com", "boxofficemojo.com",
-        "the-numbers.com", "rollingstone.com", "billboard.com", "pitchfork.com",
-        "songfacts.com", "genius.com", "allmusic.com", "nme.com",
+        "the-numbers.com", "variety.com", "hollywoodreporter.com", "deadline.com",
+        "indiewire.com", "empireonline.com", "rogerebert.com", "justwatch.com",
+        "collider.com", "screenrant.com", "rollingstone.com", "billboard.com",
+        "pitchfork.com", "songfacts.com", "genius.com", "allmusic.com", "nme.com",
+        // Independent Hardware & Lab Testing Authorities (first-party brand domains are boosted dynamically)
+        "gsmarena.com", "nanoreview.net", "tomsguide.com", "tomshardware.com",
+        "cnet.com", "pcmag.com", "androidauthority.com", "9to5mac.com",
+        "macrumors.com", "rtings.com", "notebookcheck.net", "dxomark.com",
         // Reference
         "en.wikipedia.org", "britannica.com",
         // Finance & Markets
@@ -421,11 +427,115 @@ object FokkSearchAggregator {
         return false
     }
 
-    fun isLowAuthorityBlogDomain(domain: String): Boolean {
+    private val MULTI_PART_CCTLDS = setOf(
+        "co", "com", "org", "net", "edu", "ac", "gov", "gob", "gouv", "govt", "go", "ne", "or", "nic", "mil", "gv"
+    )
+
+    internal fun registrableDomainLabel(domain: String): String {
+        val parts = domain.lowercase(Locale.ROOT)
+            .removePrefix("www.")
+            .removePrefix("m.")
+            .removePrefix("mobile.")
+            .trim('.')
+            .split('.')
+            .filter { it.isNotBlank() }
+        if (parts.isEmpty()) return ""
+        if (parts.size == 1) return parts[0]
+        // Handle country multi-part suffixes like toyota.co.jp, gov.in, bbc.co.uk, uol.com.br
+        val idx = if (parts.size >= 3 && parts.last().length == 2 && parts[parts.size - 2] in MULTI_PART_CCTLDS) {
+            parts.size - 3
+        } else {
+            parts.size - 2
+        }
+        return parts.getOrElse(idx) { parts[0] }
+    }
+
+    internal fun isOfficialInstitutionDomain(domain: String): Boolean {
+        val d = domain.lowercase(Locale.ROOT).removePrefix("www.").trim('.')
+        return Regex(
+            """(?:\.(?:gov|edu|int|mil)$|\.(?:gov|gob|gouv|govt|edu|ac)\.[a-z]{2,3}$|\.go\.(?:jp|kr|id|th|ke|tz|ug)$|\.nic\.in$|\.gv\.at$|\.admin\.ch$|\.europa\.eu$)"""
+        ).containsMatchIn(d)
+    }
+
+    private val SEO_SCRAPER_LABEL_RX = Regex(
+        """^(?:(?:compare|specs?|versus)[a-z0-9\-]{2,}|(?:phones?|mobiles?|gadgets?|devices?|laptops?|cars?|bikes?|gpus?|cpus?|movies?|films?)(?:data|specs?|db|list|zone|tips|rank|vs)|(?:top\d+|best\d+)[a-z0-9\-]*|(?:queen|king|daily|smart|easy|best|top|quick|mega|super|ultra)(?:tips|tricks|hacks|picks|lists?))$|(?:^|-)(?:vs|versus)(?:-|$)|(?:specs?|compare|versus)(?:tab|tabs|sheet|data|vs|finder|picker|hub|arena|rank)$"""
+    )
+
+    internal fun isLowAuthorityBlogDomain(domain: String): Boolean {
         val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
-        return d.endsWith(".blogspot.com") || d.endsWith(".tistory.com") || d.endsWith(".wordpress.com") ||
+        if (d.endsWith(".blogspot.com") || d.endsWith(".tistory.com") || d.endsWith(".wordpress.com") ||
             d == "blogspot.com" || d == "tistory.com" || d == "tumblr.com" ||
             Regex("""(?:^|-)tickets?\.""").containsMatchIn(d)
+        ) return true
+        // Never penalize recognized reputable, official institution, or social domains
+        if (isReputableDomain(d) || isOfficialInstitutionDomain(d) || isSocialDomain(d)) return false
+        val label = registrableDomainLabel(d)
+        if (label.isBlank()) return false
+        if (d.count { it == '-' } >= 3) return true
+        return SEO_SCRAPER_LABEL_RX.containsMatchIn(label)
+    }
+
+    internal fun extractFirstPartyBrandRoots(
+        comparisonEntities: List<String>,
+        focalEntityPhrases: List<String>,
+        subjectKeywords: List<String>
+    ): Set<String> {
+        val genericWords = setOf(
+            "pro", "max", "ultra", "plus", "mini", "lite", "air", "edge", "note", "fold", "flip",
+            "series", "edition", "model", "gen", "new", "best", "top", "compare", "comparison",
+            "vs", "versus", "price", "specs", "spec", "review", "camera", "battery", "chip",
+            "chipset", "display", "phone", "phones", "laptop", "laptops", "watch", "cars", "car",
+            "bike", "movie", "movies", "film", "films", "show", "shows", "news", "latest", "today",
+            "update", "updates", "release", "releases", "india", "global", "world", "official"
+        )
+        val roots = mutableSetOf<String>()
+        fun addLeadToken(raw: String, minLen: Int) {
+            val tok = raw.lowercase(Locale.ROOT)
+                .split(Regex("""[^\p{L}\p{N}]+"""))
+                .firstOrNull { it.isNotBlank() } ?: return
+            if (tok.length >= minLen && tok.any(Char::isLetter) && tok !in genericWords && !isFunctionalStopWord(tok)) {
+                roots.add(tok)
+            }
+        }
+        comparisonEntities.forEach { addLeadToken(it, 3) }
+        focalEntityPhrases.forEach { addLeadToken(it, 4) }
+        if (roots.isEmpty()) {
+            subjectKeywords.take(2).forEach { kw ->
+                val clean = kw.lowercase(Locale.ROOT)
+                if (clean.length >= 4 && clean.any(Char::isLetter) && clean !in genericWords && !isFunctionalStopWord(clean)) {
+                    roots.add(clean)
+                }
+            }
+        }
+        return roots
+    }
+
+    internal fun isFirstPartyEntityDomain(domain: String, brandRoots: Set<String>): Boolean {
+        if (brandRoots.isEmpty()) return false
+        val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
+        if (isSocialDomain(d)) return false
+        val label = registrableDomainLabel(d)
+        return label.isNotBlank() && label in brandRoots
+    }
+
+    private val CONSENSUS_SPEC_RX = Regex(
+        """(?i)\b(\d+(?:\.\d+)?)\s*(mp|mah|ghz|khz|hz|gb|tb|nm|nits|wh|hp|kw|fps|w)\b|\b(\d+(?:\.\d+)?)\s*[x×]\s*(?:optical(?:\s+zoom)?|zoom)\b"""
+    )
+
+    internal fun extractConsensusSpecPairs(text: String): Set<Pair<String, String>> {
+        if (text.isBlank()) return emptySet()
+        val out = mutableSetOf<Pair<String, String>>()
+        CONSENSUS_SPEC_RX.findAll(text).forEach { m ->
+            if (m.groupValues[1].isNotBlank()) {
+                val num = m.groupValues[1].trimEnd('0').trimEnd('.').ifBlank { m.groupValues[1] }
+                val unit = m.groupValues[2].lowercase(Locale.ROOT)
+                out.add(unit to num)
+            } else if (m.groupValues[3].isNotBlank()) {
+                val num = m.groupValues[3].trimEnd('0').trimEnd('.').ifBlank { m.groupValues[3] }
+                out.add("optx" to num)
+            }
+        }
+        return out
     }
 
     fun isSocialDomain(domain: String): Boolean {
@@ -637,7 +747,7 @@ object FokkSearchAggregator {
 
     fun isReputableDomain(domain: String): Boolean {
         val d = domain.lowercase(Locale.ROOT).removePrefix("www.")
-        if (d.endsWith(".gov") || d.endsWith(".gov.uk") || d.endsWith(".edu") || d.endsWith(".ac.uk")) return true
+        if (isOfficialInstitutionDomain(d)) return true
         return REPUTABLE_DOMAINS.any { rep -> d == rep || d.endsWith(".$rep") }
     }
 
@@ -2018,11 +2128,16 @@ object FokkSearchAggregator {
                 """^(?:what\s+happened|fact[\s-]?check(?:ing)?|happened[\s-]before|disambiguation)$""",
                 RegexOption.IGNORE_CASE
             )
+            val isPureMovieQuery = Regex("""\b(?:movies?|films?|cinema)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLower) &&
+                !Regex("""\b(?:tv|shows?|series|episodes?|seasons?|sitcoms?|anime)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLower)
+            val wikiTvJunkForMoviesRx = Regex("""(?i)(?:^list\s+of\s+.+\s+episodes$|\bseason\s+\d+\b)""")
             fun filterWikiMetaJunk(list: List<CorroboratedSource>): List<CorroboratedSource> = list.filterNot { src ->
                 val cleanT = src.title.replace(Regex("""\s*[-–—]\s*(?:Wikipedia|Wikidata).*$""", RegexOption.IGNORE_CASE), "")
                     .replace(Regex("""\s*\(Entity Record\)\s*$""", RegexOption.IGNORE_CASE), "")
                     .trim()
-                wikiBadMetaTitleRx.matches(cleanT) && !qLower.contains("what is fact") && !qLower.contains("happened-before")
+                val badMeta = wikiBadMetaTitleRx.matches(cleanT) && !qLower.contains("what is fact") && !qLower.contains("happened-before")
+                val badTvForMovies = isPureMovieQuery && wikiTvJunkForMoviesRx.containsMatchIn(cleanT)
+                badMeta || badTvForMovies
             }
             val wikiDeferred = async {
                 if (wikiQueryTarget.length < 4 && cleanWikiEntityQuery.length < 4) return@async emptyList<CorroboratedSource>()
@@ -2233,12 +2348,16 @@ object FokkSearchAggregator {
                     }
                 }
                 val isCurrentStatusOrRelationship = Regex("""\b(dating|girlfriend|boyfriend|wife|husband|partner|spouse|married|marriage|engaged|engagement|divorce|breakup|broke up|single|relationship|current status|still together)\b""").containsMatchIn(qLower)
-                val isGeneralPrimaryOrWire = normDomain.endsWith(".gov") || normDomain.endsWith(".edu") ||
+                val isGeneralPrimaryOrWire = isOfficialInstitutionDomain(normDomain) ||
                     normDomain in setOf(
                         "bbc.com", "bbc.co.uk", "reuters.com", "apnews.com", "theguardian.com",
                         "nytimes.com", "washingtonpost.com", "nature.com", "who.int", "nasa.gov",
                         "britannica.com"
                     )
+                val isFirstPartyOfficial = isFirstPartyEntityDomain(
+                    normDomain,
+                    extractFirstPartyBrandRoots(comparisonEntities, focalEntityPhrases, subjectEntityKeywords)
+                )
                 val isSportsPrimary = isSportsQuery && isSportsOnlyDomain(normDomain)
                 val isEntertainmentPrimary = isEntertainmentQuery && normDomain in setOf(
                     "people.com", "variety.com", "hollywoodreporter.com", "billboard.com", "rottentomatoes.com"
@@ -2252,9 +2371,10 @@ object FokkSearchAggregator {
                 val isSocialPost = src.sourceType == "SOCIAL" || normDomain in setOf("instagram.com", "tiktok.com", "linkedin.com")
                 when {
                     isPrimaryOrWire -> score += 60
+                    isFirstPartyOfficial -> score += 45
                     isCrowdsourcedRef -> score += if (isCurrentStatusOrRelationship || isNewsIntent || isLiveTodayIntent) -15 else 45
                     isTabloidOrSpeculation -> score -= if (isCurrentStatusOrRelationship || isNewsIntent) 25 else 5
-                    isLowAuthorityBlogDomain(normDomain) -> score -= 28
+                    isLowAuthorityBlogDomain(normDomain) -> score -= 32
                     isReputableDomain(normDomain) -> score += 35
                 }
                 if (isSocialPost && (isGuideOrListIntent || Regex("""\b(compare|difference|food|street\s+food|itinerary|architecture)\b|ストリートフード|旅行|맛집|여행""").containsMatchIn(qLower))) {
@@ -2656,7 +2776,49 @@ object FokkSearchAggregator {
             val hasFreshCandidates = (isNewsIntent || isLiveTodayIntent) && yearScopedCandidates.count { (src, _, _) ->
                 (parseAgeDays(src.timestamp) ?: 999L) <= 14L
             } >= 2
-            val sortedCandidates = yearScopedCandidates.sortedByDescending { (src, score, _) ->
+            // Universal cross-source spec/number consensus (country-, language-, and brand-agnostic):
+            // boosts unflagged snippets that agree with >= 2 distinct domains and penalizes lone outlier
+            // numbers on non-authoritative WEB pages when authoritative consensus already exists.
+            val specBrandRoots = extractFirstPartyBrandRoots(comparisonEntities, focalEntityPhrases, subjectEntityKeywords)
+            val unitValueDomains = mutableMapOf<String, MutableMap<String, MutableSet<String>>>()
+            val candidateSpecPairs = yearScopedCandidates.map { (src, _, _) ->
+                val dom = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                val pairs = extractConsensusSpecPairs("${src.title} ${src.snippet}")
+                for ((unit, num) in pairs) {
+                    unitValueDomains.getOrPut(unit) { mutableMapOf() }
+                        .getOrPut(num) { mutableSetOf() }
+                        .add(dom)
+                }
+                pairs
+            }
+            val consensusRequiredCount = if (comparisonEntities.size >= 2) 2 else 1
+            val consensusAdjustedCandidates = yearScopedCandidates.mapIndexed { idx, triple ->
+                val (src, score, kwHits) = triple
+                val dom = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                val isTrusted = isReputableDomain(dom) || isOfficialInstitutionDomain(dom) || isFirstPartyEntityDomain(dom, specBrandRoots)
+                val pairs = candidateSpecPairs[idx]
+                if (pairs.isEmpty()) {
+                    triple
+                } else {
+                    var delta = 0
+                    var agreed = 0
+                    var outliers = 0
+                    for ((unit, num) in pairs) {
+                        val valMap = unitValueDomains[unit] ?: continue
+                        val countForThis = valMap[num]?.size ?: 0
+                        val corroboratedVals = valMap.count { it.value.size >= 2 }
+                        if (countForThis >= 2) {
+                            agreed++
+                        } else if (!isTrusted && src.sourceType == "WEB" && corroboratedVals >= consensusRequiredCount) {
+                            outliers++
+                        }
+                    }
+                    delta += (agreed * 8).coerceAtMost(24)
+                    delta -= (outliers * 12).coerceAtMost(30)
+                    Triple(src, score + delta, kwHits)
+                }
+            }
+            val sortedCandidates = consensusAdjustedCandidates.sortedByDescending { (src, score, _) ->
                 if (isNewsIntent || isLiveTodayIntent || isStrictLiveUpdateQuery) {
                     val ageDays = parseAgeDays(src.timestamp)
                     val recencyAdj = when {

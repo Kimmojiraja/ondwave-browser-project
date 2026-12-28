@@ -871,8 +871,8 @@ object FokkAiEngine {
         // Strip "I cannot generate/provide/display images" robotic refusals → clean redirect
         s = s.replace(Regex("""(?im)I cannot (?:generate|provide|display|show|access|retrieve|fetch)\s+(?:or\s+\w+\s+)?images?\s+(?:directly\s*)?[,.]?[^.\n]*\.""", RegexOption.IGNORE_CASE), "Images are not embedded in these sources directly.")
         s = s.replace(Regex("""(?im)^including those of [^.\n]+\.\s*"""), "")
-        // Strip stale "The provided LIVE WEB SOURCES do not contain" mid-sentence variants missed by line-start anchors
-        s = s.replace(Regex("""(?i)\bthe\s+provided\s+(?:live\s+web\s+)?sources?\b"""), "the retrieved results")
+        // Replace stale internal "provided sources" / "retrieved results" labels with natural phrasing
+        s = s.replace(Regex("""(?i)\bthe\s+(?:provided\s+(?:live\s+web\s+)?sources?|retrieved\s+results)\b"""), "these sources")
         s = s.replace(Regex("""\[(?:name|number|figure|insert[^\]]*|placeholder|details|short bold topic)\]""", RegexOption.IGNORE_CASE), "")
         // Strip literal prompt placeholder highlights like "==key insight==" or "==highlight=="
         s = s.replace(Regex("""==\s*(?:key\s+insight|highlight|key\s+figure|core\s+insight)\s*==\s*""", RegexOption.IGNORE_CASE), "")
@@ -2078,7 +2078,7 @@ object FokkAiEngine {
                 append("EXTERNAL CORROBORATING SOURCES:\n")
                 externalSources.forEachIndexed { i, s ->
                     append("[${i + 1}] ${s.title} (${s.domain})")
-                    if (s.snippet.isNotBlank()) append(" — ${s.snippet}")
+                    if (s.snippet.isNotBlank()) append(" — ${compressSnippetForPrompt(s.snippet, userQuery)}")
                     append("\n")
                 }
                 append("\n")
@@ -2336,10 +2336,12 @@ object FokkAiEngine {
                 fallbackCognitiveEnum == CognitiveMode.CODE_TECHNICAL ||
                 Regex("""\b(?:translate|rewrite|paraphrase|proofread|grammar)\b""").containsMatchIn(qLow)
             )
+        val hasExternalLookupCue = Regex("""\b(?:where\s+(?:can\s+i|to)\s+find|official\s+(?:website|page|site|links?|lyric)|buy|purchase|download)\b""").containsMatchIn(qLow)
         val scope = when {
             isOpenEndedAdvisory -> "DIRECT_NO_WEB"
             isPureTransformOrMath -> "DIRECT_NO_WEB"
             isInternalPage -> "WEB_ONLY"
+            hasExternalLookupCue && !isPageLocalOnly -> if (hasExplicitPageRef) "PAGE_AND_WEB" else "WEB_ONLY"
             isPageLocalOnly -> "PAGE_ONLY"
             hasExplicitPageRef && fallbackSearchQuery.isBlank() -> "PAGE_ONLY"
             hasExplicitPageRef -> "PAGE_AND_WEB"
@@ -2510,7 +2512,8 @@ object FokkAiEngine {
             readTimeoutMs = 4500,
             temperatureOverride = 0.0,
             maxAttemptsOverride = 2,
-            preferTier2First = true
+            preferTier2First = true,
+            jsonMode = true
         )
         if (raw.isBlank() || requestControl?.isCancelled == true) return@withContext null
         parseQueryPlanJson(raw, isInternalPage)
@@ -2626,18 +2629,81 @@ object FokkAiEngine {
      * multi-turn chat history, and live web grounding.
      */
     /**
-     * Selects the most query-relevant chunks of a long webpage/transcript while preserving
-     * the opening context and original document order.
+     * Detects raw source code or stack traces so prompt compression never drops syntax symbols.
      */
-    fun selectRelevantPageContext(pageContext: String, query: String, maxChars: Int = 8500): String {
-        val cleanPage = sanitizeWebpageNoise(pageContext)
-        if (cleanPage.length <= maxChars) return cleanPage
-        val paragraphs = cleanPage.split(Regex("""\n{2,}|\r?\n(?=[A-Z#•\-])"""))
+    internal fun isRawCodeOrStackTrace(text: String): Boolean {
+        if (text.contains("```")) return true
+        val codeLineRx = Regex(
+            """^\s*(?:at\s+[\w.$]+\([^)]*\)|Caused by:|Traceback \(most recent call last\)|Exception in thread|(?:public|private|internal|override|suspend)\s+(?:fun|class|val|var)|(?:fun|def|class|function|const|let|var|import|export|SELECT|INSERT|UPDATE|DELETE)\s+\w|[{}\[\];]{2,})""",
+            RegexOption.IGNORE_CASE
+        )
+        return text.lines().take(120).count { codeLineRx.containsMatchIn(it) } >= 3
+    }
+
+    /**
+     * Compresses overly long external web snippets while keeping the lead sentence,
+     * numeric facts/dates, and the highest query-overlapping sentences in document order.
+     */
+    internal fun compressSnippetForPrompt(snippet: String, query: String, maxChars: Int = 460): String {
+        val clean = snippet.trim()
+        if (clean.length <= maxChars || isRawCodeOrStackTrace(clean)) return clean
+        val sentences = clean.split(Regex("""(?<=[.!?])\s+(?=[A-Z0-9"'\(])"""))
             .map { it.trim() }
             .filter { it.isNotBlank() }
+        if (sentences.size <= 2) return clean.take(maxChars)
+        val qTerms = query.lowercase(Locale.ROOT)
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(it) }
+            .distinct()
+        val picked = linkedSetOf(0)
+        var used = sentences[0].length
+        val ranked = sentences.indices.drop(1).map { idx ->
+            val low = sentences[idx].lowercase(Locale.ROOT)
+            val termScore = qTerms.sumOf { t -> if (low.contains(t)) (if (t.length >= 6) 3 else 2) else 0 }
+            val factBonus = if (Regex("""\b\d+(?:\.\d+)?%?\b""").containsMatchIn(sentences[idx])) 1 else 0
+            idx to (termScore + factBonus)
+        }.sortedByDescending { it.second }
+        for ((idx, _) in ranked) {
+            val need = sentences[idx].length + 1
+            if (used + need > maxChars) continue
+            picked.add(idx)
+            used += need
+        }
+        return picked.sorted().joinToString(" ") { sentences[it] }.take(maxChars)
+    }
+
+    /**
+     * Selects the most query-relevant chunks of a long webpage/transcript while preserving
+     * the opening context, document order, and raw code/stack-trace integrity.
+     * Uses deduplication, boilerplate filtering, and IDF-weighted query-term scoring
+     * to trim token waste and mitigate "lost in the middle" drift.
+     */
+    fun selectRelevantPageContext(pageContext: String, query: String, maxChars: Int = 8500): String {
+        val isCodeHeavy = isRawCodeOrStackTrace(pageContext)
+        val cleanPage = if (isCodeHeavy) pageContext.trim() else sanitizeWebpageNoise(pageContext)
+        if (cleanPage.length <= maxChars) return cleanPage
+
+        val fillerLineRx = Regex(
+            """^(?:subscribe(?:\s+to)?|sign\s+up\s+for|click\s+here|read\s+more|share\s+this|follow\s+us|all\s+rights\s+reserved|advertisement|sponsored(?:\s+content)?|related\s+(?:articles|stories|posts)|newsletter|cookie\s+preferences?|terms\s+of\s+(?:use|service)|privacy\s+policy)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val rawParagraphs = cleanPage.split(Regex("""\n{2,}|\r?\n(?=[A-Z#•\-|>`])"""))
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val paragraphs = if (isCodeHeavy) {
+            rawParagraphs
+        } else {
+            val seen = HashSet<String>(rawParagraphs.size)
+            rawParagraphs.filter { p ->
+                val low = p.lowercase(Locale.ROOT)
+                if (fillerLineRx.containsMatchIn(low)) return@filter false
+                if (low.startsWith("http://") || low.startsWith("https://")) return@filter false
+                val normKey = low.replace(Regex("""\s+"""), " ").take(120)
+                seen.add(normKey)
+            }.ifEmpty { rawParagraphs }
+        }
         if (paragraphs.size <= 3) return cleanPage.take(maxChars)
 
-        // Build ~650-char chunks
         val chunks = mutableListOf<String>()
         val current = StringBuilder()
         for (p in paragraphs) {
@@ -2649,29 +2715,52 @@ object FokkAiEngine {
             current.append(p)
         }
         if (current.isNotEmpty()) chunks.add(current.toString().trim())
-        if (chunks.size <= 2) return pageContext.take(maxChars)
+        if (chunks.size <= 2) return cleanPage.take(maxChars)
 
         val queryTerms = query.lowercase(Locale.ROOT)
-            .split(Regex("""[\s,?.!:;"'()\[\]]+"""))
+            .split(Regex("""[\s,?.!:;"'()\[\]/\\]+"""))
             .filter { it.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(it) }
             .distinct()
+        val queryBigrams = queryTerms.zipWithNext { a, b -> "$a $b" }
 
-        // Always keep the first 2 chunks (title/intro/metadata)
-        val selectedIndices = linkedSetOf(0, 1)
-        var usedChars = chunks[0].length + chunks[1].length + 4
+        // Lightweight IDF weighting so rare specific terms outrank ubiquitous page words
+        val totalChunks = chunks.size.toDouble()
+        val lowerChunks = chunks.map { it.lowercase(Locale.ROOT) }
+        val termWeight = queryTerms.associateWith { term ->
+            val df = lowerChunks.count { it.contains(term) }.coerceAtLeast(1)
+            val base = if (term.length >= 6) 3.0 else 2.0
+            base * kotlin.math.ln(1.0 + totalChunks / df.toDouble())
+        }
 
-        val scored = chunks.indices.drop(2).map { idx ->
-            val lower = chunks[idx].lowercase(Locale.ROOT)
-            val hits = queryTerms.sumOf { term ->
-                if (lower.contains(term)) (if (term.length >= 6) 3 else 2) else 0
+        val selectedIndices = linkedSetOf(0)
+        var usedChars = chunks[0].length
+        val keepSecond = chunks.size <= 4 ||
+            lowerChunks[1].startsWith("description:") ||
+            lowerChunks[1].startsWith("channel:") ||
+            lowerChunks[1].startsWith("transcript:")
+        val scoreStartIdx = if (keepSecond) {
+            selectedIndices.add(1)
+            usedChars += chunks[1].length + 2
+            2
+        } else 1
+
+        val scored = chunks.indices.drop(scoreStartIdx).map { idx ->
+            val lower = lowerChunks[idx]
+            val termScore = termWeight.entries.sumOf { (term, w) ->
+                if (lower.contains(term)) w else 0.0
             }
-            // Slight boost for structured sections (Transcript:, Description:, headings)
-            val structBonus = if (lower.startsWith("transcript:") || lower.startsWith("###")) 1 else 0
-            idx to (hits + structBonus)
+            val phraseBonus = queryBigrams.count { lower.contains(it) } * 3.5
+            val structBonus = when {
+                lower.startsWith("transcript:") || lower.startsWith("auto-captions") -> 2.0
+                lower.startsWith("#") || lower.contains("\n| ") || lower.startsWith("| ") -> 1.2
+                else -> 0.0
+            }
+            val factDensityBonus = if (!isCodeHeavy && Regex("""\b\d{2,}(?:\.\d+)?%?\b""").containsMatchIn(chunks[idx])) 0.8 else 0.0
+            idx to (termScore + phraseBonus + structBonus + factDensityBonus)
         }.sortedByDescending { it.second }
 
         for ((idx, _) in scored) {
-            val len = chunks[idx].length + 4
+            val len = chunks[idx].length + 2
             if (usedChars + len > maxChars) continue
             selectedIndices.add(idx)
             usedChars += len
@@ -3261,12 +3350,24 @@ object FokkAiEngine {
                 if (pageAuthor.isNotBlank()) append("Author / Byline: $pageAuthor\n")
                 if (pagePublished.isNotBlank()) append("Published Date: $pagePublished\n")
                 if (pageUrl.isNotBlank()) append("URL: $pageUrl\n")
+                val asksAboutMoment = Regex("""\b(?:this\s+scene|current\s+(?:scene|moment)|at\s+this\s+moment|right\s+now|around\s+\[?\d{1,2}:\d{2}|timestamp|playback\s+position)\b""", RegexOption.IGNORE_CASE).containsMatchIn(userQuery)
                 if (cleanContext.isNotBlank()) {
-                    val relevantPageContext = selectRelevantPageContext(cleanContext, userQuery, 24000)
+                    val promptContext = if (asksAboutMoment) {
+                        cleanContext
+                    } else {
+                        cleanContext.lines()
+                            .filterNot { it.trim().startsWith("Playback Position:", ignoreCase = true) }
+                            .joinToString("\n")
+                            .trim()
+                    }
+                    val wantsFullPage = effectiveCognitiveMode == CognitiveMode.CODE_TECHNICAL ||
+                        Regex("""\b(?:transcript|full|verbatim|every|entire|all\s+of|complete)\b""", RegexOption.IGNORE_CASE).containsMatchIn(userQuery)
+                    val contextCharBudget = if (wantsFullPage) 24000 else 12000
+                    val relevantPageContext = selectRelevantPageContext(promptContext, userQuery, contextCharBudget)
                     append("\nPage Content:\n$relevantPageContext\n")
                 }
                 if (pageHost.contains("youtube.com", ignoreCase = true) || pageHost.contains("youtu.be", ignoreCase = true)) {
-                    append("\nVIDEO CONTEXT: Skip sponsors and filler. Include exact `[MM:SS]` timestamps inline when chapters, descriptions, or transcripts supply them—never invent timestamps. Honor the user's requested format (prose, bullets, or numbered moments).\n")
+                    append("\nVIDEO CONTEXT: Skip sponsors, social links, hashtags, streaming platform link lists, and raw description crew boilerplate unless explicitly requested. Summarize what the song or video is actually about (themes, mood, story, context, or key takeaways)—never output a bare 'Genre · Artist · Type' stub. Include exact `[MM:SS]` timestamps only when chapters, descriptions, or transcripts supply them and they help the answer—never mention playback position or missing transcripts unless the user specifically asked for a transcript or specific moment. Honor the user's requested format (prose, bullets, or numbered moments).\n")
                 }
                 if (queryPlan?.scope == "PAGE_ONLY" && externalSources.isEmpty()) {
                     append("\nGROUNDING MODE: Active-page grounded answer (no open-web search was run because the question targets this specific page/document/video). If any requested detail—such as timestamps, exact quotes, figures, or missing sections—is absent from the page content or transcript above, state plainly that it is not available on this page instead of substituting generic tutorials or unrelated web advice.\n")
@@ -3301,7 +3402,7 @@ object FokkAiEngine {
                     append("[${i + 1}] $typeTag ${s.title} (${s.domain})")
                     if (s.timestamp.isNotBlank()) append(" [Published: ${s.timestamp}]")
                     if (s.stance != "SUPPORTS") append(" [Stance: ${s.stance}]")
-                    if (s.snippet.isNotBlank()) append(" — ${s.snippet}")
+                    if (s.snippet.isNotBlank()) append(" — ${compressSnippetForPrompt(s.snippet, userQuery)}")
                     append("\n")
                 }
                 append(buildPreGenerationVerificationBrief(userQuery, externalSources, cleanContext, pageTitle, pageHost, pageUrl, pagePublished))
@@ -3352,7 +3453,7 @@ object FokkAiEngine {
             }
             append("- Typography: ZERO emojis. Bold key names, creators, titles, awards, and dates where helpful for rapid scanning; use **only** plain clean `- **Exact Title (Year)** — ...` bullet leads when listing works. ALWAYS name each recommended or discussed item explicitly inside its own entry—never describe an unnamed entry only as 'this film', 'this pick', or 'it'.\n")
             append(OrynStructuredBlocks.promptInstructionForQuery(userQuery, externalSources.isNotEmpty(), externalSources.size))
-            append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`, zero template placeholders like `[your region]` or `[city]`).")
+            append("- Last line: `SUGGESTED_FOLLOWUPS:` with 3 sharp, specific follow-up questions separated by `|` using plain text (zero `*`, zero `**`, zero `[brackets]`, zero template placeholders like `[your region]` or `[city]`). Phrase EVERY follow-up FROM the user's perspective asking Oryn a concrete, answerable question—NEVER ask the user back (no 'Have you checked...' or 'Is there a specific...') and never suggest finding full copyrighted lyric sheets.")
         }
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
@@ -3526,7 +3627,7 @@ object FokkAiEngine {
                         .replace("*", "")
                         .trim(' ', '"', '[', ']')
                 }
-                .filter { it.isNotBlank() && it.length > 6 && !it.startsWith("SUGGESTED", ignoreCase = true) }
+                .filter { OrynQueryRouter.isValidUserFollowUp(it) }
                 .take(3)
                 .ifEmpty { buildContextualFollowUps(pageTitle, userQuery) }
         } else {
@@ -3772,7 +3873,8 @@ object FokkAiEngine {
         maxAttemptsOverride: Int = Int.MAX_VALUE,
         isContinuationOverride: Boolean? = null,
         preferTier2First: Boolean = false,
-        allowDeepReasoning: Boolean = false
+        allowDeepReasoning: Boolean = false,
+        jsonMode: Boolean = false
     ): String {
         lastInferenceFailureReason = InferenceFailureReason.NONE
         if (requestControl?.cancelled?.get() == true) return ""
@@ -3798,7 +3900,8 @@ object FokkAiEngine {
                 readTimeoutMs = readTimeoutMs,
                 temperatureOverride = temperatureOverride,
                 isContinuationOverride = isContinuationOverride,
-                allowDeepReasoning = allowDeepReasoning
+                allowDeepReasoning = allowDeepReasoning,
+                jsonMode = jsonMode
             )
             if (singleResp.isNotBlank()) return singleResp
             if (requestControl?.cancelled?.get() == true) return ""
@@ -3833,7 +3936,8 @@ object FokkAiEngine {
                 readTimeoutMs = readTimeoutMs,
                 temperatureOverride = temperatureOverride,
                 isContinuationOverride = isContinuationOverride,
-                allowDeepReasoning = allowDeepReasoning
+                allowDeepReasoning = allowDeepReasoning,
+                jsonMode = jsonMode
             )
             if (relayResp.isNotBlank()) {
                 lastUsedProviderLabel = "Fokk Edge AI"
@@ -3900,7 +4004,8 @@ object FokkAiEngine {
                     readTimeoutMs = readTimeoutMs,
                     temperatureOverride = temperatureOverride,
                     isContinuationOverride = isContinuationOverride,
-                    allowDeepReasoning = allowDeepReasoning
+                    allowDeepReasoning = allowDeepReasoning,
+                    jsonMode = jsonMode
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = slot.label
@@ -3976,7 +4081,8 @@ object FokkAiEngine {
         readTimeoutMs: Int = DEFAULT_READ_TIMEOUT,
         temperatureOverride: Double = 0.18,
         isContinuationOverride: Boolean? = null,
-        allowDeepReasoning: Boolean = false
+        allowDeepReasoning: Boolean = false,
+        jsonMode: Boolean = false
     ): String {
         if (requestControl?.cancelled?.get() == true) return ""
         if (key.startsWith("AIza", ignoreCase = true)) {
@@ -3995,7 +4101,8 @@ object FokkAiEngine {
                     readTimeoutMs = readTimeoutMs,
                     temperatureOverride = temperatureOverride,
                     isContinuationOverride = isContinuationOverride,
-                    allowDeepReasoning = allowDeepReasoning
+                    allowDeepReasoning = allowDeepReasoning,
+                    jsonMode = jsonMode
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "Google Gemini · $model"
@@ -4024,7 +4131,8 @@ object FokkAiEngine {
                     maxTokensOverride = maxTokensOverride,
                     readTimeoutMs = readTimeoutMs,
                     temperatureOverride = temperatureOverride,
-                    isContinuationOverride = isContinuationOverride
+                    isContinuationOverride = isContinuationOverride,
+                    jsonMode = jsonMode
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "Groq · $model"
@@ -4053,7 +4161,8 @@ object FokkAiEngine {
                     maxTokensOverride = maxTokensOverride,
                     readTimeoutMs = readTimeoutMs,
                     temperatureOverride = temperatureOverride,
-                    isContinuationOverride = isContinuationOverride
+                    isContinuationOverride = isContinuationOverride,
+                    jsonMode = jsonMode
                 )
                 if (resp.isNotBlank()) {
                     lastUsedProviderLabel = "GitHub · $model"
@@ -4094,7 +4203,8 @@ object FokkAiEngine {
                 readTimeoutMs = readTimeoutMs,
                 temperatureOverride = temperatureOverride,
                 isContinuationOverride = isContinuationOverride,
-                allowDeepReasoning = allowDeepReasoning
+                allowDeepReasoning = allowDeepReasoning,
+                jsonMode = jsonMode
             )
             if (resp.isNotBlank()) {
                 lastUsedProviderLabel = "OpenRouter · $model"
@@ -4134,7 +4244,8 @@ object FokkAiEngine {
         temperatureOverride: Double = 0.15,
         isContinuationOverride: Boolean? = null,
         allowDeepReasoning: Boolean = false,
-        includeThinkingConfig: Boolean = true
+        includeThinkingConfig: Boolean = true,
+        jsonMode: Boolean = false
     ): Pair<String, Boolean> {
         return try {
             val useStream = onPartialText != null
@@ -4169,6 +4280,7 @@ object FokkAiEngine {
                 put("generationConfig", JSONObject().apply {
                     put("temperature", temperatureOverride)
                     put("maxOutputTokens", maxTokensOverride)
+                    if (jsonMode) put("responseMimeType", "application/json")
                     if (includeThinkingConfig && model.contains("2.5")) {
                         val budget = when {
                             maxTokensOverride <= 512 -> 0
@@ -4251,6 +4363,27 @@ object FokkAiEngine {
                         errBody.contains("API key not valid", ignoreCase = true) ||
                         errBody.contains("API key expired", ignoreCase = true) ||
                         errBody.contains("PERMISSION_DENIED", ignoreCase = true)
+                    if (code == 400 && jsonMode && !isInvalidKeyErr &&
+                        (errBody.contains("responseMimeType", ignoreCase = true) || errBody.contains("json", ignoreCase = true))
+                    ) {
+                        return callGeminiDirectApi(
+                            apiKey = apiKey,
+                            systemPrompt = systemPrompt,
+                            userQuery = userQuery,
+                            conversationHistory = conversationHistory,
+                            model = model,
+                            attachedImageBase64 = attachedImageBase64,
+                            requestControl = requestControl,
+                            onPartialText = onPartialText,
+                            maxTokensOverride = maxTokensOverride,
+                            readTimeoutMs = readTimeoutMs,
+                            temperatureOverride = temperatureOverride,
+                            isContinuationOverride = isContinuationOverride,
+                            allowDeepReasoning = allowDeepReasoning,
+                            includeThinkingConfig = includeThinkingConfig,
+                            jsonMode = false
+                        )
+                    }
                     if (code == 400 && includeThinkingConfig && model.contains("2.5") && !isInvalidKeyErr) {
                         return callGeminiDirectApi(
                             apiKey = apiKey,
@@ -4266,7 +4399,8 @@ object FokkAiEngine {
                             temperatureOverride = temperatureOverride,
                             isContinuationOverride = isContinuationOverride,
                             allowDeepReasoning = allowDeepReasoning,
-                            includeThinkingConfig = false
+                            includeThinkingConfig = false,
+                            jsonMode = jsonMode
                         )
                     }
                     when {
@@ -4311,7 +4445,8 @@ object FokkAiEngine {
         readTimeoutMs: Int = DEFAULT_READ_TIMEOUT,
         temperatureOverride: Double = 0.18,
         isContinuationOverride: Boolean? = null,
-        allowDeepReasoning: Boolean = false
+        allowDeepReasoning: Boolean = false,
+        jsonMode: Boolean = false
     ): Triple<String, Int, String> {
         return try {
             val useStream = onPartialText != null
@@ -4350,6 +4485,9 @@ object FokkAiEngine {
                 if (maxTokensOverride > 512) {
                     put("frequency_penalty", 0.08)
                     put("presence_penalty", 0.1)
+                }
+                if (jsonMode && !useStream) {
+                    put("response_format", JSONObject().put("type", "json_object"))
                 }
                 if (useStream) put("stream", true)
                 if (isOpenRouter) {
@@ -4446,6 +4584,30 @@ object FokkAiEngine {
                     val errText = runCatching {
                         conn.errorStream?.bufferedReader(StandardCharsets.UTF_8)?.use { it.readText() }.orEmpty()
                     }.getOrDefault("")
+                    if (code == 400 && jsonMode && !errText.contains("credit", true) &&
+                        (errText.contains("response_format", true) || errText.contains("json_object", true) ||
+                            errText.contains("not supported", true) || errText.contains("unsupported", true))
+                    ) {
+                        return callOpenAiCompatibleEndpoint(
+                            endpoint = endpoint,
+                            apiKey = apiKey,
+                            systemPrompt = systemPrompt,
+                            userQuery = userQuery,
+                            model = model,
+                            conversationHistory = conversationHistory,
+                            disableReasoning = disableReasoning,
+                            attachedImageBase64 = attachedImageBase64,
+                            isOpenRouter = isOpenRouter,
+                            requestControl = requestControl,
+                            onPartialText = onPartialText,
+                            maxTokensOverride = maxTokensOverride,
+                            readTimeoutMs = readTimeoutMs,
+                            temperatureOverride = temperatureOverride,
+                            isContinuationOverride = isContinuationOverride,
+                            allowDeepReasoning = allowDeepReasoning,
+                            jsonMode = false
+                        )
+                    }
                     when (code) {
                         401, 403 -> lastInferenceFailureReason = InferenceFailureReason.AUTH_ERROR
                         429 -> lastInferenceFailureReason = InferenceFailureReason.RATE_LIMITED

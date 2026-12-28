@@ -1624,5 +1624,83 @@ class FokkAiQualityTest {
         assertEquals("Fandom Wire", OrynQueryRouter.humanizeDomainSlug("fandomwire"))
         assertEquals("Allfootballapp", OrynQueryRouter.humanizeDomainSlug("Allfootballapp"))
         assertEquals("THR India", FokkSearchAggregator.cleanPublisherName("www.hollywoodreporterindia.com"))
+
+        // 16. Universal slug casing, user-perspective follow-up filter, and thin/captionless page summary augmentation
+        assertEquals("Pop Song Professor", OrynQueryRouter.humanizeDomainSlug("popsongprofessor"))
+        assertEquals("The Crimson", OrynQueryRouter.humanizeDomainSlug("thecrimson"))
+        assertEquals("Theatreguide", OrynQueryRouter.humanizeDomainSlug("theatreguide"))
+        assertEquals("Mycoolsite", OrynQueryRouter.humanizeDomainSlug("mycoolsite"))
+
+        assertFalse(OrynQueryRouter.isValidUserFollowUp("Is there a specific section of the lyrics you're looking for?"))
+        assertFalse(OrynQueryRouter.isValidUserFollowUp("Have you checked the artists' official social media?"))
+        assertFalse(OrynQueryRouter.isValidUserFollowUp("Where can I find an official lyric sheet?"))
+        assertTrue(OrynQueryRouter.isValidUserFollowUp("How did STAY perform on the Billboard Hot 100?"))
+        assertTrue(OrynQueryRouter.isValidUserFollowUp("Can you compare Closer with Don't Let Me Down?"))
+
+        assertEquals(
+            "The Chainsmokers - Closer ft. Halsey",
+            OrynQueryRouter.cleanMediaSearchTitle("The Chainsmokers - Closer (Lyric) ft. Halsey | YouTube")
+        )
+        assertTrue(
+            OrynQueryRouter.shouldAugmentThinPageSummary(
+                pageHost = "m.youtube.com",
+                pageText = "Video Title: STAY\nChannel: The Kid LAROI\nPlayback Position: [0:21]\nDescription:\nDirector: Colin Tilley\nhttps://example.com/stream\n#TheKidLAROI #Stay",
+                hasTranscript = false,
+                userQuery = "Summarize the main points"
+            )
+        )
+        assertFalse(
+            OrynQueryRouter.shouldAugmentThinPageSummary(
+                pageHost = "m.youtube.com",
+                pageText = "Video Title: STAY\nPlayback Position: [0:21]\nDescription:\nDirector: Colin Tilley",
+                hasTranscript = false,
+                userQuery = "Give me the timestamps from the description"
+            )
+        )
+        assertFalse(
+            OrynQueryRouter.shouldAugmentThinPageSummary(
+                pageHost = "m.youtube.com",
+                pageText = "Video Title: Lecture\nAuto-Captions / Transcript (YouTube):\n" + "Long explanation. ".repeat(20),
+                hasTranscript = true,
+                userQuery = "Summarize this video"
+            )
+        )
+
+        // 17. Query-aware prompt compression, code/stack-trace preservation, and snippet pruning
+        val codeSample = """
+            Exception in thread "main" java.lang.NullPointerException
+                at com.example.App.main(App.kt:42)
+                at com.example.Runner.run(Runner.kt:15)
+                at java.base/java.lang.Thread.run(Thread.java:840)
+        """.trimIndent()
+        assertTrue(FokkAiEngine.isRawCodeOrStackTrace(codeSample))
+        assertFalse(FokkAiEngine.isRawCodeOrStackTrace("This article explains battery range testing across cities in 2026."))
+
+        val longArticle = buildString {
+            append("# Electric Vehicle Battery Report\n\n")
+            append("Subscribe to our daily newsletter for exclusive updates.\n\n")
+            repeat(12) { i ->
+                append("Filler section $i talks about general dealership marketing strategies, showroom furniture, coffee lounges, and unrelated seasonal promotions across regional showrooms with long repetitive wording to pad token count.\n\n")
+            }
+            append("## Solid State Range Test\n\n")
+            append("The prototype sedan achieved 912 km on a single charge during independent cold-weather testing in Norway in 2026.\n\n")
+            append("Subscribe to our daily newsletter for exclusive updates.\n\n")
+            append("Closing remarks cover corporate events and investor scheduling for next quarter.\n")
+        }
+        val compressed = FokkAiEngine.selectRelevantPageContext(
+            pageContext = longArticle,
+            query = "What range did the solid state prototype achieve?",
+            maxChars = 1400
+        )
+        assertTrue(compressed.contains("912 km"))
+        assertFalse(compressed.contains("exclusive updates", ignoreCase = true))
+        assertTrue(compressed.length <= 1400)
+
+        val longSnippet = "Opening overview sentence about the album. " +
+            "Filler background detail about tour buses and lighting rigs in Europe. ".repeat(7) +
+            "The song peaked at number 1 on the Billboard Hot 100 for seven weeks."
+        val prunedSnippet = FokkAiEngine.compressSnippetForPrompt(longSnippet, "Billboard Hot 100 peak", maxChars = 220)
+        assertTrue(prunedSnippet.contains("Billboard Hot 100"))
+        assertTrue(prunedSnippet.length <= 220)
     }
 }

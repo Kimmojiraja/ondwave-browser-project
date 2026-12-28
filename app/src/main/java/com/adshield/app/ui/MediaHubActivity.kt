@@ -28180,7 +28180,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val timeLabel = formatShortSourceDate(src.timestamp)
                                         val sub = if (timeLabel.isNotBlank()) "$pub · $timeLabel" else pub
                                         val cleanHeadline = src.title.replace(Regex("""\s*[-–|]\s*${Regex.escape(pub)}\s*$""", RegexOption.IGNORE_CASE), "").trim()
-                                        MediaRowItem(cleanHeadline.ifBlank { pub }, sub, bmp, "", src.url, "", src.snippet.take(140), dom)
+                                        val cleanSnip = com.adshield.app.engine.OrynQueryRouter.cleanCardSnippet(src.snippet, cleanHeadline, 140)
+                                        MediaRowItem(cleanHeadline.ifBlank { pub }, sub, bmp, "", src.url, "", cleanSnip, dom)
                                     } finally { sem.release() }
                                 }
                             }.awaitAll()
@@ -29990,8 +29991,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     isRevealDone = true
                     applyFinalInteractiveAnswerFn?.invoke()
                     actionRow.visibility = View.VISIBLE
-                    if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
-                    if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
+                    if (visibleSourceCards.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
+                    if (followUpsContainer.childCount > 1) followUpsContainer.visibility = View.VISIBLE
                     if (anchorToQuestionTop) scrollToTurnTop(container, smooth = true)
                 } else {
                     isAiGenerating = true
@@ -30067,8 +30068,8 @@ open class MediaHubActivity : AppCompatActivity() {
                             isRevealDone = true
                             applyFinalInteractiveAnswerFn?.invoke()
                             actionRow.visibility = View.VISIBLE
-                            if (allSources.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
-                            if (cleanFollowUps.isNotEmpty()) followUpsContainer.visibility = View.VISIBLE
+                            if (visibleSourceCards.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
+                            if (followUpsContainer.childCount > 1) followUpsContainer.visibility = View.VISIBLE
                             if (anchorToQuestionTop) scrollToTurnTop(container, smooth = true)
                         }
                     }
@@ -35901,7 +35902,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     !strippedBulletCheck.dropLast(1).contains(":") &&
                     Regex("""^\*{0,2}[A-Za-z0-9]""").containsMatchIn(contentRaw)
                 if (isStandaloneSubheading) {
-                    val subHeadText = strippedBulletCheck.removeSuffix(":").trim()
+                    val subHeadText = strippedBulletCheck.removeSuffix(":")
+                        .replace("**", "")
+                        .replace(Regex("""^\*+|\*+$"""), "")
+                        .trim()
                     val subHeadTv = TextView(this@MediaHubActivity).apply {
                         text = subHeadText
                         textSize = 15.0f

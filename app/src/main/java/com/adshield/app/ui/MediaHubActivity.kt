@@ -11803,19 +11803,23 @@ open class MediaHubActivity : AppCompatActivity() {
         })
         headerRow.addView(enginePill)
 
-        val askAiPill = LinearLayout(this).apply {
+        // Unboxed quick-action cluster (Ask + Mic + Scanner) — visible ONLY when command card is focused
+        val unboxedTint = Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9")
+        val rippleOutValue = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rippleOutValue, true)
+
+        val askAiBtn = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { marginStart = (8 * density).toInt() }
-            setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.parseColor(if (isLight) "#E6F7F2" else "#102420"))
-                cornerRadius = 20f * density
-                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#A7F3D0" else "#1D423A"))
-            }
+                (34 * density).toInt()
+            ).apply { marginStart = (10 * density).toInt() }
+            setPadding((6 * density).toInt(), 0, (8 * density).toInt(), 0)
+            isClickable = true
+            isFocusable = true
+            setBackgroundResource(rippleOutValue.resourceId)
+            contentDescription = "Ask Oryn AI"
             setOnClickListener {
                 val q = binding.urlInput.text?.toString()?.trim().orEmpty()
                 binding.cardSuggestions.visibility = View.GONE
@@ -11826,19 +11830,60 @@ open class MediaHubActivity : AppCompatActivity() {
                 showSmartPageSummaryDialog(initialTab = 1)
             }
         }
-        askAiPill.addView(ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams((20 * density).toInt(), (20 * density).toInt())
-            setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
-            imageTintList = null
+        askAiBtn.addView(ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams((19 * density).toInt(), (19 * density).toInt())
+            setImageResource(R.drawable.ic_nav_ai_wave_light)
+            imageTintList = if (isLight) null else ColorStateList.valueOf(unboxedTint)
+            scaleType = ImageView.ScaleType.FIT_CENTER
         })
-        askAiPill.addView(TextView(this).apply {
-            text = "Ask Oryn AI"
-            setTextColor(Color.parseColor(if (isLight) "#047857" else "#34D399"))
-            textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
-            setPadding((6 * density).toInt(), 0, 0, 0)
+        askAiBtn.addView(TextView(this).apply {
+            text = "Ask"
+            setTextColor(unboxedTint)
+            textSize = 13.5f
+            typeface = orynTypeface(semibold = true)
+            setPadding((5 * density).toInt(), 0, 0, 0)
         })
-        headerRow.addView(askAiPill)
+        headerRow.addView(askAiBtn)
+
+        val micBtn = ImageButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt()).apply {
+                marginStart = (4 * density).toInt()
+            }
+            setImageResource(R.drawable.ic_mic)
+            imageTintList = ColorStateList.valueOf(unboxedTint)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+            setBackgroundResource(rippleOutValue.resourceId)
+            contentDescription = "Voice search"
+            setOnClickListener {
+                binding.cardSuggestions.visibility = View.GONE
+                binding.urlInput.clearFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                imm?.hideSoftInputFromWindow(binding.urlInput.windowToken, 0)
+                startVoiceSearch()
+            }
+        }
+        headerRow.addView(micBtn)
+
+        val scannerBtn = ImageButton(this).apply {
+            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt()).apply {
+                marginStart = (2 * density).toInt()
+            }
+            setImageResource(R.drawable.ic_qr_code)
+            imageTintList = ColorStateList.valueOf(unboxedTint)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+            setBackgroundResource(rippleOutValue.resourceId)
+            contentDescription = "Scan QR code"
+            setOnClickListener {
+                binding.cardSuggestions.visibility = View.GONE
+                binding.urlInput.clearFocus()
+                val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
+                imm?.hideSoftInputFromWindow(binding.urlInput.windowToken, 0)
+                startQrCodeScanner()
+            }
+        }
+        headerRow.addView(scannerBtn)
 
         headerRow.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
@@ -14803,7 +14848,8 @@ open class MediaHubActivity : AppCompatActivity() {
         b.textMenuProfileName.setTextColor(textPrimary)
         b.rowMenuProfile.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
         b.imgMenuProfileAvatar.background = null
-        b.imgMenuProfileAvatar.strokeColor = ColorStateList.valueOf(Color.parseColor("#0284C7"))
+        b.imgMenuProfileAvatar.strokeWidth = 0f
+        b.imgMenuProfileAvatar.strokeColor = ColorStateList.valueOf(Color.TRANSPARENT)
 
         // Navigation bar
         b.layoutMenuQuickNav.setBackgroundResource(R.drawable.bg_menu_nav_bar_light)
@@ -15278,9 +15324,8 @@ open class MediaHubActivity : AppCompatActivity() {
         val userAlias = prefs.getString(PREF_USER_ALIAS, "ondwave User") ?: "ondwave User"
         sheetBinding.textMenuProfileName.text = userAlias
         sheetBinding.imgMenuProfileAvatar.background = null
-        if (!isAppInLightMode()) {
-            sheetBinding.imgMenuProfileAvatar.strokeColor = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-        }
+        sheetBinding.imgMenuProfileAvatar.strokeWidth = 0f
+        sheetBinding.imgMenuProfileAvatar.strokeColor = ColorStateList.valueOf(Color.TRANSPARENT)
         loadAvatarInto(sheetBinding.imgMenuProfileAvatar)
         sheetBinding.rowMenuProfile.setOnClickListener {
             dialog.dismiss()
@@ -38249,23 +38294,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val isLight = isAppInLightMode()
         if (isLight) {
             applyLightThemeToSheet(sheetBinding.root, dialog)
-            listOf(
-                sheetBinding.optAvatarFalcon,
-                sheetBinding.optAvatarAegis,
-                sheetBinding.optAvatarTerminal,
-                sheetBinding.optAvatarVault,
-                sheetBinding.optAvatarValkyrie,
-                sheetBinding.optAvatarSpectre
-            ).forEach { it.setBackgroundResource(R.drawable.bg_stat_chip_light) }
         }
-
-        fun refreshProfileHeader() {
-            val alias = prefs.getString(PREF_USER_ALIAS, "ondwave User") ?: "ondwave User"
-            sheetBinding.textAccountAlias.text = alias
-            loadAvatarInto(sheetBinding.imgAccountAvatar)
-        }
-
-        refreshProfileHeader()
+        sheetBinding.imgAccountAvatar.strokeWidth = 0f
+        sheetBinding.imgAccountAvatar.strokeColor = ColorStateList.valueOf(Color.TRANSPARENT)
 
         val avatarMap = mapOf(
             sheetBinding.optAvatarFalcon to "falcon",
@@ -38276,11 +38307,26 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.optAvatarSpectre to "spectre"
         )
 
+        fun refreshProfileHeader() {
+            val alias = prefs.getString(PREF_USER_ALIAS, "ondwave User") ?: "ondwave User"
+            val activeAvatar = prefs.getString(PREF_USER_AVATAR, "falcon") ?: "falcon"
+            sheetBinding.textAccountAlias.text = alias
+            loadAvatarInto(sheetBinding.imgAccountAvatar)
+            avatarMap.forEach { (view, name) ->
+                val isSelected = name == activeAvatar
+                view.alpha = if (isSelected) 1.0f else 0.58f
+                view.scaleX = if (isSelected) 1.06f else 0.94f
+                view.scaleY = if (isSelected) 1.06f else 0.94f
+            }
+        }
+
+        refreshProfileHeader()
+
         avatarMap.forEach { (view, avatarName) ->
             view.setOnClickListener {
                 prefs.edit().putString(PREF_USER_AVATAR, avatarName).apply()
                 refreshProfileHeader()
-                Toast.makeText(this, "Identity badge set to ${avatarName.replaceFirstChar { if (it.isLowerCase()) it.titlecase(java.util.Locale.getDefault()) else it.toString() }}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Avatar updated", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -38301,7 +38347,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 setPadding(50, 40, 50, 40)
             }
             AlertDialog.Builder(this)
-                .setTitle("Change Vault Codename")
+                .setTitle("Edit Display Name")
                 .setView(input)
                 .setPositiveButton("Save") { _, _ ->
                     val newAlias = input.text.toString().trim()
@@ -38317,17 +38363,17 @@ open class MediaHubActivity : AppCompatActivity() {
         val isEliteDns = prefs.getBoolean(PREF_ELITE_DNS_FILTER, true)
         sheetBinding.switchEliteDns.isChecked = isEliteDns
         sheetBinding.textEliteDnsStatus.text = if (isEliteDns) {
-            "Active • Zero-latency in-memory blocking for 600+ ad networks"
+            "Active • Blocks ads & trackers in memory"
         } else {
-            "Disabled • Falling back to basic filter rules"
+            "Disabled • Using basic filter rules"
         }
 
         sheetBinding.switchEliteDns.setOnCheckedChangeListener { _, isChecked ->
             prefs.edit().putBoolean(PREF_ELITE_DNS_FILTER, isChecked).apply()
             sheetBinding.textEliteDnsStatus.text = if (isChecked) {
-                "Active • Zero-latency in-memory blocking for 600+ ad networks"
+                "Active • Blocks ads & trackers in memory"
             } else {
-                "Disabled • Falling back to basic filter rules"
+                "Disabled • Using basic filter rules"
             }
             Toast.makeText(
                 this,

@@ -40,8 +40,8 @@
                 android:layout_height="38dp"
                 android:scaleType="centerCrop"
                 app:shapeAppearanceOverlay="@style/ShapeAppearance.Circle"
-                app:strokeColor="#38BDF8"
-                app:strokeWidth="1.5dp"
+                app:strokeColor="@android:color/transparent"
+                app:strokeWidth="0dp"
                 android:src="@drawable/ic_avatar_falcon"
                 android:contentDescription="User Avatar" />
 
@@ -64,7 +64,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ondwave Privacy Vault · Fokk Shield"
+                    android:text="ondwave Privacy Vault · Ondwave Shield"
                     android:textColor="@color/text_secondary"
                     android:textSize="11sp" />
             </LinearLayout>

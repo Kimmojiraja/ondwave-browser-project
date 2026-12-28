@@ -632,14 +632,15 @@ object OrynQueryRouter {
     )
 
     private val METRIC_FOLLOWUP_SPECS: List<Pair<Regex, String>> = listOf(
-        Regex("""\b(?:final\s+)?(?:price|cost|mrp)\b|\bhow\s+much\s+(?:is|does|did|was)\s+(?:it|this|that)\b""") to "price",
-        Regex("""\b(?:release\s+date|launch\s+date|when\s+(?:does|did|is|was)\s+(?:it|this|that)\s+(?:come\s+out|release[d]?|launch(?:ed)?))\b""") to "release date",
+        // Specific multi-word metrics must precede generic single-word ones (e.g. "stock price" before "price").
+        Regex("""\b(?:stock\s+price|share\s+price|market\s+cap)\b""") to "stock price",
         Regex("""\b(?:box\s+office|worldwide\s+gross|total\s+collection|gross\s+collection)\b""") to "box office collection",
-        Regex("""\b(?:ratings?|imdb|rotten\s+tomatoes|review\s+score|metacritic)\b""") to "rating reviews",
         Regex("""\b(?:where\s+(?:to|can\s+i)\s+watch|streaming|ott\s+release|which\s+platform)\b""") to "where to watch streaming",
+        Regex("""\b(?:release\s+date|launch\s+date|when\s+(?:does|did|is|was)\s+(?:it|this|that)\s+(?:come\s+out|release[d]?|launch(?:ed)?))\b""") to "release date",
+        Regex("""\b(?:final\s+)?(?:price|cost|mrp)\b|\bhow\s+much\s+(?:is|does|did|was)\s+(?:it|this|that)\b""") to "price",
+        Regex("""\b(?:ratings?|imdb|rotten\s+tomatoes|review\s+score|metacritic)\b""") to "rating reviews",
         Regex("""\b(?:who\s+directed|director)\b""") to "director",
         Regex("""\b(?:cast|who\s+stars|starring)\b""") to "cast",
-        Regex("""\b(?:stock\s+price|share\s+price|market\s+cap)\b""") to "stock price",
         Regex("""\b(?:net\s+worth)\b""") to "net worth",
         Regex("""\b(?:battery\s+(?:capacity|life|size)|mah)\b""") to "battery capacity specs",
         Regex("""\b(?:camera\s+specs?|camera)\b""") to "camera specs",

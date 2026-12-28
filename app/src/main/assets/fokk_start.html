@@ -5828,8 +5828,347 @@
             .command-actions-pod .menu-dots-btn { width: 28px !important; min-width: 28px !important; }
         }
 
+        .command-bar-row {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+            min-width: 0;
+        }
+        .command-cancel-btn {
+            display: none;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            height: 44px;
+            padding: 0 4px;
+            background: transparent;
+            border: none;
+            font-family: inherit;
+            font-size: 14.5px;
+            font-weight: 600;
+            color: #94A3B8;
+            cursor: pointer;
+            -webkit-tap-highlight-color: transparent;
+            transition: color 0.15s ease, opacity 0.15s ease;
+        }
+        .command-cancel-btn:active { opacity: 0.65; }
+        body.light-theme .command-cancel-btn { color: #475569; }
+        body.incognito-stealth-mode .command-cancel-btn { color: #C4B5FD; }
+        body.light-theme.incognito-stealth-mode .command-cancel-btn { color: #6D28D9; }
+
+        /* Modern seamless full-bleed Home focused search overlay (dark, light & incognito) */
         .command-card-container:has(.start-command-card.typing-active) {
-            padding: calc(14px + var(--fokk-safe-top, 0px)) 14px calc(14px + max(var(--fokk-safe-bottom, 0px), var(--fokk-ime-bottom, 0px))) 14px !important;
+            position: fixed !important;
+            inset: 0 !important;
+            margin: 0 !important;
+            padding: calc(12px + var(--fokk-safe-top, 0px)) 16px max(var(--fokk-safe-bottom, 0px), var(--fokk-ime-bottom, 0px)) 16px !important;
+            background: #0B0F17 !important;
+            z-index: 9999 !important;
+            display: flex !important;
+            flex-direction: column !important;
+            box-sizing: border-box !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) {
+            background: #FFFFFF !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) {
+            background: #0E0A16 !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) {
+            background: #F8F5FC !important;
+        }
+
+        .command-card-container:has(.start-command-card.typing-active) .command-bar-row {
+            flex-shrink: 0;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .command-cancel-btn {
+            display: inline-flex;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .start-command-card {
+            flex: 1 !important;
+            min-width: 0 !important;
+            height: 46px !important;
+            min-height: 46px !important;
+            border-radius: 23px !important;
+            padding: 0 8px 0 6px !important;
+            background: rgba(30, 41, 59, 0.72) !important;
+            border: 1px solid rgba(148, 163, 184, 0.14) !important;
+            box-shadow: none !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .start-command-card {
+            background: #F1F5F9 !important;
+            border: 1px solid transparent !important;
+            box-shadow: none !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .start-command-card {
+            background: rgba(38, 22, 58, 0.78) !important;
+            border: 1px solid rgba(168, 85, 247, 0.24) !important;
+            box-shadow: none !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .start-command-card {
+            background: #EFEAF8 !important;
+            border: 1px solid rgba(147, 51, 234, 0.16) !important;
+            box-shadow: none !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .command-url-pod .engine-selector-capsule {
+            height: 32px !important;
+            width: 32px !important;
+            padding: 0 !important;
+            justify-content: center !important;
+            border-radius: 50% !important;
+            background: rgba(255, 255, 255, 0.08) !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .command-url-pod .engine-selector-capsule {
+            background: #FFFFFF !important;
+            box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06) !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .command-url-pod .start-command-input {
+            font-size: 15px !important;
+            font-weight: 500 !important;
+            padding: 0 4px 0 8px !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .engine-dropdown-popover {
+            top: calc(64px + var(--fokk-safe-top, 0px)) !important;
+            left: 16px !important;
+            right: auto !important;
+        }
+
+        /* Strip legacy box-on-box card styling when full-screen focused */
+        .command-card-container:has(.start-command-card.typing-active) .search-suggestions-dropdown,
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .search-suggestions-dropdown,
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .search-suggestions-dropdown,
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .search-suggestions-dropdown {
+            position: static !important;
+            flex: 1 1 auto !important;
+            min-height: 0 !important;
+            margin: 10px 0 0 0 !important;
+            padding: 2px 0 calc(24px + var(--fokk-safe-bottom, 0px)) 0 !important;
+            background: transparent !important;
+            border: none !important;
+            border-radius: 0 !important;
+            box-shadow: none !important;
+            backdrop-filter: none !important;
+            -webkit-backdrop-filter: none !important;
+            max-height: none !important;
+            overflow-y: auto !important;
+            overscroll-behavior: contain !important;
+            -webkit-overflow-scrolling: touch !important;
+            scrollbar-width: none !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .search-suggestions-dropdown::-webkit-scrollbar {
+            display: none;
+        }
+
+        /* Seamless engine strip with edge fade & borderless soft pills */
+        .command-card-container:has(.start-command-card.typing-active) .quick-engine-strip,
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .quick-engine-strip {
+            background: transparent !important;
+            border-bottom: none !important;
+            padding: 6px 0 14px 0 !important;
+            gap: 10px !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .quick-engine-label,
+        .command-card-container:has(.start-command-card.typing-active) .focused-section-title,
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .quick-engine-label,
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .focused-section-title {
+            font-size: 11px !important;
+            font-weight: 600 !important;
+            letter-spacing: 0.06em !important;
+            color: #64748B !important;
+        }
+        body:not(.light-theme) .command-card-container:has(.start-command-card.typing-active) .quick-engine-label,
+        body:not(.light-theme) .command-card-container:has(.start-command-card.typing-active) .focused-section-title {
+            color: #7C8EA6 !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .quick-engine-row,
+        .command-card-container:has(.start-command-card.typing-active) .focused-sites-row {
+            padding: 2px 24px 2px 0 !important;
+            -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+            mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+        }
+        .command-card-container:has(.start-command-card.typing-active) .quick-engine-row {
+            gap: 8px !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill {
+            height: 34px !important;
+            padding: 0 13px !important;
+            gap: 7px !important;
+            border-radius: 999px !important;
+            border: none !important;
+            background: rgba(148, 163, 184, 0.12) !important;
+            color: #E2E8F0 !important;
+            font-size: 12.5px !important;
+            font-weight: 500 !important;
+            box-shadow: none !important;
+            transition: background 0.15s ease, color 0.15s ease !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill.active {
+            background: rgba(56, 189, 248, 0.18) !important;
+            color: #7DD3FC !important;
+            font-weight: 600 !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill {
+            background: #F1F5F9 !important;
+            color: #1E293B !important;
+            border: none !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill.active {
+            background: #E0F2FE !important;
+            color: #0369A1 !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill {
+            background: rgba(168, 85, 247, 0.13) !important;
+            color: #EDE9FE !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill.active {
+            background: rgba(168, 85, 247, 0.28) !important;
+            color: #FFFFFF !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill {
+            background: rgba(124, 58, 237, 0.08) !important;
+            color: #3B0764 !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .quick-engine-pill.active {
+            background: rgba(124, 58, 237, 0.18) !important;
+            color: #5B21B6 !important;
+        }
+
+        /* Hairline section spacing instead of nested cards */
+        .command-card-container:has(.start-command-card.typing-active) .focused-panel-section {
+            padding: 14px 0 10px 0 !important;
+            border-top: 1px solid rgba(255, 255, 255, 0.06);
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .focused-panel-section {
+            border-top-color: rgba(15, 23, 42, 0.06);
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .focused-panel-section {
+            border-top-color: rgba(168, 85, 247, 0.14);
+        }
+        .command-card-container:has(.start-command-card.typing-active) .focused-section-head {
+            margin-bottom: 10px !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .focused-clear-btn {
+            font-size: 12px !important;
+            font-weight: 500 !important;
+            color: #94A3B8 !important;
+            padding: 2px 4px;
+            border-radius: 6px;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .focused-clear-btn {
+            color: #64748B !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .focused-clear-btn:active {
+            opacity: 0.6;
+        }
+
+        /* Borderless soft Top Sites tiles with smooth edge fade */
+        .command-card-container:has(.start-command-card.typing-active) .focused-sites-row {
+            gap: 14px !important;
+            padding-bottom: 4px !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .focused-site-item {
+            width: 58px !important;
+            gap: 6px !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .focused-site-icon {
+            width: 48px !important;
+            height: 48px !important;
+            border-radius: 15px !important;
+            border: none !important;
+            box-shadow: none !important;
+            background: rgba(148, 163, 184, 0.11) !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .focused-site-icon {
+            background: #F1F5F9 !important;
+            border: none !important;
+            box-shadow: none !important;
+        }
+        body.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .focused-site-icon {
+            background: rgba(168, 85, 247, 0.11) !important;
+        }
+        body.light-theme.incognito-stealth-mode .command-card-container:has(.start-command-card.typing-active) .focused-site-icon {
+            background: rgba(124, 58, 237, 0.08) !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .focused-site-icon svg,
+        .command-card-container:has(.start-command-card.typing-active) .focused-site-icon img {
+            width: 24px !important;
+            height: 24px !important;
+            border-radius: 5px;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .focused-site-name {
+            font-size: 11.5px !important;
+            font-weight: 500 !important;
+            max-width: 60px !important;
+            color: #CBD5E1 !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .focused-site-name {
+            color: #334155 !important;
+        }
+
+        /* Clean airy recent & autocomplete rows */
+        .command-card-container:has(.start-command-card.typing-active) .suggestion-item {
+            min-height: 44px !important;
+            padding: 10px 6px !important;
+            gap: 13px !important;
+            border-radius: 12px !important;
+            font-size: 15px !important;
+            font-weight: 500 !important;
+            color: #F1F5F9 !important;
+            box-sizing: border-box;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .suggestion-item {
+            color: #0F172A !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .suggestion-item:active,
+        .command-card-container:has(.start-command-card.typing-active) .suggestion-item:hover {
+            background: rgba(148, 163, 184, 0.10) !important;
+            color: #F8FAFC !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .suggestion-item:active,
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .suggestion-item:hover {
+            background: #F1F5F9 !important;
+            color: #0F172A !important;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .suggestion-icon {
+            width: 28px;
+            height: 28px;
+            border-radius: 50%;
+            background: rgba(148, 163, 184, 0.10);
+            color: #94A3B8;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .suggestion-icon {
+            background: #F1F5F9;
+            color: #64748B;
+        }
+        .command-card-container:has(.start-command-card.typing-active) .suggestion-arrow {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            padding: 2px 4px;
+            color: #64748B;
+            opacity: 0.65;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .suggestion-arrow {
+            color: #94A3B8;
+        }
+
+        /* Soft borderless trending chips */
+        .command-card-container:has(.start-command-card.typing-active) .focused-trend-chip {
+            padding: 7px 13px !important;
+            border-radius: 999px !important;
+            border: none !important;
+            background: rgba(148, 163, 184, 0.11) !important;
+            color: #E2E8F0 !important;
+            font-size: 12.5px !important;
+            font-weight: 500 !important;
+        }
+        body.light-theme .command-card-container:has(.start-command-card.typing-active) .focused-trend-chip {
+            background: #F1F5F9 !important;
+            border: none !important;
+            color: #334155 !important;
         }
 
         .home-essential {
@@ -6024,7 +6363,7 @@
                     }
                     const card = document.getElementById('startCommandCard');
                     const input = document.getElementById('startCommandInput');
-                    const sugBox = document.getElementById('suggestionsPopover') || document.getElementById('commandSuggestionsDropdown');
+                    const sugBox = document.getElementById('searchSuggestionsDropdown');
                     const hasSugOpen = sugBox && (sugBox.classList.contains('active') || sugBox.style.display === 'block' || sugBox.style.display === 'flex');
                     if ((card && card.classList.contains('typing-active')) || (input && document.activeElement === input) || hasSugOpen) {
                         if (input) {
@@ -6268,6 +6607,7 @@
 
         <!-- 2. MODERN SPLIT DUO COMMAND DOCK (MATCHING WEBPAGE DOCK) -->
         <div class="command-card-container" id="commandCardContainer">
+            <div class="command-bar-row">
             <div class="start-command-card" id="startCommandCard">
                 <!-- Left Pod: Search Engine + Address/Search + Voice -->
                 <div class="command-url-pod">
@@ -6318,6 +6658,8 @@
                         </svg>
                     </button>
                 </div>
+            </div>
+            <button type="button" class="command-cancel-btn" id="commandCancelBtn" onmousedown="cancelCommandFocus(event)">Cancel</button>
             </div>
 
             <!-- Search Engine Dropdown Popover -->
@@ -7347,6 +7689,12 @@
             const popover = document.getElementById('engineDropdownPopover');
             if (popover) popover.classList.remove('active');
 
+            const focusedCard = document.getElementById('startCommandCard');
+            const focusedInput = document.getElementById('startCommandInput');
+            if (focusedCard && focusedCard.classList.contains('typing-active') && focusedInput && !focusedInput.value.trim()) {
+                renderFocusedEmptyPanel();
+            }
+
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.setSearchEngine === 'function') {
                 try { window.FokkShieldBridge.setSearchEngine(engKey); } catch(e) {}
             }
@@ -7381,6 +7729,26 @@
 
         let suggestionDebounceTimer = null;
 
+        function cancelCommandFocus(e) {
+            if (e) {
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+                if (typeof e.stopPropagation === 'function') e.stopPropagation();
+            }
+            const input = document.getElementById('startCommandInput');
+            const card = document.getElementById('startCommandCard');
+            const clearBtn = document.getElementById('commandClearBtn');
+            const voiceBtn = document.getElementById('commandVoiceBtn');
+            if (input) {
+                input.value = '';
+                input.style.fontSize = '';
+                input.blur();
+            }
+            if (card) card.classList.remove('typing-active');
+            if (clearBtn) clearBtn.style.display = 'none';
+            if (voiceBtn) voiceBtn.style.display = 'flex';
+            hideSuggestions();
+        }
+
         function onCommandInputChange(val) {
             const hasText = val.trim().length > 0;
             const clearBtn = document.getElementById('commandClearBtn');
@@ -7393,14 +7761,12 @@
             if (clearBtn) clearBtn.style.display = hasText ? 'flex' : 'none';
             if (voiceBtn) voiceBtn.style.display = hasText ? 'none' : 'flex';
             if (input) {
-                if (val.length > 26) {
-                    input.style.fontSize = '14px';
-                } else {
-                    input.style.fontSize = '15.5px';
-                }
+                input.style.fontSize = val.length > 26 ? '14px' : '15px';
             }
             if (hasText) {
                 fetchSuggestions(val);
+            } else if (card && card.classList.contains('typing-active')) {
+                renderFocusedEmptyPanel();
             } else {
                 hideSuggestions();
             }
@@ -7474,7 +7840,7 @@
                 const eng = searchEngines[key];
                 if (!eng) return;
                 const pill = document.createElement('div');
-                pill.className = 'quick-engine-pill';
+                pill.className = 'quick-engine-pill' + (currentActiveEngine === key ? ' active' : '');
                 pill.innerHTML = eng.icon + '<span>' + escapeHtml(eng.name.replace('Microsoft ', '').replace(' AI', '')) + '</span>';
                 pill.onmousedown = (e) => {
                     e.preventDefault();
@@ -7527,7 +7893,7 @@
                         e.stopPropagation();
                         selectSuggestion(term);
                     };
-                    r.innerHTML = '<span class="suggestion-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></span><span class="suggestion-text">' + escapeHtml(term) + '</span><span class="suggestion-arrow">&#8599;</span>';
+                    r.innerHTML = '<span class="suggestion-icon"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg></span><span class="suggestion-text">' + escapeHtml(term) + '</span><span class="suggestion-arrow" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="7" y1="17" x2="17" y2="7"/><polyline points="8 7 17 7 17 16"/></svg></span>';
                     sec.appendChild(r);
                 });
                 dropdown.appendChild(sec);

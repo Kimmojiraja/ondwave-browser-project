@@ -332,8 +332,9 @@ object OrynQueryRouter {
         "digital", "science", "culture", "studios", "markets", "gadgets", "stories", "sports",
         "movies", "weekly", "global", "herald", "mirror", "digest", "critic", "review", "report",
         "studio", "online", "gaming", "cinema", "street", "times", "daily", "world", "india",
-        "lifestyle", "prestige", "regional", "fandom", "hollywood",
+        "lifestyle", "prestige", "regional", "fandom", "hollywood", "professor",
         "guide", "today", "watch", "pulse", "scope", "media", "sport", "movie", "music", "tech",
+        "lyrics", "lyric", "songs", "song", "pop",
         "news", "post", "press", "star", "wire", "lens", "blog", "auto", "film", "life", "beat",
         "city", "live", "plus", "data", "club", "desk", "line", "page", "site", "info", "feed",
         "asia", "hub", "new", "the", "app"
@@ -434,32 +435,117 @@ object OrynQueryRouter {
      * "lifestyleasia") into readable title-cased words using generic editorial/media vocabulary.
      * Leaves tokens < 10 chars or partial non-matching tokens untouched.
      */
+    private val THE_PREFIX_EXCLUSIONS = listOf(
+        "theat", "theme", "theor", "thera", "therm", "there", "these", "thesis", "theft", "their", "thenc", "thesp"
+    )
+
     fun humanizeDomainSlug(rawSlug: String): String {
         val clean = rawSlug.trim()
         val low = clean.lowercase(Locale.ROOT)
-        if (low.length < 10 || !low.all { it in 'a'..'z' }) return clean
-        val n = low.length
-        val dp = arrayOfNulls<List<String>>(n + 1)
-        dp[0] = emptyList()
-        for (i in 0 until n) {
-            val prev = dp[i] ?: continue
-            for (word in DOMAIN_SLUG_WORDS) {
-                if (low.startsWith(word, i)) {
-                    val end = i + word.length
-                    val cand = prev + word
-                    val existing = dp[end]
-                    if (existing == null || cand.size < existing.size) {
-                        dp[end] = cand
+        if (low.length < 8 || !low.all { it in 'a'..'z' }) return clean
+        if (low.length >= 10) {
+            val n = low.length
+            val dp = arrayOfNulls<List<String>>(n + 1)
+            dp[0] = emptyList()
+            for (i in 0 until n) {
+                val prev = dp[i] ?: continue
+                for (word in DOMAIN_SLUG_WORDS) {
+                    if (low.startsWith(word, i)) {
+                        val end = i + word.length
+                        val cand = prev + word
+                        val existing = dp[end]
+                        if (existing == null || cand.size < existing.size) {
+                            dp[end] = cand
+                        }
                     }
                 }
             }
+            val words = dp[n]
+            if (words != null && words.size >= 2) {
+                return words.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase(Locale.ROOT) } }
+            }
         }
-        val words = dp[n]
-        return if (words != null && words.size >= 2) {
-            words.joinToString(" ") { w -> w.replaceFirstChar { it.uppercase(Locale.ROOT) } }
-        } else {
-            clean
+        if (low.startsWith("the") && low.length >= 8 && THE_PREFIX_EXCLUSIONS.none { low.startsWith(it) }) {
+            return "The " + low.substring(3).replaceFirstChar { it.uppercase(Locale.ROOT) }
         }
+        return clean.replaceFirstChar { it.uppercase(Locale.ROOT) }
+    }
+
+    /**
+     * Filters out assistant-to-user clarifying questions and dead-end lyric-sheet prompts
+     * so Related chips always read as clickable user-to-Oryn questions.
+     */
+    fun isValidUserFollowUp(question: String): Boolean {
+        val q = question.trim()
+        if (q.length <= 6) return false
+        if (q.startsWith("SUGGESTED", ignoreCase = true)) return false
+        val low = q.lowercase(Locale.ROOT)
+        val assistantToUserRx = Regex(
+            """^(?:is\s+there\s+(?:a\s+specific|any\s+specific|anything\s+else)|are\s+there\s+any\s+specific|would\s+you\s+(?:like|prefer|want)|do\s+you\s+(?:want|need|prefer)|have\s+you\s+(?:checked|tried|looked|considered|seen)|did\s+you\s+(?:check|try|mean)|can\s+i\s+help|shall\s+i|should\s+i|let\s+me\s+know|want\s+me\s+to)\b"""
+        )
+        if (assistantToUserRx.containsMatchIn(low)) return false
+        if (Regex("""\byou(?:'re|\s+are)\s+(?:looking\s+for|interested\s+in|trying\s+to\s+find)\b""").containsMatchIn(low)) return false
+        if (Regex("""\bwhere\s+can\s+i\s+find\s+(?:an?\s+)?official\s+lyric\s+sheet\b""").containsMatchIn(low)) return false
+        return true
+    }
+
+    /**
+     * Strips trailing platform tags and video edition labels so augmented web searches
+     * for captionless videos or thin pages hit authoritative reference articles cleanly.
+     */
+    fun cleanMediaSearchTitle(rawTitle: String): String {
+        return rawTitle
+            .replace(Regex("""\s*[|–—-]\s*(?:YouTube(?:\s+Music)?|Vimeo|Dailymotion|Twitch|Spotify|SoundCloud)\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*[\(\[]\s*(?:official\s+(?:music\s+|lyric\s+|audio\s+)?(?:video|audio|lyric(?:s)?(?:\s+video)?|visualizer|mv)|lyric(?:s)?(?:\s+video)?|audio|hd|4k|8k|remastered(?:\s+\d{4})?|full\s+video|full\s+song|video\s+song|clean\s+version|explicit)\s*[\)\]]""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim(' ', '-', '–', '—', '|', ':')
+            .take(160)
+    }
+
+    /**
+     * Detects captionless video pages or thin/boilerplate webpages where a general summary
+     * request ("Summarize this video", "Summarize the main points", "TL;DR") would otherwise
+     * stall on hashtags, crew lists, streaming links, or a 1-line stub instead of web context.
+     */
+    fun shouldAugmentThinPageSummary(
+        pageHost: String,
+        pageText: String,
+        hasTranscript: Boolean,
+        userQuery: String
+    ): Boolean {
+        val qLow = userQuery.trim().lowercase(Locale.ROOT)
+        if (qLow.isBlank()) return false
+        val isExplicitPageRestricted = Regex(
+            """\b(?:only\s+(?:from\s+)?(?:this|the)\s+(?:page|description|article|post)|from\s+(?:this|the)\s+description|read\s+the\s+description|timestamps?|chapters?|key\s+moments?|outline|exact\s+quotes?|verbatim|transcript)\b"""
+        ).containsMatchIn(qLow)
+        if (isExplicitPageRestricted) return false
+        val isSummaryRequest = Regex(
+            """\b(?:summar(?:y|ise|ize)|main\s+points?|key\s+takeaways?|tl;?\s*dr|overview|what\s+is\s+(?:this|it)\s+about|about\s+this\s+(?:video|song|track|page|article)|brief\s+on\s+this)\b"""
+        ).containsMatchIn(qLow)
+        if (!isSummaryRequest) return false
+
+        val hostLow = pageHost.lowercase(Locale.ROOT).removePrefix("www.")
+        val isVideoHost = hostLow.contains("youtube.com") || hostLow.contains("youtu.be") ||
+            hostLow.contains("vimeo.com") || hostLow.contains("dailymotion.com") || hostLow.contains("twitch.tv")
+        if (isVideoHost && hasTranscript) return false
+
+        val boilerplateLineRx = Regex(
+            """^(?:video\s+title|channel|playback\s+position|captiontrackurl|description|top\s+comments|lyrics?\s+by|directed\s+by|director|executive\s+producers?|producers?|cinematographer|editor|colorist|vfx|production\s+company|written\s+by|music\s+video\s+by|listen|stream|download|follow|subscribe|connect\s+with|official\s+website|instagram|facebook|twitter|tiktok|snapchat|spotify|apple\s+music|amazon\s+music|deezer|soundcloud|audiomack|itunes|youtube\s+music)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val proseChars = pageText.lines()
+            .map { it.trim() }
+            .filter { line ->
+                line.length >= 28 &&
+                    !line.startsWith("#") &&
+                    !line.startsWith("http://", ignoreCase = true) &&
+                    !line.startsWith("https://", ignoreCase = true) &&
+                    !boilerplateLineRx.containsMatchIn(line) &&
+                    !line.contains("http://", ignoreCase = true) &&
+                    !line.contains("https://", ignoreCase = true)
+            }
+            .sumOf { it.length }
+        return if (isVideoHost) proseChars < 600 else proseChars < 240
     }
 
     /**

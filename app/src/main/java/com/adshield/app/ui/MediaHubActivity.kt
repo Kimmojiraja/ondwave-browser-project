@@ -24562,7 +24562,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         src.url == pageSourceUrl ||
                             (candYtId != null && (activeUrl.contains(candYtId) || pageSourceUrl.contains(candYtId)))
                         )
-                    if (isSameCurrentVideo && !isVideoRequest) return@firstOrNull false
+                    if (isSameCurrentVideo) return@firstOrNull false
                     if (isVideoRequest) return@firstOrNull true
                     if (isHardAnalyticalNoVideo) return@firstOrNull false
                     val srcTitleTokens = src.title.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+"""))
@@ -26116,7 +26116,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ssb.delete(m.range.first, m.range.last + 1)
                     }
                     // Final post-pill pass: normalize double horizontal spaces and remove ANY horizontal whitespace immediately before punctuation
-                    fun isHorizSpace(c: Char): Boolean = c != '\n' && c != '\r' && (c.isWhitespace() || c == '\u200B' || c == '\uFEFF')
+                    fun isHorizSpace(c: Char): Boolean = c != '\n' && c != '\r' && (c.isWhitespace() || Character.isSpaceChar(c) || c == '\u200B' || c == '\uFEFF')
                     var pIdx = ssb.length - 1
                     while (pIdx > 0) {
                         val ch = ssb[pIdx]
@@ -29628,12 +29628,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             captionOnlyTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(srcHay) || (tok.length >= 5 && srcHay.contains(tok)) }
                         val matchesAnyDisplayAnchor = isActivePage || s.sourceType == "FACT_DB" || displayAnchorTokens.isEmpty() ||
                             displayAnchorTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(srcHay) || (tok.length >= 5 && srcHay.contains(tok)) }
-                        val isRelevantToQuery = matchesFocalSocialEntity && matchesAnyDisplayAnchor && (
-                            (s in citedSearchSet) ||
+                        val isRelevantToQuery = (s in citedSearchSet) || (
+                            matchesFocalSocialEntity && matchesAnyDisplayAnchor && (
                                 isActivePage ||
-                                cleanIntentQuestion.length < 12 ||
-                                s.title.contains("Entity Bio (Wikipedia)", ignoreCase = true) ||
-                                FokkSearchAggregator.isCandidateRelevantToQuery(focalSocialCaption.ifBlank { cleanIntentQuestion }, s.title, s.snippet, s.sourceType)
+                                    cleanIntentQuestion.length < 12 ||
+                                    s.title.contains("Entity Bio (Wikipedia)", ignoreCase = true) ||
+                                    FokkSearchAggregator.isCandidateRelevantToQuery(focalSocialCaption.ifBlank { cleanIntentQuestion }, s.title, s.snippet, s.sourceType)
+                                )
                             )
                         domainAllowed && !isEmptySocialStub && langAllowed && storeAllowed && isRelevantToQuery
                     }
@@ -31321,7 +31322,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     preCognitiveMode == com.adshield.app.engine.CognitiveMode.MATH_LOGIC ||
                         preCognitiveMode == com.adshield.app.engine.CognitiveMode.CODE_TECHNICAL
                     )
-                val needsLiveWeb = !isMathOrCodePrompt && (hasTimeAnchoredCue || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|context)\b""").containsMatchIn(qLower) ||
+                val needsLiveWeb = !isMathOrCodePrompt && (hasTimeAnchoredCue || Regex("""\b(news|latest|recent|recently|today|tonight|yesterday|current|now|202\d|price|stock|score|scores|scored?|goal|goals?|match|matches|fixture|result|election|weather|released|best|top|recommend|watchlist|movies?|films?|series|shows?|songs?|tracks?|soundtrack|tracklist|discography|filmography|cast|box office|who is|who won|what happened|accurate|accuracy|fact[\s-]?check|verify|confirm|collection|died|death|dead|alive|passed away|health|biography|born|age|net worth|i mean|lyrics?|story|narrate|plot|scene|context|where\s+(?:can\s+i|to)\s+find|official\s+(?:website|page|site|links?))\b""").containsMatchIn(qLower) ||
                     typedFollowUpQuery.isNotBlank() ||
                     (Regex("""\blast\b""").containsMatchIn(qLower) && Regex("""\b(?:scored?|goal|goals?|match|game|played|won)\b""").containsMatchIn(qLower)))
                 val isPureReasoningOrCreative = isMathOrCodePrompt || (!isReferentialQuery && !needsLiveWeb && (
@@ -31413,12 +31414,35 @@ open class MediaHubActivity : AppCompatActivity() {
                         "${pageCtx.trim()}\n\nAuto-Captions / Transcript (YouTube):\n$ytTranscript".trim()
                     } else pageCtx
 
-                    val shouldRunWebSearch = clarificationAnswer.isBlank() &&
+                    val hasPageTranscript = ytTranscript.isNotBlank() ||
+                        pageCtx.contains("Transcript:", ignoreCase = true) ||
+                        pageCtx.contains("Auto-Captions", ignoreCase = true)
+                    val baseShouldRunWebSearch = clarificationAnswer.isBlank() &&
                         !activeUrl.startsWith("epoch://") &&
                         !isPureOcrImageQuery &&
                         !isMathOrCodePrompt &&
                         !isOpenEndedAdvisoryTurn &&
                         (hasTimeAnchoredCue || queryPlan.scope == "WEB_ONLY" || queryPlan.scope == "PAGE_AND_WEB")
+                    val thinSummaryAugmentQuery = if (
+                        !baseShouldRunWebSearch &&
+                        !isInternalOrHomePage &&
+                        clarificationAnswer.isBlank() &&
+                        !activeUrl.startsWith("epoch://") &&
+                        !isPureOcrImageQuery &&
+                        !isMathOrCodePrompt &&
+                        !isOpenEndedAdvisoryTurn &&
+                        com.adshield.app.engine.OrynQueryRouter.shouldAugmentThinPageSummary(
+                            pageHost = sourceHost,
+                            pageText = enrichedPageCtx,
+                            hasTranscript = hasPageTranscript,
+                            userQuery = cleanQuery
+                        )
+                    ) {
+                        com.adshield.app.engine.OrynQueryRouter.cleanMediaSearchTitle(
+                            queryPlan.anchorTitle.ifBlank { searchTopic.ifBlank { title } }
+                        )
+                    } else ""
+                    val shouldRunWebSearch = baseShouldRunWebSearch || thinSummaryAugmentQuery.isNotBlank()
 
                     val isSocialPostAttach = attachPage && !isInternalOrHomePage && FokkSearchAggregator.isSocialDomain(sourceHost)
                     val postHasEmbeddedVisual = pageCtx.contains("Has Embedded Media: yes", ignoreCase = true) ||
@@ -31463,6 +31487,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     val baseEffectivePlannedQueries = when {
                         !shouldRunWebSearch -> emptyList()
+                        thinSummaryAugmentQuery.isNotBlank() -> listOf(thinSummaryAugmentQuery)
                         queryPlan.isPlannedByLlm && queryPlan.searchQueries.isNotEmpty() ->
                             if (imageClaimQuery.isNotBlank()) (queryPlan.searchQueries + imageClaimQuery).distinctBy { it.lowercase(Locale.ROOT) }.take(3) else queryPlan.searchQueries
                         imageClaimQuery.isNotBlank() && attachPage && extractedPageClaimQuery.isNotBlank() ->
@@ -37105,27 +37130,80 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (ytParts.length > 0) return ytParts.join('\n\n').substring(0, 10000);
                     }
 
-                    // 6. Standard editorial containers (news articles & general websites)
+                    // 6. Intent-driven clean Markdown extraction (reading mode: headings, lists, tables, code blocks, zero clutter)
                     var containers = document.querySelectorAll('article,[role="main"],main,.article-body,.post-content,.entry-content,[itemprop="articleBody"]');
                     var root = null;
                     for (var i = 0; i < containers.length; i++) {
                         if (containers[i].querySelectorAll('p').length >= 2) { root = containers[i]; break; }
                     }
                     if (!root) root = document.body;
-                    var paras = Array.from(root.querySelectorAll('h1, h2, p, blockquote, li'))
-                        .filter(function(el){ return !el.closest('nav, footer, aside, [role="navigation"], [role="banner"], .cookie-banner, .newsletter, .related-posts'); })
-                        .map(function(el) {
-                            return (el.innerText || '')
+                    var skipSel = 'nav, footer, aside, [role="navigation"], [role="banner"], [role="complementary"], .cookie-banner, .newsletter, .related-posts, .share, .social-share, .comments, #comments, .ad, .ads, .advertisement, .promo, .sidebar, script, style, noscript, svg';
+                    var boilerRx = /^(sign in|log in|subscribe|cookie|accept all|terms of service|privacy policy|follow us|all rights reserved|advertisement|sponsored|read more|related articles|share this)/i;
+                    var mdLines = [];
+                    var seenMd = {};
+                    var nodes = root.querySelectorAll('h1, h2, h3, p, blockquote, li, pre, table');
+                    for (var j = 0; j < nodes.length && mdLines.length < 110; j++) {
+                        var el = nodes[j];
+                        if (el.closest(skipSel)) continue;
+                        if (el.hasAttribute('hidden') || el.getAttribute('aria-hidden') === 'true') continue;
+                        var cs = null;
+                        try { cs = window.getComputedStyle(el); } catch (_) {}
+                        if (cs && (cs.display === 'none' || cs.visibility === 'hidden')) continue;
+                        var tag = (el.tagName || '').toUpperCase();
+                        var enclosing = el.parentElement ? el.parentElement.closest('table, pre, blockquote') : null;
+                        if (enclosing && root.contains(enclosing)) continue;
+                        var outLine = '';
+                        if (tag === 'PRE') {
+                            var codeTxt = (el.innerText || '').trim();
+                            if (codeTxt.length > 0) {
+                                outLine = '```\n' + codeTxt.substring(0, 1800) + '\n```';
+                            }
+                        } else if (tag === 'TABLE') {
+                            var rows = el.querySelectorAll('tr');
+                            var tRows = [];
+                            for (var r = 0; r < rows.length && tRows.length < 20; r++) {
+                                var cells = rows[r].querySelectorAll('th, td');
+                                if (cells.length === 0) continue;
+                                var vals = [];
+                                for (var c = 0; c < cells.length && c < 8; c++) {
+                                    vals.push((cells[c].innerText || '').replace(/\s+/g, ' ').replace(/\|/g, '/').trim().substring(0, 80));
+                                }
+                                if (vals.some(function(v){ return v.length > 0; })) {
+                                    tRows.push('| ' + vals.join(' | ') + ' |');
+                                    if (tRows.length === 1 && rows[r].querySelectorAll('th').length > 0) {
+                                        tRows.push('| ' + vals.map(function(){ return '---'; }).join(' | ') + ' |');
+                                    }
+                                }
+                            }
+                            if (tRows.length >= 2) outLine = tRows.join('\n');
+                        } else {
+                            var txt = (el.innerText || '')
                                 .replace(/\s+/g, ' ')
                                 .replace(/\b([B-HJ-Z])\s+([a-z]{2,})\b/g, '$1$2')
                                 .trim();
-                        })
-                        .filter(function(t) {
-                            return t.length > 22 && !t.includes('{') &&
-                                   !/^(sign in|log in|subscribe|cookie|accept all|terms of service|privacy policy|follow us|all rights reserved|advertisement|sponsored|read more|related articles)/i.test(t);
-                        });
-                    if (paras.length > 0) {
-                        return paras.slice(0, 85).join('\n\n').substring(0, 12000);
+                            if (!txt || boilerRx.test(txt)) continue;
+                            if (tag === 'H1') {
+                                if (txt.length >= 3) outLine = '# ' + txt;
+                            } else if (tag === 'H2') {
+                                if (txt.length >= 3) outLine = '## ' + txt;
+                            } else if (tag === 'H3') {
+                                if (txt.length >= 3) outLine = '### ' + txt;
+                            } else if (tag === 'BLOCKQUOTE') {
+                                if (txt.length >= 16) outLine = '> ' + txt;
+                            } else if (tag === 'LI') {
+                                if (txt.length >= 10 && txt.length <= 500) outLine = '- ' + txt;
+                            } else if (txt.length > 22 && !txt.includes('{')) {
+                                outLine = txt;
+                            }
+                        }
+                        if (!outLine) continue;
+                        var dedupeKey = outLine.toLowerCase().substring(0, 140);
+                        if (seenMd[dedupeKey]) continue;
+                        seenMd[dedupeKey] = 1;
+                        mdLines.push(outLine);
+                    }
+                    if (mdLines.length > 0) {
+                        return mdLines.join('\n\n').substring(0, 12000);
                     }
 
                     // 7. Fallback: preserve line breaks while trimming junk

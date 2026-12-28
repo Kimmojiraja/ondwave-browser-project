@@ -31570,12 +31570,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (kept.split(Regex("""\s+""")).count { it.length >= 3 } >= 2) kept else qStr
                         }
                     } else effectivePlannedQueries
-                    val scoreFollowUpQuery = com.adshield.app.engine.OrynQueryRouter.buildSportsScoreFollowUpQuery(
+                    val metricFollowUpQuery = com.adshield.app.engine.OrynQueryRouter.buildEntityMetricFollowUpQuery(
                         userQuery = cleanQuery,
                         lastAssistantReply = historySnapshot.lastOrNull()?.second.orEmpty()
                     )
-                    val sanitizedPlannedQueries = if (scoreFollowUpQuery.isNotBlank()) {
-                        (listOf(scoreFollowUpQuery) + baseSanitizedPlannedQueries)
+                    val sanitizedPlannedQueries = if (metricFollowUpQuery.isNotBlank()) {
+                        (listOf(metricFollowUpQuery) + baseSanitizedPlannedQueries)
                             .distinctBy { it.lowercase(Locale.ROOT) }
                             .take(3)
                     } else baseSanitizedPlannedQueries

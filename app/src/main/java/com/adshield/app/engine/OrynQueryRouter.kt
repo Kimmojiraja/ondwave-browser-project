@@ -509,6 +509,60 @@ object OrynQueryRouter {
     )
 
     /**
+     * Structural relevance check for automatic thin-page/video web search augmentation.
+     * Prevents loosely matched artist/keyword hits (e.g. a P!nk article featuring Khalid when
+     * summarizing "Khalid - Better") from polluting sources & inline citations.
+     */
+    fun isRelevantAugmentSource(
+        candidateTitle: String,
+        candidateSnippet: String,
+        candidateUrl: String,
+        augmentQuery: String,
+        activePageUrl: String = ""
+    ): Boolean {
+        val normActive = activePageUrl.trim().trimEnd('/').lowercase(Locale.ROOT)
+        val normCand = candidateUrl.trim().trimEnd('/').lowercase(Locale.ROOT)
+        if (normActive.isNotBlank() && normCand == normActive) return true
+
+        val cleanedQuery = cleanMediaSearchTitle(augmentQuery)
+        if (cleanedQuery.length < 3) return true
+
+        val stopExtra = setOf("ft", "feat", "part", "remix", "edit", "mix", "ost", "teaser", "trailer", "clip", "review", "recap")
+        fun tokenize(s: String): List<String> = s.lowercase(Locale.ROOT)
+            .split(Regex("""[^\p{L}\p{N}]+"""))
+            .filter { it.length >= 3 && it !in MEDIA_TITLE_NOISE_WORDS && it !in stopExtra }
+
+        val titleTokens = tokenize(candidateTitle).toSet()
+        if (titleTokens.isEmpty()) return false
+        val allTokens = (titleTokens + tokenize(candidateSnippet) + tokenize(candidateUrl))
+
+        val parts = cleanedQuery.split(Regex("""\s+[–—-]\s+|\s*\|\s*|:\s+"""), limit = 2)
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        if (parts.size == 2) {
+            val leftTokens = tokenize(parts[0]).distinct()
+            val rightCore = parts[1].replace(Regex("""\b(?:ft|feat|featuring)\.?\s+.*$""", RegexOption.IGNORE_CASE), "").trim()
+            val rightTokens = tokenize(rightCore.ifBlank { parts[1] }).distinct()
+            if (rightTokens.isNotEmpty()) {
+                val rightHitsInTitle = rightTokens.count { it in titleTokens }
+                val minRightHits = if (rightTokens.size == 1) 1 else minOf(2, rightTokens.size)
+                val leftHitAnywhere = leftTokens.isEmpty() || leftTokens.any { it in allTokens }
+                return rightHitsInTitle >= minRightHits && leftHitAnywhere
+            }
+        }
+
+        val queryTokens = tokenize(cleanedQuery).distinct()
+        if (queryTokens.isEmpty()) return true
+        val hitsInTitle = queryTokens.count { it in titleTokens }
+        val needed = when (queryTokens.size) {
+            1 -> 1
+            2 -> 2
+            else -> minOf(3, maxOf(2, kotlin.math.ceil(queryTokens.size * 0.5).toInt()))
+        }
+        return hitsInTitle >= needed
+    }
+
+    /**
      * Checks whether a candidate video/song title refers to the same track or video already
      * open in the active tab (catches re-uploads/Vevo mirrors with different video IDs).
      */

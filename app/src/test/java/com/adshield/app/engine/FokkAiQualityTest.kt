@@ -2020,5 +2020,58 @@ class FokkAiQualityTest {
             CognitiveMode.FACTUAL_GROUNDED
         )
         assertFalse("'show every step' must not trigger movie follow-ups: $generalShowFollowUps", generalShowFollowUps.any { it.contains("thriller", true) || it.contains("comedy", true) })
+
+        // 30. Round 5 truncated fragments, Missing Details stripping, refusal citation guard, presuppositional follow-ups, and domain ranking
+        assertTrue(
+            "Truncated '1. Under' stub must be detected for provider retry",
+            FokkAiEngine.isTruncatedFragmentAnswer("### Best sci-fi releases of 2026\n\n1. Under")
+        )
+        assertFalse(
+            "Complete short factual sentence must not be treated as truncated",
+            FokkAiEngine.isTruncatedFragmentAnswer("Paris is the capital of France.")
+        )
+        val strippedMissing = FokkAiEngine.sanitizeLlmOutput("### **Missing Details**\nNo source lists streaming platforms yet.")
+        assertFalse("Missing Details heading should be stripped: $strippedMissing", strippedMissing.contains("Missing Details", true))
+        val nasaRefusal = "No available source confirms that NASA announced a human landing on Mars yesterday. I couldn't find any report or official statement matching that description."
+        val nasaCited = FokkAiEngine.ensureInlineCitations(
+            nasaRefusal,
+            listOf(
+                CorroboratedSource(
+                    title = "NASA updated technical plan for Mars exploration",
+                    url = "https://universemagazine.com/mars",
+                    domain = "universemagazine.com",
+                    snippet = "NASA report official statement Mars landing.",
+                    sourceType = "NEWS"
+                )
+            )
+        )
+        assertEquals("Refusal lines must never get [Source] pills glued on", nasaRefusal, nasaCited)
+        assertTrue(
+            "Follow-up presupposing a denied announcement should be filtered",
+            FokkAiEngine.isPresuppositionalRefusalFollowUp(nasaRefusal, "What official NASA channel released the announcement?")
+        )
+        assertFalse(
+            "Neutral verification follow-up should be kept",
+            FokkAiEngine.isPresuppositionalRefusalFollowUp(nasaRefusal, "Has NASA set a specific date for a crewed Mars landing in 2027?")
+        )
+        assertTrue("Scraper pattern should be demoted structurally", FokkSearchAggregator.isLowAuthorityBlogDomain("comparetab.com"))
+        assertTrue("Scraper pattern should be demoted structurally", FokkSearchAggregator.isLowAuthorityBlogDomain("specvs.com"))
+        assertTrue("Scraper pattern should be demoted structurally", FokkSearchAggregator.isLowAuthorityBlogDomain("queentips.com"))
+        assertTrue("Brand-new unseen scraper should also be demoted", FokkSearchAggregator.isLowAuthorityBlogDomain("laptopsdata.net"))
+        assertTrue("Global official gov/academic TLDs must be trusted", FokkSearchAggregator.isOfficialInstitutionDomain("mhlw.go.jp"))
+        assertTrue("Global official gov/academic TLDs must be trusted", FokkSearchAggregator.isOfficialInstitutionDomain("educacion.gob.es"))
+        assertTrue("Global official gov/academic TLDs must be trusted", FokkSearchAggregator.isOfficialInstitutionDomain("sante.gouv.fr"))
+        assertTrue("Global official gov/academic TLDs must be trusted", FokkSearchAggregator.isOfficialInstitutionDomain("meity.gov.in"))
+        val phoneBrands = FokkSearchAggregator.extractFirstPartyBrandRoots(
+            listOf("Toyota Corolla", "Honda Civic"),
+            emptyList(),
+            emptyList()
+        )
+        assertTrue("First-party ccTLD brand domain must match dynamically", FokkSearchAggregator.isFirstPartyEntityDomain("toyota.co.jp", phoneBrands))
+        assertTrue("First-party brand domain must match dynamically", FokkSearchAggregator.isFirstPartyEntityDomain("www.honda.com", phoneBrands))
+        assertFalse("Unrelated scraper domain must not match brand", FokkSearchAggregator.isFirstPartyEntityDomain("toyotaspecs.net", phoneBrands))
+        assertTrue(FokkSearchAggregator.extractConsensusSpecPairs("50MP main, 3× optical zoom, 6000mAh").contains("optx" to "3"))
+        assertTrue(FokkSearchAggregator.isReputableDomain("gsmarena.com"))
+        assertTrue(FokkSearchAggregator.isReputableDomain("variety.com"))
     }
 }

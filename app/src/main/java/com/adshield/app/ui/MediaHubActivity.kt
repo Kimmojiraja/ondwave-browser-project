@@ -21610,7 +21610,7 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginStart = dp(5) }
             background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(chipBg) }
             setOnClickListener {
-                com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
+                com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this@MediaHubActivity)
                 dismissFlowsGlassOverlay()
             }
             addView(ImageView(this@MediaHubActivity).apply {

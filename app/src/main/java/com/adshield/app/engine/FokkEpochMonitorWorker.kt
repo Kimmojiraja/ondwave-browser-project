@@ -85,7 +85,25 @@ class FokkEpochMonitorWorker(
                     val newText = primaryText.ifBlank { extractFallbackPriceOrMeta(doc, mon) }
                     if (newText.isNotBlank() && store.updateMonitorValue(mon.id, newText)) {
                         changedTotal++
-                        if (notifyOnChange) {
+                        val isProFlow = VpnEngine.isProModeEnabled(context)
+                        val matchingFlows = OndwaveFlowEngine.evaluateMatchingFlows(
+                            flows = OndwaveFlowEngine.loadFlows(context),
+                            trigger = OndwaveFlowEngine.FlowTrigger.ON_EPOCH_CHANGE,
+                            rawUrl = mon.url,
+                            textContent = "${mon.title} $newText",
+                            masterEnabled = OndwaveFlowEngine.isMasterEnabled(context),
+                            isPro = isProFlow
+                        )
+                        var notifiedByFlow = false
+                        for (flow in matchingFlows) {
+                            val summary = flow.actions.joinToString(" · ") { it.shortChip }
+                            OndwaveFlowEngine.recordRun(context, flow.id, mon.domain, "$summary ($newText)".take(140))
+                            if (notifyOnChange && OndwaveFlowEngine.FlowActionType.NOTIFY_ALERT in flow.actions) {
+                                postFlowNotification(context, flow, mon, newText)
+                                notifiedByFlow = true
+                            }
+                        }
+                        if (notifyOnChange && !notifiedByFlow) {
                             postChangeNotification(context, mon, newText)
                         }
                     }
@@ -150,6 +168,43 @@ class FokkEpochMonitorWorker(
                     .setContentIntent(pending)
                     .build()
                 nm.notify(42000 + mon.id.toInt(), notif)
+            }
+        }
+
+        private fun postFlowNotification(
+            context: Context,
+            flow: OndwaveFlowEngine.FlowRule,
+            mon: EpochMonitor,
+            newValue: String
+        ) {
+            val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+            if (!prefs.getBoolean(PREF_EPOCH_NOTIFICATIONS_ENABLED, true)) return
+            runCatching {
+                val intent = Intent(context, MediaHubActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                    putExtra("open_url", mon.url)
+                }
+                val reqCode = 52000 + ((mon.id.toInt() * 31 + flow.id.hashCode()) and 0x0FFF)
+                val pending = PendingIntent.getActivity(
+                    context,
+                    reqCode,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                val summary = flow.actions.joinToString(" · ") { it.shortChip }
+                val notif = NotificationCompat.Builder(context, AdShieldApp.CHANNEL_ID_EPOCH)
+                    .setSmallIcon(R.drawable.ic_notifications)
+                    .setContentTitle("${flow.name} · ${mon.title}")
+                    .setContentText(newValue.take(120))
+                    .setStyle(
+                        NotificationCompat.BigTextStyle()
+                            .bigText("${mon.domain} · $summary\n${mon.currentValue} -> ${newValue.take(200)}")
+                    )
+                    .setAutoCancel(true)
+                    .setContentIntent(pending)
+                    .build()
+                nm.notify(reqCode, notif)
             }
         }
     }

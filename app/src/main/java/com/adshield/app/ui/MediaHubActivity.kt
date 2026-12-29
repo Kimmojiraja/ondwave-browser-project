@@ -1140,6 +1140,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private var activeFlowsSpeechRecognizer: android.speech.SpeechRecognizer? = null
     private var pendingFlowsVoiceStart: (() -> Unit)? = null
     private var activeFlowsGlassOverlay: View? = null
+    private var activeAssistantDialog: android.app.Dialog? = null
     private var activeWakeWordRecognizer: android.speech.SpeechRecognizer? = null
     private var isWakeWordLoopActive: Boolean = false
     private var wakeWordCooldownUntilMs: Long = 0L
@@ -11566,7 +11567,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         binding.btnNavAi.setOnClickListener {
-            showFlowsGlassOverlay()
+            openDefaultAssistant(fromCommandBar = true)
         }
         binding.btnNavAi.setOnLongClickListener {
             showOndwaveFlowsSheet(initialTab = 0)
@@ -15052,8 +15053,14 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun applyThemeToBrowserMenu(b: SheetBrowserMenuBinding, isLight: Boolean) {
-        b.imgMenuAskAi.setImageResource(R.drawable.ic_nav_ai_wave)
-        b.imgMenuAskAi.imageTintList = null
+        val defMode = com.adshield.app.engine.OndwaveAiPanelEngine.loadDefaultMode(this)
+        if (defMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI) {
+            val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
+            loadAiProviderLogoInto(b.imgMenuAskAi, prov)
+        } else {
+            b.imgMenuAskAi.setImageResource(R.drawable.ic_flows_neutral_mark)
+            b.imgMenuAskAi.imageTintList = null
+        }
         val meshLogoRes = if (isLight) R.drawable.ic_fokk_veil_logo_light else R.drawable.ic_fokk_veil_logo
         b.imgMenuMeshIcon.setImageResource(meshLogoRes)
         b.imgMenuMeshIcon.imageTintList = null
@@ -15662,17 +15669,28 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.imgMenuMoreChevron.animate().rotation(if (isToolsShelfExpanded) 180f else 0f).setDuration(200).start()
         }
 
-        // Populate unified Flows hero card subtitle (only 2 hero cards at top: Flows + Epoch)
+        // Populate unified hero card based on single Default Assistant Mode (Flows or AI)
         run {
-            val flowsList = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
-            val masterOn = com.adshield.app.engine.OndwaveFlowEngine.isMasterEnabled(this)
-            val activeCount = flowsList.count { it.enabled }
-            val totalRuns = flowsList.sumOf { it.runCount }
-            sheetBinding.textMenuFlowsSub.text = when {
-                !masterOn -> "Paused · Tap to resume"
-                activeCount > 0 && totalRuns > 0 -> "$activeCount active · $totalRuns ${if (totalRuns == 1) "run" else "runs"} · Voice & Ask"
-                activeCount > 0 -> "$activeCount active · Voice & Automate"
-                else -> "Voice · Automate · Control"
+            val defMode = com.adshield.app.engine.OndwaveAiPanelEngine.loadDefaultMode(this)
+            if (defMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI) {
+                val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
+                sheetBinding.textMenuFlowsTitle.text = prov.displayName
+                sheetBinding.textMenuFlowsSub.text = "Default AI · Tap to open"
+                loadAiProviderLogoInto(sheetBinding.imgMenuAskAi, prov)
+            } else {
+                sheetBinding.textMenuFlowsTitle.text = "Flows"
+                sheetBinding.imgMenuAskAi.setImageResource(R.drawable.ic_flows_neutral_mark)
+                sheetBinding.imgMenuAskAi.imageTintList = null
+                val flowsList = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
+                val masterOn = com.adshield.app.engine.OndwaveFlowEngine.isMasterEnabled(this)
+                val activeCount = flowsList.count { it.enabled }
+                val totalRuns = flowsList.sumOf { it.runCount }
+                sheetBinding.textMenuFlowsSub.text = when {
+                    !masterOn -> "Paused · Tap to resume"
+                    activeCount > 0 && totalRuns > 0 -> "$activeCount active · $totalRuns ${if (totalRuns == 1) "run" else "runs"} · Voice & Ask"
+                    activeCount > 0 -> "$activeCount active · Voice & Automate"
+                    else -> "Voice · Automate · Control"
+                }
             }
         }
 
@@ -16094,7 +16112,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.btnMenuAskAi.setOnClickListener {
             dialog.dismiss()
-            showOndwaveFlowsSheet(initialTab = 0)
+            openDefaultAssistant(fromCommandBar = false)
         }
 
         sheetBinding.rowNavShieldStatus.setOnClickListener {
@@ -21650,11 +21668,284 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun openDefaultAssistant(fromCommandBar: Boolean) {
+        val mode = com.adshield.app.engine.OndwaveAiPanelEngine.loadDefaultMode(this)
+        if (mode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI) {
+            val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
+            if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
+                showSmartPageSummaryDialog(initialTab = 1)
+            } else {
+                showAiProviderPanel(attachActivePage = true)
+            }
+        } else {
+            if (fromCommandBar) showFlowsGlassOverlay() else showOndwaveFlowsSheet(initialTab = 0)
+        }
+    }
+
+    private fun configureFullScreenAssistantDialog(
+        dialog: android.app.Dialog,
+        bgCol: Int,
+        isLight: Boolean
+    ) {
+        dialog.window?.let { win ->
+            win.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            win.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bgCol))
+            win.setWindowAnimations(android.R.style.Animation_InputMethod)
+            @Suppress("DEPRECATION")
+            win.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+            win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            WindowCompat.setDecorFitsSystemWindows(win, false)
+            win.statusBarColor = Color.TRANSPARENT
+            win.navigationBarColor = Color.TRANSPARENT
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                win.isNavigationBarContrastEnforced = false
+            }
+            val ctrl = WindowCompat.getInsetsController(win, win.decorView)
+            ctrl.isAppearanceLightStatusBars = isLight
+            ctrl.isAppearanceLightNavigationBars = isLight
+        }
+    }
+
+    private fun buildAssistantModeSwitch(
+        activeMode: com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode,
+        isLight: Boolean,
+        onSelect: (com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode) -> Unit
+    ): View {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val trackBg = Color.parseColor(if (isLight) "#EAEEF4" else "#161D2B")
+        val trackStroke = Color.parseColor(if (isLight) "#DCE2EC" else "#232D3F")
+        val activeBg = Color.parseColor(if (isLight) "#FFFFFF" else "#273246")
+        val activeFg = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val idleFg = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(trackBg)
+                setStroke(dp(1).coerceAtLeast(1), trackStroke)
+            }
+        }
+        val items = listOf(
+            com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS to "Flows",
+            com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI to "AI"
+        )
+        items.forEach { (mode, label) ->
+            val sel = mode == activeMode
+            track.addView(TextView(this).apply {
+                text = label
+                textSize = 12f
+                typeface = orynTypeface(bold = sel, semibold = !sel)
+                setTextColor(if (sel) activeFg else idleFg)
+                setPadding(dp(12), dp(5), dp(12), dp(5))
+                if (sel) {
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 999f
+                        setColor(activeBg)
+                    }
+                    elevation = 1.5f * d
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { if (!sel) onSelect(mode) }
+            })
+        }
+        return track
+    }
+
+    private fun aiProviderSubtitle(provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider): String = when (provider) {
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.CHATGPT -> "OpenAI · Reasoning & chat"
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.CLAUDE -> "Anthropic · Writing & coding"
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.GEMINI -> "Google · Multimodal search"
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.PERPLEXITY -> "Live cited web answers"
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.DEEPSEEK -> "DeepSeek · Fast reasoning"
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.COPILOT -> "Microsoft · Web & Office"
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.MISTRAL -> "Le Chat · Fast EU model"
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN -> "Built-in · Summary & verify"
+    }
+
+    private fun showAiProviderPickerSheet(
+        currentProvider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider,
+        hasAttachableContext: Boolean,
+        onPick: (com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider) -> Unit,
+        onPasteContext: () -> Unit
+    ) {
+        val dlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val bgCol = Color.parseColor(if (isLight) "#FAFBFD" else "#0F141E")
+        val rowBg = Color.parseColor(if (isLight) "#FFFFFF" else "#161D2A")
+        val rowSelBg = Color.parseColor(if (isLight) "#F0FDFA" else "#102826")
+        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#232D3F")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+
+        dlg.setOnShowListener {
+            dlg.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { s ->
+                s.setBackgroundColor(Color.TRANSPARENT)
+                BottomSheetBehavior.from(s).apply {
+                    skipCollapsed = true
+                    state = BottomSheetBehavior.STATE_EXPANDED
+                }
+            }
+        }
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(10), dp(16), dp(16) + systemBottomInsetPx)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(bgCol)
+                cornerRadii = floatArrayOf(24f * d, 24f * d, 24f * d, 24f * d, 0f, 0f, 0f, 0f)
+            }
+        }
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
+            }
+        })
+        root.addView(TextView(this).apply {
+            text = "Select AI Provider"
+            textSize = 18f
+            typeface = orynTypeface(bold = true)
+            setTextColor(titleCol)
+            setPadding(dp(4), 0, dp(4), dp(2))
+        })
+        root.addView(TextView(this).apply {
+            text = "Sign in with your own account · Switch anytime"
+            textSize = 12f
+            setTextColor(subCol)
+            setPadding(dp(4), 0, dp(4), dp(12))
+        })
+
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.values().forEach { prov ->
+            val sel = prov == currentProvider
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(10))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(6)
+                }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 14f * d
+                    setColor(if (sel) rowSelBg else rowBg)
+                    setStroke(dp(if (sel) 1 else 1), if (sel) accentCol else strokeCol)
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    dlg.dismiss()
+                    onPick(prov)
+                }
+            }
+            val logoWrap = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) }
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10f * d
+                    setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#1E2636"))
+                }
+            }
+            val logoIv = ImageView(this).apply {
+                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+            }
+            loadAiProviderLogoInto(logoIv, prov)
+            logoWrap.addView(logoIv)
+            row.addView(logoWrap)
+
+            val meta = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            meta.addView(TextView(this).apply {
+                text = prov.displayName
+                textSize = 14.5f
+                typeface = orynTypeface(bold = sel, semibold = !sel)
+                setTextColor(titleCol)
+            })
+            meta.addView(TextView(this).apply {
+                text = aiProviderSubtitle(prov)
+                textSize = 11.4f
+                setTextColor(subCol)
+            })
+            row.addView(meta)
+
+            if (sel) {
+                row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(6) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(accentCol)
+                    }
+                })
+                row.addView(ImageView(this).apply {
+                    setImageResource(R.drawable.ic_check)
+                    imageTintList = ColorStateList.valueOf(accentCol)
+                    layoutParams = LinearLayout.LayoutParams(dp(18), dp(18))
+                })
+            }
+            listCol.addView(row)
+        }
+
+        if (hasAttachableContext) {
+            listCol.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                    topMargin = dp(6); bottomMargin = dp(10)
+                }
+                setBackgroundColor(strokeCol)
+            })
+            val pasteRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), dp(11), dp(12), dp(11))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 14f * d
+                    setColor(rowBg)
+                    setStroke(dp(1).coerceAtLeast(1), strokeCol)
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    dlg.dismiss()
+                    onPasteContext()
+                }
+            }
+            pasteRow.addView(ImageView(this).apply {
+                setImageResource(R.drawable.ic_paste)
+                imageTintList = ColorStateList.valueOf(accentCol)
+                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) }
+            })
+            pasteRow.addView(TextView(this).apply {
+                text = "Paste page context"
+                textSize = 13.5f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(titleCol)
+            })
+            listCol.addView(pasteRow)
+        }
+
+        scroll.addView(listCol)
+        root.addView(scroll)
+        dlg.setContentView(root)
+        dlg.show()
+    }
+
     /**
-     * Firefox-style Docked AI Provider Sheet (ChatGPT, Claude, Gemini, Perplexity, DeepSeek,
-     * Copilot, Mistral + built-in Oryn AI) with real brand logos, clean Reader-mode context
-     * extraction, OAuth-safe UA, shared login cookies, URL ?q= + DOM auto-fill + Paste chip,
-     * Split Screen, and Full-Tab handoff.
+     * Full-screen edge-to-edge AI Provider Panel with a single [ Flows | AI ] mode switch,
+     * dropdown provider picker (real brand logos), clean Reader-mode context chips (dismissible),
+     * OAuth-safe UA, shared login cookies, and URL ?q= + DOM auto-fill + clipboard handoff.
      */
     private fun showAiProviderPanel(
         initialPrompt: String = "",
@@ -21662,14 +21953,15 @@ open class MediaHubActivity : AppCompatActivity() {
         attachActivePage: Boolean = true
     ) {
         if (!shouldOpenBottomSheet("ondwave_ai_panel")) return
-        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
-        trackActiveBottomSheet("ondwave_ai_panel", dialog)
+        dismissFlowsGlassOverlay()
+        activeAssistantDialog?.let { if (it.isShowing) runCatching { it.dismiss() } }
+        val dialog = android.app.Dialog(this, android.R.style.Theme_NoTitleBar)
+        activeAssistantDialog = dialog
 
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val isLight = isAppInLightMode()
         val bgCol = Color.parseColor(if (isLight) "#F7F8FB" else "#0A0E15")
-        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#131924")
         val chipBg = Color.parseColor(if (isLight) "#EEF1F6" else "#1A2232")
         val strokeCol = Color.parseColor(if (isLight) "#E1E6EF" else "#232D3F")
         val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
@@ -21686,193 +21978,164 @@ open class MediaHubActivity : AppCompatActivity() {
         val srcUrl = srcWebView?.url.orEmpty()
         val canAttachPage = attachActivePage && srcUrl.startsWith("http") && !isHomePageUrl(srcUrl)
 
-        dialog.setOnShowListener {
-            dialog.window?.let { win ->
-                WindowCompat.setDecorFitsSystemWindows(win, false)
-                win.statusBarColor = Color.TRANSPARENT
-                win.navigationBarColor = Color.TRANSPARENT
-                val ctrl = WindowCompat.getInsetsController(win, win.decorView)
-                ctrl.isAppearanceLightStatusBars = isLight
-                ctrl.isAppearanceLightNavigationBars = isLight
-            }
-            dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
-                sheet.setBackgroundColor(Color.TRANSPARENT)
-                sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
-                BottomSheetBehavior.from(sheet).apply {
-                    isFitToContents = false
-                    expandedOffset = dp(32)
-                    skipCollapsed = true
-                    isDraggable = true
-                    state = BottomSheetBehavior.STATE_EXPANDED
-                }
-            }
-        }
-
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(bgCol)
-                cornerRadii = floatArrayOf(24f * d, 24f * d, 24f * d, 24f * d, 0f, 0f, 0f, 0f)
-            }
-            setPadding(0, 0, 0, systemBottomInsetPx)
+            setBackgroundColor(bgCol)
+            setPadding(0, systemTopInsetPx, 0, systemBottomInsetPx)
         }
         ViewCompat.setOnApplyWindowInsetsListener(outer) { v, insets ->
             val sys = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
-            v.setPadding(0, 0, 0, maxOf(sys.bottom, ime.bottom))
+            v.setPadding(0, maxOf(sys.top, systemTopInsetPx), 0, maxOf(sys.bottom, ime.bottom))
             insets
         }
+        dialog.setOnShowListener {
+            configureFullScreenAssistantDialog(dialog, bgCol, isLight)
+            ViewCompat.requestApplyInsets(outer)
+        }
 
-        outer.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(9); bottomMargin = dp(6)
-            }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
-            }
-        })
-
-        // Top controls row: active title + Paste + Split + Full Tab + Close
+        // Ultra-minimal single header: [ Flows | AI ] left  ·  [ (logo) Provider ▾ ] + [ × ] right
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(16), dp(2), dp(12), dp(6))
+            setPadding(dp(14), dp(8), dp(14), dp(8))
         }
-        val activeNameTv = TextView(this).apply {
-            text = currentProvider.displayName
-            textSize = 16.5f
-            typeface = orynTypeface(bold = true)
-            setTextColor(titleCol)
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-        }
-        header.addView(activeNameTv)
-
-        fun headerPill(label: String, bg: Int = chipBg, fg: Int = titleCol, onClick: () -> Unit): TextView = TextView(this).apply {
-            text = label; textSize = 11f; typeface = orynTypeface(semibold = true); setTextColor(fg)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
-            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(bg) }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(5) }
-            setOnClickListener { onClick() }
-        }
+        header.addView(buildAssistantModeSwitch(
+            activeMode = com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI,
+            isLight = isLight
+        ) { nextMode ->
+            if (nextMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS) {
+                com.adshield.app.engine.OndwaveAiPanelEngine.saveDefaultMode(
+                    this@MediaHubActivity,
+                    com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS
+                )
+                dialog.dismiss()
+                showOndwaveFlowsSheet(initialTab = 0)
+            }
+        })
+        header.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+        })
 
         lateinit var aiWebView: WebView
         lateinit var injectOrCopyPrompt: (String) -> Unit
 
-        val pasteBtn = headerPill("Paste") {
-            val txt = pendingPromptToFill.ifBlank {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.primaryClip?.getItemAt(0)?.coerceToText(this)?.toString().orEmpty()
+        val selectorLogoIv = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(6) }
+            scaleType = ImageView.ScaleType.FIT_CENTER
+        }
+        val selectorNameTv = TextView(this).apply {
+            textSize = 12.6f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(titleCol)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        }
+        val selectorChevronIv = ImageView(this).apply {
+            setImageResource(R.drawable.ic_expand)
+            rotation = 180f
+            imageTintList = ColorStateList.valueOf(subCol)
+            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginStart = dp(4) }
+        }
+        fun syncProviderUi() {
+            selectorNameTv.text = currentProvider.displayName
+            loadAiProviderLogoInto(selectorLogoIv, currentProvider)
+        }
+
+        val providerDropdown = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), dp(6), dp(8), dp(6))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(chipBg)
+                setStroke(dp(1).coerceAtLeast(1), strokeCol)
             }
-            if (txt.isNotBlank()) {
-                injectOrCopyPrompt(txt)
-            } else {
-                Toast.makeText(this, "Tap Summarize or Key points first", Toast.LENGTH_SHORT).show()
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Select AI provider"
+            setOnClickListener {
+                showAiProviderPickerSheet(
+                    currentProvider = currentProvider,
+                    hasAttachableContext = canAttachPage || pendingPromptToFill.isNotBlank(),
+                    onPick = { prov ->
+                        if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
+                            dialog.dismiss()
+                            showSmartPageSummaryDialog(initialTab = 1)
+                            return@showAiProviderPickerSheet
+                        }
+                        if (prov == currentProvider) return@showAiProviderPickerSheet
+                        currentProvider = prov
+                        com.adshield.app.engine.OndwaveAiPanelEngine.saveSelectedProvider(this@MediaHubActivity, prov)
+                        syncProviderUi()
+                        aiWebView.loadUrl(
+                            com.adshield.app.engine.OndwaveAiPanelEngine.buildLaunchUrl(prov, pendingPromptToFill)
+                        )
+                    },
+                    onPasteContext = {
+                        val txt = pendingPromptToFill.ifBlank {
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cm?.primaryClip?.getItemAt(0)?.coerceToText(this@MediaHubActivity)?.toString().orEmpty()
+                        }
+                        if (txt.isNotBlank()) {
+                            injectOrCopyPrompt(txt)
+                        } else {
+                            Toast.makeText(this@MediaHubActivity, "Tap a page chip first", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                )
             }
         }
-        header.addView(pasteBtn)
-
-        header.addView(headerPill("Split") {
-            val u = aiWebView.url.orEmpty().ifBlank { currentProvider.baseUrl }
-            dialog.dismiss()
-            addNewTab(u, isPrivate = activeTab?.isPrivate == true)
-            toggleDualDeckMode()
-        })
-
-        header.addView(headerPill("Full") {
-            val u = aiWebView.url.orEmpty().ifBlank { currentProvider.baseUrl }
-            dialog.dismiss()
-            addNewTab(u, isPrivate = activeTab?.isPrivate == true)
-        })
+        providerDropdown.addView(selectorLogoIv)
+        providerDropdown.addView(selectorNameTv)
+        providerDropdown.addView(selectorChevronIv)
+        header.addView(providerDropdown)
 
         header.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginStart = dp(5) }
-            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(chipBg) }
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(8) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(chipBg)
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Close AI panel"
             setOnClickListener { dialog.dismiss() }
             addView(ImageView(this@MediaHubActivity).apply {
-                setImageResource(R.drawable.ic_close); imageTintList = ColorStateList.valueOf(subCol)
-                layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+                setImageResource(R.drawable.ic_close)
+                imageTintList = ColorStateList.valueOf(subCol)
+                layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
             })
         })
         outer.addView(header)
 
-        // Horizontal real-logo provider switcher
-        val provScroll = android.widget.HorizontalScrollView(this).apply {
-            isHorizontalScrollBarEnabled = false
-            setPadding(dp(12), 0, dp(12), dp(8))
-            clipToPadding = false
-        }
-        val provRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        val provViews = mutableMapOf<com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider, LinearLayout>()
-
-        fun syncProviderChips() {
-            activeNameTv.text = currentProvider.displayName
-            provViews.forEach { (p, chip) ->
-                val sel = p == currentProvider
-                val pCol = runCatching { Color.parseColor(p.accentHex) }.getOrDefault(accentCol)
-                chip.background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 999f
-                    setColor(if (sel) cardCol else chipBg)
-                    setStroke(dp(if (sel) 2 else 1).coerceAtLeast(1), if (sel) pCol else strokeCol)
-                }
-            }
-        }
-
-        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.values().forEach { prov ->
-            val chip = LinearLayout(this).apply {
+        // Slim dismissible webpage context strip — user-initiated only, never auto-submits
+        if (canAttachPage) {
+            val stripRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), dp(5), dp(11), dp(5))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(6)
-                }
-                isClickable = true
-                isFocusable = true
+                setPadding(dp(12), 0, dp(10), dp(7))
             }
-            val logoIv = ImageView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(20), dp(20)).apply { marginEnd = dp(6) }
-                scaleType = ImageView.ScaleType.FIT_CENTER
-            }
-            loadAiProviderLogoInto(logoIv, prov)
-            chip.addView(logoIv)
-            chip.addView(TextView(this).apply {
-                text = prov.displayName
-                textSize = 11.8f
-                typeface = orynTypeface(semibold = true)
-                setTextColor(titleCol)
-            })
-            chip.setOnClickListener {
-                if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
-                    dialog.dismiss()
-                    showSmartPageSummaryDialog(initialTab = 1)
-                    return@setOnClickListener
-                }
-                currentProvider = prov
-                com.adshield.app.engine.OndwaveAiPanelEngine.saveSelectedProvider(this@MediaHubActivity, prov)
-                syncProviderChips()
-                aiWebView.loadUrl(com.adshield.app.engine.OndwaveAiPanelEngine.buildLaunchUrl(prov, pendingPromptToFill))
-            }
-            provViews[prov] = chip
-            provRow.addView(chip)
-        }
-        provScroll.addView(provRow)
-        outer.addView(provScroll)
-
-        // Clean Reader-mode context prompt chips when invoked from an active webpage
-        if (canAttachPage) {
             val tmplScroll = android.widget.HorizontalScrollView(this).apply {
                 isHorizontalScrollBarEnabled = false
-                setPadding(dp(12), 0, dp(12), dp(8))
                 clipToPadding = false
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
             val tmplRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            com.adshield.app.engine.OndwaveAiPanelEngine.PromptTemplate.values().forEach { tpl ->
+            val contextChips = listOf(
+                "This page" to "What is this page about? Give a clear, concise summary.",
+                "Summarize" to com.adshield.app.engine.OndwaveAiPanelEngine.PromptTemplate.SUMMARIZE.instruction,
+                "Key points" to com.adshield.app.engine.OndwaveAiPanelEngine.PromptTemplate.KEY_POINTS.instruction,
+                "Explain" to com.adshield.app.engine.OndwaveAiPanelEngine.PromptTemplate.EXPLAIN.instruction
+            )
+            contextChips.forEach { (label, instruction) ->
                 tmplRow.addView(TextView(this).apply {
-                    text = tpl.chipLabel
-                    textSize = 11.4f
+                    text = label
+                    textSize = 11.2f
                     typeface = orynTypeface(semibold = true)
                     setTextColor(accentCol)
-                    setPadding(dp(11), dp(6), dp(11), dp(6))
+                    setPadding(dp(10), dp(5), dp(10), dp(5))
                     background = android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = 999f
                         setColor(Color.parseColor(if (isLight) "#E6FFFA" else "#0F2F2A"))
@@ -21884,7 +22147,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     setOnClickListener {
                         fun dispatchWithContext(obj: org.json.JSONObject?) {
                             val built = com.adshield.app.engine.OndwaveAiPanelEngine.buildPromptWithContext(
-                                instruction = tpl.instruction,
+                                instruction = instruction,
                                 pageTitle = obj?.optString("title").orEmpty().ifBlank { srcWebView?.title.orEmpty() },
                                 pageUrl = obj?.optString("url").orEmpty().ifBlank { srcUrl },
                                 cleanBody = obj?.optString("body").orEmpty(),
@@ -21913,7 +22176,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 })
             }
             tmplScroll.addView(tmplRow)
-            outer.addView(tmplScroll)
+            stripRow.addView(tmplScroll)
+            stripRow.addView(FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginStart = dp(4) }
+                isClickable = true
+                isFocusable = true
+                contentDescription = "Hide page context chips"
+                setOnClickListener { stripRow.visibility = View.GONE }
+                addView(ImageView(this@MediaHubActivity).apply {
+                    setImageResource(R.drawable.ic_close)
+                    imageTintList = ColorStateList.valueOf(subCol)
+                    layoutParams = FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER)
+                })
+            })
+            outer.addView(stripRow)
         }
 
         // Slim loading indicator
@@ -21925,7 +22201,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         outer.addView(progressBar)
 
-        // Shared-cookie, OAuth-safe WebView (strips "; wv" so Google Sign-In works cleanly!)
+        // Shared-cookie, OAuth-safe WebView (strips "; wv" so Google Sign-In works cleanly)
         aiWebView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             setBackgroundColor(bgCol)
@@ -21964,7 +22240,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         val js = com.adshield.app.engine.OndwaveAiPanelEngine.buildAutoFillPromptJs(currentProvider, pendingPromptToFill)
                         view.evaluateJavascript(js) { res ->
                             if (res?.trim('"') == "0") {
-                                // Retry once after React/SPA hydration
                                 mainHandler.postDelayed({
                                     if (dialog.isShowing && pendingPromptToFill.isNotBlank()) {
                                         view.evaluateJavascript(js, null)
@@ -21992,9 +22267,8 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         outer.addView(aiWebView)
-        syncProviderChips()
+        syncProviderUi()
 
-        // Pre-copy initial prompt & load clean Reader-mode context in background
         if (pendingPromptToFill.isNotBlank()) {
             (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
                 ?.setPrimaryClip(ClipData.newPlainText("ondwave AI Prompt", pendingPromptToFill))
@@ -22024,6 +22298,7 @@ open class MediaHubActivity : AppCompatActivity() {
         aiWebView.loadUrl(com.adshield.app.engine.OndwaveAiPanelEngine.buildLaunchUrl(currentProvider, pendingPromptToFill))
 
         dialog.setOnDismissListener {
+            if (activeAssistantDialog === dialog) activeAssistantDialog = null
             runCatching {
                 aiWebView.stopLoading()
                 (aiWebView.parent as? ViewGroup)?.removeView(aiWebView)
@@ -23094,8 +23369,9 @@ open class MediaHubActivity : AppCompatActivity() {
         com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
         stopWakeWordListener()
         dismissFlowsGlassOverlay()
-        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
-        trackActiveBottomSheet("ondwave_flows", dialog)
+        activeAssistantDialog?.let { if (it.isShowing) runCatching { it.dismiss() } }
+        val dialog = android.app.Dialog(this, android.R.style.Theme_NoTitleBar)
+        activeAssistantDialog = dialog
 
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
@@ -23119,27 +23395,6 @@ open class MediaHubActivity : AppCompatActivity() {
         var activeTabIdx = initialTab.coerceIn(0, 3)
         var isListening = false
         var voiceReplyOn = prefs.getBoolean(prefVoiceReplyKey, true)
-
-        dialog.setOnShowListener {
-            dialog.window?.let { win ->
-                WindowCompat.setDecorFitsSystemWindows(win, false)
-                win.statusBarColor = Color.TRANSPARENT
-                win.navigationBarColor = Color.TRANSPARENT
-                val ctrl = WindowCompat.getInsetsController(win, win.decorView)
-                ctrl.isAppearanceLightStatusBars = isLight
-                ctrl.isAppearanceLightNavigationBars = isLight
-            }
-            dialog.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
-                sheet.setBackgroundColor(bgCol)
-                sheet.layoutParams = sheet.layoutParams.apply { height = ViewGroup.LayoutParams.MATCH_PARENT }
-                BottomSheetBehavior.from(sheet).apply {
-                    isFitToContents = false
-                    expandedOffset = 0
-                    skipCollapsed = true
-                    state = BottomSheetBehavior.STATE_EXPANDED
-                }
-            }
-        }
 
         fun makeFlowToggle(checked: Boolean, onToggle: (Boolean) -> Unit): View {
             var stateOn = checked
@@ -23219,32 +23474,38 @@ open class MediaHubActivity : AppCompatActivity() {
             v.setPadding(0, maxOf(sys.top, systemTopInsetPx), 0, maxOf(sys.bottom, ime.bottom))
             insets
         }
-        outer.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8); bottomMargin = dp(6)
-            }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
-            }
-        })
+        dialog.setOnShowListener {
+            configureFullScreenAssistantDialog(dialog, bgCol, isLight)
+            ViewCompat.requestApplyInsets(outer)
+        }
 
-        // Clean top header — Ask AI button KEPT per user request!
+        // Clean full-screen header with unified [ Flows | AI ] default mode switch
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(4), dp(14), dp(8))
+            setPadding(dp(16), dp(8), dp(14), dp(8))
         }
         val titleWrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        titleWrap.addView(TextView(this).apply {
-            text = "Flows"; textSize = 22f; typeface = orynTypeface(bold = true); letterSpacing = -0.025f; setTextColor(titleCol)
+        titleWrap.addView(buildAssistantModeSwitch(
+            activeMode = com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS,
+            isLight = isLight
+        ) { nextMode ->
+            if (nextMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI) {
+                com.adshield.app.engine.OndwaveAiPanelEngine.saveDefaultMode(
+                    this@MediaHubActivity,
+                    com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI
+                )
+                dialog.dismiss()
+                openDefaultAssistant(fromCommandBar = false)
+            }
         })
         val masterPill = TextView(this).apply {
-            textSize = 10.5f; typeface = orynTypeface(bold = true); setPadding(dp(10), dp(4), dp(10), dp(4))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) }
+            textSize = 10.2f; typeface = orynTypeface(bold = true); setPadding(dp(9), dp(4), dp(9), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(8) }
             isClickable = true; isFocusable = true
         }
         titleWrap.addView(masterPill)
@@ -23252,32 +23513,24 @@ open class MediaHubActivity : AppCompatActivity() {
 
         initTextToSpeech()
         val ttsBtn = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(6) }
             background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cardSoftCol) }
             isClickable = true; isFocusable = true
             contentDescription = "Flows settings"
         }
-        val ttsIcon = ImageView(this).apply { setImageResource(R.drawable.ic_more_vert); imageTintList = ColorStateList.valueOf(titleCol); layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER) }
+        val ttsIcon = ImageView(this).apply { setImageResource(R.drawable.ic_more_vert); imageTintList = ColorStateList.valueOf(titleCol); layoutParams = FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER) }
         ttsBtn.addView(ttsIcon)
         headerRow.addView(ttsBtn)
 
-        headerRow.addView(TextView(this).apply {
-            text = "Ask AI"; textSize = 11.4f; typeface = orynTypeface(semibold = true); setTextColor(titleCol)
-            setPadding(dp(11), dp(7), dp(11), dp(7))
-            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(cardSoftCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
-            isClickable = true; isFocusable = true
-            setOnClickListener { dialog.dismiss(); showAiProviderPanel(attachActivePage = true) }
-        })
-
         headerRow.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cardSoftCol) }
             isClickable = true; isFocusable = true
+            contentDescription = "Close Flows"
             setOnClickListener { dialog.dismiss() }
             addView(ImageView(this@MediaHubActivity).apply {
                 setImageResource(R.drawable.ic_close); imageTintList = ColorStateList.valueOf(subCol)
-                layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
             })
         })
         outer.addView(headerRow)
@@ -24017,6 +24270,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         dialog.setOnDismissListener {
+            if (activeAssistantDialog === dialog) activeAssistantDialog = null
             pendingFlowsOverlayDismissRunnable?.let { mainHandler.removeCallbacks(it) }
             pendingFlowsOverlayDismissRunnable = null
             stopFlowsSpeechCapture()

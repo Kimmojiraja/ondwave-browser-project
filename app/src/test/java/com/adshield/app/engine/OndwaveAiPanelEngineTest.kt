@@ -76,4 +76,24 @@ class OndwaveAiPanelEngineTest {
         assertEquals("", OndwaveAiPanelEngine.AiProvider.ORYN.officialLogoUrl())
         assertEquals(OndwaveAiPanelEngine.AiProvider.CHATGPT, OndwaveAiPanelEngine.AiProvider.fromId("nonexistent"))
     }
+
+    @Test
+    fun `default assistant mode parses safely and falls back to Flows`() {
+        assertEquals(
+            OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS,
+            OndwaveAiPanelEngine.DefaultAssistantMode.fromId("flows")
+        )
+        assertEquals(
+            OndwaveAiPanelEngine.DefaultAssistantMode.AI,
+            OndwaveAiPanelEngine.DefaultAssistantMode.fromId("AI")
+        )
+        assertEquals(
+            OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS,
+            OndwaveAiPanelEngine.DefaultAssistantMode.fromId(null)
+        )
+        assertEquals(
+            OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS,
+            OndwaveAiPanelEngine.DefaultAssistantMode.fromId("unknown")
+        )
+    }
 }

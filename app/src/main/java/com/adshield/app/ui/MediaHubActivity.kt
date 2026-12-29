@@ -1147,6 +1147,10 @@ open class MediaHubActivity : AppCompatActivity() {
     private var wakeWordRestartDelayMs: Long = 900L
     private var pendingFlowsOverlayDismissRunnable: Runnable? = null
     private val FLOWS_GLASS_OVERLAY_TAG = "ondwave_flows_glass_overlay"
+    private var autoScrollRunnable: Runnable? = null
+    private var autoScrollStepPx: Int = 4
+    private var autoScrollDirSign: Int = 1
+    private val AUTO_SCROLL_PILL_TAG = "ondwave_auto_scroll_pill"
     private var isMacroRecording: Boolean = false
     private val recordingMacroSteps = mutableListOf<com.adshield.app.engine.OndwaveMacroEngine.MacroStep>()
     private var recordingMacroStartUrl: String = ""
@@ -19997,6 +20001,197 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun resolveBrowserHomeUrl(): String {
+        return if (activeTab?.isPrivate == true || isIsolatedPrivateProfile) {
+            "file:///android_asset/fokk_start.html?incognito=1"
+        } else {
+            "file:///android_asset/fokk_start.html"
+        }
+    }
+
+    private fun stopFlowsAutoScroll() {
+        autoScrollRunnable?.let { mainHandler.removeCallbacks(it) }
+        autoScrollRunnable = null
+        (window.decorView as? FrameLayout)?.let { decor ->
+            for (i in decor.childCount - 1 downTo 0) {
+                val child = decor.getChildAt(i)
+                if (child.tag == AUTO_SCROLL_PILL_TAG) {
+                    child.animate().cancel()
+                    decor.removeViewAt(i)
+                }
+            }
+        }
+    }
+
+    private fun startFlowsAutoScroll(goUp: Boolean = false) {
+        stopFlowsAutoScroll()
+        val wv = activeWebView ?: return
+        autoScrollDirSign = if (goUp) -1 else 1
+        autoScrollStepPx = 3
+        val decor = window.decorView as? FrameLayout ?: return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val bgCol = Color.parseColor(if (isLight) "#F5FFFFFF" else "#F2111827")
+        val strokeCol = Color.parseColor(if (isLight) "#260F172A" else "#33FFFFFF")
+        val fgCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+
+        val pill = LinearLayout(this).apply {
+            tag = AUTO_SCROLL_PILL_TAG
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(7), dp(8), dp(7))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(bgCol)
+                setStroke(dp(1).coerceAtLeast(1), strokeCol)
+            }
+            elevation = 10f * d
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                topMargin = systemTopInsetPx + dp(12)
+            }
+        }
+        val speedTv = TextView(this).apply {
+            text = "Auto · ${autoScrollStepPx}×"
+            textSize = 11.4f
+            typeface = orynTypeface(bold = true)
+            setTextColor(fgCol)
+            setPadding(0, 0, dp(8), 0)
+        }
+        fun miniBtn(label: String, fg: Int = fgCol, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label
+            textSize = 11.2f
+            typeface = orynTypeface(bold = true)
+            setTextColor(fg)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(Color.parseColor(if (isLight) "#EEF2F7" else "#1E2636"))
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(4)
+            }
+            setOnClickListener { onClick() }
+        }
+        pill.addView(speedTv)
+        pill.addView(miniBtn("−") {
+            autoScrollStepPx = (autoScrollStepPx - 1).coerceAtLeast(1)
+            speedTv.text = "Auto · ${autoScrollStepPx}×"
+        })
+        pill.addView(miniBtn("+") {
+            autoScrollStepPx = (autoScrollStepPx + 1).coerceAtMost(10)
+            speedTv.text = "Auto · ${autoScrollStepPx}×"
+        })
+        pill.addView(miniBtn("Stop", accentCol) { stopFlowsAutoScroll() })
+        decor.addView(pill)
+
+        val tick = object : Runnable {
+            override fun run() {
+                if (!isActivityResumed || activeWebView == null || activeWebView !== wv) {
+                    stopFlowsAutoScroll()
+                    return
+                }
+                val dy = autoScrollStepPx * autoScrollDirSign
+                wv.evaluateJavascript(
+                    "(function(){var b=window.scrollY||0;window.scrollBy(0,$dy);var a=window.scrollY||0;return (a===b)?'end':'ok';})();"
+                ) { res ->
+                    if (res?.trim('"') == "end") {
+                        stopFlowsAutoScroll()
+                    } else if (autoScrollRunnable != null) {
+                        mainHandler.postDelayed(this, 36L)
+                    }
+                }
+            }
+        }
+        autoScrollRunnable = tick
+        mainHandler.postDelayed(tick, 120L)
+    }
+
+    private fun showQuickScrollControlPill(initialDir: com.adshield.app.engine.OndwaveVoiceCommandEngine.ScrollDirection) {
+        val decor = window.decorView as? FrameLayout ?: return
+        val pillTag = "ondwave_flows_feedback_pill"
+        for (i in decor.childCount - 1 downTo 0) {
+            val child = decor.getChildAt(i)
+            if (child.tag == pillTag) {
+                child.animate().cancel()
+                decor.removeViewAt(i)
+            }
+        }
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val bgCol = Color.parseColor(if (isLight) "#F5FFFFFF" else "#F2111827")
+        val strokeCol = Color.parseColor(if (isLight) "#260F172A" else "#33FFFFFF")
+        val fgCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+
+        val pill = LinearLayout(this).apply {
+            tag = pillTag
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(7), dp(8), dp(7))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(bgCol)
+                setStroke(dp(1).coerceAtLeast(1), strokeCol)
+            }
+            elevation = 10f * d
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                topMargin = systemTopInsetPx + dp(12)
+            }
+        }
+        var hideJob: Runnable? = null
+        fun bumpTimer() {
+            hideJob?.let { mainHandler.removeCallbacks(it) }
+            val j = Runnable {
+                pill.animate().alpha(0f).translationY(-12f * d).setDuration(180).withEndAction {
+                    (pill.parent as? ViewGroup)?.removeView(pill)
+                }.start()
+            }
+            hideJob = j
+            mainHandler.postDelayed(j, 3800L)
+        }
+        fun chip(label: String, fg: Int = fgCol, onClick: () -> Unit): TextView = TextView(this).apply {
+            text = label; textSize = 11.4f; typeface = orynTypeface(bold = true); setTextColor(fg)
+            setPadding(dp(11), dp(5), dp(11), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(Color.parseColor(if (isLight) "#EEF2F7" else "#1E2636"))
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginStart = dp(4); marginEnd = dp(4)
+            }
+            setOnClickListener { onClick() }
+        }
+        pill.addView(chip("↓ More") {
+            activeWebView?.evaluateJavascript("window.scrollBy({top:Math.round(window.innerHeight*0.75),behavior:'smooth'});", null)
+            bumpTimer()
+        })
+        pill.addView(chip("↑ Up") {
+            activeWebView?.evaluateJavascript("window.scrollBy({top:-Math.round(window.innerHeight*0.75),behavior:'smooth'});", null)
+            bumpTimer()
+        })
+        pill.addView(chip("Auto", accentCol) {
+            hideJob?.let { mainHandler.removeCallbacks(it) }
+            (pill.parent as? ViewGroup)?.removeView(pill)
+            startFlowsAutoScroll(goUp = initialDir == com.adshield.app.engine.OndwaveVoiceCommandEngine.ScrollDirection.UP)
+        })
+        pill.alpha = 0f
+        pill.translationY = -12f * d
+        decor.addView(pill)
+        pill.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        bumpTimer()
+    }
+
     private fun showFlowsFeedbackPill(
         label: String,
         onUndo: (() -> Unit)? = null,
@@ -20583,7 +20778,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     val dismissJob = Runnable {
                         pendingFlowsOverlayDismissRunnable = null
                         onDismissContainer()
-                        showFlowsFeedbackPill(feedbackText, undoAction)
+                        when (lastIntent) {
+                            is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.ScrollPage ->
+                                showQuickScrollControlPill(lastIntent.dir)
+                            is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.StartAutoScroll -> {}
+                            else -> showFlowsFeedbackPill(feedbackText, undoAction)
+                        }
                     }
                     pendingFlowsOverlayDismissRunnable = dismissJob
                     mainHandler.postDelayed(dismissJob, 140L)
@@ -20744,7 +20944,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             activeWebView?.reload()
                         }
                         com.adshield.app.engine.OndwaveVoiceCommandEngine.NavCommand.STOP_LOADING -> activeWebView?.stopLoading()
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.NavCommand.HOME -> loadUrlInActiveWebView("file:///android_asset/fokk_start.html")
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.NavCommand.HOME -> loadUrlInActiveWebView(resolveBrowserHomeUrl())
                     }
                     trail.add(intent.confirmationLabel)
                 }
@@ -20775,6 +20975,14 @@ open class MediaHubActivity : AppCompatActivity() {
                         com.adshield.app.engine.OndwaveVoiceCommandEngine.ScrollDirection.BOTTOM -> "window.scrollTo({top:document.body.scrollHeight||99999,behavior:'smooth'});"
                     }
                     activeWebView?.evaluateJavascript(js, null)
+                    trail.add(intent.confirmationLabel)
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.StartAutoScroll -> {
+                    startFlowsAutoScroll(goUp = intent.dir == com.adshield.app.engine.OndwaveVoiceCommandEngine.ScrollDirection.UP)
+                    trail.add(intent.confirmationLabel)
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.StopAutoScroll -> {
+                    stopFlowsAutoScroll()
                     trail.add(intent.confirmationLabel)
                 }
                 is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.ClickElement -> {
@@ -21871,7 +22079,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     "reload" -> activeWebView?.reload()
                     "hard_reload" -> { activeWebView?.clearCache(false); activeWebView?.reload() }
                     "stop" -> activeWebView?.stopLoading()
-                    "home" -> loadUrlInActiveWebView("file:///android_asset/fokk_start.html")
+                    "home" -> loadUrlInActiveWebView(resolveBrowserHomeUrl())
                 }
                 is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.Tab -> when (step.cmd) {
                     "new" -> addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
@@ -41837,6 +42045,7 @@ open class MediaHubActivity : AppCompatActivity() {
         showIncognitoBlurShield()
         stopHaloLoops()
         stopWakeWordListener()
+        stopFlowsAutoScroll()
         armWebMediaForBackground()
         super.onPause()
         activeTab?.let { cur -> captureActiveTabThumbnail(cur) }

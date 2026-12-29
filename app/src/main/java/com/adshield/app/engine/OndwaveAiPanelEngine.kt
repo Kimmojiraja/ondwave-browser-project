@@ -18,8 +18,19 @@ object OndwaveAiPanelEngine {
 
     private const val PREFS_NAME = "ondwave_ai_panel_prefs"
     private const val KEY_SELECTED_PROVIDER = "selected_ai_provider_id"
+    private const val KEY_DEFAULT_MODE = "default_assistant_mode"
     private const val KEY_AUTO_FILL = "ai_panel_auto_fill"
     const val MAX_CONTEXT_CHARS = 3500
+
+    enum class DefaultAssistantMode(val id: String) {
+        FLOWS("flows"),
+        AI("ai");
+
+        companion object {
+            fun fromId(id: String?): DefaultAssistantMode =
+                values().firstOrNull { it.id.equals(id, ignoreCase = true) } ?: FLOWS
+        }
+    }
 
     enum class AiProvider(
         val id: String,
@@ -119,6 +130,18 @@ object OndwaveAiPanelEngine {
     fun saveSelectedProvider(context: Context, provider: AiProvider) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
             .putString(KEY_SELECTED_PROVIDER, provider.id)
+            .apply()
+    }
+
+    fun loadDefaultMode(context: Context): DefaultAssistantMode =
+        DefaultAssistantMode.fromId(
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getString(KEY_DEFAULT_MODE, DefaultAssistantMode.FLOWS.id)
+        )
+
+    fun saveDefaultMode(context: Context, mode: DefaultAssistantMode) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            .putString(KEY_DEFAULT_MODE, mode.id)
             .apply()
     }
 

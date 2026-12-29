@@ -19997,7 +19997,11 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
-    private fun showFlowsFeedbackPill(label: String, onUndo: (() -> Unit)? = null) {
+    private fun showFlowsFeedbackPill(
+        label: String,
+        onUndo: (() -> Unit)? = null,
+        actionLabel: String = "Undo"
+    ) {
         val decor = window.decorView as? FrameLayout ?: return
         val pillTag = "ondwave_flows_feedback_pill"
         for (i in decor.childCount - 1 downTo 0) {
@@ -20054,7 +20058,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         if (onUndo != null) {
             pill.addView(TextView(this).apply {
-                text = "Undo"
+                text = actionLabel
                 textSize = 11.4f
                 typeface = orynTypeface(bold = true)
                 setTextColor(accentCol)
@@ -20449,6 +20453,23 @@ open class MediaHubActivity : AppCompatActivity() {
         val shouldSpeak = speakEnabled && audioCfg.voiceReplyEnabled
         val first = plan.steps.first()
         if (first is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.Unmatched) {
+            if (com.adshield.app.engine.FokkAiEngine.hasCustomOrBuildKey(this)) {
+                runTier1HybridFlowsAgent(
+                    rawCommand = first.raw,
+                    srcTag = srcTag,
+                    shouldSpeak = shouldSpeak,
+                    onStatus = onStatus,
+                    onFallbackUnmatched = {
+                        com.adshield.app.engine.OndwaveFlowsAudioEngine.recordRequestHistory(
+                            this, cleaned, srcTag, "Needs selection", curHostForLog, "unmatched"
+                        )
+                        com.adshield.app.engine.OndwaveFlowsAudioEngine.playSoftDismissChime(this)
+                        onUnmatched(first.raw, first.suggestions)
+                    },
+                    onDismissContainer = onDismissContainer
+                )
+                return
+            }
             com.adshield.app.engine.OndwaveFlowsAudioEngine.recordRequestHistory(
                 this, cleaned, srcTag, "Needs selection", curHostForLog, "unmatched"
             )
@@ -21197,6 +21218,308 @@ open class MediaHubActivity : AppCompatActivity() {
             if (delay == 0L) runStep(idx + 1) else mainHandler.postDelayed({ runStep(idx + 1) }, delay)
         }
         runStep(0)
+    }
+
+    private fun runTier1HybridFlowsAgent(
+        rawCommand: String,
+        srcTag: String,
+        shouldSpeak: Boolean,
+        onStatus: (String, String, OndwaveFlowsOrbView.OrbState) -> Unit,
+        onFallbackUnmatched: () -> Unit,
+        onDismissContainer: (() -> Unit)?
+    ) {
+        onStatus("Understanding...", "Inspecting this page for \"$rawCommand\"", OndwaveFlowsOrbView.OrbState.THINKING)
+        val wv = activeWebView
+        val curUrl = wv?.url.orEmpty()
+        val isHttp = curUrl.startsWith("http") && !isHomePageUrl(curUrl)
+
+        fun planWithSnapshot(snapshot: com.adshield.app.engine.OndwaveDomMap.PageSnapshot) {
+            lifecycleScope.launch {
+                val rawJson = com.adshield.app.engine.FokkAiEngine.runFlowsAgentPlanner(
+                    this@MediaHubActivity,
+                    rawCommand,
+                    snapshot
+                )
+                val agentPlan = com.adshield.app.engine.OndwaveAgentPlanner.parseAgentPlan(rawJson, snapshot)
+                if (agentPlan == null || agentPlan.steps.isEmpty()) {
+                    onFallbackUnmatched()
+                    return@launch
+                }
+                val summaryLog = agentPlan.steps.joinToString(" · ") { it.label }
+                com.adshield.app.engine.OndwaveFlowsAudioEngine.recordRequestHistory(
+                    this@MediaHubActivity,
+                    rawCommand,
+                    srcTag,
+                    "Smart Agent · $summaryLog",
+                    snapshot.host,
+                    if (agentPlan.steps.first() is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.AskOryn) "ai" else "done"
+                )
+                executeAgentStepsClosedLoop(
+                    plan = agentPlan,
+                    snapshot = snapshot,
+                    shouldSpeak = shouldSpeak,
+                    onStatus = onStatus,
+                    onDismissContainer = onDismissContainer
+                )
+            }
+        }
+
+        if (isHttp && wv != null) {
+            wv.evaluateJavascript(com.adshield.app.engine.OndwaveDomMap.buildSnapshotJs()) { raw ->
+                planWithSnapshot(com.adshield.app.engine.OndwaveDomMap.parseSnapshot(raw))
+            }
+        } else {
+            planWithSnapshot(
+                com.adshield.app.engine.OndwaveDomMap.PageSnapshot(
+                    url = curUrl,
+                    title = "Home",
+                    host = ""
+                )
+            )
+        }
+    }
+
+    private fun executeAgentStepsClosedLoop(
+        plan: com.adshield.app.engine.OndwaveAgentPlanner.AgentPlan,
+        snapshot: com.adshield.app.engine.OndwaveDomMap.PageSnapshot,
+        shouldSpeak: Boolean,
+        onStatus: (String, String, OndwaveFlowsOrbView.OrbState) -> Unit,
+        onDismissContainer: (() -> Unit)?
+    ) {
+        val trail = mutableListOf<String>()
+
+        fun finishSuccess() {
+            val pillLabel = plan.reply.ifBlank { trail.lastOrNull().orEmpty().ifBlank { "Done" } }
+            com.adshield.app.engine.OndwaveFlowsAudioEngine.playSuccessChime(this)
+            onStatus(pillLabel, trail.joinToString("  ·  "), OndwaveFlowsOrbView.OrbState.SUCCESS)
+            if (shouldSpeak) startTextToSpeech(pillLabel, "flows_voice")
+            val saveRule = plan.saveableFlow
+            val saveAction: (() -> Unit)? = if (saveRule != null) ({
+                val existing = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
+                com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this, listOf(saveRule) + existing)
+                Toast.makeText(this, "Saved flow \"${saveRule.name}\"", Toast.LENGTH_SHORT).show()
+            }) else null
+            if (onDismissContainer != null) {
+                pendingFlowsOverlayDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+                val job = Runnable {
+                    pendingFlowsOverlayDismissRunnable = null
+                    onDismissContainer()
+                    showFlowsFeedbackPill(
+                        label = pillLabel,
+                        onUndo = saveAction,
+                        actionLabel = "Save Flow"
+                    )
+                }
+                pendingFlowsOverlayDismissRunnable = job
+                mainHandler.postDelayed(job, 140L)
+            }
+        }
+
+        fun runAt(idx: Int) {
+            if (idx >= plan.steps.size) {
+                finishSuccess()
+                return
+            }
+            val step = plan.steps[idx]
+            when (step) {
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.AskConfirm -> {
+                    onDismissContainer?.invoke()
+                    if (shouldSpeak) startTextToSpeech(step.reason, "flows_voice")
+                    AlertDialog.Builder(this)
+                        .setTitle("Confirm action")
+                        .setMessage(step.reason)
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Continue") { _, _ ->
+                            when {
+                                step.pendingClickId != null -> activeWebView?.evaluateJavascript(
+                                    com.adshield.app.engine.OndwaveDomMap.buildClickByIdJs(step.pendingClickId),
+                                    null
+                                )
+                                step.pendingAction == "close_all" -> {
+                                    while (tabs.size > 1) closeTab(tabs.lastIndex)
+                                    loadUrlInActiveWebView("file:///android_asset/fokk_start.html")
+                                }
+                                step.pendingAction == "close_others" -> {
+                                    val keep = activeTab
+                                    for (i in tabs.lastIndex downTo 0) {
+                                        if (tabs[i] !== keep) closeTab(i)
+                                    }
+                                }
+                            }
+                        }
+                        .show()
+                    return
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.AskOryn -> {
+                    onDismissContainer?.invoke()
+                    val pt = activeWebView?.title.orEmpty().ifBlank { "Open Web" }
+                    val curU = activeWebView?.url.orEmpty()
+                    val ctx = if (curU.startsWith("http")) "Active page: $pt ($curU)" else ""
+                    launchFokkAiWithCustomContext(pt, curU, snapshot.host, ctx, autoAskPrompt = step.query)
+                    return
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.ClickId -> {
+                    val wv = activeWebView
+                    if (wv == null) {
+                        onStatus("No active tab", "Open a website first", OndwaveFlowsOrbView.OrbState.IDLE)
+                        return
+                    }
+                    wv.evaluateJavascript(com.adshield.app.engine.OndwaveDomMap.buildClickByIdJs(step.id)) { raw ->
+                        val unwrapped = runCatching { org.json.JSONTokener(raw ?: "{}").nextValue()?.toString().orEmpty() }.getOrDefault("{}")
+                        val status = runCatching { org.json.JSONObject(unwrapped).optString("status", "") }.getOrDefault("")
+                        if (status == "missing") {
+                            onStatus("Page changed", "Couldn't find \"${step.targetLabel}\" anymore", OndwaveFlowsOrbView.OrbState.IDLE)
+                            return@evaluateJavascript
+                        }
+                        trail.add(step.label)
+                        onStatus(step.label, trail.joinToString("  ·  "), OndwaveFlowsOrbView.OrbState.THINKING)
+                        mainHandler.postDelayed({ runAt(idx + 1) }, if (idx == plan.steps.lastIndex) 0L else 380L)
+                    }
+                    return
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.TypeId -> {
+                    val wv = activeWebView
+                    if (wv == null) {
+                        onStatus("No active tab", "Open a website first", OndwaveFlowsOrbView.OrbState.IDLE)
+                        return
+                    }
+                    wv.evaluateJavascript(com.adshield.app.engine.OndwaveDomMap.buildTypeByIdJs(step.id, step.text, step.submit)) { raw ->
+                        val unwrapped = runCatching { org.json.JSONTokener(raw ?: "{}").nextValue()?.toString().orEmpty() }.getOrDefault("{}")
+                        val status = runCatching { org.json.JSONObject(unwrapped).optString("status", "") }.getOrDefault("")
+                        if (status == "sensitive") {
+                            onDismissContainer?.invoke()
+                            Toast.makeText(this, "Password fields require manual entry", Toast.LENGTH_LONG).show()
+                            return@evaluateJavascript
+                        }
+                        if (status == "missing") {
+                            onStatus("Page changed", "Couldn't find \"${step.targetLabel}\"", OndwaveFlowsOrbView.OrbState.IDLE)
+                            return@evaluateJavascript
+                        }
+                        trail.add(step.label)
+                        onStatus(step.label, trail.joinToString("  ·  "), OndwaveFlowsOrbView.OrbState.THINKING)
+                        mainHandler.postDelayed({ runAt(idx + 1) }, if (idx == plan.steps.lastIndex) 0L else 380L)
+                    }
+                    return
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.Scroll -> {
+                    val js = when (step.direction) {
+                        "up" -> "window.scrollBy({top:-Math.round(window.innerHeight*0.75),behavior:'smooth'});"
+                        "top" -> "window.scrollTo({top:0,behavior:'smooth'});"
+                        "bottom" -> "window.scrollTo({top:document.body.scrollHeight||99999,behavior:'smooth'});"
+                        else -> "window.scrollBy({top:Math.round(window.innerHeight*0.75),behavior:'smooth'});"
+                    }
+                    activeWebView?.evaluateJavascript(js, null)
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.OpenUrl -> loadUrlInActiveWebView(step.url)
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.SearchSite -> loadUrlInActiveWebView(step.url)
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.SearchCurrentSite -> {
+                    val qLit = org.json.JSONObject.quote(step.query)
+                    activeWebView?.evaluateJavascript("""
+                        (function(){
+                          var q=$qLit;
+                          var el=document.querySelector('input[type="search"],input[name="q" i],input[name*="search" i],input[aria-label*="search" i],input[placeholder*="search" i],textarea[name="q" i]');
+                          if(!el) return '0';
+                          el.focus();
+                          var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value');
+                          if(el.tagName==='INPUT'&&setter&&setter.set) setter.set.call(el,q); else el.value=q;
+                          el.dispatchEvent(new Event('input',{bubbles:true}));
+                          el.dispatchEvent(new Event('change',{bubbles:true}));
+                          var f=el.closest('form'); if(f){if(f.requestSubmit)f.requestSubmit();else f.submit();}
+                          else {el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',keyCode:13,which:13,bubbles:true}));}
+                          return '1';
+                        })();
+                    """.trimIndent()) { r ->
+                        if (r?.trim('"') == "0") {
+                            val scoped = if (snapshot.host.isNotBlank()) "site:${snapshot.host} ${step.query}" else step.query
+                            loadUrlInActiveWebView(currentSearchEngine.searchUrl + Uri.encode(scoped))
+                        }
+                    }
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.SwitchEngine -> {
+                    SearchEngine.values().firstOrNull { it.name.equals(step.engineKey, true) }?.let { applySearchEngine(it) }
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.Media -> {
+                    val js = when {
+                        step.speed != null -> "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.playbackRate=${step.speed};});})();"
+                        step.seekSec != null -> "(function(){var v=document.querySelector('video,audio');if(v)v.currentTime=Math.max(0,(v.currentTime||0)+${step.seekSec});})();"
+                        step.cmd == "play" -> "(function(){var m=document.querySelector('video,audio');if(m)m.play();})();"
+                        step.cmd == "pause" -> "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.pause();});})();"
+                        step.cmd == "mute" -> "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.muted=true;});})();"
+                        step.cmd == "unmute" -> "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.muted=false;});})();"
+                        step.cmd == "fullscreen" -> "(function(){var v=document.querySelector('video');if(!v)return;if(document.fullscreenElement)document.exitFullscreen();else if(v.requestFullscreen)v.requestFullscreen();})();"
+                        step.cmd == "next" -> "(function(){var b=document.querySelector('.ytp-next-button,button[aria-label*=\"next\" i]');if(b)b.click();})();"
+                        step.cmd == "prev" -> "(function(){var b=document.querySelector('.ytp-prev-button,button[aria-label*=\"previous\" i]');if(b)b.click();else history.back();})();"
+                        step.cmd == "skip_ad" -> "(function(){var b=document.querySelector('.ytp-ad-skip-button,.ytp-skip-ad-button');if(b)b.click();})();"
+                        step.cmd == "captions" -> "(function(){var b=document.querySelector('.ytp-subtitles-button,button[aria-label*=\"caption\" i]');if(b)b.click();})();"
+                        step.cmd == "loop" -> "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.loop=!m.loop;});})();"
+                        step.cmd == "theater" -> "(function(){var b=document.querySelector('.ytp-size-button');if(b)b.click();})();"
+                        step.cmd == "restart" -> "(function(){var m=document.querySelector('video,audio');if(m){m.currentTime=0;m.play();}})();"
+                        else -> ""
+                    }
+                    if (js.isNotBlank()) activeWebView?.evaluateJavascript(js, null)
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.Nav -> when (step.cmd) {
+                    "back" -> if (activeWebView?.canGoBack() == true) activeWebView?.goBack()
+                    "forward" -> if (activeWebView?.canGoForward() == true) activeWebView?.goForward()
+                    "reload" -> activeWebView?.reload()
+                    "hard_reload" -> { activeWebView?.clearCache(false); activeWebView?.reload() }
+                    "stop" -> activeWebView?.stopLoading()
+                    "home" -> loadUrlInActiveWebView("file:///android_asset/fokk_start.html")
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.Tab -> when (step.cmd) {
+                    "new" -> addNewTab("file:///android_asset/fokk_start.html", isPrivate = false)
+                    "private" -> addNewTab("file:///android_asset/fokk_start.html", isPrivate = true)
+                    "next" -> if (tabs.size > 1) switchToTab((activeTabIndex + 1) % tabs.size)
+                    "prev" -> if (tabs.size > 1) switchToTab((activeTabIndex - 1 + tabs.size) % tabs.size)
+                    "close" -> if (tabs.isNotEmpty()) closeTab(activeTabIndex)
+                    "duplicate" -> addNewTab(activeTab?.url.orEmpty().ifBlank { "file:///android_asset/fokk_start.html" }, activeTab?.isPrivate == true)
+                    "show" -> { onDismissContainer?.invoke(); showTabSwitcherDialog(); return }
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.Theme -> {
+                    val nextLight = !step.dark
+                    prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, false).putBoolean(PREF_LIGHT_THEME, nextLight).apply()
+                    applyAppTheme(nextLight, animated = true, reloadWebPages = true)
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.Clean -> when (step.kind) {
+                    "shorts" -> activeWebView?.evaluateJavascript(com.adshield.app.engine.OndwaveFlowEngine.buildPageActionJs(listOf(com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.HIDE_SHORT_FORM)), null)
+                    "popups" -> activeWebView?.evaluateJavascript(com.adshield.app.engine.OndwaveFlowEngine.buildPageActionJs(listOf(com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.REMOVE_CLUTTER)), null)
+                    "reader" -> { onDismissContainer?.invoke(); openReaderView(); return }
+                }
+                is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.Extract -> {
+                    val kindEnum = when (step.kind) {
+                        "prices" -> com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.PRICES
+                        "links" -> com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.LINKS
+                        "emails" -> com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.EMAILS
+                        else -> com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.HEADINGS
+                    }
+                    val js = when (kindEnum) {
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.PRICES ->
+                            "(function(){var txt=(document.body&&document.body.innerText)||'';var m=txt.match(/(?:[$£€₹¥]|INR|USD|EUR)\\s?\\d[\\d,]*(?:\\.\\d{1,2})?/g)||[];return JSON.stringify(Array.from(new Set(m)).slice(0,40));})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.LINKS ->
+                            "(function(){return JSON.stringify(Array.from(new Set(Array.from(document.querySelectorAll('a[href^=\"http\"]')).map(function(a){return a.href;}))).slice(0,40));})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.EMAILS ->
+                            "(function(){var txt=(document.body&&document.body.innerText)||'';var m=txt.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g)||[];return JSON.stringify(Array.from(new Set(m)).slice(0,30));})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.HEADINGS ->
+                            "(function(){return JSON.stringify(Array.from(document.querySelectorAll('h1,h2,h3')).map(function(h){return (h.innerText||'').trim();}).filter(Boolean).slice(0,30));})();"
+                    }
+                    activeWebView?.evaluateJavascript(js) { raw ->
+                        val items = runCatching {
+                            val str = org.json.JSONTokener(raw ?: "[]").nextValue()?.toString() ?: "[]"
+                            val arr = org.json.JSONArray(str)
+                            List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+                        }.getOrDefault(emptyList())
+                        onDismissContainer?.invoke()
+                        showExtractedPageDataDialog(kindEnum.label, items)
+                    }
+                    return
+                }
+            }
+            trail.add(step.label)
+            onStatus(step.label, trail.joinToString("  ·  "), OndwaveFlowsOrbView.OrbState.THINKING)
+            val delay = if (idx == plan.steps.lastIndex) 0L else 220L
+            if (delay == 0L) runAt(idx + 1) else mainHandler.postDelayed({ runAt(idx + 1) }, delay)
+        }
+        runAt(0)
     }
 
     /**

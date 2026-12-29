@@ -5630,4 +5630,33 @@ object FokkAiEngine {
         }
         return sb.toString().trim()
     }
+
+    /**
+     * Lightweight Tier-1 JSON tool-calling planner for ondwave Flows.
+     * Reuses the existing multi-org pool, edge relay, and cooldown breakers with zero extra APK bloat.
+     */
+    suspend fun runFlowsAgentPlanner(
+        context: Context,
+        userRequest: String,
+        snapshot: OndwaveDomMap.PageSnapshot
+    ): String {
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val customKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                queryInferencePipeline(
+                    apiKey = customKey.ifBlank { BuildConfig.FOKK_AI_KEY.trim() },
+                    systemPrompt = OndwaveAgentPlanner.buildSystemPrompt(),
+                    userQuery = OndwaveAgentPlanner.buildUserPrompt(userRequest, snapshot),
+                    isCustomKey = customKey.isNotBlank(),
+                    explicitCustomKey = customKey,
+                    maxTokensOverride = 420,
+                    readTimeoutMs = 9500,
+                    temperatureOverride = 0.05,
+                    maxAttemptsOverride = 3,
+                    jsonMode = true
+                )
+            }.getOrDefault("")
+        }
+    }
 }

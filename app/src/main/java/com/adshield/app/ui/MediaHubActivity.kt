@@ -1139,6 +1139,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private var activeFlowsSpeechRecognizer: android.speech.SpeechRecognizer? = null
     private var pendingFlowsVoiceStart: (() -> Unit)? = null
+    private var activeFlowsGlassOverlay: View? = null
+    private var isMacroRecording: Boolean = false
+    private val recordingMacroSteps = mutableListOf<com.adshield.app.engine.OndwaveMacroEngine.MacroStep>()
+    private var recordingMacroStartUrl: String = ""
+    private var recordingHudView: View? = null
+    private var recordingHudCountTv: TextView? = null
 
     private val flowsMicPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -8944,6 +8950,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                         if (focusJs.isNotBlank()) view.evaluateJavascript(focusJs, null)
                         runMatchingPageLoadFlows(view, pageUrl)
+                        if (isMacroRecording) {
+                            view.evaluateJavascript(com.adshield.app.engine.OndwaveMacroEngine.buildRecorderStartJs(), null)
+                        }
                     }
                 }
                 setBridgeEnabled(view, pageUrl)
@@ -9503,6 +9512,30 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         webView.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(consoleMessage: ConsoleMessage?): Boolean {
+                val msg = consoleMessage?.message().orEmpty()
+                if (isMacroRecording && msg.startsWith("__ONDWAVE_REC__:")) {
+                    val rawJson = msg.removePrefix("__ONDWAVE_REC__:")
+                    val step = com.adshield.app.engine.OndwaveMacroEngine.parseRecordedStepJson(rawJson)
+                    if (step != null && recordingMacroSteps.size < com.adshield.app.engine.OndwaveMacroEngine.MAX_STEPS_PER_MACRO) {
+                        // Deduplicate consecutive identical scroll steps
+                        val last = recordingMacroSteps.lastOrNull()
+                        if (step.type == com.adshield.app.engine.OndwaveMacroEngine.StepType.SCROLL &&
+                            last?.type == com.adshield.app.engine.OndwaveMacroEngine.StepType.SCROLL
+                        ) {
+                            recordingMacroSteps[recordingMacroSteps.lastIndex] = step
+                        } else {
+                            recordingMacroSteps.add(step)
+                        }
+                        runOnUiThread {
+                            recordingHudCountTv?.text = "Rec · ${recordingMacroSteps.size}"
+                        }
+                    }
+                    return true
+                }
+                return super.onConsoleMessage(consoleMessage)
+            }
+
             override fun onPermissionRequest(request: PermissionRequest?) {
                 if (request == null) return
                 val requested = request.resources ?: emptyArray()
@@ -11543,6 +11576,10 @@ open class MediaHubActivity : AppCompatActivity() {
 
         binding.btnNavAi.setOnClickListener {
             showSmartPageSummaryDialog()
+        }
+        binding.btnNavAi.setOnLongClickListener {
+            showFlowsGlassOverlay()
+            true
         }
 
         binding.btnPaywallMirror.setOnClickListener {
@@ -16062,7 +16099,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.btnMenuAskAi.setOnClickListener {
             dialog.dismiss()
-            showOndwaveFlowsSheet(initialTab = 0)
+            val curUrl = activeWebView?.url.orEmpty()
+            if (curUrl.startsWith("http") && !isHomePageUrl(curUrl)) {
+                showFlowsGlassOverlay()
+            } else {
+                showOndwaveFlowsSheet(initialTab = 0)
+            }
         }
 
         sheetBinding.rowNavShieldStatus.setOnClickListener {
@@ -19808,8 +19850,1068 @@ open class MediaHubActivity : AppCompatActivity() {
         }
     }
 
+    private fun startFlowsSpeechCapture(
+        onState: (String, String, OndwaveFlowsOrbView.OrbState) -> Unit,
+        onRms: (Float) -> Unit,
+        onSpokenResult: (String) -> Unit,
+        isStillVisible: () -> Boolean,
+        allowOfflineFirst: Boolean = true,
+        retriedOnline: Boolean = false
+    ) {
+        val hasMic = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasMic) {
+            pendingFlowsVoiceStart = {
+                if (isStillVisible()) {
+                    startFlowsSpeechCapture(onState, onRms, onSpokenResult, isStillVisible, allowOfflineFirst, retriedOnline)
+                }
+            }
+            flowsMicPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+            return
+        }
+        if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+            onState("Voice unavailable", "Install Google Speech Services or type below", OndwaveFlowsOrbView.OrbState.IDLE)
+            return
+        }
+        stopTextToSpeech()
+        runCatching {
+            activeFlowsSpeechRecognizer?.destroy()
+            val rec = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
+            activeFlowsSpeechRecognizer = rec
+            rec.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onReadyForSpeech(params: android.os.Bundle?) {
+                    onState("Listening...", "Say any browser task or automation", OndwaveFlowsOrbView.OrbState.LISTENING)
+                }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    val norm = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    onRms(norm)
+                }
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {
+                    onRms(0f)
+                    if (isStillVisible()) {
+                        onState("Running...", "Planning local browser actions", OndwaveFlowsOrbView.OrbState.THINKING)
+                    }
+                }
+                override fun onError(error: Int) {
+                    onRms(0f)
+                    val shouldRetrySystemSpeech = !retriedOnline && allowOfflineFirst && (
+                        error == android.speech.SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE ||
+                            error == android.speech.SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+                            error == android.speech.SpeechRecognizer.ERROR_CLIENT ||
+                            error == android.speech.SpeechRecognizer.ERROR_SERVER ||
+                            error == android.speech.SpeechRecognizer.ERROR_NETWORK ||
+                            error == android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                        )
+                    if (shouldRetrySystemSpeech && isStillVisible()) {
+                        onState("Switching voice...", "Using system speech service", OndwaveFlowsOrbView.OrbState.LISTENING)
+                        mainHandler.postDelayed({
+                            if (isStillVisible()) {
+                                startFlowsSpeechCapture(
+                                    onState, onRms, onSpokenResult, isStillVisible,
+                                    allowOfflineFirst = false, retriedOnline = true
+                                )
+                            }
+                        }, 180L)
+                        return
+                    }
+                    val msg = when (error) {
+                        android.speech.SpeechRecognizer.ERROR_NO_MATCH,
+                        android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech heard"
+                        android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission needed"
+                        android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Mic busy — tap retry"
+                        android.speech.SpeechRecognizer.ERROR_AUDIO -> "Audio error — retry"
+                        android.speech.SpeechRecognizer.ERROR_NETWORK,
+                        android.speech.SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Speech network error"
+                        else -> "Tap orb to retry"
+                    }
+                    val hint = if (error == android.speech.SpeechRecognizer.ERROR_NO_MATCH) {
+                        "Try speaking closer or type below"
+                    } else {
+                        "Tap the orb to try again"
+                    }
+                    onState(msg, hint, OndwaveFlowsOrbView.OrbState.IDLE)
+                }
+                override fun onResults(results: android.os.Bundle?) {
+                    onRms(0f)
+                    val spoken = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty()
+                    if (spoken.isNotBlank()) {
+                        onSpokenResult(spoken)
+                    } else {
+                        onState("No speech heard", "Tap the orb to try again", OndwaveFlowsOrbView.OrbState.IDLE)
+                    }
+                }
+                override fun onPartialResults(partialResults: android.os.Bundle?) {
+                    val partial = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty()
+                    if (partial.isNotBlank()) {
+                        onState("Listening...", "\"$partial\"", OndwaveFlowsOrbView.OrbState.LISTENING)
+                    }
+                }
+                override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+            })
+            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, allowOfflineFirst && !retriedOnline)
+                putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            rec.startListening(intent)
+        }.onFailure {
+            if (!retriedOnline && allowOfflineFirst) {
+                startFlowsSpeechCapture(onState, onRms, onSpokenResult, isStillVisible, allowOfflineFirst = false, retriedOnline = true)
+            } else {
+                onState("Voice unavailable", "Type a command below instead", OndwaveFlowsOrbView.OrbState.IDLE)
+            }
+        }
+    }
+
+    private fun stopFlowsSpeechCapture() {
+        runCatching {
+            activeFlowsSpeechRecognizer?.stopListening()
+            activeFlowsSpeechRecognizer?.cancel()
+        }
+    }
+
+    private fun dismissFlowsGlassOverlay() {
+        stopFlowsSpeechCapture()
+        runCatching { activeFlowsSpeechRecognizer?.destroy() }
+        activeFlowsSpeechRecognizer = null
+        activeFlowsGlassOverlay?.let { v ->
+            (v.parent as? ViewGroup)?.removeView(v)
+        }
+        activeFlowsGlassOverlay = null
+    }
+
+    private fun startMacroRecording() {
+        val wv = activeWebView
+        val url = wv?.url.orEmpty()
+        if (wv == null || !url.startsWith("http")) {
+            Toast.makeText(this, "Open a website first to record a macro", Toast.LENGTH_SHORT).show()
+            return
+        }
+        dismissFlowsGlassOverlay()
+        recordingMacroSteps.clear()
+        recordingMacroStartUrl = url
+        isMacroRecording = true
+        wv.evaluateJavascript(com.adshield.app.engine.OndwaveMacroEngine.buildRecorderStartJs(), null)
+
+        val decor = window.decorView as? FrameLayout ?: return
+        recordingHudView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val hud = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(8), dp(8), dp(8))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(Color.parseColor("#E60F172A"))
+                setStroke(dp(1).coerceAtLeast(1), Color.parseColor("#EF4444"))
+            }
+            elevation = 10f * d
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                topMargin = dp(64)
+            }
+        }
+        hud.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { marginEnd = dp(8) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor("#EF4444"))
+            }
+        })
+        val countTv = TextView(this).apply {
+            text = "Rec · 0"
+            textSize = 12.2f
+            typeface = orynTypeface(bold = true)
+            setTextColor(Color.WHITE)
+            setPadding(0, 0, dp(10), 0)
+        }
+        recordingHudCountTv = countTv
+        hud.addView(countTv)
+        hud.addView(TextView(this).apply {
+            text = "Save"
+            textSize = 11.4f
+            typeface = orynTypeface(bold = true)
+            setTextColor(Color.parseColor("#042F2E"))
+            setPadding(dp(11), dp(5), dp(11), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(Color.parseColor("#2DD4BF"))
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                marginEnd = dp(6)
+            }
+            setOnClickListener { stopMacroRecordingAndPromptSave() }
+        })
+        hud.addView(TextView(this).apply {
+            text = "×"
+            textSize = 14f
+            typeface = orynTypeface(bold = true)
+            setTextColor(Color.parseColor("#CBD5E1"))
+            setPadding(dp(6), dp(2), dp(6), dp(2))
+            setOnClickListener {
+                isMacroRecording = false
+                recordingMacroSteps.clear()
+                activeWebView?.evaluateJavascript(com.adshield.app.engine.OndwaveMacroEngine.buildRecorderStopJs(), null)
+                recordingHudView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+                recordingHudView = null
+                recordingHudCountTv = null
+                Toast.makeText(this@MediaHubActivity, "Recording discarded", Toast.LENGTH_SHORT).show()
+            }
+        })
+        decor.addView(hud)
+        recordingHudView = hud
+        Toast.makeText(this, "Recording taps & scrolls — tap Save when done", Toast.LENGTH_LONG).show()
+    }
+
+    private fun stopMacroRecordingAndPromptSave() {
+        isMacroRecording = false
+        activeWebView?.evaluateJavascript(com.adshield.app.engine.OndwaveMacroEngine.buildRecorderStopJs(), null)
+        recordingHudView?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        recordingHudView = null
+        recordingHudCountTv = null
+
+        val captured = recordingMacroSteps.toList()
+        recordingMacroSteps.clear()
+        if (captured.isEmpty()) {
+            Toast.makeText(this, "No steps were recorded", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val startUrl = recordingMacroStartUrl
+        val domain = com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(startUrl)?.first.orEmpty().ifBlank { "site" }
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val bgCol = Color.parseColor(if (isLight) "#F6F7FA" else "#090C11")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#121722")
+        val strokeCol = Color.parseColor(if (isLight) "#E1E6EF" else "#222B3C")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val accentSolidCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+        val onAccentCol = Color.parseColor(if (isLight) "#FFFFFF" else "#042F2E")
+
+        val saveDlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+        saveDlg.setOnShowListener {
+            saveDlg.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(22))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(bgCol)
+                cornerRadii = floatArrayOf(26f * d, 26f * d, 26f * d, 26f * d, 0f, 0f, 0f, 0f)
+            }
+        }
+        root.addView(TextView(this).apply {
+            text = "Save Macro"
+            textSize = 19f
+            typeface = orynTypeface(bold = true)
+            setTextColor(titleCol)
+        })
+        root.addView(TextView(this).apply {
+            text = "${captured.size} ${if (captured.size == 1) "step" else "steps"} captured on $domain · Say \"run <name>\" anytime"
+            textSize = 12f
+            setTextColor(subCol)
+            setPadding(0, dp(3), 0, dp(12))
+        })
+        val nameEt = android.widget.EditText(this).apply {
+            hint = "Macro name (e.g. Attendance)"
+            textSize = 14f
+            setTextColor(titleCol)
+            setHintTextColor(subCol)
+            setSingleLine(true)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 14f * d
+                setColor(cardCol)
+                setStroke(dp(1).coerceAtLeast(1), strokeCol)
+            }
+        }
+        root.addView(nameEt)
+        root.addView(TextView(this).apply {
+            text = "Save Macro"
+            textSize = 14f
+            typeface = orynTypeface(bold = true)
+            gravity = Gravity.CENTER
+            setTextColor(onAccentCol)
+            setPadding(dp(16), dp(13), dp(16), dp(13))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 14f * d
+                setColor(accentSolidCol)
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(14)
+            }
+            setOnClickListener {
+                val nm = nameEt.text?.toString()?.trim().orEmpty().ifBlank { "$domain Routine" }
+                val newMacro = com.adshield.app.engine.OndwaveMacroEngine.BrowserMacro(
+                    name = nm.take(48),
+                    domain = domain,
+                    startUrl = startUrl,
+                    steps = captured
+                )
+                val existing = com.adshield.app.engine.OndwaveMacroEngine.loadMacros(this@MediaHubActivity)
+                com.adshield.app.engine.OndwaveMacroEngine.saveMacros(this@MediaHubActivity, listOf(newMacro) + existing)
+                Toast.makeText(this@MediaHubActivity, "Saved macro \"$nm\"", Toast.LENGTH_SHORT).show()
+                saveDlg.dismiss()
+            }
+        })
+        saveDlg.setContentView(root)
+        saveDlg.show()
+    }
+
+    private fun replayBrowserMacro(
+        macro: com.adshield.app.engine.OndwaveMacroEngine.BrowserMacro,
+        onStatus: (String, String, OndwaveFlowsOrbView.OrbState) -> Unit
+    ) {
+        val wv = activeWebView ?: run {
+            onStatus("No active tab", "Open a webpage first", OndwaveFlowsOrbView.OrbState.IDLE)
+            return
+        }
+        com.adshield.app.engine.OndwaveMacroEngine.recordMacroRun(this, macro.id)
+        if (macro.startUrl.startsWith("http") &&
+            com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(wv.url.orEmpty())?.first != macro.domain
+        ) {
+            loadUrlInActiveWebView(macro.startUrl)
+        }
+        val startDelay = if (wv.url.orEmpty().contains(macro.domain, true)) 120L else 1800L
+        fun runAt(index: Int) {
+            if (index >= macro.steps.size) {
+                onStatus("Done · ${macro.name}", "${macro.steps.size} steps finished", OndwaveFlowsOrbView.OrbState.SUCCESS)
+                return
+            }
+            val step = macro.steps[index]
+            val js = com.adshield.app.engine.OndwaveMacroEngine.buildReplayStepJs(step)
+            wv.evaluateJavascript(js) { raw ->
+                val cleanJson = runCatching { org.json.JSONTokener(raw ?: "{}").nextValue()?.toString().orEmpty() }.getOrDefault("{}")
+                val obj = runCatching { org.json.JSONObject(cleanJson) }.getOrNull()
+                val status = obj?.optString("status", "ok").orEmpty()
+                val reason = obj?.optString("reason", "Step ${index + 1}").orEmpty()
+                if (status == "paused_gate") {
+                    onStatus("Paused for you", reason, OndwaveFlowsOrbView.OrbState.IDLE)
+                    Toast.makeText(this, reason, Toast.LENGTH_LONG).show()
+                } else {
+                    onStatus("Step ${index + 1}/${macro.steps.size}", reason, OndwaveFlowsOrbView.OrbState.THINKING)
+                    mainHandler.postDelayed({ runAt(index + 1) }, 550L)
+                }
+            }
+        }
+        onStatus("Running ${macro.name}", "${macro.steps.size} steps queued", OndwaveFlowsOrbView.OrbState.THINKING)
+        mainHandler.postDelayed({ runAt(0) }, startDelay)
+    }
+
+    private fun showExtractedPageDataDialog(title: String, items: List<String>) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val bgCol = Color.parseColor(if (isLight) "#F6F7FA" else "#090C11")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#121722")
+        val strokeCol = Color.parseColor(if (isLight) "#E1E6EF" else "#222B3C")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val accentSolidCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+        val onAccentCol = Color.parseColor(if (isLight) "#FFFFFF" else "#042F2E")
+
+        val dlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+        dlg.setOnShowListener {
+            dlg.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(16), dp(20), dp(20))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(bgCol)
+                cornerRadii = floatArrayOf(26f * d, 26f * d, 26f * d, 26f * d, 0f, 0f, 0f, 0f)
+            }
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(10)
+            }
+        }
+        head.addView(TextView(this).apply {
+            text = "$title (${items.size})"
+            textSize = 18f
+            typeface = orynTypeface(bold = true)
+            setTextColor(titleCol)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        head.addView(TextView(this).apply {
+            text = "Copy all"
+            textSize = 12f
+            typeface = orynTypeface(bold = true)
+            setTextColor(onAccentCol)
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(accentSolidCol)
+            }
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                cm?.setPrimaryClip(ClipData.newPlainText(title, items.joinToString("\n")))
+                Toast.makeText(this@MediaHubActivity, "Copied ${items.size} items", Toast.LENGTH_SHORT).show()
+            }
+        })
+        root.addView(head)
+        val sc = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(360))
+        }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 16f * d
+                setColor(cardCol)
+                setStroke(dp(1).coerceAtLeast(1), strokeCol)
+            }
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+        }
+        items.forEachIndexed { idx, item ->
+            col.addView(TextView(this).apply {
+                text = item
+                textSize = 12.6f
+                setTextColor(titleCol)
+                setPadding(0, dp(8), 0, dp(8))
+                setOnClickListener {
+                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                    cm?.setPrimaryClip(ClipData.newPlainText(title, item))
+                    Toast.makeText(this@MediaHubActivity, "Copied", Toast.LENGTH_SHORT).show()
+                }
+            })
+            if (idx < items.lastIndex) {
+                col.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                    setBackgroundColor(strokeCol)
+                })
+            }
+        }
+        if (items.isEmpty()) {
+            col.addView(TextView(this).apply {
+                text = "Nothing found on this page."
+                textSize = 13f
+                setTextColor(subCol)
+                setPadding(0, dp(14), 0, dp(14))
+            })
+        }
+        sc.addView(col)
+        root.addView(sc)
+        dlg.setContentView(root)
+        dlg.show()
+    }
+
+    private fun executePlannedFlowsInput(
+        rawCommand: String,
+        fromVoice: Boolean,
+        speakEnabled: Boolean,
+        onStatus: (String, String, OndwaveFlowsOrbView.OrbState) -> Unit,
+        onCompiledFlow: (com.adshield.app.engine.OndwaveFlowEngine.FlowRule) -> Unit,
+        onUnmatched: (String, List<Pair<String, String>>) -> Unit,
+        onSwitchTab: ((Int) -> Unit)? = null,
+        onOpenCreateFlow: (() -> Unit)? = null,
+        onDismissContainer: (() -> Unit)? = null
+    ) {
+        val cleaned = rawCommand.trim()
+        if (cleaned.isBlank()) return
+        val plan = com.adshield.app.engine.OndwaveVoiceCommandEngine.planCommands(cleaned)
+        if (plan.steps.isEmpty()) return
+
+        val first = plan.steps.first()
+        if (first is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.Unmatched) {
+            onUnmatched(first.raw, first.suggestions)
+            return
+        }
+        if (first is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.CompileFlow) {
+            onCompiledFlow(first.rule)
+            return
+        }
+
+        val wv = activeWebView
+        val url = wv?.url.orEmpty()
+        val host = com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(url)?.first.orEmpty()
+        val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+        val trail = mutableListOf<String>()
+
+        fun runStep(idx: Int) {
+            if (idx >= plan.steps.size) {
+                val doneLine = trail.joinToString("  →  ")
+                onStatus(
+                    if (trail.size == 1) trail.first().removePrefix("✓ ") else "${trail.size} tasks completed",
+                    doneLine,
+                    OndwaveFlowsOrbView.OrbState.SUCCESS
+                )
+                if (fromVoice && speakEnabled && trail.isNotEmpty()) {
+                    startTextToSpeech(trail.last().removePrefix("✓ "), "flows_voice")
+                }
+                return
+            }
+            val intent = plan.steps[idx]
+            when (intent) {
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetFlowsMaster -> {
+                    com.adshield.app.engine.OndwaveFlowEngine.setMasterEnabled(this, intent.enabled)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.RunTemplate -> {
+                    val tpl = com.adshield.app.engine.OndwaveFlowEngine.builtInTemplates()
+                        .firstOrNull { it.templateId == intent.templateId }
+                    if (tpl != null) executeFlowActions(tpl, activeWebView, activeWebView?.url.orEmpty(), host.ifBlank { "voice" }, isManualTap = true)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.RunMacro -> {
+                    val mac = com.adshield.app.engine.OndwaveMacroEngine.findMatchingMacro(
+                        com.adshield.app.engine.OndwaveMacroEngine.loadMacros(this),
+                        intent.macroQuery
+                    )
+                    if (mac == null) {
+                        onStatus("Macro not found", "No saved macro matching \"${intent.macroQuery}\"", OndwaveFlowsOrbView.OrbState.IDLE)
+                        return
+                    }
+                    replayBrowserMacro(mac, onStatus)
+                    return
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.StartMacroRecord -> {
+                    onDismissContainer?.invoke()
+                    startMacroRecording()
+                    return
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.FocusLockFor -> {
+                    if (!isPro) {
+                        Toast.makeText(this, "Strict Focus Lock is part of ondwave Pro", Toast.LENGTH_SHORT).show()
+                        trail.add("• Focus Lock requires Pro")
+                    } else {
+                        val state = com.adshield.app.engine.OndwaveFocusEngine.loadState(this)
+                        val targetMs = if (intent.untilMidnight) com.adshield.app.engine.OndwaveFocusEngine.endOfTodayMs() else System.currentTimeMillis() + intent.durationMs
+                        com.adshield.app.engine.OndwaveFocusEngine.saveState(this, state.copy(focusLockUntilMs = targetMs))
+                        trail.add("✓ ${intent.confirmationLabel}")
+                    }
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetVideoSpeed -> {
+                    activeWebView?.evaluateJavascript(
+                        "(function(){var t=${intent.speed};document.querySelectorAll('video,audio').forEach(function(m){m.playbackRate=t;});})();",
+                        null
+                    )
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.MediaControl -> {
+                    val js = when (intent.cmd) {
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.MediaCommand.PLAY ->
+                            "(function(){var m=document.querySelector('video,audio');if(m)m.play();})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.MediaCommand.PAUSE ->
+                            "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.pause();});})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.MediaCommand.TOGGLE ->
+                            "(function(){var m=document.querySelector('video,audio');if(m){if(m.paused)m.play();else m.pause();}})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.MediaCommand.MUTE ->
+                            "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.muted=true;});})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.MediaCommand.UNMUTE ->
+                            "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.muted=false;});})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.MediaCommand.FULLSCREEN ->
+                            "(function(){var v=document.querySelector('video');if(!v)return;if(document.fullscreenElement)document.exitFullscreen();else if(v.requestFullscreen)v.requestFullscreen();})();"
+                    }
+                    activeWebView?.evaluateJavascript(js, null)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SeekVideo -> {
+                    activeWebView?.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video,audio');if(v)v.currentTime=Math.max(0,(v.currentTime||0)+${intent.deltaSeconds});})();",
+                        null
+                    )
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.Navigate -> {
+                    when (intent.cmd) {
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.NavCommand.BACK -> if (activeWebView?.canGoBack() == true) activeWebView?.goBack()
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.NavCommand.FORWARD -> if (activeWebView?.canGoForward() == true) activeWebView?.goForward()
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.NavCommand.RELOAD -> activeWebView?.reload()
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.NavCommand.HOME -> loadUrlInActiveWebView("file:///android_asset/fokk_start.html")
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.ScrollPage -> {
+                    val js = when (intent.dir) {
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ScrollDirection.DOWN -> "window.scrollBy({top:Math.round(window.innerHeight*0.75),behavior:'smooth'});"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ScrollDirection.UP -> "window.scrollBy({top:-Math.round(window.innerHeight*0.75),behavior:'smooth'});"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ScrollDirection.TOP -> "window.scrollTo({top:0,behavior:'smooth'});"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ScrollDirection.BOTTOM -> "window.scrollTo({top:document.body.scrollHeight||99999,behavior:'smooth'});"
+                    }
+                    activeWebView?.evaluateJavascript(js, null)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.ClickElement -> {
+                    val lit = org.json.JSONObject.quote(intent.targetLabel.lowercase(Locale.ROOT))
+                    activeWebView?.evaluateJavascript("""
+                        (function(){
+                          var q=$lit;
+                          var list=Array.from(document.querySelectorAll('a,button,[role="button"],input[type="submit"],[role="tab"],li'));
+                          var match=list.find(function(el){
+                            var t=(el.innerText||el.value||el.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().toLowerCase();
+                            return t===q;
+                          }) || list.find(function(el){
+                            var t=(el.innerText||el.value||el.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().toLowerCase();
+                            return t && t.indexOf(q)>=0;
+                          });
+                          if(match){match.scrollIntoView({behavior:'smooth',block:'center'});match.click();return '1';}
+                          return '0';
+                        })();
+                    """.trimIndent()) { r ->
+                        if (r?.trim('"') == "0") Toast.makeText(this, "No button matching \"${intent.targetLabel}\"", Toast.LENGTH_SHORT).show()
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.TypeIntoElement -> {
+                    val vLit = org.json.JSONObject.quote(intent.value)
+                    val fLit = org.json.JSONObject.quote(intent.fieldLabel.lowercase(Locale.ROOT))
+                    activeWebView?.evaluateJavascript("""
+                        (function(){
+                          var f=$fLit;
+                          var ins=Array.from(document.querySelectorAll('input:not([type="password"]),textarea'));
+                          var el=ins.find(function(i){
+                            var s=((i.placeholder||'')+' '+(i.getAttribute('aria-label')||'')+' '+(i.name||'')+' '+(i.id||'')).toLowerCase();
+                            return s.indexOf(f)>=0;
+                          }) || ins[0];
+                          if(el){
+                            el.focus();
+                            var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value');
+                            if(el.tagName==='INPUT'&&setter&&setter.set) setter.set.call(el,$vLit); else el.value=$vLit;
+                            el.dispatchEvent(new Event('input',{bubbles:true}));
+                            el.dispatchEvent(new Event('change',{bubbles:true}));
+                          }
+                        })();
+                    """.trimIndent(), null)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.ExtractFromPage -> {
+                    val js = when (intent.kind) {
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.PRICES ->
+                            "(function(){var txt=(document.body&&document.body.innerText)||'';var m=txt.match(/(?:[$£€₹¥]|INR|USD|EUR)\\s?\\d[\\d,]*(?:\\.\\d{1,2})?/g)||[];return JSON.stringify(Array.from(new Set(m)).slice(0,40));})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.LINKS ->
+                            "(function(){return JSON.stringify(Array.from(new Set(Array.from(document.querySelectorAll('a[href^=\"http\"]')).map(function(a){return a.href;}))).slice(0,40));})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.EMAILS ->
+                            "(function(){var txt=(document.body&&document.body.innerText)||'';var m=txt.match(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}/g)||[];return JSON.stringify(Array.from(new Set(m)).slice(0,30));})();"
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.ExtractKind.HEADINGS ->
+                            "(function(){return JSON.stringify(Array.from(document.querySelectorAll('h1,h2,h3')).map(function(h){return (h.innerText||'').trim();}).filter(Boolean).slice(0,30));})();"
+                    }
+                    activeWebView?.evaluateJavascript(js) { raw ->
+                        val items = runCatching {
+                            val str = org.json.JSONTokener(raw ?: "[]").nextValue()?.toString() ?: "[]"
+                            val arr = org.json.JSONArray(str)
+                            List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+                        }.getOrDefault(emptyList())
+                        showExtractedPageDataDialog(intent.kind.label, items)
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.FindInPage -> {
+                    showFindInPage()
+                    activeWebView?.findAllAsync(intent.query)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SearchWeb -> {
+                    loadUrlInActiveWebView(intent.url)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetDesktopMode -> {
+                    activeTab?.let { tab ->
+                        tab.isDesktop = intent.desktop
+                        tab.webView?.let { w -> applyDesktopMode(w, intent.desktop); w.reload() }
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetHaloMode -> {
+                    val cur = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
+                    val updated = when (intent.mode) {
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.HaloModeAction.OFF -> cur.copy(enabled = false)
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.HaloModeAction.WARM ->
+                            cur.copy(enabled = true, presetMode = com.adshield.app.engine.HaloPresetMode.THEATER_WARM)
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.HaloModeAction.MUSIC ->
+                            cur.copy(enabled = true, presetMode = com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE)
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.HaloModeAction.CINEMA ->
+                            cur.copy(enabled = true, presetMode = com.adshield.app.engine.HaloPresetMode.CINEMA_SYNC)
+                    }
+                    com.adshield.app.engine.FokkHaloEngine.saveSettings(this, updated, rawToggleState = updated.enabled)
+                    syncHaloAmbientUi()
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.HideShortForm -> {
+                    val js = com.adshield.app.engine.OndwaveFlowEngine.buildPageActionJs(
+                        listOf(com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.HIDE_SHORT_FORM)
+                    )
+                    activeWebView?.evaluateJavascript(js, null)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.RemoveClutter -> {
+                    val js = com.adshield.app.engine.OndwaveFlowEngine.buildPageActionJs(
+                        listOf(com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.REMOVE_CLUTTER)
+                    )
+                    activeWebView?.evaluateJavascript(js, null)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenReaderMode -> {
+                    onDismissContainer?.invoke()
+                    openReaderView()
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.ReadAloud -> {
+                    activeWebView?.evaluateJavascript("(function(){return (document.body&&document.body.innerText||'').slice(0,5000);})();") { raw ->
+                        val text = runCatching { org.json.JSONTokener(raw ?: "").nextValue()?.toString().orEmpty() }.getOrDefault("")
+                        if (text.isNotBlank()) startTextToSpeech(text, "page_read_aloud")
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.StopReading -> {
+                    stopTextToSpeech()
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SaveAsPdf -> {
+                    val curW = activeWebView
+                    val curU = activeTab?.url.orEmpty()
+                    if (curW != null && curU.startsWith("http")) {
+                        val pm = getSystemService(Context.PRINT_SERVICE) as? android.print.PrintManager
+                        val docName = "Ondwave_" + (activeTab?.title?.take(30)?.replace(Regex("[^a-zA-Z0-9_-]"), "_") ?: "Page")
+                        pm?.print(docName, curW.createPrintDocumentAdapter(docName), android.print.PrintAttributes.Builder().build())
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.TranslatePage -> {
+                    val curU = activeTab?.url.orEmpty()
+                    if (curU.startsWith("http")) {
+                        loadUrlInActiveWebView("https://translate.google.com/translate?sl=auto&tl=en&u=" + Uri.encode(curU))
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.BookmarkPage -> {
+                    if (activeWebView?.url.orEmpty().startsWith("http")) saveCurrentPage()
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SaveToListenLater -> {
+                    onDismissContainer?.invoke()
+                    showListenLaterQueueDialog()
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetDarkTheme -> {
+                    val nextLight = !intent.dark
+                    prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, false).putBoolean(PREF_LIGHT_THEME, nextLight).apply()
+                    applyAppTheme(nextLight, animated = true, reloadWebPages = true)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SaveEpochSnapshot -> {
+                    val curW = activeWebView
+                    val curU = curW?.url.orEmpty()
+                    if (curW != null && curU.startsWith("http")) scheduleEpochSnapshotCapture(curW, curU)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.WatchCurrentPage -> {
+                    val curW = activeWebView
+                    val curU = curW?.url.orEmpty()
+                    val title = curW?.title.orEmpty().ifBlank { host.ifBlank { "Watched page" } }
+                    val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
+                    if (curU.startsWith("http") && store.canAddMonitor(isPro)) {
+                        curW?.evaluateJavascript(
+                            "(function(){var el=document.querySelector('[itemprop=\"price\"],.a-price .a-offscreen,[data-testid*=\"price\" i],h1');return el?(el.innerText||el.content||'').trim().slice(0,80):'';})();"
+                        ) { raw ->
+                            val found = runCatching { org.json.JSONTokener(raw ?: "").nextValue()?.toString().orEmpty() }.getOrDefault("").ifBlank { title }
+                            store.addMonitor(curU, title, "h1", "Quick watcher", found)
+                            com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this)
+                        }
+                        trail.add("✓ ${intent.confirmationLabel}")
+                    } else {
+                        trail.add("• Open a site or upgrade to add watchers")
+                    }
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.CleanAndCopyLink -> {
+                    val curU = activeWebView?.url.orEmpty()
+                    if (curU.startsWith("http")) {
+                        val clean = com.adshield.app.engine.OndwaveFlowEngine.stripTrackingParams(curU)
+                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        cm?.setPrimaryClip(ClipData.newPlainText("ondwave Clean Link", clean))
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.BurnCurrentSite -> {
+                    val curU = activeWebView?.url.orEmpty()
+                    if (curU.startsWith("http")) clearCookiesAndStorageForSite(curU)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.BurnSession -> {
+                    onDismissContainer?.invoke()
+                    confirmAndBurnSession()
+                    return
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetShieldEnabled -> {
+                    prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, intent.enabled).apply()
+                    isShieldEnabled = intent.enabled
+                    syncDocumentStartScripts(activeWebView, activeWebView?.url)
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature -> {
+                    when (intent.feature) {
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.MY_FLOWS -> { if (onSwitchTab != null) onSwitchTab(1) else { onDismissContainer?.invoke(); showOndwaveFlowsSheet(1) }; return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.TEMPLATES -> { if (onSwitchTab != null) onSwitchTab(2) else { onDismissContainer?.invoke(); showOndwaveFlowsSheet(2) }; return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.ACTIVITY -> { if (onSwitchTab != null) onSwitchTab(3) else { onDismissContainer?.invoke(); showOndwaveFlowsSheet(3) }; return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.EPOCH -> { onDismissContainer?.invoke(); showFokkEpochDialog(); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.FOCUS_LOCK -> { onDismissContainer?.invoke(); showOndwaveFocusSheet(); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.HALO -> { onDismissContainer?.invoke(); showFokkHaloSheet(); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.DOWNLOADS -> { onDismissContainer?.invoke(); showDownloadsDialog(); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.HISTORY -> { onDismissContainer?.invoke(); showHistoryDialog(0); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.BOOKMARKS -> { onDismissContainer?.invoke(); showSavedPagesDialog(); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.SPORTS -> { onDismissContainer?.invoke(); showLiveSportsSheet(); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.SPLIT_SCREEN -> { toggleDualDeckMode() }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.NEW_TAB -> { addNewTab("file:///android_asset/fokk_start.html", isPrivate = false) }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.PRIVATE_TAB -> { addNewTab("file:///android_asset/fokk_start.html", isPrivate = true) }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.CLOSE_TAB -> { if (tabs.isNotEmpty()) closeTab(activeTabIndex) }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.CLOSE_ALL_TABS -> {
+                            while (tabs.size > 1) closeTab(tabs.lastIndex)
+                            loadUrlInActiveWebView("file:///android_asset/fokk_start.html")
+                        }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.VEIL -> { onDismissContainer?.invoke(); showVpnModeSelector(); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.SETTINGS -> { onDismissContainer?.invoke(); startActivity(Intent(this, SettingsActivity::class.java)); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.MEDIA_GRABBER -> {
+                            Toast.makeText(this, "Open a video page and use Media Grabber from the menu", Toast.LENGTH_SHORT).show()
+                        }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.QR_SCANNER -> { onDismissContainer?.invoke(); startQrCodeScanner(); return }
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.LISTEN_LATER -> { onDismissContainer?.invoke(); showListenLaterQueueDialog(); return }
+                    }
+                    trail.add("✓ ${intent.confirmationLabel}")
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenUrl -> {
+                    loadUrlInActiveWebView(intent.url)
+                    trail.add("✓ Opened ${com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(intent.url)?.first ?: intent.url}")
+                }
+                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenCreateFlow -> {
+                    if (onOpenCreateFlow != null) onOpenCreateFlow() else { onDismissContainer?.invoke(); showOndwaveFlowsSheet(1) }
+                    return
+                }
+                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.AskOryn -> {
+                    onDismissContainer?.invoke()
+                    val pageTitle = activeWebView?.title.orEmpty().ifBlank { "Open Web" }
+                    val curU = activeWebView?.url.orEmpty()
+                    val ctx = if (curU.startsWith("http")) "Active page: $pageTitle ($curU)" else ""
+                    launchFokkAiWithCustomContext(pageTitle, curU, host, ctx, autoAskPrompt = intent.query)
+                    return
+                }
+                else -> {}
+            }
+            onStatus(intent.confirmationLabel, trail.joinToString("  →  "), OndwaveFlowsOrbView.OrbState.THINKING)
+            val delay = if (intent is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenUrl ||
+                intent is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SearchWeb
+            ) 900L else 220L
+            mainHandler.postDelayed({ runStep(idx + 1) }, delay)
+        }
+        runStep(0)
+    }
+
+    /**
+     * Floating Glass Orb Overlay right above the live webpage (ZERO dim backdrop — video & page
+     * continue playing/scrolling/clicking behind the translucent frosted orb!).
+     */
+    private fun showFlowsGlassOverlay() {
+        dismissFlowsGlassOverlay()
+        val decor = window.decorView as? FrameLayout ?: return
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val glassBg = Color.parseColor(if (isLight) "#DCF8FAFC" else "#CC0B1018")
+        val glassStroke = Color.parseColor(if (isLight) "#5594A3B8" else "#44FFFFFF")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#475569" else "#CBD5E1")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+        val onAccentCol = Color.parseColor(if (isLight) "#FFFFFF" else "#042F2E")
+        val chipBg = Color.parseColor(if (isLight) "#EEF2F7" else "#33FFFFFF")
+        val voiceReplyOn = prefs.getBoolean("flows_voice_reply_enabled", true)
+
+        var listening = false
+        val root = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            // Completely transparent outside the orb — live webpage stays bright & active!
+            setBackgroundColor(Color.TRANSPARENT)
+            isClickable = true
+            setOnClickListener { dismissFlowsGlassOverlay() }
+        }
+
+        val floatWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(18), dp(14), dp(18), dp(16))
+            isClickable = true
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 32f * d
+                setColor(glassBg)
+                setStroke(dp(1).coerceAtLeast(1), glassStroke)
+            }
+            elevation = 18f * d
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                leftMargin = dp(18)
+                rightMargin = dp(18)
+                bottomMargin = dp(28)
+            }
+        }
+
+        // Compact top micro-controls inside glass card: Ask AI | Rec | Hub | Close
+        val topBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        }
+        topBar.addView(TextView(this).apply {
+            text = "Flows"
+            textSize = 13.5f
+            typeface = orynTypeface(bold = true)
+            setTextColor(titleCol)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        fun microPill(label: String, fg: Int = titleCol, bg: Int = chipBg, onClick: () -> Unit): TextView {
+            return TextView(this).apply {
+                text = label
+                textSize = 11f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(fg)
+                setPadding(dp(10), dp(5), dp(10), dp(5))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 999f
+                    setColor(bg)
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    marginStart = dp(6)
+                }
+                setOnClickListener { onClick() }
+            }
+        }
+        topBar.addView(microPill("Rec", Color.parseColor("#EF4444"), Color.parseColor(if (isLight) "#FEE2E2" else "#33EF4444")) {
+            startMacroRecording()
+        })
+        topBar.addView(microPill("Ask AI") {
+            dismissFlowsGlassOverlay()
+            showSmartPageSummaryDialog(initialTab = 1)
+        })
+        topBar.addView(microPill("Hub") {
+            dismissFlowsGlassOverlay()
+            showOndwaveFlowsSheet(initialTab = 0)
+        })
+        topBar.addView(microPill("×") { dismissFlowsGlassOverlay() })
+        floatWrap.addView(topBar)
+
+        val orb = OndwaveFlowsOrbView(this).apply {
+            setLightTheme(isLight)
+            setState(OndwaveFlowsOrbView.OrbState.IDLE)
+            layoutParams = LinearLayout.LayoutParams(dp(146), dp(146)).apply {
+                topMargin = dp(2)
+            }
+            isClickable = true
+            isFocusable = true
+        }
+        floatWrap.addView(orb)
+
+        val statusTitle = TextView(this).apply {
+            text = "Listening..."
+            textSize = 15.5f
+            typeface = orynTypeface(bold = true)
+            gravity = Gravity.CENTER
+            setTextColor(titleCol)
+        }
+        val statusSub = TextView(this).apply {
+            text = "Say any browser task — scroll, click, mute, automate"
+            textSize = 11.8f
+            gravity = Gravity.CENTER
+            setTextColor(subCol)
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(8), dp(2), dp(8), dp(6))
+        }
+        val actionSlot = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(4)
+            }
+        }
+        floatWrap.addView(statusTitle)
+        floatWrap.addView(statusSub)
+        floatWrap.addView(actionSlot)
+
+        fun setGlassStatus(h: String, s: String, st: OndwaveFlowsOrbView.OrbState) {
+            orb.setState(st)
+            statusTitle.text = h
+            statusSub.text = s
+            if (st == OndwaveFlowsOrbView.OrbState.LISTENING) listening = true
+            else if (st == OndwaveFlowsOrbView.OrbState.IDLE || st == OndwaveFlowsOrbView.OrbState.SUCCESS) listening = false
+        }
+
+        lateinit var runGlassVoice: () -> Unit
+        fun submitGlassText(txt: String, fromVoice: Boolean) {
+            actionSlot.removeAllViews()
+            executePlannedFlowsInput(
+                rawCommand = txt,
+                fromVoice = fromVoice,
+                speakEnabled = voiceReplyOn,
+                onStatus = ::setGlassStatus,
+                onCompiledFlow = { rule ->
+                    setGlassStatus("Save \"${rule.name}\"?", "${rule.trigger.badge} · ${rule.domainPattern} · ${rule.actions.joinToString(" · ") { it.shortChip }}", OndwaveFlowsOrbView.OrbState.IDLE)
+                    actionSlot.addView(microPill("Save Flow", onAccentCol, accentCol) {
+                        val existing = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
+                        com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this, listOf(rule) + existing)
+                        actionSlot.removeAllViews()
+                        setGlassStatus("Flow saved", "${rule.name} is active", OndwaveFlowsOrbView.OrbState.SUCCESS)
+                    })
+                    actionSlot.addView(microPill("Cancel") { actionSlot.removeAllViews(); setGlassStatus("Cancelled", "Tap the orb anytime", OndwaveFlowsOrbView.OrbState.IDLE) })
+                },
+                onUnmatched = { raw, suggestions ->
+                    setGlassStatus("No local match for \"$raw\"", "Try one of these or ask AI:", OndwaveFlowsOrbView.OrbState.IDLE)
+                    suggestions.forEach { (label, cmd) ->
+                        actionSlot.addView(microPill(label) { submitGlassText(cmd, false) })
+                    }
+                    actionSlot.addView(microPill("Ask AI", onAccentCol, accentCol) {
+                        dismissFlowsGlassOverlay()
+                        val pageTitle = activeWebView?.title.orEmpty().ifBlank { "Open Web" }
+                        val curU = activeWebView?.url.orEmpty()
+                        val h = com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(curU)?.first.orEmpty()
+                        launchFokkAiWithCustomContext(pageTitle, curU, h, if (curU.startsWith("http")) "Active page: $pageTitle ($curU)" else "", autoAskPrompt = raw)
+                    })
+                },
+                onDismissContainer = { dismissFlowsGlassOverlay() }
+            )
+        }
+
+        runGlassVoice = {
+            if (listening) {
+                stopFlowsSpeechCapture()
+                setGlassStatus("Paused", "Tap the orb to speak", OndwaveFlowsOrbView.OrbState.IDLE)
+            } else {
+                actionSlot.removeAllViews()
+                startFlowsSpeechCapture(
+                    onState = ::setGlassStatus,
+                    onRms = { orb.setAudioLevel(it) },
+                    onSpokenResult = { spoken -> submitGlassText(spoken, fromVoice = true) },
+                    isStillVisible = { activeFlowsGlassOverlay === root }
+                )
+            }
+        }
+
+        orb.setOnClickListener { runGlassVoice() }
+        root.addView(floatWrap)
+        decor.addView(root)
+        activeFlowsGlassOverlay = root
+
+        floatWrap.translationY = 48f * d
+        floatWrap.alpha = 0f
+        floatWrap.animate().translationY(0f).alpha(1f).setDuration(220).start()
+        mainHandler.postDelayed({ if (activeFlowsGlassOverlay === root) runGlassVoice() }, 160L)
+    }
+
     private fun showOndwaveFlowsSheet(initialTab: Int = 0) {
         if (!shouldOpenBottomSheet("ondwave_flows")) return
+        dismissFlowsGlassOverlay()
         val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
         trackActiveBottomSheet("ondwave_flows", dialog)
 
@@ -19817,7 +20919,6 @@ open class MediaHubActivity : AppCompatActivity() {
         fun dp(v: Int) = (v * d).toInt()
         val isLight = isAppInLightMode()
         val bgCol = Color.parseColor(if (isLight) "#F6F7FA" else "#090C11")
-        val sheetHeaderCol = Color.parseColor(if (isLight) "#FFFFFF" else "#0E121A")
         val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#121722")
         val cardSoftCol = Color.parseColor(if (isLight) "#EEF1F6" else "#182030")
         val pillBgCol = Color.parseColor(if (isLight) "#E9EDF4" else "#1A2232")
@@ -19867,9 +20968,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 isFocusable = true
             }
             val thumb = View(this).apply {
-                layoutParams = FrameLayout.LayoutParams(thumbSize, thumbSize, Gravity.CENTER_VERTICAL or Gravity.START).apply {
-                    leftMargin = pad
-                }
+                layoutParams = FrameLayout.LayoutParams(thumbSize, thumbSize, Gravity.CENTER_VERTICAL or Gravity.START).apply { leftMargin = pad }
                 background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
                     setColor(Color.WHITE)
@@ -19881,27 +20980,22 @@ open class MediaHubActivity : AppCompatActivity() {
             track.setOnClickListener {
                 stateOn = !stateOn
                 trackBg.setColor(if (stateOn) accentSolidCol else Color.parseColor(if (isLight) "#CBD5E1" else "#273246"))
-                thumb.animate()
-                    .translationX(if (stateOn) (trackW - thumbSize - pad * 2).toFloat() else 0f)
-                    .setDuration(150)
-                    .start()
+                thumb.animate().translationX(if (stateOn) (trackW - thumbSize - pad * 2).toFloat() else 0f).setDuration(150).start()
                 onToggle(stateOn)
             }
             return track
         }
 
-        fun styleChip(label: String, bg: Int, fg: Int, stroke: Int? = null): TextView {
-            return TextView(this).apply {
-                text = label
-                textSize = 10.6f
-                typeface = orynTypeface(semibold = true)
-                setTextColor(fg)
-                setPadding(dp(9), dp(4), dp(9), dp(4))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 999f
-                    setColor(bg)
-                    if (stroke != null) setStroke(dp(1).coerceAtLeast(1), stroke)
-                }
+        fun styleChip(label: String, bg: Int, fg: Int, stroke: Int? = null): TextView = TextView(this).apply {
+            text = label
+            textSize = 10.6f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(fg)
+            setPadding(dp(9), dp(4), dp(9), dp(4))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(bg)
+                if (stroke != null) setStroke(dp(1).coerceAtLeast(1), stroke)
             }
         }
 
@@ -19923,7 +21017,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 Color.parseColor(if (isLight) "#6D28D9" else "#A78BFA") to Color.parseColor(if (isLight) "#EDE9FE" else "#231B38")
         }
 
-        // Outer sheet shell with smooth 28dp rounded top corners
         val outer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
@@ -19932,25 +21025,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 cornerRadii = floatArrayOf(28f * d, 28f * d, 28f * d, 28f * d, 0f, 0f, 0f, 0f)
             }
         }
-
-        // Drag handle bar
         outer.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(40), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                topMargin = dp(10)
-                bottomMargin = dp(6)
+                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10); bottomMargin = dp(6)
             }
             background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f
-                setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
+                cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
             }
         })
 
-        // Clean minimal top header
+        // Clean top header — Ask AI button KEPT per user request!
         val headerRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(6), dp(14), dp(10))
+            setPadding(dp(20), dp(4), dp(14), dp(8))
         }
         val titleWrap = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -19958,535 +21046,216 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         titleWrap.addView(TextView(this).apply {
-            text = "Flows"
-            textSize = 22f
-            typeface = orynTypeface(bold = true)
-            letterSpacing = -0.025f
-            setTextColor(titleCol)
+            text = "Flows"; textSize = 22f; typeface = orynTypeface(bold = true); letterSpacing = -0.025f; setTextColor(titleCol)
         })
         val masterPill = TextView(this).apply {
-            textSize = 10.5f
-            typeface = orynTypeface(bold = true)
-            setPadding(dp(10), dp(4), dp(10), dp(4))
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginStart = dp(10)
-            }
-            isClickable = true
-            isFocusable = true
+            textSize = 10.5f; typeface = orynTypeface(bold = true); setPadding(dp(10), dp(4), dp(10), dp(4))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(10) }
+            isClickable = true; isFocusable = true
         }
         titleWrap.addView(masterPill)
         headerRow.addView(titleWrap)
 
-        // Voice-reply speaker toggle button
         val ttsBtn = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36)).apply { marginEnd = dp(6) }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(cardSoftCol)
-            }
-            isClickable = true
-            isFocusable = true
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cardSoftCol) }
+            isClickable = true; isFocusable = true
         }
-        val ttsIcon = ImageView(this).apply {
-            setImageResource(R.drawable.ic_volume)
-            layoutParams = FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER)
-        }
+        val ttsIcon = ImageView(this).apply { setImageResource(R.drawable.ic_volume); layoutParams = FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER) }
         ttsBtn.addView(ttsIcon)
         headerRow.addView(ttsBtn)
 
-        // Compact Ask AI shortcut pill
-        val askShortcut = TextView(this).apply {
-            text = "Ask AI"
-            textSize = 11.4f
-            typeface = orynTypeface(semibold = true)
-            setTextColor(titleCol)
+        headerRow.addView(TextView(this).apply {
+            text = "Ask AI"; textSize = 11.4f; typeface = orynTypeface(semibold = true); setTextColor(titleCol)
             setPadding(dp(11), dp(7), dp(11), dp(7))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f
-                setColor(cardSoftCol)
-                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-            }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(6)
-            }
-            isClickable = true
-            isFocusable = true
-            setOnClickListener {
-                dialog.dismiss()
-                showSmartPageSummaryDialog(initialTab = 1)
-            }
-        }
-        headerRow.addView(askShortcut)
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(cardSoftCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+            isClickable = true; isFocusable = true
+            setOnClickListener { dialog.dismiss(); showSmartPageSummaryDialog(initialTab = 1) }
+        })
 
-        val closeBtn = FrameLayout(this).apply {
+        headerRow.addView(FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(cardSoftCol)
-            }
-            isClickable = true
-            isFocusable = true
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cardSoftCol) }
+            isClickable = true; isFocusable = true
             setOnClickListener { dialog.dismiss() }
             addView(ImageView(this@MediaHubActivity).apply {
-                setImageResource(R.drawable.ic_close)
-                imageTintList = ColorStateList.valueOf(subCol)
+                setImageResource(R.drawable.ic_close); imageTintList = ColorStateList.valueOf(subCol)
                 layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
             })
-        }
-        headerRow.addView(closeBtn)
+        })
         outer.addView(headerRow)
 
-        // Main flexible content slot
+        // Compact TOP tab strip (frees the entire bottom for ONE sleek command bar!)
+        val tabWrap = FrameLayout(this).apply { setPadding(dp(18), 0, dp(18), dp(8)) }
+        val tabStrip = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(dp(3), dp(3), dp(3), dp(3))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 14f * d; setColor(cardSoftCol)
+            }
+        }
+        val tabNames = listOf("Hub", "Flows", "Templates", "Log")
+        val tabViews = mutableListOf<TextView>()
+        tabWrap.addView(tabStrip)
+        outer.addView(tabWrap)
+
         val contentHost = FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
         outer.addView(contentHost)
 
-        // Sleek bottom navigation dock: Hub | My Flows | Templates | Activity
-        val dockWrap = FrameLayout(this).apply {
-            setPadding(dp(16), dp(8), dp(16), dp(18))
-            setBackgroundColor(bgCol)
-        }
-        val tabStrip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 18f * d
-                setColor(sheetHeaderCol)
-                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-            }
-            elevation = 4f * d
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        }
-        val tabNames = listOf("Hub", "My Flows", "Templates", "Activity")
-        val tabViews = mutableListOf<TextView>()
-        dockWrap.addView(tabStrip)
-        outer.addView(dockWrap)
-
         var orbViewRef: OndwaveFlowsOrbView? = null
         var statusTitleRef: TextView? = null
         var statusSubRef: TextView? = null
-
+        var actionSlotRef: LinearLayout? = null
         lateinit var renderContent: () -> Unit
-        lateinit var startVoiceListening: () -> Unit
-        lateinit var stopVoiceListening: () -> Unit
         lateinit var showCreateFlowSheet: () -> Unit
+        lateinit var startHubVoice: () -> Unit
 
         fun syncMasterUi() {
-            val enabled = com.adshield.app.engine.OndwaveFlowEngine.isMasterEnabled(this)
-            masterPill.text = if (enabled) "● Active" else "● Paused"
-            masterPill.setTextColor(
-                if (enabled) accentCol else Color.parseColor(if (isLight) "#475569" else "#CBD5E1")
-            )
+            val en = com.adshield.app.engine.OndwaveFlowEngine.isMasterEnabled(this)
+            masterPill.text = if (en) "● Active" else "● Paused"
+            masterPill.setTextColor(if (en) accentCol else Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
             masterPill.background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f
-                setColor(if (enabled) accentSoftCol else pillBgCol)
-                setStroke(dp(1).coerceAtLeast(1), if (enabled) Color.TRANSPARENT else strokeCol)
+                cornerRadius = 999f; setColor(if (en) accentSoftCol else pillBgCol)
+                setStroke(dp(1).coerceAtLeast(1), if (en) Color.TRANSPARENT else strokeCol)
             }
         }
-
-        fun syncTtsUi() {
-            ttsIcon.imageTintList = ColorStateList.valueOf(if (voiceReplyOn) accentCol else subCol)
-            ttsBtn.alpha = if (voiceReplyOn) 1f else 0.55f
-        }
-
+        fun syncTtsUi() { ttsIcon.imageTintList = ColorStateList.valueOf(if (voiceReplyOn) accentCol else subCol); ttsBtn.alpha = if (voiceReplyOn) 1f else 0.55f }
         fun syncTabsUi() {
             tabViews.forEachIndexed { idx, tv ->
                 val sel = idx == activeTabIdx
-                tv.setTextColor(if (sel) onAccentCol else subCol)
+                tv.setTextColor(if (sel) titleCol else subCol)
                 tv.typeface = orynTypeface(bold = sel, semibold = !sel)
-                tv.background = if (sel) {
-                    android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 14f * d
-                        setColor(accentSolidCol)
-                    }
-                } else null
+                tv.background = if (sel) android.graphics.drawable.GradientDrawable().apply { cornerRadius = 11f * d; setColor(cardCol) } else null
             }
         }
-
-        fun speakIfEnabled(msg: String) {
-            if (voiceReplyOn && msg.isNotBlank()) {
-                startTextToSpeech(msg, "flows_voice")
-            }
+        fun setHubStatus(h: String, s: String, st: OndwaveFlowsOrbView.OrbState) {
+            orbViewRef?.setState(st); statusTitleRef?.text = h; statusSubRef?.text = s
+            isListening = st == OndwaveFlowsOrbView.OrbState.LISTENING
         }
 
-        fun setHubStatus(headline: String, detail: String, state: OndwaveFlowsOrbView.OrbState) {
-            orbViewRef?.setState(state)
-            statusTitleRef?.text = headline
-            statusSubRef?.text = detail
-        }
-
-        stopVoiceListening = {
-            isListening = false
-            runCatching {
-                activeFlowsSpeechRecognizer?.stopListening()
-                activeFlowsSpeechRecognizer?.cancel()
-            }
-            orbViewRef?.setAudioLevel(0f)
-            orbViewRef?.setState(OndwaveFlowsOrbView.OrbState.IDLE)
-        }
-
-        fun handleFlowInput(rawCommand: String, fromVoice: Boolean = false) {
-            val cleaned = rawCommand.trim()
-            if (cleaned.isBlank()) return
-            setHubStatus("Working...", "\"$cleaned\"", OndwaveFlowsOrbView.OrbState.THINKING)
-            val intent = com.adshield.app.engine.OndwaveVoiceCommandEngine.parseCommand(cleaned)
-            val wv = activeWebView
-            val url = wv?.url.orEmpty()
-            val host = com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(url)?.first.orEmpty()
-            val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
-
-            fun finishSuccess(msg: String) {
-                setHubStatus(msg, "Ran locally · instant", OndwaveFlowsOrbView.OrbState.SUCCESS)
-                if (fromVoice) speakIfEnabled(msg)
-                Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                mainHandler.postDelayed({
-                    if (dialog.isShowing && !isListening) {
-                        setHubStatus(
-                            "Tap the orb or ask anything",
-                            "Local voice commands · open Q&A routes to Oryn AI",
-                            OndwaveFlowsOrbView.OrbState.IDLE
-                        )
-                    }
-                }, 2200L)
-            }
-
-            when (intent) {
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetFlowsMaster -> {
-                    com.adshield.app.engine.OndwaveFlowEngine.setMasterEnabled(this, intent.enabled)
-                    syncMasterUi()
-                    finishSuccess(intent.confirmationLabel)
-                }
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.RunTemplate -> {
-                    val tpl = com.adshield.app.engine.OndwaveFlowEngine.builtInTemplates()
-                        .firstOrNull { it.templateId == intent.templateId }
-                    if (tpl != null) {
-                        executeFlowActions(tpl, wv, url, host.ifBlank { "voice" }, isManualTap = true)
-                        finishSuccess(intent.confirmationLabel)
-                    } else {
-                        finishSuccess("Template not found")
-                    }
-                }
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.FocusLockFor -> {
-                    val state = com.adshield.app.engine.OndwaveFocusEngine.loadState(this)
-                    val targetMs = if (intent.untilMidnight) {
-                        com.adshield.app.engine.OndwaveFocusEngine.endOfTodayMs()
-                    } else {
-                        System.currentTimeMillis() + intent.durationMs
-                    }
-                    if (!isPro) {
-                        Toast.makeText(this, "Strict Focus Lock is part of ondwave Pro", Toast.LENGTH_SHORT).show()
-                        setHubStatus("ondwave Pro feature", "Upgrade to enable timed Focus Lock", OndwaveFlowsOrbView.OrbState.IDLE)
-                    } else {
-                        com.adshield.app.engine.OndwaveFocusEngine.saveState(this, state.copy(focusLockUntilMs = targetMs))
-                        finishSuccess(intent.confirmationLabel)
-                    }
-                }
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetVideoSpeed -> {
-                    wv?.evaluateJavascript(
-                        "(function(){var t=${intent.speed};document.querySelectorAll('video,audio').forEach(function(m){m.playbackRate=t;});})();",
-                        null
-                    )
-                    finishSuccess(intent.confirmationLabel)
-                }
-                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.HideShortForm -> {
-                    val js = com.adshield.app.engine.OndwaveFlowEngine.buildPageActionJs(
-                        listOf(com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.HIDE_SHORT_FORM)
-                    )
-                    wv?.evaluateJavascript(js, null)
-                    finishSuccess(intent.confirmationLabel)
-                }
-                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.RemoveClutter -> {
-                    val js = com.adshield.app.engine.OndwaveFlowEngine.buildPageActionJs(
-                        listOf(com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.REMOVE_CLUTTER)
-                    )
-                    wv?.evaluateJavascript(js, null)
-                    finishSuccess(intent.confirmationLabel)
-                }
-                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenReaderMode -> {
-                    dialog.dismiss()
-                    openReaderView()
-                    if (fromVoice) speakIfEnabled(intent.confirmationLabel)
-                }
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetDarkTheme -> {
-                    val nextLight = !intent.dark
-                    prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, false).putBoolean(PREF_LIGHT_THEME, nextLight).apply()
-                    applyAppTheme(nextLight, animated = true, reloadWebPages = true)
-                    dialog.dismiss()
-                    Toast.makeText(this, intent.confirmationLabel, Toast.LENGTH_SHORT).show()
-                    if (fromVoice) speakIfEnabled(intent.confirmationLabel)
-                }
-                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SaveEpochSnapshot -> {
-                    if (wv != null && url.startsWith("http")) {
-                        scheduleEpochSnapshotCapture(wv, url)
-                        finishSuccess(intent.confirmationLabel)
-                    } else {
-                        setHubStatus("Open a webpage first", "Snapshots save the active page", OndwaveFlowsOrbView.OrbState.IDLE)
-                    }
-                }
-                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.CleanAndCopyLink -> {
-                    if (url.startsWith("http")) {
-                        val clean = com.adshield.app.engine.OndwaveFlowEngine.stripTrackingParams(url)
-                        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        cm?.setPrimaryClip(ClipData.newPlainText("ondwave Clean Link", clean))
-                        finishSuccess(intent.confirmationLabel)
-                    } else {
-                        setHubStatus("No active link", "Open a website to copy its clean URL", OndwaveFlowsOrbView.OrbState.IDLE)
-                    }
-                }
-                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.BurnCurrentSite -> {
-                    if (url.startsWith("http")) {
-                        clearCookiesAndStorageForSite(url)
-                        finishSuccess(intent.confirmationLabel)
-                    } else {
-                        setHubStatus("Open a site first", "Clears cookies & storage for the active tab", OndwaveFlowsOrbView.OrbState.IDLE)
-                    }
-                }
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetShieldEnabled -> {
-                    prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, intent.enabled).apply()
-                    isShieldEnabled = intent.enabled
-                    syncDocumentStartScripts(wv, url)
-                    finishSuccess(intent.confirmationLabel)
-                }
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature -> {
-                    when (intent.feature) {
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.MY_FLOWS -> {
-                            activeTabIdx = 1; syncTabsUi(); renderContent()
+        fun submitHubCommand(raw: String, fromVoice: Boolean) {
+            actionSlotRef?.removeAllViews()
+            executePlannedFlowsInput(
+                rawCommand = raw,
+                fromVoice = fromVoice,
+                speakEnabled = voiceReplyOn,
+                onStatus = ::setHubStatus,
+                onCompiledFlow = { rule ->
+                    setHubStatus("Save \"${rule.name}\"?", "${rule.trigger.badge} · ${rule.domainPattern} · ${rule.actions.joinToString(" · ") { it.shortChip }}", OndwaveFlowsOrbView.OrbState.IDLE)
+                    val slot = actionSlotRef ?: return@executePlannedFlowsInput
+                    slot.addView(styleChip("Save Flow", accentSolidCol, onAccentCol).apply {
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+                        setPadding(dp(14), dp(8), dp(14), dp(8))
+                        setOnClickListener {
+                            val existing = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this@MediaHubActivity)
+                            com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this@MediaHubActivity, listOf(rule) + existing)
+                            slot.removeAllViews()
+                            setHubStatus("Flow saved", "${rule.name} is now active", OndwaveFlowsOrbView.OrbState.SUCCESS)
                         }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.TEMPLATES -> {
-                            activeTabIdx = 2; syncTabsUi(); renderContent()
-                        }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.ACTIVITY -> {
-                            activeTabIdx = 3; syncTabsUi(); renderContent()
-                        }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.EPOCH -> { dialog.dismiss(); showFokkEpochDialog() }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.FOCUS_LOCK -> { dialog.dismiss(); showOndwaveFocusSheet() }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.HALO -> { dialog.dismiss(); showFokkHaloSheet() }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.DOWNLOADS -> { dialog.dismiss(); showDownloadsDialog() }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.HISTORY -> { dialog.dismiss(); showHistoryDialog(initialTab = 0) }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.BOOKMARKS -> { dialog.dismiss(); showHistoryDialog(initialTab = 1) }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.SPORTS -> { dialog.dismiss(); showLiveSportsSheet() }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.SPLIT_SCREEN -> { dialog.dismiss(); toggleDualDeckMode() }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.NEW_TAB -> { dialog.dismiss(); addNewTab("file:///android_asset/fokk_start.html", isPrivate = false) }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.PRIVATE_TAB -> { dialog.dismiss(); addNewTab("file:///android_asset/fokk_start.html", isPrivate = true) }
-                        com.adshield.app.engine.OndwaveVoiceCommandEngine.BrowserFeature.VEIL -> { dialog.dismiss(); showVpnModeSelector() }
-                    }
-                    if (fromVoice) speakIfEnabled(intent.confirmationLabel)
-                }
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenUrl -> {
-                    dialog.dismiss()
-                    addNewTab(intent.url, isPrivate = activeTab?.isPrivate == true)
-                    if (fromVoice) speakIfEnabled("Opening site")
-                }
-                com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenCreateFlow -> {
-                    activeTabIdx = 1
-                    syncTabsUi()
-                    renderContent()
-                    showCreateFlowSheet()
-                }
-                is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.AskOryn -> {
-                    dialog.dismiss()
-                    val pageTitle = wv?.title.orEmpty().ifBlank { "Open Web" }
-                    val ctx = if (url.startsWith("http")) "Active page: $pageTitle ($url)" else ""
-                    launchFokkAiWithCustomContext(
-                        title = pageTitle,
-                        url = url,
-                        domain = host,
-                        contextText = ctx,
-                        autoAskPrompt = intent.query
-                    )
-                }
-            }
-        }
-
-        startVoiceListening = {
-            if (isListening) {
-                stopVoiceListening()
-            } else {
-                val hasMic = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
-                if (!hasMic) {
-                    pendingFlowsVoiceStart = { if (dialog.isShowing) startVoiceListening() }
-                    flowsMicPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                } else if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
-                    setHubStatus("Voice unavailable", "Type a command or install device Speech Services", OndwaveFlowsOrbView.OrbState.IDLE)
-                } else {
-                    stopTextToSpeech()
-                    runCatching {
-                        activeFlowsSpeechRecognizer?.destroy()
-                        val rec = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
-                        activeFlowsSpeechRecognizer = rec
-                        rec.setRecognitionListener(object : android.speech.RecognitionListener {
-                            override fun onReadyForSpeech(params: android.os.Bundle?) {
-                                isListening = true
-                                setHubStatus("Listening...", "Speak a Flow command or question", OndwaveFlowsOrbView.OrbState.LISTENING)
-                            }
-                            override fun onBeginningOfSpeech() {}
-                            override fun onRmsChanged(rmsdB: Float) {
-                                val norm = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
-                                orbViewRef?.setAudioLevel(norm)
-                            }
-                            override fun onBufferReceived(buffer: ByteArray?) {}
-                            override fun onEndOfSpeech() {
-                                orbViewRef?.setAudioLevel(0f)
-                                if (isListening) {
-                                    setHubStatus("Processing...", "Matching local command", OndwaveFlowsOrbView.OrbState.THINKING)
-                                }
-                            }
-                            override fun onError(error: Int) {
-                                isListening = false
-                                orbViewRef?.setAudioLevel(0f)
-                                val msg = when (error) {
-                                    android.speech.SpeechRecognizer.ERROR_NO_MATCH,
-                                    android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Didn't catch that"
-                                    android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Mic permission required"
-                                    else -> "Voice paused"
-                                }
-                                setHubStatus(msg, "Tap the orb to try again", OndwaveFlowsOrbView.OrbState.IDLE)
-                            }
-                            override fun onResults(results: android.os.Bundle?) {
-                                isListening = false
-                                orbViewRef?.setAudioLevel(0f)
-                                val spoken = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                                    ?.firstOrNull()?.trim().orEmpty()
-                                if (spoken.isNotBlank()) {
-                                    handleFlowInput(spoken, fromVoice = true)
-                                } else {
-                                    setHubStatus("Didn't catch that", "Tap the orb to try again", OndwaveFlowsOrbView.OrbState.IDLE)
-                                }
-                            }
-                            override fun onPartialResults(partialResults: android.os.Bundle?) {
-                                val partial = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                                    ?.firstOrNull()?.trim().orEmpty()
-                                if (partial.isNotBlank()) {
-                                    statusSubRef?.text = "\"$partial\""
-                                }
-                            }
-                            override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+                    })
+                    slot.addView(styleChip("Cancel", cardCol, titleCol, strokeCol).apply {
+                        setPadding(dp(14), dp(8), dp(14), dp(8))
+                        setOnClickListener { slot.removeAllViews(); setHubStatus("Ready", "Speak or type any browser task", OndwaveFlowsOrbView.OrbState.IDLE) }
+                    })
+                },
+                onUnmatched = { txt, suggestions ->
+                    setHubStatus("No local match for \"$txt\"", "Try one of these, or ask AI:", OndwaveFlowsOrbView.OrbState.IDLE)
+                    val slot = actionSlotRef ?: return@executePlannedFlowsInput
+                    suggestions.forEach { (label, cmd) ->
+                        slot.addView(styleChip(label, cardCol, titleCol, strokeCol).apply {
+                            setPadding(dp(12), dp(7), dp(12), dp(7))
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                            setOnClickListener { submitHubCommand(cmd, false) }
                         })
-                        val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                            putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                            putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                            putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-                            putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-                        }
-                        rec.startListening(intent)
-                    }.onFailure {
-                        isListening = false
-                        setHubStatus("Voice unavailable", "Type a command below instead", OndwaveFlowsOrbView.OrbState.IDLE)
                     }
-                }
+                    slot.addView(styleChip("Ask AI", accentSolidCol, onAccentCol).apply {
+                        setPadding(dp(12), dp(7), dp(12), dp(7))
+                        setOnClickListener {
+                            dialog.dismiss()
+                            val pt = activeWebView?.title.orEmpty().ifBlank { "Open Web" }
+                            val u = activeWebView?.url.orEmpty()
+                            val h = com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(u)?.first.orEmpty()
+                            launchFokkAiWithCustomContext(pt, u, h, if (u.startsWith("http")) "Active page: $pt ($u)" else "", autoAskPrompt = txt)
+                        }
+                    })
+                },
+                onSwitchTab = { idx -> activeTabIdx = idx; syncTabsUi(); renderContent() },
+                onOpenCreateFlow = { showCreateFlowSheet() },
+                onDismissContainer = { dialog.dismiss() }
+            )
+        }
+
+        startHubVoice = {
+            if (isListening) {
+                stopFlowsSpeechCapture()
+                setHubStatus("Ready", "Tap the orb to speak", OndwaveFlowsOrbView.OrbState.IDLE)
+            } else {
+                actionSlotRef?.removeAllViews()
+                startFlowsSpeechCapture(
+                    onState = ::setHubStatus,
+                    onRms = { orbViewRef?.setAudioLevel(it) },
+                    onSpokenResult = { spoken -> submitHubCommand(spoken, fromVoice = true) },
+                    isStillVisible = { dialog.isShowing && activeTabIdx == 0 }
+                )
             }
         }
 
-        // Sleek redesigned Create Flow BottomSheetDialog (zero raw AlertDialog!)
         showCreateFlowSheet = {
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
             val createDlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
             createDlg.setOnShowListener {
                 createDlg.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { s ->
                     s.setBackgroundColor(Color.TRANSPARENT)
-                    BottomSheetBehavior.from(s).apply {
-                        skipCollapsed = true
-                        state = BottomSheetBehavior.STATE_EXPANDED
-                    }
+                    BottomSheetBehavior.from(s).apply { skipCollapsed = true; state = BottomSheetBehavior.STATE_EXPANDED }
                 }
             }
-
             val root = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(bgCol)
-                    cornerRadii = floatArrayOf(26f * d, 26f * d, 26f * d, 26f * d, 0f, 0f, 0f, 0f)
+                    setColor(bgCol); cornerRadii = floatArrayOf(26f * d, 26f * d, 26f * d, 26f * d, 0f, 0f, 0f, 0f)
                 }
             }
             root.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    topMargin = dp(10)
-                    bottomMargin = dp(8)
-                }
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 999f
-                    setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
-                }
+                layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(10); bottomMargin = dp(8) }
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155")) }
             })
-
-            val head = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(20), dp(4), dp(16), dp(10))
-            }
+            val head = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(20), dp(4), dp(16), dp(10)) }
             head.addView(TextView(this).apply {
-                text = "New Flow"
-                textSize = 20f
-                typeface = orynTypeface(bold = true)
-                setTextColor(titleCol)
+                text = "New Flow"; textSize = 20f; typeface = orynTypeface(bold = true); setTextColor(titleCol)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             })
             head.addView(FrameLayout(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(cardSoftCol)
-                }
+                background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cardSoftCol) }
                 setOnClickListener { createDlg.dismiss() }
-                addView(ImageView(this@MediaHubActivity).apply {
-                    setImageResource(R.drawable.ic_close)
-                    imageTintList = ColorStateList.valueOf(subCol)
-                    layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
-                })
+                addView(ImageView(this@MediaHubActivity).apply { setImageResource(R.drawable.ic_close); imageTintList = ColorStateList.valueOf(subCol); layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER) })
             })
             root.addView(head)
 
-            val scroll = android.widget.ScrollView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(480))
-            }
-            val form = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(4), dp(20), dp(16))
-            }
-            scroll.addView(form)
-            root.addView(scroll)
+            val scroll = android.widget.ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(470)) }
+            val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), dp(16)) }
+            scroll.addView(form); root.addView(scroll)
 
             fun addSectionLabel(label: String, extraRight: TextView? = null) {
                 val r = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        topMargin = dp(12)
-                        bottomMargin = dp(6)
-                    }
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(12); bottomMargin = dp(6) }
                 }
                 r.addView(TextView(this).apply {
-                    text = label.uppercase(Locale.ROOT)
-                    textSize = 10.2f
-                    typeface = orynTypeface(bold = true)
-                    letterSpacing = 0.08f
-                    setTextColor(subCol)
+                    text = label.uppercase(Locale.ROOT); textSize = 10.2f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f; setTextColor(subCol)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
                 if (extraRight != null) r.addView(extraRight)
                 form.addView(r)
             }
-
-            fun styledInput(hintText: String, initial: String = "", inputTypeFlag: Int = android.text.InputType.TYPE_CLASS_TEXT): android.widget.EditText {
-                return android.widget.EditText(this).apply {
-                    hint = hintText
-                    if (initial.isNotBlank()) setText(initial)
-                    inputType = inputTypeFlag
-                    textSize = 14f
-                    setTextColor(titleCol)
-                    setHintTextColor(subCol)
-                    setSingleLine(true)
-                    setPadding(dp(14), dp(12), dp(14), dp(12))
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 14f * d
-                        setColor(cardCol)
-                        setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                    }
-                }
+            fun styledInput(hintText: String, initial: String = "", inputTypeFlag: Int = android.text.InputType.TYPE_CLASS_TEXT) = android.widget.EditText(this).apply {
+                hint = hintText; if (initial.isNotBlank()) setText(initial); inputType = inputTypeFlag
+                textSize = 14f; setTextColor(titleCol); setHintTextColor(subCol); setSingleLine(true)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
             }
 
             addSectionLabel("Name")
@@ -20499,24 +21268,17 @@ open class MediaHubActivity : AppCompatActivity() {
             val pickedActions = mutableSetOf(com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.REMOVE_CLUTTER)
 
             addSectionLabel("Trigger")
-            val trigScroll = android.widget.HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-            }
+            val trigScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
             val trigRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
             val trigChips = mutableMapOf<com.adshield.app.engine.OndwaveFlowEngine.FlowTrigger, TextView>()
-            val epochCondWrap = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
-            }
+            val epochCondWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
             fun syncTrigUi() {
                 trigChips.forEach { (tr, tv) ->
                     val sel = tr == selectedTrigger
                     tv.setTextColor(if (sel) onAccentCol else titleCol)
                     tv.typeface = orynTypeface(bold = sel, semibold = !sel)
                     tv.background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(if (sel) accentSolidCol else cardCol)
-                        setStroke(dp(1).coerceAtLeast(1), if (sel) accentSolidCol else strokeCol)
+                        cornerRadius = 999f; setColor(if (sel) accentSolidCol else cardCol); setStroke(dp(1).coerceAtLeast(1), if (sel) accentSolidCol else strokeCol)
                     }
                 }
                 epochCondWrap.visibility = if (selectedTrigger == com.adshield.app.engine.OndwaveFlowEngine.FlowTrigger.ON_EPOCH_CHANGE) View.VISIBLE else View.GONE
@@ -20528,33 +21290,20 @@ open class MediaHubActivity : AppCompatActivity() {
                 com.adshield.app.engine.OndwaveFlowEngine.FlowTrigger.MANUAL_TAP to "1-Tap"
             ).forEach { (tr, label) ->
                 val tv = TextView(this).apply {
-                    text = label
-                    textSize = 12.2f
-                    setPadding(dp(14), dp(8), dp(14), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        marginEnd = dp(8)
-                    }
-                    setOnClickListener {
-                        selectedTrigger = tr
-                        syncTrigUi()
-                    }
+                    text = label; textSize = 12.2f; setPadding(dp(14), dp(8), dp(14), dp(8))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+                    setOnClickListener { selectedTrigger = tr; syncTrigUi() }
                 }
-                trigChips[tr] = tv
-                trigRow.addView(tv)
+                trigChips[tr] = tv; trigRow.addView(tv)
             }
-            trigScroll.addView(trigRow)
-            form.addView(trigScroll)
+            trigScroll.addView(trigRow); form.addView(trigScroll)
 
             addSectionLabel("Website pattern")
             val defaultHost = activeWebView?.url?.let { com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(it)?.first }.orEmpty().ifBlank { "*" }
             val domainEt = styledInput("*, youtube.com, *.gov.in", initial = defaultHost)
             form.addView(domainEt)
 
-            val actionCountBadge = TextView(this).apply {
-                textSize = 10.6f
-                typeface = orynTypeface(bold = true)
-                setTextColor(accentCol)
-            }
+            val actionCountBadge = TextView(this).apply { textSize = 10.6f; typeface = orynTypeface(bold = true); setTextColor(accentCol) }
             addSectionLabel("Actions", actionCountBadge)
             val availableActions = com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.values()
                 .filterNot { it == com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.RUN_CUSTOM_JS }
@@ -20566,594 +21315,320 @@ open class MediaHubActivity : AppCompatActivity() {
                     tv.setTextColor(if (sel) accentCol else titleCol)
                     tv.typeface = orynTypeface(bold = sel, semibold = !sel)
                     tv.background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 12f * d
-                        setColor(if (sel) accentSoftCol else cardCol)
-                        setStroke(dp(1).coerceAtLeast(1), if (sel) accentSolidCol else strokeCol)
+                        cornerRadius = 12f * d; setColor(if (sel) accentSoftCol else cardCol); setStroke(dp(1).coerceAtLeast(1), if (sel) accentSolidCol else strokeCol)
                     }
                 }
             }
             availableActions.chunked(2).forEach { pair ->
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        bottomMargin = dp(7)
-                    }
-                }
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(7) } }
                 pair.forEachIndexed { colIdx, act ->
                     val tv = TextView(this).apply {
-                        text = act.shortChip
-                        textSize = 12.2f
-                        gravity = Gravity.CENTER
-                        setPadding(dp(10), dp(10), dp(10), dp(10))
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            if (colIdx == 0) marginEnd = dp(6)
-                        }
+                        text = act.shortChip; textSize = 12.2f; gravity = Gravity.CENTER; setPadding(dp(10), dp(10), dp(10), dp(10))
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (colIdx == 0) marginEnd = dp(6) }
                         setOnClickListener {
-                            if (act in pickedActions) {
-                                pickedActions.remove(act)
-                            } else if (pickedActions.size < com.adshield.app.engine.OndwaveFlowEngine.MAX_ACTIONS_PER_FLOW) {
-                                pickedActions.add(act)
-                            } else {
-                                Toast.makeText(
-                                    this@MediaHubActivity,
-                                    "Max ${com.adshield.app.engine.OndwaveFlowEngine.MAX_ACTIONS_PER_FLOW} actions per Flow",
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+                            if (act in pickedActions) pickedActions.remove(act)
+                            else if (pickedActions.size < com.adshield.app.engine.OndwaveFlowEngine.MAX_ACTIONS_PER_FLOW) pickedActions.add(act)
+                            else Toast.makeText(this@MediaHubActivity, "Max ${com.adshield.app.engine.OndwaveFlowEngine.MAX_ACTIONS_PER_FLOW} actions per Flow", Toast.LENGTH_SHORT).show()
                             syncActionChips()
                         }
                     }
-                    actionViews[act] = tv
-                    row.addView(tv)
+                    actionViews[act] = tv; row.addView(tv)
                 }
-                if (pair.size == 1) {
-                    row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
-                }
+                if (pair.size == 1) row.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(0, 1, 1f) })
                 form.addView(row)
             }
 
             val kwEt = styledInput("Keywords (e.g. result, admit, open)")
-            val priceEt = styledInput(
-                "Max price threshold (e.g. 50000)",
-                inputTypeFlag = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL
-            )
-            epochCondWrap.addView(TextView(this).apply {
-                text = "EPOCH CONDITIONS"
-                textSize = 10.2f
-                typeface = orynTypeface(bold = true)
-                letterSpacing = 0.08f
-                setTextColor(subCol)
-                setPadding(0, dp(10), 0, dp(6))
-            })
-            epochCondWrap.addView(kwEt)
-            epochCondWrap.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(8)) })
-            epochCondWrap.addView(priceEt)
+            val priceEt = styledInput("Max price threshold (e.g. 50000)", inputTypeFlag = android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
+            epochCondWrap.addView(TextView(this).apply { text = "EPOCH CONDITIONS"; textSize = 10.2f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f; setTextColor(subCol); setPadding(0, dp(10), 0, dp(6)) })
+            epochCondWrap.addView(kwEt); epochCondWrap.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(8)) }); epochCondWrap.addView(priceEt)
             form.addView(epochCondWrap)
 
             addSectionLabel("Schedule & Cooldown")
             val condCard = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 14f * d
-                    setColor(cardCol)
-                    setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                }
+                orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
             }
-            val nightRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-            }
-            nightRow.addView(TextView(this).apply {
-                text = "Night window only (10 PM – 6 AM)"
-                textSize = 12.8f
-                typeface = orynTypeface(semibold = true)
-                setTextColor(titleCol)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            })
+            val nightRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            nightRow.addView(TextView(this).apply { text = "Night window only (10 PM – 6 AM)"; textSize = 12.8f; typeface = orynTypeface(semibold = true); setTextColor(titleCol); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
             nightRow.addView(makeFlowToggle(false) { nightOnly = it })
             condCard.addView(nightRow)
-
-            val cdRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(10)
-                }
-            }
+            val cdRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) } }
             val cdViews = mutableMapOf<Int, TextView>()
             fun syncCd() {
                 cdViews.forEach { (mins, tv) ->
                     val sel = mins == selectedCooldown
-                    tv.setTextColor(if (sel) onAccentCol else subCol)
-                    tv.typeface = orynTypeface(bold = sel, semibold = !sel)
-                    tv.background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(if (sel) accentSolidCol else cardSoftCol)
-                    }
+                    tv.setTextColor(if (sel) onAccentCol else subCol); tv.typeface = orynTypeface(bold = sel, semibold = !sel)
+                    tv.background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(if (sel) accentSolidCol else cardSoftCol) }
                 }
             }
             listOf(0 to "Off", 1 to "1m", 5 to "5m", 30 to "30m").forEachIndexed { i, (mins, lbl) ->
                 val tv = TextView(this).apply {
-                    text = lbl
-                    textSize = 11.4f
-                    gravity = Gravity.CENTER
-                    setPadding(dp(8), dp(6), dp(8), dp(6))
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (i < 3) marginEnd = dp(6)
-                    }
+                    text = lbl; textSize = 11.4f; gravity = Gravity.CENTER; setPadding(dp(8), dp(6), dp(8), dp(6))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (i < 3) marginEnd = dp(6) }
                     setOnClickListener { selectedCooldown = mins; syncCd() }
                 }
-                cdViews[mins] = tv
-                cdRow.addView(tv)
+                cdViews[mins] = tv; cdRow.addView(tv)
             }
-            condCard.addView(cdRow)
-            form.addView(condCard)
+            condCard.addView(cdRow); form.addView(condCard)
+            syncTrigUi(); syncActionChips(); syncCd()
 
-            syncTrigUi()
-            syncActionChips()
-            syncCd()
-
-            val saveWrap = LinearLayout(this).apply {
-                setPadding(dp(20), dp(10), dp(20), dp(20))
-                setBackgroundColor(bgCol)
-            }
+            val saveWrap = LinearLayout(this).apply { setPadding(dp(20), dp(10), dp(20), dp(20)); setBackgroundColor(bgCol) }
             saveWrap.addView(TextView(this).apply {
-                text = "Save Flow"
-                textSize = 14.5f
-                typeface = orynTypeface(bold = true)
-                gravity = Gravity.CENTER
-                setTextColor(onAccentCol)
-                setPadding(dp(16), dp(14), dp(16), dp(14))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 15f * d
-                    setColor(accentSolidCol)
-                }
+                text = "Save Flow"; textSize = 14.5f; typeface = orynTypeface(bold = true); gravity = Gravity.CENTER
+                setTextColor(onAccentCol); setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 15f * d; setColor(accentSolidCol) }
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 setOnClickListener {
                     val name = nameEt.text?.toString()?.trim().orEmpty()
-                    if (name.isBlank() || pickedActions.isEmpty()) {
-                        Toast.makeText(this@MediaHubActivity, "Enter a name and choose at least one action", Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
+                    if (name.isBlank() || pickedActions.isEmpty()) { Toast.makeText(this@MediaHubActivity, "Enter a name and choose at least one action", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
                     val existing = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this@MediaHubActivity)
                     val (canEnable, msg) = com.adshield.app.engine.OndwaveFlowEngine.canEnableMoreFlows(existing, isPro, "new")
                     val domainVal = domainEt.text?.toString()?.trim().orEmpty().ifBlank { "*" }
                     val newRule = com.adshield.app.engine.OndwaveFlowEngine.FlowRule(
-                        name = name.take(48),
-                        description = "${selectedTrigger.label} on $domainVal",
-                        enabled = canEnable,
-                        trigger = selectedTrigger,
-                        domainPattern = domainVal,
+                        name = name.take(48), description = "${selectedTrigger.label} on $domainVal",
+                        enabled = canEnable, trigger = selectedTrigger, domainPattern = domainVal,
                         keywordFilter = kwEt.text?.toString()?.trim().orEmpty(),
                         maxPriceThreshold = priceEt.text?.toString()?.toDoubleOrNull()?.takeIf { it > 0.0 },
-                        nightWindowOnly = nightOnly,
-                        cooldownMinutes = selectedCooldown,
+                        nightWindowOnly = nightOnly, cooldownMinutes = selectedCooldown,
                         actions = pickedActions.toList().take(com.adshield.app.engine.OndwaveFlowEngine.MAX_ACTIONS_PER_FLOW)
                     )
                     com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this@MediaHubActivity, listOf(newRule) + existing)
                     if (!canEnable) Toast.makeText(this@MediaHubActivity, "Saved paused · $msg", Toast.LENGTH_LONG).show()
-                    createDlg.dismiss()
-                    activeTabIdx = 1
-                    syncTabsUi()
-                    renderContent()
+                    createDlg.dismiss(); activeTabIdx = 1; syncTabsUi(); renderContent()
                 }
             })
-            root.addView(saveWrap)
-            createDlg.setContentView(root)
-            createDlg.show()
+            root.addView(saveWrap); createDlg.setContentView(root); createDlg.show()
         }
 
-        // Sleek Import .ondflow BottomSheetDialog (zero raw AlertDialog!)
         fun showImportFlowSheet() {
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
-            if (!isPro) {
-                Toast.makeText(this, "Upgrade to ondwave Pro to import .ondflow recipes", Toast.LENGTH_SHORT).show()
-                return
-            }
+            if (!isPro) { Toast.makeText(this, "Upgrade to ondwave Pro to import .ondflow recipes", Toast.LENGTH_SHORT).show(); return }
             val impDlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
-            impDlg.setOnShowListener {
-                impDlg.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { s ->
-                    s.setBackgroundColor(Color.TRANSPARENT)
-                }
-            }
+            impDlg.setOnShowListener { impDlg.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT) }
             val root = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(20), dp(12), dp(20), dp(22))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(bgCol)
-                    cornerRadii = floatArrayOf(26f * d, 26f * d, 26f * d, 26f * d, 0f, 0f, 0f, 0f)
-                }
+                orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(14), dp(20), dp(22))
+                background = android.graphics.drawable.GradientDrawable().apply { setColor(bgCol); cornerRadii = floatArrayOf(26f * d, 26f * d, 26f * d, 26f * d, 0f, 0f, 0f, 0f) }
             }
-            root.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    bottomMargin = dp(12)
-                }
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 999f
-                    setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
-                }
-            })
-            root.addView(TextView(this).apply {
-                text = "Import .ondflow"
-                textSize = 19f
-                typeface = orynTypeface(bold = true)
-                setTextColor(titleCol)
-            })
-            root.addView(TextView(this).apply {
-                text = "Imported recipes always start paused so you can review them first."
-                textSize = 12f
-                setTextColor(subCol)
-                setPadding(0, dp(3), 0, dp(12))
-            })
+            root.addView(TextView(this).apply { text = "Import .ondflow"; textSize = 19f; typeface = orynTypeface(bold = true); setTextColor(titleCol) })
+            root.addView(TextView(this).apply { text = "Imported recipes always start paused for review."; textSize = 12f; setTextColor(subCol); setPadding(0, dp(3), 0, dp(12)) })
             val et = android.widget.EditText(this).apply {
-                hint = "Paste .ondflow JSON recipe..."
-                minLines = 5
-                maxLines = 9
-                gravity = Gravity.TOP or Gravity.START
-                typeface = android.graphics.Typeface.MONOSPACE
-                textSize = 12f
-                setTextColor(titleCol)
-                setHintTextColor(subCol)
-                setPadding(dp(14), dp(12), dp(14), dp(12))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 14f * d
-                    setColor(cardCol)
-                    setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                }
+                hint = "Paste .ondflow JSON recipe..."; minLines = 5; maxLines = 9; gravity = Gravity.TOP or Gravity.START
+                typeface = android.graphics.Typeface.MONOSPACE; textSize = 12f; setTextColor(titleCol); setHintTextColor(subCol); setPadding(dp(14), dp(12), dp(14), dp(12))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
             }
             root.addView(et)
             root.addView(TextView(this).apply {
-                text = "Import Flow"
-                textSize = 14f
-                typeface = orynTypeface(bold = true)
-                gravity = Gravity.CENTER
-                setTextColor(onAccentCol)
-                setPadding(dp(16), dp(13), dp(16), dp(13))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 14f * d
-                    setColor(accentSolidCol)
-                }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = dp(14)
-                }
+                text = "Import Flow"; textSize = 14f; typeface = orynTypeface(bold = true); gravity = Gravity.CENTER; setTextColor(onAccentCol); setPadding(dp(16), dp(13), dp(16), dp(13))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14f * d; setColor(accentSolidCol) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) }
                 setOnClickListener {
                     val parsed = com.adshield.app.engine.OndwaveFlowEngine.importFlowJson(et.text?.toString().orEmpty())
-                    val rule = parsed.rule
-                    if (rule == null) {
-                        Toast.makeText(this@MediaHubActivity, parsed.error.ifBlank { "Invalid Flow JSON" }, Toast.LENGTH_SHORT).show()
-                        return@setOnClickListener
-                    }
+                    val rule = parsed.rule ?: run { Toast.makeText(this@MediaHubActivity, parsed.error.ifBlank { "Invalid Flow JSON" }, Toast.LENGTH_SHORT).show(); return@setOnClickListener }
                     val existing = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this@MediaHubActivity)
                     com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this@MediaHubActivity, listOf(rule) + existing)
-                    val warn = if (parsed.requiresScriptConsent) " (contains custom script — review before enabling)" else " (saved paused)"
-                    Toast.makeText(this@MediaHubActivity, "Imported ${rule.name}$warn", Toast.LENGTH_LONG).show()
-                    impDlg.dismiss()
-                    activeTabIdx = 1
-                    syncTabsUi()
-                    renderContent()
+                    Toast.makeText(this@MediaHubActivity, "Imported ${rule.name}" + if (parsed.requiresScriptConsent) " (review script)" else " (saved paused)", Toast.LENGTH_LONG).show()
+                    impDlg.dismiss(); activeTabIdx = 1; syncTabsUi(); renderContent()
                 }
             })
-            impDlg.setContentView(root)
-            impDlg.show()
+            impDlg.setContentView(root); impDlg.show()
         }
 
-        // Bind bottom dock tabs
         tabNames.forEachIndexed { idx, label ->
             val tv = TextView(this).apply {
-                text = label
-                textSize = 12f
-                gravity = Gravity.CENTER
-                setPadding(dp(6), dp(10), dp(6), dp(10))
+                text = label; textSize = 12f; gravity = Gravity.CENTER; setPadding(dp(6), dp(9), dp(6), dp(9))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                isClickable = true
-                isFocusable = true
+                isClickable = true; isFocusable = true
                 setOnClickListener {
-                    if (idx != 0 && isListening) stopVoiceListening()
-                    activeTabIdx = idx
-                    syncTabsUi()
-                    renderContent()
+                    if (idx != 0 && isListening) stopFlowsSpeechCapture()
+                    activeTabIdx = idx; syncTabsUi(); renderContent()
                 }
             }
-            tabViews.add(tv)
-            tabStrip.addView(tv)
+            tabViews.add(tv); tabStrip.addView(tv)
         }
-
         masterPill.setOnClickListener {
             val next = !com.adshield.app.engine.OndwaveFlowEngine.isMasterEnabled(this)
             com.adshield.app.engine.OndwaveFlowEngine.setMasterEnabled(this, next)
-            syncMasterUi()
-            Toast.makeText(this, if (next) "Flows resumed" else "All Flows paused", Toast.LENGTH_SHORT).show()
+            syncMasterUi(); Toast.makeText(this, if (next) "Flows resumed" else "All Flows paused", Toast.LENGTH_SHORT).show()
         }
-
         ttsBtn.setOnClickListener {
-            voiceReplyOn = !voiceReplyOn
-            prefs.edit().putBoolean(prefVoiceReplyKey, voiceReplyOn).apply()
+            voiceReplyOn = !voiceReplyOn; prefs.edit().putBoolean(prefVoiceReplyKey, voiceReplyOn).apply()
             if (!voiceReplyOn) stopTextToSpeech()
-            syncTtsUi()
-            Toast.makeText(this, if (voiceReplyOn) "Voice replies on" else "Voice replies muted", Toast.LENGTH_SHORT).show()
+            syncTtsUi(); Toast.makeText(this, if (voiceReplyOn) "Voice replies on" else "Voice replies muted", Toast.LENGTH_SHORT).show()
         }
 
         renderContent = {
             contentHost.removeAllViews()
-            orbViewRef = null
-            statusTitleRef = null
-            statusSubRef = null
+            orbViewRef = null; statusTitleRef = null; statusSubRef = null; actionSlotRef = null
             val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
             val flows = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
 
             when (activeTabIdx) {
                 0 -> {
-                    // FLAGSHIP CENTERED VOICE ORB HUB (Images 6 & 7 inspired!)
+                    // ULTRA-CLEAN HUB: Orb in middle + ONE floating command bar at bottom (NO chip clutter!)
                     val hub = LinearLayout(this).apply {
                         orientation = LinearLayout.VERTICAL
                         layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                        setPadding(dp(18), dp(6), dp(18), dp(8))
+                        setPadding(dp(18), dp(6), dp(18), dp(22))
                     }
-
                     val centerZone = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        gravity = Gravity.CENTER
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
                     }
                     val orb = OndwaveFlowsOrbView(this).apply {
                         setLightTheme(isLight)
                         setState(if (isListening) OndwaveFlowsOrbView.OrbState.LISTENING else OndwaveFlowsOrbView.OrbState.IDLE)
-                        layoutParams = LinearLayout.LayoutParams(dp(236), dp(236))
-                        isClickable = true
-                        isFocusable = true
-                        contentDescription = "Tap to speak"
-                        setOnClickListener { startVoiceListening() }
+                        layoutParams = LinearLayout.LayoutParams(dp(248), dp(248))
+                        isClickable = true; isFocusable = true; contentDescription = "Tap to automate"
+                        setOnClickListener { startHubVoice() }
                     }
-                    orbViewRef = orb
-                    centerZone.addView(orb)
+                    orbViewRef = orb; centerZone.addView(orb)
 
                     val statusTitle = TextView(this).apply {
-                        text = if (isListening) "Listening..." else "Tap the orb or ask anything"
-                        textSize = 18f
-                        typeface = orynTypeface(bold = true)
-                        gravity = Gravity.CENTER
-                        letterSpacing = -0.015f
-                        setTextColor(titleCol)
-                        setPadding(dp(16), dp(8), dp(16), dp(4))
+                        text = if (isListening) "Listening..." else "Command your browser"
+                        textSize = 18.5f; typeface = orynTypeface(bold = true); gravity = Gravity.CENTER; letterSpacing = -0.015f; setTextColor(titleCol)
+                        setPadding(dp(16), dp(10), dp(16), dp(4))
                     }
-                    statusTitleRef = statusTitle
-                    centerZone.addView(statusTitle)
+                    statusTitleRef = statusTitle; centerZone.addView(statusTitle)
 
                     val statusSub = TextView(this).apply {
-                        text = "Local voice commands · open Q&A routes to Oryn AI"
-                        textSize = 12.2f
-                        gravity = Gravity.CENTER
-                        setTextColor(subCol)
-                        maxLines = 2
-                        ellipsize = android.text.TextUtils.TruncateAt.END
-                        setPadding(dp(22), 0, dp(22), dp(8))
+                        text = "Tap the orb · run tasks, chain steps, or record macros"
+                        textSize = 12.2f; gravity = Gravity.CENTER; setTextColor(subCol); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                        setPadding(dp(20), 0, dp(20), dp(10))
                     }
-                    statusSubRef = statusSub
-                    centerZone.addView(statusSub)
+                    statusSubRef = statusSub; centerZone.addView(statusSub)
+
+                    val actionSlot = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(4) }
+                    }
+                    actionSlotRef = actionSlot; centerZone.addView(actionSlot)
                     hub.addView(centerZone)
 
-                    val chipsScroll = android.widget.HorizontalScrollView(this).apply {
-                        isHorizontalScrollBarEnabled = false
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = dp(12)
-                        }
-                    }
-                    val chipsRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                    com.adshield.app.engine.OndwaveVoiceCommandEngine.quickChips().forEach { (label, cmd) ->
-                        chipsRow.addView(TextView(this).apply {
-                            text = label
-                            textSize = 12f
-                            typeface = orynTypeface(semibold = true)
-                            setTextColor(titleCol)
-                            setPadding(dp(14), dp(8), dp(14), dp(8))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 999f
-                                setColor(cardCol)
-                                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                            }
-                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                marginEnd = dp(8)
-                            }
-                            isClickable = true
-                            isFocusable = true
-                            setOnClickListener { handleFlowInput(cmd, fromVoice = false) }
-                        })
-                    }
-                    chipsScroll.addView(chipsRow)
-                    hub.addView(chipsScroll)
-
+                    // Single clean floating bar: [+] | input | [Mic] | [Send]
                     val cmdBar = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
                         setPadding(dp(6), dp(6), dp(6), dp(6))
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 999f
-                            setColor(cardCol)
-                            setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                        }
-                        elevation = 3f * d
+                        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
+                        elevation = 4f * d
                     }
                     cmdBar.addView(FrameLayout(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(cardSoftCol)
-                        }
-                        isClickable = true
-                        isFocusable = true
-                        contentDescription = "New Flow"
+                        layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                        background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cardSoftCol) }
+                        isClickable = true; isFocusable = true; contentDescription = "Create or Record"
                         setOnClickListener { showCreateFlowSheet() }
-                        addView(ImageView(this@MediaHubActivity).apply {
-                            setImageResource(R.drawable.ic_add)
-                            imageTintList = ColorStateList.valueOf(titleCol)
-                            layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
-                        })
+                        setOnLongClickListener { dialog.dismiss(); startMacroRecording(); true }
+                        addView(ImageView(this@MediaHubActivity).apply { setImageResource(R.drawable.ic_add); imageTintList = ColorStateList.valueOf(titleCol); layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER) })
                     })
                     val inputEt = android.widget.EditText(this).apply {
-                        hint = "Speak, automate, or ask..."
-                        textSize = 13.8f
-                        setTextColor(titleCol)
-                        setHintTextColor(subCol)
-                        background = null
-                        setSingleLine(true)
-                        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
+                        hint = "Speak or type a command..."; textSize = 14f; setTextColor(titleCol); setHintTextColor(subCol); background = null
+                        setSingleLine(true); imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND
                         setPadding(dp(12), dp(8), dp(8), dp(8))
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     }
                     val runTyped = {
                         val txt = inputEt.text?.toString()?.trim().orEmpty()
-                        if (txt.isNotBlank()) {
-                            inputEt.setText("")
-                            handleFlowInput(txt, fromVoice = false)
-                        }
+                        if (txt.isNotBlank()) { inputEt.setText(""); submitHubCommand(txt, fromVoice = false) }
                     }
-                    inputEt.setOnEditorActionListener { _, actionId, _ ->
-                        if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) {
-                            runTyped(); true
-                        } else false
-                    }
+                    inputEt.setOnEditorActionListener { _, actionId, _ -> if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEND) { runTyped(); true } else false }
                     cmdBar.addView(inputEt)
-
                     cmdBar.addView(FrameLayout(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(4) }
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(cardSoftCol)
-                        }
-                        isClickable = true
-                        isFocusable = true
-                        contentDescription = "Voice command"
-                        setOnClickListener { startVoiceListening() }
-                        addView(ImageView(this@MediaHubActivity).apply {
-                            setImageResource(R.drawable.ic_mic)
-                            imageTintList = ColorStateList.valueOf(accentCol)
-                            layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
-                        })
+                        layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(4) }
+                        background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cardSoftCol) }
+                        isClickable = true; isFocusable = true; contentDescription = "Voice"
+                        setOnClickListener { startHubVoice() }
+                        addView(ImageView(this@MediaHubActivity).apply { setImageResource(R.drawable.ic_mic); imageTintList = ColorStateList.valueOf(accentCol); layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER) })
                     })
-
                     cmdBar.addView(FrameLayout(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(accentSolidCol)
-                        }
-                        isClickable = true
-                        isFocusable = true
-                        contentDescription = "Run"
+                        layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+                        background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(accentSolidCol) }
+                        isClickable = true; isFocusable = true; contentDescription = "Run"
                         setOnClickListener { runTyped() }
-                        addView(ImageView(this@MediaHubActivity).apply {
-                            setImageResource(R.drawable.ic_send)
-                            imageTintList = ColorStateList.valueOf(onAccentCol)
-                            layoutParams = FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER)
-                        })
+                        addView(ImageView(this@MediaHubActivity).apply { setImageResource(R.drawable.ic_send); imageTintList = ColorStateList.valueOf(onAccentCol); layoutParams = FrameLayout.LayoutParams(dp(17), dp(17), Gravity.CENTER) })
                     })
                     hub.addView(cmdBar)
                     contentHost.addView(hub)
                 }
 
                 1 -> {
-                    val scroll = android.widget.ScrollView(this).apply {
-                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    }
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(18), dp(8), dp(18), dp(20))
-                    }
+                    val scroll = android.widget.ScrollView(this).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(24)) }
                     scroll.addView(col)
 
-                    val activeCount = flows.count { it.enabled }
-                    val totalRuns = flows.sumOf { it.runCount }
-                    val metaBar = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            bottomMargin = dp(12)
-                        }
-                    }
+                    val macros = com.adshield.app.engine.OndwaveMacroEngine.loadMacros(this)
+                    val metaBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) } }
                     metaBar.addView(TextView(this).apply {
-                        text = "$activeCount active · $totalRuns ${if (totalRuns == 1) "run" else "runs"}"
-                        textSize = 12.2f
-                        typeface = orynTypeface(semibold = true)
-                        setTextColor(subCol)
+                        text = "${flows.count { it.enabled }} active · ${macros.size} ${if (macros.size == 1) "macro" else "macros"}"
+                        textSize = 12f; typeface = orynTypeface(semibold = true); setTextColor(subCol)
                         layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                     })
                     metaBar.addView(TextView(this).apply {
-                        text = "Import"
-                        textSize = 12f
-                        typeface = orynTypeface(semibold = true)
-                        setTextColor(titleCol)
-                        setPadding(dp(13), dp(8), dp(13), dp(8))
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 999f
-                            setColor(cardCol)
-                            setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                        }
-                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                            marginEnd = dp(8)
-                        }
+                        text = "● Record"; textSize = 11.6f; typeface = orynTypeface(bold = true); setTextColor(Color.parseColor("#EF4444"))
+                        setPadding(dp(12), dp(7), dp(12), dp(7))
+                        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#FEE2E2" else "#2F1517")) }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                        setOnClickListener { dialog.dismiss(); startMacroRecording() }
+                    })
+                    metaBar.addView(TextView(this).apply {
+                        text = "Import"; textSize = 11.6f; typeface = orynTypeface(semibold = true); setTextColor(titleCol)
+                        setPadding(dp(11), dp(7), dp(11), dp(7))
+                        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
                         setOnClickListener { showImportFlowSheet() }
                     })
                     metaBar.addView(TextView(this).apply {
-                        text = "+ New Flow"
-                        textSize = 12.2f
-                        typeface = orynTypeface(bold = true)
-                        setTextColor(onAccentCol)
-                        setPadding(dp(15), dp(8), dp(15), dp(8))
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 999f
-                            setColor(accentSolidCol)
-                        }
+                        text = "+ Flow"; textSize = 11.8f; typeface = orynTypeface(bold = true); setTextColor(onAccentCol)
+                        setPadding(dp(13), dp(7), dp(13), dp(7))
+                        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(accentSolidCol) }
                         setOnClickListener { showCreateFlowSheet() }
                     })
                     col.addView(metaBar)
 
+                    // Recorded Macros Section (Teach-Once RPA!)
+                    if (macros.isNotEmpty()) {
+                        col.addView(TextView(this).apply { text = "RECORDED MACROS"; textSize = 10f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f; setTextColor(subCol); setPadding(dp(2), 0, 0, dp(6)) })
+                        macros.forEach { mac ->
+                            val mc = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(12), dp(12), dp(12))
+                                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 16f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                            }
+                            val mInfo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+                            mInfo.addView(TextView(this).apply { text = mac.name; textSize = 14.5f; typeface = orynTypeface(bold = true); setTextColor(titleCol) })
+                            mInfo.addView(TextView(this).apply { text = "${mac.domain} · ${mac.steps.size} steps · Ran ${mac.runCount}×"; textSize = 11.2f; setTextColor(subCol) })
+                            mc.addView(mInfo)
+                            mc.addView(TextView(this).apply {
+                                text = "Run"; textSize = 11.6f; typeface = orynTypeface(bold = true); setTextColor(accentCol); setPadding(dp(12), dp(6), dp(12), dp(6))
+                                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(accentSoftCol) }
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) }
+                                setOnClickListener {
+                                    dialog.dismiss()
+                                    replayBrowserMacro(mac) { h, _, _ -> Toast.makeText(this@MediaHubActivity, h, Toast.LENGTH_SHORT).show() }
+                                }
+                            })
+                            mc.addView(FrameLayout(this).apply {
+                                layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                                setOnClickListener {
+                                    com.adshield.app.engine.OndwaveMacroEngine.saveMacros(this@MediaHubActivity, macros.filterNot { it.id == mac.id })
+                                    renderContent()
+                                }
+                                addView(ImageView(this@MediaHubActivity).apply { setImageResource(R.drawable.ic_delete); imageTintList = ColorStateList.valueOf(dangerCol); layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER) })
+                            })
+                            col.addView(mc)
+                        }
+                        col.addView(TextView(this).apply { text = "AUTOMATION RULES"; textSize = 10f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f; setTextColor(subCol); setPadding(dp(2), dp(8), 0, dp(6)) })
+                    }
+
                     if (flows.isEmpty()) {
                         val emptyCard = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            gravity = Gravity.CENTER_HORIZONTAL
-                            setPadding(dp(24), dp(36), dp(24), dp(32))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 22f * d
-                                setColor(cardCol)
-                                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                            }
+                            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(24), dp(34), dp(24), dp(30))
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 22f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
                         }
-                        emptyCard.addView(FrameLayout(this).apply {
-                            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56)).apply { bottomMargin = dp(12) }
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 18f * d
-                                setColor(accentSoftCol)
-                            }
-                            addView(ImageView(this@MediaHubActivity).apply {
-                                setImageResource(R.drawable.ic_sparkles)
-                                imageTintList = ColorStateList.valueOf(accentCol)
-                                layoutParams = FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
-                            })
-                        })
+                        emptyCard.addView(TextView(this).apply { text = "No Flows yet"; textSize = 16f; typeface = orynTypeface(bold = true); setTextColor(titleCol) })
+                        emptyCard.addView(TextView(this).apply { text = "Say \"whenever I open YouTube set speed 1.5x and hide shorts\" on the Hub tab, or pick a template."; textSize = 12.4f; gravity = Gravity.CENTER; setTextColor(subCol); setPadding(0, dp(6), 0, dp(16)) })
                         emptyCard.addView(TextView(this).apply {
-                            text = "Build your first Flow"
-                            textSize = 16.5f
-                            typeface = orynTypeface(bold = true)
-                            setTextColor(titleCol)
-                        })
-                        emptyCard.addView(TextView(this).apply {
-                            text = "Automate playback, dark mode, Reader Mode, Epoch alerts, or tab cleanup with one rule."
-                            textSize = 12.6f
-                            gravity = Gravity.CENTER
-                            setTextColor(subCol)
-                            setPadding(0, dp(6), 0, dp(16))
-                        })
-                        emptyCard.addView(TextView(this).apply {
-                            text = "Explore Templates"
-                            textSize = 12.6f
-                            typeface = orynTypeface(bold = true)
-                            setTextColor(onAccentCol)
-                            setPadding(dp(18), dp(10), dp(18), dp(10))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 999f
-                                setColor(accentSolidCol)
-                            }
+                            text = "Browse Templates"; textSize = 12.4f; typeface = orynTypeface(bold = true); setTextColor(onAccentCol); setPadding(dp(18), dp(10), dp(18), dp(10))
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(accentSolidCol) }
                             setOnClickListener { activeTabIdx = 2; syncTabsUi(); renderContent() }
                         })
                         col.addView(emptyCard)
@@ -21161,135 +21636,52 @@ open class MediaHubActivity : AppCompatActivity() {
                         flows.forEach { rule ->
                             val (tFg, tBg) = triggerAccent(rule.trigger)
                             val card = LinearLayout(this).apply {
-                                orientation = LinearLayout.VERTICAL
-                                setPadding(dp(15), dp(14), dp(15), dp(12))
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 20f * d
-                                    setColor(cardCol)
-                                    setStroke(dp(1).coerceAtLeast(1), if (rule.enabled) tFg else strokeCol)
-                                }
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    bottomMargin = dp(11)
-                                }
+                                orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(14), dp(15), dp(12))
+                                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 20f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), if (rule.enabled) tFg else strokeCol) }
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(11) }
                             }
-                            val top = LinearLayout(this).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                            }
+                            val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                             top.addView(FrameLayout(this).apply {
                                 layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(12) }
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 13f * d
-                                    setColor(tBg)
-                                }
-                                addView(ImageView(this@MediaHubActivity).apply {
-                                    setImageResource(triggerIconRes(rule.trigger))
-                                    imageTintList = ColorStateList.valueOf(tFg)
-                                    layoutParams = FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER)
-                                })
+                                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 13f * d; setColor(tBg) }
+                                addView(ImageView(this@MediaHubActivity).apply { setImageResource(triggerIconRes(rule.trigger)); imageTintList = ColorStateList.valueOf(tFg); layoutParams = FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER) })
                             })
-                            val info = LinearLayout(this).apply {
-                                orientation = LinearLayout.VERTICAL
-                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
-                            }
-                            info.addView(TextView(this).apply {
-                                text = rule.name
-                                textSize = 15.2f
-                                typeface = orynTypeface(bold = true)
-                                setTextColor(titleCol)
-                                maxLines = 1
-                                ellipsize = android.text.TextUtils.TruncateAt.END
-                            })
-                            info.addView(TextView(this).apply {
-                                text = "${rule.trigger.badge}  ·  ${rule.domainPattern}${rule.pathPrefix}"
-                                textSize = 11.2f
-                                setTextColor(subCol)
-                                maxLines = 1
-                                ellipsize = android.text.TextUtils.TruncateAt.END
-                            })
+                            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) } }
+                            info.addView(TextView(this).apply { text = rule.name; textSize = 15.2f; typeface = orynTypeface(bold = true); setTextColor(titleCol); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+                            info.addView(TextView(this).apply { text = "${rule.trigger.badge}  ·  ${rule.domainPattern}${rule.pathPrefix}"; textSize = 11.2f; setTextColor(subCol); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
                             top.addView(info)
                             top.addView(makeFlowToggle(rule.enabled) { nextOn ->
                                 val latest = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this@MediaHubActivity)
                                 if (nextOn) {
                                     val (ok, msg) = com.adshield.app.engine.OndwaveFlowEngine.canEnableMoreFlows(latest, isPro, rule.id)
-                                    if (!ok) {
-                                        Toast.makeText(this@MediaHubActivity, msg, Toast.LENGTH_SHORT).show()
-                                        renderContent()
-                                        return@makeFlowToggle
-                                    }
+                                    if (!ok) { Toast.makeText(this@MediaHubActivity, msg, Toast.LENGTH_SHORT).show(); renderContent(); return@makeFlowToggle }
                                 }
-                                com.adshield.app.engine.OndwaveFlowEngine.saveFlows(
-                                    this@MediaHubActivity,
-                                    latest.map { if (it.id == rule.id) it.copy(enabled = nextOn) else it }
-                                )
+                                com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this@MediaHubActivity, latest.map { if (it.id == rule.id) it.copy(enabled = nextOn) else it })
                                 mainHandler.postDelayed({ if (dialog.isShowing && activeTabIdx == 1) renderContent() }, 160L)
                             })
                             card.addView(top)
-
                             val chipRowScroll = android.widget.HorizontalScrollView(this).apply {
                                 isHorizontalScrollBarEnabled = false
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    topMargin = dp(11)
-                                    bottomMargin = dp(10)
-                                }
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10); bottomMargin = dp(10) }
                             }
                             val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                             rule.actions.forEach { act ->
-                                chipRow.addView(styleChip(act.shortChip, cardSoftCol, titleCol).apply {
-                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                        marginEnd = dp(6)
-                                    }
-                                })
+                                chipRow.addView(styleChip(act.shortChip, cardSoftCol, titleCol).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) } })
                             }
-                            if (rule.nightWindowOnly) {
-                                chipRow.addView(styleChip("10PM–6AM", warnSoftCol, warnCol).apply {
-                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                        marginEnd = dp(6)
-                                    }
-                                })
-                            }
-                            if (rule.containsCustomJs) {
-                                chipRow.addView(styleChip("Custom JS", warnSoftCol, warnCol))
-                            }
-                            chipRowScroll.addView(chipRow)
-                            card.addView(chipRowScroll)
-
-                            card.addView(View(this).apply {
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                                    bottomMargin = dp(9)
-                                }
-                                setBackgroundColor(strokeCol)
-                            })
-
-                            val foot = LinearLayout(this).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                            }
+                            if (rule.nightWindowOnly) chipRow.addView(styleChip("10PM–6AM", warnSoftCol, warnCol).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) } })
+                            if (rule.containsCustomJs) chipRow.addView(styleChip("Custom JS", warnSoftCol, warnCol))
+                            chipRowScroll.addView(chipRow); card.addView(chipRowScroll)
+                            card.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { bottomMargin = dp(9) }; setBackgroundColor(strokeCol) })
+                            val foot = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                            foot.addView(TextView(this).apply { text = if (rule.runCount > 0) "Ran ${rule.runCount}×" else "Ready"; textSize = 11.4f; setTextColor(subCol); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
                             foot.addView(TextView(this).apply {
-                                text = if (rule.runCount > 0) "Ran ${rule.runCount}×" else "Ready"
-                                textSize = 11.4f
-                                setTextColor(subCol)
-                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            })
-                            foot.addView(TextView(this).apply {
-                                text = "Run now"
-                                textSize = 11.6f
-                                typeface = orynTypeface(bold = true)
-                                setTextColor(accentCol)
-                                setPadding(dp(11), dp(5), dp(11), dp(5))
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 999f
-                                    setColor(accentSoftCol)
-                                }
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    marginEnd = dp(8)
-                                }
+                                text = "Run"; textSize = 11.6f; typeface = orynTypeface(bold = true); setTextColor(accentCol); setPadding(dp(12), dp(5), dp(12), dp(5))
+                                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(accentSoftCol) }
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
                                 setOnClickListener {
-                                    val wv = activeWebView
-                                    val url = wv?.url.orEmpty()
+                                    val wv = activeWebView; val url = wv?.url.orEmpty()
                                     val host = com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(url)?.first ?: "manual"
-                                    dialog.dismiss()
-                                    executeFlowActions(rule, wv, url, host, isManualTap = true)
+                                    dialog.dismiss(); executeFlowActions(rule, wv, url, host, isManualTap = true)
                                     Toast.makeText(this@MediaHubActivity, "Ran ${rule.name}", Toast.LENGTH_SHORT).show()
                                 }
                             })
@@ -21297,314 +21689,114 @@ open class MediaHubActivity : AppCompatActivity() {
                                 layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(4) }
                                 setOnClickListener {
                                     val json = com.adshield.app.engine.OndwaveFlowEngine.exportFlowJson(rule)
-                                    val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                    cm?.setPrimaryClip(ClipData.newPlainText("${rule.name}.ondflow", json))
+                                    (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)?.setPrimaryClip(ClipData.newPlainText("${rule.name}.ondflow", json))
                                     Toast.makeText(this@MediaHubActivity, "Copied .ondflow recipe", Toast.LENGTH_SHORT).show()
                                 }
-                                addView(ImageView(this@MediaHubActivity).apply {
-                                    setImageResource(R.drawable.ic_share)
-                                    imageTintList = ColorStateList.valueOf(subCol)
-                                    layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
-                                })
+                                addView(ImageView(this@MediaHubActivity).apply { setImageResource(R.drawable.ic_share); imageTintList = ColorStateList.valueOf(subCol); layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER) })
                             })
                             foot.addView(FrameLayout(this).apply {
                                 layoutParams = LinearLayout.LayoutParams(dp(30), dp(30))
                                 setOnClickListener {
                                     val latest = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this@MediaHubActivity)
-                                    com.adshield.app.engine.OndwaveFlowEngine.saveFlows(
-                                        this@MediaHubActivity,
-                                        latest.filterNot { it.id == rule.id }
-                                    )
-                                    renderContent()
+                                    com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this@MediaHubActivity, latest.filterNot { it.id == rule.id }); renderContent()
                                 }
-                                addView(ImageView(this@MediaHubActivity).apply {
-                                    setImageResource(R.drawable.ic_delete)
-                                    imageTintList = ColorStateList.valueOf(dangerCol)
-                                    layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
-                                })
+                                addView(ImageView(this@MediaHubActivity).apply { setImageResource(R.drawable.ic_delete); imageTintList = ColorStateList.valueOf(dangerCol); layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER) })
                             })
-                            card.addView(foot)
-                            col.addView(card)
+                            card.addView(foot); col.addView(card)
                         }
                     }
                     contentHost.addView(scroll)
                 }
 
                 2 -> {
-                    val scroll = android.widget.ScrollView(this).apply {
-                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    }
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(18), dp(8), dp(18), dp(20))
-                    }
+                    val scroll = android.widget.ScrollView(this).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(24)) }
                     scroll.addView(col)
-
-                    col.addView(TextView(this).apply {
-                        text = "Curated starter Flows — one tap to activate."
-                        textSize = 12.2f
-                        setTextColor(subCol)
-                        setPadding(dp(2), 0, 0, dp(12))
-                    })
-
-                    val templates = com.adshield.app.engine.OndwaveFlowEngine.builtInTemplates()
-                    templates.forEach { tpl ->
+                    com.adshield.app.engine.OndwaveFlowEngine.builtInTemplates().forEach { tpl ->
                         val alreadyAdded = flows.any { it.templateId == tpl.templateId && tpl.templateId.isNotBlank() }
                         val (tFg, tBg) = triggerAccent(tpl.trigger)
                         val card = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(15), dp(14), dp(15), dp(14))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 20f * d
-                                setColor(cardCol)
-                                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                            }
-                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                bottomMargin = dp(11)
-                            }
+                            orientation = LinearLayout.VERTICAL; setPadding(dp(15), dp(14), dp(15), dp(14))
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 20f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(11) }
                         }
-                        val top = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                        }
+                        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                         top.addView(FrameLayout(this).apply {
                             layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginEnd = dp(12) }
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 14f * d
-                                setColor(tBg)
-                            }
-                            addView(ImageView(this@MediaHubActivity).apply {
-                                setImageResource(triggerIconRes(tpl.trigger))
-                                imageTintList = ColorStateList.valueOf(tFg)
-                                layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER)
-                            })
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14f * d; setColor(tBg) }
+                            addView(ImageView(this@MediaHubActivity).apply { setImageResource(triggerIconRes(tpl.trigger)); imageTintList = ColorStateList.valueOf(tFg); layoutParams = FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER) })
                         })
-                        val info = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
-                        }
-                        val titleLine = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                        }
-                        titleLine.addView(TextView(this).apply {
-                            text = tpl.name
-                            textSize = 15.2f
-                            typeface = orynTypeface(bold = true)
-                            setTextColor(titleCol)
-                        })
-                        if (tpl.isProOnly && !isPro) {
-                            titleLine.addView(styleChip("PRO", warnSoftCol, warnCol).apply {
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    marginStart = dp(7)
-                                }
-                            })
-                        }
+                        val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) } }
+                        val titleLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                        titleLine.addView(TextView(this).apply { text = tpl.name; textSize = 15.2f; typeface = orynTypeface(bold = true); setTextColor(titleCol) })
+                        if (tpl.isProOnly && !isPro) titleLine.addView(styleChip("PRO", warnSoftCol, warnCol).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(7) } })
                         info.addView(titleLine)
-                        info.addView(TextView(this).apply {
-                            text = tpl.trigger.badge + if (tpl.domainPattern != "*") "  ·  ${tpl.domainPattern}" else "  ·  All sites"
-                            textSize = 10.6f
-                            typeface = orynTypeface(semibold = true)
-                            setTextColor(tFg)
-                            setPadding(0, dp(2), 0, 0)
-                        })
+                        info.addView(TextView(this).apply { text = tpl.trigger.badge + if (tpl.domainPattern != "*") "  ·  ${tpl.domainPattern}" else "  ·  All sites"; textSize = 10.6f; typeface = orynTypeface(semibold = true); setTextColor(tFg); setPadding(0, dp(2), 0, 0) })
                         top.addView(info)
-
                         top.addView(TextView(this).apply {
-                            text = if (alreadyAdded) "Added" else "+ Add"
-                            textSize = 12f
-                            typeface = orynTypeface(bold = true)
-                            setTextColor(if (alreadyAdded) subCol else onAccentCol)
-                            setPadding(dp(14), dp(8), dp(14), dp(8))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 999f
-                                setColor(if (alreadyAdded) pillBgCol else accentSolidCol)
-                            }
-                            isClickable = !alreadyAdded
-                            isFocusable = !alreadyAdded
+                            text = if (alreadyAdded) "Added" else "+ Add"; textSize = 12f; typeface = orynTypeface(bold = true)
+                            setTextColor(if (alreadyAdded) subCol else onAccentCol); setPadding(dp(14), dp(8), dp(14), dp(8))
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(if (alreadyAdded) pillBgCol else accentSolidCol) }
+                            isClickable = !alreadyAdded; isFocusable = !alreadyAdded
                             setOnClickListener {
-                                if (tpl.isProOnly && !isPro) {
-                                    Toast.makeText(this@MediaHubActivity, "Upgrade to ondwave Pro for ${tpl.name}", Toast.LENGTH_SHORT).show()
-                                    return@setOnClickListener
-                                }
+                                if (tpl.isProOnly && !isPro) { Toast.makeText(this@MediaHubActivity, "Upgrade to ondwave Pro for ${tpl.name}", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
                                 val latest = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this@MediaHubActivity)
                                 val (ok, msg) = com.adshield.app.engine.OndwaveFlowEngine.canEnableMoreFlows(latest, isPro, tpl.id)
-                                val copyRule = tpl.copy(
-                                    id = "flw_${System.currentTimeMillis().toString().takeLast(6)}",
-                                    enabled = ok
-                                )
-                                com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this@MediaHubActivity, listOf(copyRule) + latest)
+                                com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this@MediaHubActivity, listOf(tpl.copy(id = "flw_${System.currentTimeMillis().toString().takeLast(6)}", enabled = ok)) + latest)
                                 Toast.makeText(this@MediaHubActivity, if (ok) "Added ${tpl.name}" else "Added paused · $msg", Toast.LENGTH_SHORT).show()
-                                activeTabIdx = 1
-                                syncTabsUi()
-                                renderContent()
+                                activeTabIdx = 1; syncTabsUi(); renderContent()
                             }
                         })
                         card.addView(top)
-
-                        card.addView(TextView(this).apply {
-                            text = tpl.description
-                            textSize = 12.2f
-                            setTextColor(subCol)
-                            setPadding(0, dp(9), 0, dp(9))
-                        })
-
-                        val chipScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
-                        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                        tpl.actions.forEach { act ->
-                            chipRow.addView(styleChip(act.shortChip, cardSoftCol, titleCol).apply {
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                    marginEnd = dp(6)
-                                }
-                            })
-                        }
-                        chipScroll.addView(chipRow)
-                        card.addView(chipScroll)
-                        col.addView(card)
+                        card.addView(TextView(this).apply { text = tpl.description; textSize = 12.2f; setTextColor(subCol); setPadding(0, dp(9), 0, dp(9)) })
+                        val cs = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false }
+                        val cr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                        tpl.actions.forEach { act -> cr.addView(styleChip(act.shortChip, cardSoftCol, titleCol).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(6) } }) }
+                        cs.addView(cr); card.addView(cs); col.addView(card)
                     }
                     contentHost.addView(scroll)
                 }
 
                 else -> {
-                    val scroll = android.widget.ScrollView(this).apply {
-                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                    }
-                    val col = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding(dp(18), dp(8), dp(18), dp(20))
-                    }
+                    val scroll = android.widget.ScrollView(this).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+                    val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(24)) }
                     scroll.addView(col)
-
                     val logs = com.adshield.app.engine.OndwaveFlowEngine.loadRunLog(this)
                     if (logs.isEmpty()) {
                         val empty = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            gravity = Gravity.CENTER_HORIZONTAL
-                            setPadding(dp(24), dp(36), dp(24), dp(32))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 22f * d
-                                setColor(cardCol)
-                                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                            }
+                            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(24), dp(36), dp(24), dp(32))
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 22f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
                         }
-                        empty.addView(TextView(this).apply {
-                            text = "No activity yet"
-                            textSize = 16f
-                            typeface = orynTypeface(bold = true)
-                            setTextColor(titleCol)
-                        })
-                        empty.addView(TextView(this).apply {
-                            text = "When your Flows trigger on sites, Epoch updates, voice commands, or tab close, each run logs here."
-                            textSize = 12.4f
-                            gravity = Gravity.CENTER
-                            setTextColor(subCol)
-                            setPadding(0, dp(6), 0, 0)
-                        })
+                        empty.addView(TextView(this).apply { text = "No activity yet"; textSize = 16f; typeface = orynTypeface(bold = true); setTextColor(titleCol) })
+                        empty.addView(TextView(this).apply { text = "Every automated Flow run and Epoch alert logs here."; textSize = 12.4f; gravity = Gravity.CENTER; setTextColor(subCol); setPadding(0, dp(6), 0, 0) })
                         col.addView(empty)
                     } else {
-                        val topRow = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = Gravity.CENTER_VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                bottomMargin = dp(10)
-                            }
-                        }
+                        val topRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(10) } }
+                        topRow.addView(TextView(this).apply { text = "${logs.size} recent ${if (logs.size == 1) "run" else "runs"}"; textSize = 12.2f; typeface = orynTypeface(semibold = true); setTextColor(subCol); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
                         topRow.addView(TextView(this).apply {
-                            text = "${logs.size} recent ${if (logs.size == 1) "run" else "runs"}"
-                            textSize = 12.2f
-                            typeface = orynTypeface(semibold = true)
-                            setTextColor(subCol)
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                        })
-                        topRow.addView(TextView(this).apply {
-                            text = "Clear"
-                            textSize = 11.8f
-                            typeface = orynTypeface(semibold = true)
-                            setTextColor(subCol)
-                            setPadding(dp(12), dp(6), dp(12), dp(6))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 999f
-                                setColor(cardCol)
-                                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                            }
-                            setOnClickListener {
-                                com.adshield.app.engine.OndwaveFlowEngine.clearRunLog(this@MediaHubActivity)
-                                renderContent()
-                            }
+                            text = "Clear"; textSize = 11.8f; typeface = orynTypeface(semibold = true); setTextColor(subCol); setPadding(dp(12), dp(6), dp(12), dp(6))
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
+                            setOnClickListener { com.adshield.app.engine.OndwaveFlowEngine.clearRunLog(this@MediaHubActivity); renderContent() }
                         })
                         col.addView(topRow)
-
                         val card = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(14), dp(8), dp(14), dp(8))
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 20f * d
-                                setColor(cardCol)
-                                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                            }
+                            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(8), dp(14), dp(8))
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 20f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol) }
                         }
                         logs.forEachIndexed { idx, rec ->
-                            val row = LinearLayout(this).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                setPadding(0, dp(9), 0, dp(9))
-                            }
-                            val rail = LinearLayout(this).apply {
-                                orientation = LinearLayout.VERTICAL
-                                gravity = Gravity.CENTER_HORIZONTAL
-                                layoutParams = LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT).apply {
-                                    marginEnd = dp(10)
-                                }
-                            }
-                            rail.addView(View(this).apply {
-                                layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { topMargin = dp(5) }
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                                    setColor(accentSolidCol)
-                                }
-                            })
-                            if (idx < logs.lastIndex) {
-                                rail.addView(View(this).apply {
-                                    layoutParams = LinearLayout.LayoutParams(dp(1).coerceAtLeast(1), 0, 1f).apply {
-                                        topMargin = dp(4)
-                                    }
-                                    setBackgroundColor(strokeCol)
-                                })
-                            }
+                            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(9), 0, dp(9)) }
+                            val rail = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; layoutParams = LinearLayout.LayoutParams(dp(18), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = dp(10) } }
+                            rail.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(9), dp(9)).apply { topMargin = dp(5) }; background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(accentSolidCol) } })
+                            if (idx < logs.lastIndex) rail.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(1).coerceAtLeast(1), 0, 1f).apply { topMargin = dp(4) }; setBackgroundColor(strokeCol) })
                             row.addView(rail)
-
-                            val body = LinearLayout(this).apply {
-                                orientation = LinearLayout.VERTICAL
-                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            }
-                            val headLine = LinearLayout(this).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
-                            }
-                            headLine.addView(TextView(this).apply {
-                                text = rec.flowName
-                                textSize = 14f
-                                typeface = orynTypeface(bold = true)
-                                setTextColor(titleCol)
-                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            })
+                            val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+                            val headLine = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                            headLine.addView(TextView(this).apply { text = rec.flowName; textSize = 14f; typeface = orynTypeface(bold = true); setTextColor(titleCol); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
                             headLine.addView(styleChip(rec.host.ifBlank { "manual" }, cardSoftCol, subCol))
                             body.addView(headLine)
-                            body.addView(TextView(this).apply {
-                                text = "${rec.summary}  ·  ${com.adshield.app.engine.OndwaveFlowEngine.formatRunTime(rec.timestampMs)}"
-                                textSize = 11.4f
-                                setTextColor(subCol)
-                                setPadding(0, dp(3), 0, 0)
-                            })
-                            row.addView(body)
-                            card.addView(row)
-                            if (idx < logs.lastIndex) {
-                                card.addView(View(this).apply {
-                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                                        leftMargin = dp(28)
-                                    }
-                                    setBackgroundColor(strokeCol)
-                                })
-                            }
+                            body.addView(TextView(this).apply { text = "${rec.summary}  ·  ${com.adshield.app.engine.OndwaveFlowEngine.formatRunTime(rec.timestampMs)}"; textSize = 11.4f; setTextColor(subCol); setPadding(0, dp(3), 0, 0) })
+                            row.addView(body); card.addView(row)
+                            if (idx < logs.lastIndex) card.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { leftMargin = dp(28) }; setBackgroundColor(strokeCol) })
                         }
                         col.addView(card)
                     }
@@ -21614,17 +21806,13 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         dialog.setOnDismissListener {
-            stopVoiceListening()
+            stopFlowsSpeechCapture()
             runCatching { activeFlowsSpeechRecognizer?.destroy() }
             activeFlowsSpeechRecognizer = null
         }
 
-        syncMasterUi()
-        syncTtsUi()
-        syncTabsUi()
-        renderContent()
-        dialog.setContentView(outer)
-        dialog.show()
+        syncMasterUi(); syncTtsUi(); syncTabsUi(); renderContent()
+        dialog.setContentView(outer); dialog.show()
     }
 
     private fun maybeShowFocusWall(webView: WebView, rawUrl: String): Boolean {
@@ -40919,6 +41107,7 @@ open class MediaHubActivity : AppCompatActivity() {
         ) {
             clearPrivateProfileData()
         }
+        dismissFlowsGlassOverlay()
         runCatching { activeFlowsSpeechRecognizer?.destroy() }
         activeFlowsSpeechRecognizer = null
         textToSpeech?.stop()

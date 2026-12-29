@@ -2073,5 +2073,28 @@ class FokkAiQualityTest {
         assertTrue(FokkSearchAggregator.extractConsensusSpecPairs("50MP main, 3× optical zoom, 6000mAh").contains("optx" to "3"))
         assertTrue(FokkSearchAggregator.isReputableDomain("gsmarena.com"))
         assertTrue(FokkSearchAggregator.isReputableDomain("variety.com"))
+
+        // 31. Unexpected foreign-script reply guard prevents Korean/CJK slips on English prompts
+        assertTrue(
+            "Korean reply to plain English query must be rejected for retry",
+            FokkAiEngine.isUnexpectedForeignScriptReply(
+                "Explain how solar panels generate electricity",
+                "태양광 패널은 광전 효과를 이용해 햇빛을 전기로 변환합니다. 반도체 층에서 전자가 이동하면서 전류가 발생합니다."
+            )
+        )
+        assertFalse(
+            "Korean reply to Korean query must be allowed",
+            FokkAiEngine.isUnexpectedForeignScriptReply(
+                "태양광 패널의 원리를 설명해줘",
+                "태양광 패널은 광전 효과를 이용해 햇빛을 전기로 변환합니다."
+            )
+        )
+        assertFalse(
+            "Explicit translation request must be allowed",
+            FokkAiEngine.isUnexpectedForeignScriptReply(
+                "Translate good morning into Korean",
+                "좋은 아침입니다 (jo-eun achim-imnida) is the polite way to say good morning in Korean."
+            )
+        )
     }
 }

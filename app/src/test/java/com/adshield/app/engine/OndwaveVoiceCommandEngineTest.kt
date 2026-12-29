@@ -117,4 +117,28 @@ class OndwaveVoiceCommandEngineTest {
         assertEquals(OndwaveVoiceCommandEngine.VoiceIntent.SetDarkTheme(true), spanishDark)
         assertTrue(OndwaveVoiceCommandEngine.parseCommand("why is the sky blue") is OndwaveVoiceCommandEngine.VoiceIntent.Unmatched)
     }
+
+    @Test
+    fun `matches natural home page requests and auto-scroll controls`() {
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.Navigate(OndwaveVoiceCommandEngine.NavCommand.HOME),
+            OndwaveVoiceCommandEngine.parseCommand("take me to home page")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.Navigate(OndwaveVoiceCommandEngine.NavCommand.HOME),
+            OndwaveVoiceCommandEngine.parseCommand("please go to our browser home page")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.Navigate(OndwaveVoiceCommandEngine.NavCommand.HOME),
+            OndwaveVoiceCommandEngine.parseCommand("take me home")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.StartAutoScroll(OndwaveVoiceCommandEngine.ScrollDirection.DOWN),
+            OndwaveVoiceCommandEngine.parseCommand("keep scrolling")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.StopAutoScroll,
+            OndwaveVoiceCommandEngine.parseCommand("stop scrolling")
+        )
+    }
 }

@@ -124,6 +124,9 @@ object OndwaveVoiceCommandEngine {
                     ScrollDirection.BOTTOM -> "Jumped to bottom"
                 }
             )
+        data class StartAutoScroll(val dir: ScrollDirection) :
+            VoiceIntent(if (dir == ScrollDirection.UP) "Auto-scrolling up" else "Auto-scrolling down")
+        object StopAutoScroll : VoiceIntent("Stopped scrolling")
         data class ClickElement(val targetLabel: String) : VoiceIntent("Opening \"$targetLabel\"")
         data class TypeIntoElement(val value: String, val fieldLabel: String) :
             VoiceIntent(if (fieldLabel.isBlank()) "Typed text" else "Typed into \"$fieldLabel\"")
@@ -530,7 +533,10 @@ object OndwaveVoiceCommandEngine {
         if (has("""\b(silence|shut\s+the\s+sound|mute|no\s+sound)\b""")) return VoiceIntent.MediaControl(MediaCommand.MUTE)
         if (has("""\b(unmute|sound\s+back|bring\s+(?:the\s+)?audio\s+back)\b""")) return VoiceIntent.MediaControl(MediaCommand.UNMUTE)
 
-        // 5. Scroll & page movement
+        // 5. Scroll & Home movement
+        if (has("""\b(home\s+page|homepage|start\s+page|browser\s+home)\b""") && !has("""\b(add|pin|shortcut)\b""")) {
+            return VoiceIntent.Navigate(NavCommand.HOME)
+        }
         if (has("""\b(top|beginning|start)\b""") && has("""\b(page|article|screen|scroll|jump|go|back)\b""")) {
             return VoiceIntent.ScrollPage(ScrollDirection.TOP)
         }
@@ -860,7 +866,9 @@ object OndwaveVoiceCommandEngine {
         if (t == "hard reload" || t == "force reload" || t == "hard refresh" || t == "force refresh") return VoiceIntent.Navigate(NavCommand.HARD_RELOAD)
         if (t == "stop loading" || t == "cancel loading") return VoiceIntent.Navigate(NavCommand.STOP_LOADING)
         if (t == "refresh" || t == "reload" || t == "refresh page" || t == "reload page" || t == "reload tab") return VoiceIntent.Navigate(NavCommand.RELOAD)
-        if (t == "home" || t == "go home" || t == "home page" || t == "start page" || t == "open home") return VoiceIntent.Navigate(NavCommand.HOME)
+        if (Regex("""^(?:(?:go|take\s+me|bring\s+me|return|back|navigate|open)\s+(?:to\s+)?(?:the\s+|my\s+|our\s+)?)?(?:browser\s+)?(?:home(?:\s+page|\s+screen)?|homepage|start\s+page)$""").containsMatchIn(t)) {
+            return VoiceIntent.Navigate(NavCommand.HOME)
+        }
         if (t == "next tab" || t == "switch to next tab") return VoiceIntent.OpenFeature(BrowserFeature.NEXT_TAB, "Switched to next tab")
         if (t == "previous tab" || t == "prev tab" || t == "last viewed tab") return VoiceIntent.OpenFeature(BrowserFeature.PREV_TAB, "Switched to previous tab")
         if (t == "first tab") return VoiceIntent.SwitchToTab(0)
@@ -908,10 +916,17 @@ object OndwaveVoiceCommandEngine {
             return VoiceIntent.SetDataSaver(false)
         }
 
-        // 7. Active-Page Search, DOM control (Scroll, Click, Type, Write, Clear, Submit, Extract, Find)
+        // 7. Active-Page Search, DOM control (Scroll, Auto-Scroll, Click, Type, Write, Clear, Submit, Extract, Find)
+        if (t in setOf("stop scrolling", "stop scroll", "stop auto scroll", "pause scrolling", "pause scroll")) {
+            return VoiceIntent.StopAutoScroll
+        }
+        if (Regex("""^(?:keep\s+scrolling|auto[\s-]?scroll|scroll\s+continuously|scroll\s+slowly|scroll\s+automatically)(?:\s+(up|down))?$""").containsMatchIn(t)) {
+            val dir = if (t.contains("up")) ScrollDirection.UP else ScrollDirection.DOWN
+            return VoiceIntent.StartAutoScroll(dir)
+        }
         if (t.contains("scroll to top") || t == "go to top" || t == "top of page" || t == "back to top" || t == "jump to top") return VoiceIntent.ScrollPage(ScrollDirection.TOP)
         if (t.contains("scroll to bottom") || t == "go to bottom" || t == "bottom of page" || t == "end of page" || t == "jump to bottom") return VoiceIntent.ScrollPage(ScrollDirection.BOTTOM)
-        if (t == "scroll down" || t == "page down" || t == "down" || t == "scroll" || t == "keep scrolling") return VoiceIntent.ScrollPage(ScrollDirection.DOWN)
+        if (t == "scroll down" || t == "page down" || t == "down" || t == "scroll") return VoiceIntent.ScrollPage(ScrollDirection.DOWN)
         if (t == "scroll up" || t == "page up" || t == "up") return VoiceIntent.ScrollPage(ScrollDirection.UP)
 
         if (t in setOf("clear input", "clear field", "clear search box", "clear text", "erase text", "delete text")) {

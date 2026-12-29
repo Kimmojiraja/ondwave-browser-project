@@ -20452,6 +20452,32 @@ open class MediaHubActivity : AppCompatActivity() {
         val audioCfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
         val shouldSpeak = speakEnabled && audioCfg.voiceReplyEnabled
         val first = plan.steps.first()
+
+        // Tier 0B — Zero-API Browser OS Intelligence (FokkSearchAggregator + OrynQueryRouter + Epoch + Stealth)
+        val osCmd = com.adshield.app.engine.OndwaveBrowserOsEngine.parseOsCommand(cleaned)
+        val shouldPreferOsCmd = osCmd != null && (
+            first is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.Unmatched ||
+                osCmd is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.PrivacyLockdown ||
+                osCmd is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.VaultSaveAndClean ||
+                osCmd is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.VerifyPageClaim ||
+                osCmd is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.CompareStores ||
+                osCmd is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.SmartPriceResearch ||
+                osCmd is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.NewsBrief ||
+                (osCmd is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.SmartWatch &&
+                    (osCmd.maxPrice != null || osCmd.keywords.isNotEmpty()))
+            )
+        if (shouldPreferOsCmd && osCmd != null) {
+            runBrowserOsCommand(
+                cmd = osCmd,
+                rawCommand = cleaned,
+                srcTag = srcTag,
+                shouldSpeak = shouldSpeak,
+                onStatus = onStatus,
+                onDismissContainer = onDismissContainer
+            )
+            return
+        }
+
         if (first is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.Unmatched) {
             if (com.adshield.app.engine.FokkAiEngine.hasCustomOrBuildKey(this)) {
                 runTier1HybridFlowsAgent(
@@ -21218,6 +21244,387 @@ open class MediaHubActivity : AppCompatActivity() {
             if (delay == 0L) runStep(idx + 1) else mainHandler.postDelayed({ runStep(idx + 1) }, delay)
         }
         runStep(0)
+    }
+
+    private fun showBrowserOsResultsSheet(
+        title: String,
+        subtitle: String,
+        rows: List<Triple<String, String, String>>,
+        extraAction: Pair<String, () -> Unit>? = null
+    ) {
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val bgCol = Color.parseColor(if (isLight) "#F6F7FA" else "#090C11")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#121722")
+        val cardSoftCol = Color.parseColor(if (isLight) "#EEF1F6" else "#182030")
+        val strokeCol = Color.parseColor(if (isLight) "#E1E6EF" else "#222B3C")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+        val onAccentCol = Color.parseColor(if (isLight) "#FFFFFF" else "#042F2E")
+
+        val dlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+        dlg.setOnShowListener {
+            dlg.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { s ->
+                s.setBackgroundColor(Color.TRANSPARENT)
+                BottomSheetBehavior.from(s).apply { skipCollapsed = true; state = BottomSheetBehavior.STATE_EXPANDED }
+            }
+        }
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(14), dp(18), dp(22))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(bgCol)
+                cornerRadii = floatArrayOf(26f * d, 26f * d, 26f * d, 26f * d, 0f, 0f, 0f, 0f)
+            }
+        }
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(10)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
+            }
+        })
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(4) }
+        }
+        head.addView(TextView(this).apply {
+            text = title; textSize = 18.5f; typeface = orynTypeface(bold = true); setTextColor(titleCol)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        if (extraAction != null) {
+            head.addView(TextView(this).apply {
+                text = extraAction.first; textSize = 11.4f; typeface = orynTypeface(bold = true)
+                setTextColor(onAccentCol); setPadding(dp(12), dp(6), dp(12), dp(6))
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(accentCol) }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = dp(8) }
+                setOnClickListener { dlg.dismiss(); extraAction.second() }
+            })
+        }
+        head.addView(FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32))
+            background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(cardSoftCol) }
+            setOnClickListener { dlg.dismiss() }
+            addView(ImageView(this@MediaHubActivity).apply {
+                setImageResource(R.drawable.ic_close); imageTintList = ColorStateList.valueOf(subCol)
+                layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+            })
+        })
+        root.addView(head)
+        if (subtitle.isNotBlank()) {
+            root.addView(TextView(this).apply {
+                text = subtitle; textSize = 12.2f; setTextColor(subCol); setPadding(0, 0, 0, dp(12))
+            })
+        }
+
+        val sc = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(380))
+        }
+        val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (rows.isEmpty()) {
+            listCol.addView(TextView(this).apply {
+                text = "No verified results found right now."
+                textSize = 13f; setTextColor(subCol); setPadding(dp(6), dp(18), dp(6), dp(18))
+            })
+        } else {
+            rows.forEach { (rTitle, rMeta, rUrl) ->
+                val itemCard = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(dp(14), dp(12), dp(14), dp(12))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 15f * d; setColor(cardCol); setStroke(dp(1).coerceAtLeast(1), strokeCol)
+                    }
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                    isClickable = rUrl.startsWith("http")
+                    isFocusable = rUrl.startsWith("http")
+                    if (rUrl.startsWith("http")) {
+                        setOnClickListener {
+                            dlg.dismiss()
+                            loadUrlInActiveWebView(rUrl)
+                        }
+                    }
+                }
+                itemCard.addView(TextView(this).apply {
+                    text = rTitle; textSize = 13.8f; typeface = orynTypeface(semibold = true); setTextColor(titleCol)
+                    maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                })
+                if (rMeta.isNotBlank()) {
+                    itemCard.addView(TextView(this).apply {
+                        text = rMeta; textSize = 11.4f; setTextColor(accentCol)
+                        setPadding(0, dp(3), 0, 0); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                }
+                listCol.addView(itemCard)
+            }
+        }
+        sc.addView(listCol)
+        root.addView(sc)
+        dlg.setContentView(root)
+        dlg.show()
+    }
+
+    private fun runBrowserOsCommand(
+        cmd: com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand,
+        rawCommand: String,
+        srcTag: String,
+        shouldSpeak: Boolean,
+        onStatus: (String, String, OndwaveFlowsOrbView.OrbState) -> Unit,
+        onDismissContainer: (() -> Unit)?
+    ) {
+        val wv = activeWebView
+        val curUrl = wv?.url.orEmpty()
+        val host = com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(curUrl)?.first.orEmpty()
+        val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+        com.adshield.app.engine.OndwaveFlowsAudioEngine.recordRequestHistory(
+            this, rawCommand, srcTag, "Browser OS · ${cmd.label}", host, "done"
+        )
+
+        fun finishWithPill(label: String, undo: (() -> Unit)? = null, undoLbl: String = "Undo") {
+            com.adshield.app.engine.OndwaveFlowsAudioEngine.playSuccessChime(this)
+            if (shouldSpeak) startTextToSpeech(label, "flows_voice")
+            onStatus(label, cmd.label, OndwaveFlowsOrbView.OrbState.SUCCESS)
+            if (onDismissContainer != null) {
+                pendingFlowsOverlayDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+                val job = Runnable {
+                    pendingFlowsOverlayDismissRunnable = null
+                    onDismissContainer()
+                    showFlowsFeedbackPill(label, undo, undoLbl)
+                }
+                pendingFlowsOverlayDismissRunnable = job
+                mainHandler.postDelayed(job, 140L)
+            } else {
+                showFlowsFeedbackPill(label, undo, undoLbl)
+            }
+        }
+
+        when (cmd) {
+            is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.PrivacyLockdown -> {
+                com.adshield.app.engine.FokkStealthMode.isEnabled = true
+                com.adshield.app.engine.FokkStealthMode.newSession()
+                prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, true).apply()
+                isShieldEnabled = true
+                syncDocumentStartScripts(wv, curUrl)
+                if (host.isNotBlank()) {
+                    val rule = com.adshield.app.engine.OndwaveFlowEngine.FlowRule(
+                        name = "${host.substringBefore('.').replaceFirstChar { it.titlecase(Locale.ROOT) }} Privacy",
+                        description = "Clear cookies & site storage on close",
+                        enabled = true,
+                        trigger = com.adshield.app.engine.OndwaveFlowEngine.FlowTrigger.ON_TAB_CLOSE,
+                        domainPattern = host,
+                        cooldownMinutes = 0,
+                        actions = listOf(com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.BURN_SITE_DATA)
+                    )
+                    val existing = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
+                    com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this, listOf(rule) + existing)
+                }
+                if (cmd.openVeil) {
+                    onDismissContainer?.invoke()
+                    showVpnModeSelector()
+                    return
+                }
+                finishWithPill("Privacy locked down", {
+                    com.adshield.app.engine.FokkStealthMode.isEnabled = false
+                })
+            }
+            com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.VaultSaveAndClean -> {
+                if (wv != null && curUrl.startsWith("http")) {
+                    scheduleEpochSnapshotCapture(wv, curUrl)
+                    saveCurrentPage()
+                    val clean = com.adshield.app.engine.OndwaveFlowEngine.stripTrackingParams(curUrl)
+                    (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
+                        ?.setPrimaryClip(ClipData.newPlainText("ondwave Clean Link", clean))
+                    finishWithPill("Saved to vault & clean link copied")
+                } else {
+                    onStatus("Open a webpage first", "No active site to archive", OndwaveFlowsOrbView.OrbState.IDLE)
+                }
+            }
+            is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.SmartWatch -> {
+                val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
+                if (wv == null || !curUrl.startsWith("http")) {
+                    onStatus("Open a page to watch", "Visit a product or result page first", OndwaveFlowsOrbView.OrbState.IDLE)
+                    return
+                }
+                if (!store.canAddMonitor(isPro)) {
+                    onStatus("Watcher limit reached", "Open Epoch to manage watchers", OndwaveFlowsOrbView.OrbState.IDLE)
+                    return
+                }
+                val title = wv.title.orEmpty().ifBlank { host.ifBlank { "Watched page" } }
+                wv.evaluateJavascript(
+                    "(function(){var el=document.querySelector('[itemprop=\"price\"],.a-price .a-offscreen,[data-testid*=\"price\" i],h1');return el?(el.innerText||el.content||'').trim().slice(0,80):'';})();"
+                ) { raw ->
+                    val baseline = runCatching { org.json.JSONTokener(raw ?: "").nextValue()?.toString().orEmpty() }.getOrDefault("").ifBlank { title }
+                    store.addMonitor(curUrl, title, "h1", cmd.summaryLabel, baseline)
+                    com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this@MediaHubActivity)
+                    if (host.isNotBlank() && (cmd.maxPrice != null || cmd.keywords.isNotEmpty())) {
+                        val flowRule = com.adshield.app.engine.OndwaveFlowEngine.FlowRule(
+                            name = "${host.substringBefore('.').replaceFirstChar { it.titlecase(Locale.ROOT) }} Radar",
+                            description = cmd.summaryLabel,
+                            enabled = true,
+                            trigger = com.adshield.app.engine.OndwaveFlowEngine.FlowTrigger.ON_EPOCH_CHANGE,
+                            domainPattern = host,
+                            keywordFilter = cmd.keywords.joinToString(","),
+                            maxPriceThreshold = cmd.maxPrice,
+                            cooldownMinutes = 30,
+                            actions = listOf(
+                                com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.NOTIFY_ALERT,
+                                com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.COPY_LINK
+                            )
+                        )
+                        val existing = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this@MediaHubActivity)
+                        com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this@MediaHubActivity, listOf(flowRule) + existing)
+                    }
+                    finishWithPill(cmd.summaryLabel)
+                }
+            }
+            is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.OfficialSiteJump -> {
+                onStatus("Finding official site...", cmd.query, OndwaveFlowsOrbView.OrbState.THINKING)
+                lifecycleScope.launch {
+                    val sources = runCatching {
+                        com.adshield.app.engine.FokkSearchAggregator.aggregate(
+                            query = cmd.query,
+                            maxResults = 6
+                        )
+                    }.getOrDefault(emptyList())
+                    val best = com.adshield.app.engine.OndwaveBrowserOsEngine.pickBestOfficialResult(cmd.query, sources)
+                    if (best != null) {
+                        loadUrlInActiveWebView(best.url)
+                        finishWithPill("Opened ${best.domain}")
+                    } else {
+                        loadUrlInActiveWebView(currentSearchEngine.searchUrl + Uri.encode(cmd.query))
+                        finishWithPill("Searching ${cmd.query}")
+                    }
+                }
+            }
+            is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.CompareStores -> {
+                onStatus("Comparing stores...", "${cmd.siteA} vs ${cmd.siteB}", OndwaveFlowsOrbView.OrbState.THINKING)
+                lifecycleScope.launch {
+                    val sources = runCatching {
+                        com.adshield.app.engine.FokkSearchAggregator.aggregate(
+                            query = "${cmd.product} price ${cmd.siteA} ${cmd.siteB}",
+                            maxResults = 8
+                        )
+                    }.getOrDefault(emptyList())
+                    val priceRows = com.adshield.app.engine.OndwaveBrowserOsEngine.buildComparisonRows(sources)
+                    val uiRows = buildList {
+                        add(Triple("Open ${cmd.siteA} results", cmd.urlA.substringAfter("://").substringBefore('/'), cmd.urlA))
+                        add(Triple("Open ${cmd.siteB} results", cmd.urlB.substringAfter("://").substringBefore('/'), cmd.urlB))
+                        priceRows.forEach { r ->
+                            val meta = if (r.priceText.isNotBlank()) "${r.domain} · ${r.priceText}" else r.domain
+                            add(Triple(r.title, meta, r.url))
+                        }
+                    }
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.playSuccessChime(this@MediaHubActivity)
+                    onDismissContainer?.invoke()
+                    showBrowserOsResultsSheet(
+                        title = "Compare · ${cmd.product}",
+                        subtitle = "${cmd.siteA} & ${cmd.siteB} · Zero-API live results",
+                        rows = uiRows,
+                        extraAction = "Split Screen" to {
+                            loadUrlInActiveWebView(cmd.urlA)
+                            addNewTab(cmd.urlB, isPrivate = activeTab?.isPrivate == true)
+                            toggleDualDeckMode()
+                        }
+                    )
+                }
+            }
+            is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.SmartPriceResearch -> {
+                onStatus("Scanning deals...", cmd.query, OndwaveFlowsOrbView.OrbState.THINKING)
+                lifecycleScope.launch {
+                    val sources = runCatching {
+                        com.adshield.app.engine.FokkSearchAggregator.aggregate(query = cmd.query, maxResults = 8)
+                    }.getOrDefault(emptyList())
+                    val rows = com.adshield.app.engine.OndwaveBrowserOsEngine.buildComparisonRows(sources, cmd.maxPrice)
+                    val uiRows = rows.map { r ->
+                        val meta = if (r.priceText.isNotBlank()) "${r.domain} · ${r.priceText}" else r.domain
+                        Triple(r.title, meta, r.url)
+                    }
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.playSuccessChime(this@MediaHubActivity)
+                    onDismissContainer?.invoke()
+                    showBrowserOsResultsSheet(
+                        title = "Top deals",
+                        subtitle = cmd.query,
+                        rows = uiRows,
+                        extraAction = "Search Web" to {
+                            loadUrlInActiveWebView(currentSearchEngine.searchUrl + Uri.encode(cmd.query))
+                        }
+                    )
+                }
+            }
+            is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.VerifyPageClaim -> {
+                onStatus("Checking sources...", "Cross-checking independent coverage", OndwaveFlowsOrbView.OrbState.THINKING)
+                fun verifyText(rawClaim: String) {
+                    val claim = com.adshield.app.engine.OrynQueryRouter.extractQuotedClause(rawClaim)
+                        .ifBlank { rawClaim }
+                        .trim()
+                        .take(180)
+                    if (claim.length < 5) {
+                        onStatus("Nothing to verify", "Open an article or say \"verify <claim>\"", OndwaveFlowsOrbView.OrbState.IDLE)
+                        return
+                    }
+                    lifecycleScope.launch {
+                        val sources = runCatching {
+                            com.adshield.app.engine.FokkSearchAggregator.aggregate(
+                                query = claim,
+                                pageTitle = wv?.title.orEmpty(),
+                                pageHost = host,
+                                maxResults = 6
+                            )
+                        }.getOrDefault(emptyList())
+                        val verdict = com.adshield.app.engine.OndwaveBrowserOsEngine.summarizeVerification(claim, sources)
+                        val uiRows = verdict.sources.map { s ->
+                            Triple(s.title, "${s.domain} · ${s.sourceType} · ${s.stance}", s.url)
+                        }
+                        com.adshield.app.engine.OndwaveFlowsAudioEngine.playSuccessChime(this@MediaHubActivity)
+                        if (shouldSpeak) startTextToSpeech(verdict.headline, "flows_voice")
+                        onDismissContainer?.invoke()
+                        showBrowserOsResultsSheet(
+                            title = verdict.headline,
+                            subtitle = verdict.detail,
+                            rows = uiRows,
+                            extraAction = "Deep AI" to {
+                                launchFokkAiWithCustomContext(wv?.title.orEmpty().ifBlank { "Claim Check" }, curUrl, host, "Verify: $claim", autoAskPrompt = "Fact-check this claim with sources: $claim")
+                            }
+                        )
+                    }
+                }
+                if (cmd.customClaim.isNotBlank()) {
+                    verifyText(cmd.customClaim)
+                } else if (wv != null && curUrl.startsWith("http")) {
+                    wv.evaluateJavascript("(function(){var h=document.querySelector('h1');return ((h&&h.innerText)||document.title||'').trim().slice(0,180);})();") { raw ->
+                        val extracted = runCatching { org.json.JSONTokener(raw ?: "").nextValue()?.toString().orEmpty() }.getOrDefault("")
+                        verifyText(extracted.ifBlank { wv.title.orEmpty() })
+                    }
+                } else {
+                    onStatus("Open an article first", "Or say \"verify <claim>\"", OndwaveFlowsOrbView.OrbState.IDLE)
+                }
+            }
+            is com.adshield.app.engine.OndwaveBrowserOsEngine.OsCommand.NewsBrief -> {
+                onStatus("Loading brief...", "${cmd.category.replaceFirstChar { it.titlecase(Locale.ROOT) }} · ${cmd.region.uppercase(Locale.ROOT)}", OndwaveFlowsOrbView.OrbState.THINKING)
+                lifecycleScope.launch {
+                    val sources = runCatching {
+                        com.adshield.app.engine.FokkSearchAggregator.aggregate(
+                            query = cmd.query,
+                            maxResults = 8
+                        )
+                    }.getOrDefault(emptyList())
+                    val uiRows = sources.map { s ->
+                        val meta = listOf(s.domain, s.timestamp).filter { it.isNotBlank() }.joinToString(" · ")
+                        Triple(s.title, meta, s.url)
+                    }
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.playSuccessChime(this@MediaHubActivity)
+                    if (shouldSpeak) startTextToSpeech("Here are ${uiRows.size} headlines", "flows_voice")
+                    onDismissContainer?.invoke()
+                    showBrowserOsResultsSheet(
+                        title = "${cmd.category.replaceFirstChar { it.titlecase(Locale.ROOT) }} Brief",
+                        subtitle = "${cmd.region.uppercase(Locale.ROOT)} · ${uiRows.size} live sources · Zero-API",
+                        rows = uiRows
+                    )
+                }
+            }
+        }
     }
 
     private fun runTier1HybridFlowsAgent(

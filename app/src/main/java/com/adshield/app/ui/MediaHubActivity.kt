@@ -20655,7 +20655,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 lockCard.addView(TextView(this).apply {
                     text = "Active shields and site timers can't be weakened until the countdown finishes. You can still add stricter limits."
                     textSize = 12f
-                    setTextColor(if (isLight) "#78350F" else "#FDE68A")
+                    setTextColor(Color.parseColor(if (isLight) "#78350F" else "#FDE68A"))
                     setPadding(0, dp(3), 0, 0)
                 })
             } else {

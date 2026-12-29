@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Neutral organic concentric wave-ring mark for ondwave Flows (zero letters, zero brand "A") -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="64dp"
+    android:height="64dp"
+    android:viewportWidth="64"
+    android:viewportHeight="64">
+    <!-- Outer soft translucent wave ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#48E2E8F0"
+        android:strokeWidth="1.5"
+        android:pathData="M32,7 C44,6 56,17 57,30 C58,44 47,56 33,57 C19,58 7,47 7,33 C7,18 19,8 32,7 Z" />
+    <!-- Middle tilted flowing orbital ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#88F1F5F9"
+        android:strokeWidth="1.8"
+        android:pathData="M34,11 C46,13 54,24 51,37 C48,49 36,54 24,50 C12,46 8,33 13,22 C18,12 25,9 34,11 Z" />
+    <!-- Inner fluid aurora ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#CCF8FAFC"
+        android:strokeWidth="2.1"
+        android:pathData="M31,17 C41,16 48,24 47,33 C46,42 38,48 29,46 C20,44 15,36 18,27 C20,21 25,18 31,17 Z" />
+    <!-- Minimal neutral circular core with subtle glow fill -->
+    <path
+        android:fillColor="#22FFFFFF"
+        android:strokeColor="#F8FAFC"
+        android:strokeWidth="1.8"
+        android:pathData="M32,24 A8,8 0 1,1 31.99,24 Z" />
+    <!-- Subtle inner dot -->
+    <path
+        android:fillColor="#F8FAFC"
+        android:pathData="M32,29.5 A2.5,2.5 0 1,1 31.99,29.5 Z" />
+</vector>

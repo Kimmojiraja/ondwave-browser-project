@@ -634,43 +634,6 @@ async function fetchWikipedia(query, max = 2) {
     return results;
 }
 
-async function fetchTavilySearch(query, max = 4) {
-    const apiKey = getEnvKey('TAVILY_API_KEY');
-    if (!apiKey || !isProviderReady('tavily')) return [];
-    const res = await httpsRequest('https://api.tavily.com/search', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' }
-    }, JSON.stringify({ api_key: apiKey, query, search_depth: 'basic', max_results: max, include_answer: false }), 5000);
-    if (res.status !== 200 || !res.body) {
-        if (res.status) markProviderCooldown('tavily', res.status, res.body);
-        return [];
-    }
-    try {
-        const json = JSON.parse(res.body);
-        const results = [];
-        for (const item of (json.results || [])) {
-            const title = cleanHtmlText(item.title || '');
-            const url = (item.url || '').trim();
-            const content = cleanHtmlText(item.content || '');
-            let domain = '';
-            try { domain = new URL(url).hostname.replace(/^www\./, ''); } catch (_) {}
-            if (title && url.startsWith('http') && domain && !isBlockedDomain(domain)) {
-                results.push({
-                    title,
-                    url,
-                    domain,
-                    snippet: content.slice(0, 900),
-                    sourceType: isReputableDomain(domain) && !domain.includes('wikipedia') ? 'NEWS' : 'WEB',
-                    timestamp: ''
-                });
-            }
-        }
-        return results;
-    } catch (_) {
-        return [];
-    }
-}
-
 async function fetchGNewsApi(query, max = 3) {
     const keys = getEnvKey('GNEWS_API_KEY').split(',').map(k => k.trim()).filter(Boolean);
     if (keys.length === 0) return [];
@@ -874,7 +837,7 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
         }
     });
 
-    // STAGE 2: Escalate to quota-limited APIs (Tavily / GNews / NewsAPI / NewsData) ONLY if free sources fall short or lack fresh news
+    // STAGE 2: Escalate to quota-limited news APIs (GNews / NewsAPI / NewsData) ONLY if free sources fall short or lack fresh news
     const strongFreeCount = candidates.filter(c => c.hits >= 1 || c.src.sourceType === 'ENCYCLOPEDIA').length;
     const freshNewsCount = candidates.filter(c => c.isFresh72h && c.hits >= 1).length;
     const minNeeded = Math.min(maxResults, 3);
@@ -892,11 +855,6 @@ async function aggregateSources(query, pageTitle = '', pageHost = '', maxResults
                 paidNews = await newsFetchers[(startIdx + 1) % newsFetchers.length]().catch(() => []);
             }
             paidNews.forEach(s => evaluateAndAdd(s, 60, true));
-        }
-        const afterNewsCount = candidates.filter(c => c.hits >= 1 || c.src.sourceType === 'ENCYCLOPEDIA').length;
-        if (afterNewsCount < minNeeded && (isGuideOrListIntent || isIndependentQuery)) {
-            const tavilyRes = await fetchTavilySearch(cleanQuery, 4).catch(() => []);
-            tavilyRes.forEach(s => evaluateAndAdd(s, 65, false));
         }
     }
 

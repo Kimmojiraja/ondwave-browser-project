@@ -133,7 +133,7 @@ object FokkSearchAggregator {
         "quotev.com", "proprofs.com", "sporcle.com", "ranker.com",
         // B2B data scraping & library-guide meta pages
         "cbinsights.com", "rocketreach.co", "zoominfo.com", "crunchbase.com",
-        "tavily.com", "fixthecourt.com", "libguides.com",
+        "fixthecourt.com", "libguides.com",
         // Fan wikis (too often inaccurate for factual queries)
         "fandom.com", "sportskeeda.com",
         // Paywalled-but-snippeted / thin lyrics-farm / SEO song-finder spam
@@ -1857,7 +1857,7 @@ object FokkSearchAggregator {
         val hasSubYearLiveCue = Regex("""\b(today|tonight|yesterday|last night|right now|now|breaking|live|this\s+week|this\s+month|just\s+happened|what\s+happened|score|scores|scored|match|matches|fixture|fixtures|result|results|weather|forecast|stock|price|prices|rate|rates|election|elections|news|latest|transfer|transfers|signing|injury|lineup|claim|claims|fact[\s-]?check|debunk)\b""")
             .containsMatchIn(qLowerCheck)
         // Full-year roundups (e.g. "best movies 2026", "top games 2026") need full-year search
-        // coverage rather than DuckDuckGo's 7-day df=w or Tavily's 3-day window.
+        // coverage rather than DuckDuckGo's 7-day df=w window.
         val isYearAnchoredCatalogQuery = !isHistoricalQuery && !isCurrentSocialPost && !hasSubYearLiveCue &&
             (hasCurrentYearCue || (explicitRequestedYear != null && explicitRequestedYear >= currentYearNowTop))
         val isLiveTodayGlobal = requiresFreshEvidence || isUpdateSeekingQuery
@@ -2671,22 +2671,6 @@ object FokkSearchAggregator {
             val strongFreeCount = countStrongCandidates()
             val minNeeded = minOf(maxResults, 4)
             if (strongFreeCount < minNeeded || needsFreshEscalation) {
-                // Fallback 1: Tavily Search (only when free Stage 1 sources fall short or lack fresh items)
-                if (BuildConfig.FOKK_AI_TAVILY_KEY.isNotBlank() && isProviderReady("tavily")) {
-                    val tavilyQuery = if (comparisonEntities.size >= 2 && !isHistoricalQuery && !Regex("""\b20\d{2}\b""").containsMatchIn(primaryQuery)) {
-                        "$primaryQuery $currentYearNow"
-                    } else primaryQuery
-                    val tavilyResults = runCatching {
-                        fetchTavilySearch(
-                            query = tavilyQuery,
-                            max = maxOf(4, minOf(maxResults, 6)),
-                            freshOnly = !isHistoricalQuery && ((isLiveTodayIntent && !isYearAnchoredCatalogQuery) || isNewsIntent),
-                            newsTopic = isNewsIntent && !isComparisonQuery
-                        )
-                    }.getOrDefault(emptyList())
-                    tavilyResults.forEach { evaluateAndAdd(it, baseScore = 78, strictRelevance = !isBroadNewsRoundup) }
-                }
-
                 if (isNewsIntent && (countStrongCandidates() < minNeeded || needsFreshEscalation)) {
                     val newsSlots = listOf<suspend () -> List<CorroboratedSource>>(
                         { fetchGNewsApi(primaryQuery, max = 3) },
@@ -2701,7 +2685,7 @@ object FokkSearchAggregator {
                     paidNews.forEach { evaluateAndAdd(it, baseScore = 60, strictRelevance = true) }
                 }
 
-                // TinyFish Search fallback (unlimited search quota): fires whenever Stage 1 + Tavily/news APIs have < 4 strong matches
+                // TinyFish Search fallback (unlimited search quota): fires whenever Stage 1 + news APIs have < 4 strong matches
                 val afterNewsCount = countStrongCandidates()
                 if (afterNewsCount < minNeeded && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish")) {
                     val tinyQuery = if (primaryQuery.length >= 6) primaryQuery else cleanQuery
@@ -2940,75 +2924,6 @@ object FokkSearchAggregator {
             searchCache[cacheKey] = CachedSearchEntry(processedResults, System.currentTimeMillis())
         }
         processedResults
-    }
-
-    /**
-     * AI-native search retrieval via Tavily Search API (returns clean pre-parsed article content).
-     */
-    fun fetchTavilySearch(query: String, max: Int = 4, freshOnly: Boolean = false, newsTopic: Boolean = false): List<CorroboratedSource> {
-        val apiKey = BuildConfig.FOKK_AI_TAVILY_KEY.trim()
-        if (apiKey.isBlank() || !isProviderReady("tavily")) return emptyList()
-        val results = mutableListOf<CorroboratedSource>()
-        var conn: HttpURLConnection? = null
-        try {
-            val payload = JSONObject().apply {
-                put("api_key", apiKey)
-                put("query", query)
-                put("search_depth", "basic")
-                put("max_results", max)
-                put("include_answer", false)
-                if (newsTopic) put("topic", "news")
-                if (freshOnly) put("days", 3)
-            }.toString().toByteArray(StandardCharsets.UTF_8)
-
-            conn = (URL("https://api.tavily.com/search").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json")
-                setFixedLengthStreamingMode(payload.size)
-                connectTimeout = CONNECT_TIMEOUT_MS
-                readTimeout = READ_TIMEOUT_MS
-                doOutput = true
-            }
-            conn.outputStream.use { it.write(payload) }
-
-            val code = conn.responseCode
-            if (code == HttpURLConnection.HTTP_OK) {
-                val jsonText = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
-                val arr = JSONObject(jsonText).optJSONArray("results") ?: return results
-                for (i in 0 until arr.length()) {
-                    val item = arr.optJSONObject(i) ?: continue
-                    val title = cleanHtmlText(item.optString("title", ""))
-                    val targetUrl = item.optString("url", "").trim()
-                    val content = cleanHtmlText(item.optString("content", ""))
-                    val domain = runCatching { Uri.parse(targetUrl).host }.getOrNull().orEmpty().removePrefix("www.")
-                    if (title.isNotBlank() && targetUrl.startsWith("http") && domain.isNotBlank() && !isBlockedDomain(domain)) {
-                        results.add(
-                            CorroboratedSource(
-                                title = title,
-                                url = targetUrl,
-                                domain = domain,
-                                snippet = content.take(900),
-                                // BUG FIX: was `if (isReputableDomain && !wikipedia) "NEWS" else "WEB"` — Wikipedia via Tavily was
-                                // classified as "WEB" and missed the ENCYCLOPEDIA score boost. Now correctly classified.
-                                sourceType = when {
-                                    domain.contains("wikipedia") || domain.contains("wikidata") -> "ENCYCLOPEDIA"
-                                    isReputableDomain(domain) -> "NEWS"
-                                    else -> "WEB"
-                                },
-                                timestamp = item.optString("published_date", "").trim()
-                            )
-                        )
-                    }
-                }
-            } else if (code == 401 || code == 402 || code == 429 || code == 432) {
-                markProviderCooldown("tavily", code)
-            }
-        } catch (_: Exception) {
-        } finally {
-            conn?.disconnect()
-        }
-        return results
     }
 
     /**

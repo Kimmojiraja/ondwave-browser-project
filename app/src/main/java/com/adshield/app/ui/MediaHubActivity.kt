@@ -29111,13 +29111,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                                             val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
                                                             entToks.count { hay.contains(it) } >= requiredToks
                                                         }
-                                                        // Fallback to Tavily when DDG Lite rate-limits (HTTP 202) or misses the entity
-                                                        if (verifiedHits.isEmpty() && BuildConfig.FOKK_AI_TAVILY_KEY.isNotBlank()) {
-                                                            hits = FokkSearchAggregator.fetchTavilySearch(
+                                                        // Fallback to TinyFish when DDG Lite rate-limits (HTTP 202) or misses the entity
+                                                        if (verifiedHits.isEmpty() && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank()) {
+                                                            hits = FokkSearchAggregator.fetchTinyFishSearch(
                                                                 query = metaQuery,
-                                                                max = 3,
-                                                                freshOnly = false,
-                                                                newsTopic = false
+                                                                max = 3
                                                             )
                                                             verifiedHits = hits.filter { h ->
                                                                 val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)

@@ -111,7 +111,6 @@ android {
         buildConfigField("String", "FOKK_AI_MISTRAL_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_MISTRAL_KEYS", "MISTRAL_API_KEYS", "MISTRAL_API_KEY"), listOf("FOKK_AI_MISTRAL", "MISTRAL_API_KEY", "MISTRAL_KEY"))}\"")
         buildConfigField("String", "FOKK_AI_ZHIPU_KEY", "\"${resolveMultiKeys(listOf("FOKK_AI_ZHIPU_KEY", "ZHIPU_API_KEYS", "ZHIPU_API_KEY", "GLM_API_KEY"), listOf("FOKK_AI_ZHIPU", "ZHIPU_API_KEY", "ZHIPU_KEY"))}\"")
         buildConfigField("String", "FOKK_AI_OPENROUTER_KEY", "\"${resolveMultiKeys(listOf("FOKK_AI_OPENROUTER_KEY", "OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"), listOf("FOKK_AI_OPENROUTER", "OPENROUTER_API_KEY", "OPENROUTER_KEY"))}\"")
-        buildConfigField("String", "FOKK_AI_TAVILY_KEY", "\"${resolveKey("FOKK_AI_TAVILY_KEY", "TAVILY_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_TINYFISH_KEY", "\"${resolveKey("FOKK_AI_TINYFISH_KEY", "TINYFISH_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_GNEWS_KEYS", "\"${resolveKey("FOKK_AI_GNEWS_KEYS", "GNEWS_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_NEWSAPI_KEY", "\"${resolveKey("FOKK_AI_NEWSAPI_KEY", "NEWS_API_KEY")}\"")

@@ -13,7 +13,7 @@ import java.util.UUID
  * ondwave Flows — deterministic, event-driven cross-feature browser automation engine.
  *
  * Chains Triggers -> Conditions -> Actions directly onto ondwave's built-in engines
- * (Halo, Focus Lock, Reader Mode, Epoch snapshots/monitors, Stealth/cookie wipe,
+ * (Halo, Reader Mode, Epoch snapshots/monitors, Stealth/cookie wipe,
  * playback speed, clutter removal, and split screen) with zero external API usage.
  */
 object OndwaveFlowEngine {

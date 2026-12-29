@@ -29,6 +29,8 @@ object OndwaveFlowsAudioEngine {
     private const val KEY_SILENCE_SYS_BEEP = "flows_silence_system_beep"
     private const val KEY_SAVE_HISTORY = "flows_save_request_history"
     private const val KEY_AUTO_LISTEN = "flows_auto_listen_overlay"
+    private const val KEY_WAKE_WORD_ENABLED = "flows_wake_word_enabled"
+    private const val KEY_WAKE_WORD_PHRASE = "flows_wake_word_phrase_id"
     private const val KEY_VOICE_PRESET = "flows_voice_preset_id"
     private const val KEY_SYSTEM_VOICE_NAME = "flows_system_voice_name"
     private const val KEY_SPEECH_RATE = "flows_speech_rate"
@@ -65,6 +67,8 @@ object OndwaveFlowsAudioEngine {
         val silenceSystemBeep: Boolean = true,
         val saveFlowsHistory: Boolean = true,
         val autoListenOverlay: Boolean = true,
+        val wakeWordEnabled: Boolean = false,
+        val wakeWordPhrase: OndwaveWakeWordEngine.WakePhrase = OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS,
         val voicePreset: VoicePreset = VoicePreset.DEFAULT,
         val systemVoiceName: String = "",
         val speechRate: Float = 1.0f
@@ -88,6 +92,10 @@ object OndwaveFlowsAudioEngine {
             silenceSystemBeep = p.getBoolean(KEY_SILENCE_SYS_BEEP, true),
             saveFlowsHistory = p.getBoolean(KEY_SAVE_HISTORY, true),
             autoListenOverlay = p.getBoolean(KEY_AUTO_LISTEN, true),
+            wakeWordEnabled = p.getBoolean(KEY_WAKE_WORD_ENABLED, false),
+            wakeWordPhrase = OndwaveWakeWordEngine.WakePhrase.fromId(
+                p.getString(KEY_WAKE_WORD_PHRASE, OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS.id)
+            ),
             voicePreset = VoicePreset.fromId(p.getString(KEY_VOICE_PRESET, VoicePreset.DEFAULT.id)),
             systemVoiceName = p.getString(KEY_SYSTEM_VOICE_NAME, "").orEmpty(),
             speechRate = p.getFloat(KEY_SPEECH_RATE, 1.0f).coerceIn(0.75f, 1.4f)
@@ -101,6 +109,8 @@ object OndwaveFlowsAudioEngine {
             .putBoolean(KEY_SILENCE_SYS_BEEP, settings.silenceSystemBeep)
             .putBoolean(KEY_SAVE_HISTORY, settings.saveFlowsHistory)
             .putBoolean(KEY_AUTO_LISTEN, settings.autoListenOverlay)
+            .putBoolean(KEY_WAKE_WORD_ENABLED, settings.wakeWordEnabled)
+            .putString(KEY_WAKE_WORD_PHRASE, settings.wakeWordPhrase.id)
             .putString(KEY_VOICE_PRESET, settings.voicePreset.id)
             .putString(KEY_SYSTEM_VOICE_NAME, settings.systemVoiceName)
             .putFloat(KEY_SPEECH_RATE, settings.speechRate.coerceIn(0.75f, 1.4f))
@@ -297,15 +307,26 @@ object OndwaveFlowsAudioEngine {
                 OndwaveVoiceCommandEngine.MediaCommand.PAUSE -> "Paused"
                 OndwaveVoiceCommandEngine.MediaCommand.FULLSCREEN -> "Toggled fullscreen"
                 OndwaveVoiceCommandEngine.MediaCommand.TOGGLE -> "Toggled playback"
+                OndwaveVoiceCommandEngine.MediaCommand.NEXT_TRACK -> "Next track"
+                OndwaveVoiceCommandEngine.MediaCommand.PREV_TRACK -> "Previous track"
+                OndwaveVoiceCommandEngine.MediaCommand.SKIP_AD -> "Skipped ad"
+                OndwaveVoiceCommandEngine.MediaCommand.CAPTIONS -> "Toggled captions"
+                OndwaveVoiceCommandEngine.MediaCommand.LOOP -> "Toggled loop"
+                OndwaveVoiceCommandEngine.MediaCommand.THEATER -> "Toggled theater view"
+                OndwaveVoiceCommandEngine.MediaCommand.RESTART -> "Restarted playback"
             }
             is OndwaveVoiceCommandEngine.VoiceIntent.Navigate -> when (intent.cmd) {
                 OndwaveVoiceCommandEngine.NavCommand.BACK -> "Went back"
                 OndwaveVoiceCommandEngine.NavCommand.FORWARD -> "Went forward"
                 OndwaveVoiceCommandEngine.NavCommand.RELOAD -> "Reloaded page"
+                OndwaveVoiceCommandEngine.NavCommand.HARD_RELOAD -> "Force reloaded page"
+                OndwaveVoiceCommandEngine.NavCommand.STOP_LOADING -> "Stopped loading"
                 OndwaveVoiceCommandEngine.NavCommand.HOME -> "Opened home"
             }
             is OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature -> intent.label
-            is OndwaveVoiceCommandEngine.VoiceIntent.FocusLockFor -> intent.label
+            is OndwaveVoiceCommandEngine.VoiceIntent.SwitchSearchEngine -> "Switched search to ${intent.displayName}"
+            is OndwaveVoiceCommandEngine.VoiceIntent.SearchCurrentSite -> "Searching this page for ${intent.query}"
+            is OndwaveVoiceCommandEngine.VoiceIntent.SetWakeWordEnabled -> if (intent.enabled) "Wake word on" else "Wake word off"
             is OndwaveVoiceCommandEngine.VoiceIntent.SetDarkTheme -> if (intent.dark) "Night mode turned on" else "Day mode turned on"
             is OndwaveVoiceCommandEngine.VoiceIntent.SetShieldEnabled -> if (intent.enabled) "Shield enabled" else "Shield paused"
             is OndwaveVoiceCommandEngine.VoiceIntent.SetHaloMode -> "Halo ${intent.mode.label} active"

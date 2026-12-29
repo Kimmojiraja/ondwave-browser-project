@@ -360,11 +360,34 @@ object OndwaveFlowEngine {
                 """
                 (function(){
                   var sid='ondwave-flow-dark';
-                  if(!document.getElementById(sid)){
-                    var st=document.createElement('style');
-                    st.id=sid;
-                    st.textContent='html{filter:invert(0.90) hue-rotate(180deg)!important;background:#111418!important;}img,video,picture,canvas,svg,iframe{filter:invert(1) hue-rotate(180deg)!important;}';
-                    (document.head||document.documentElement).appendChild(st);
+                  var oldEl=document.getElementById(sid);
+                  var host=(location.hostname||'').toLowerCase();
+                  var darkHosts=['youtube.com','youtu.be','reddit.com','x.com','twitter.com','github.com','discord.com','twitch.tv','netflix.com','spotify.com'];
+                  var isDarkHost=darkHosts.some(function(d){return host===d||host.endsWith('.'+d);});
+                  function parseLum(col){
+                    if(!col) return null;
+                    var m=col.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+                    if(!m) return null;
+                    var a=m[4]!==undefined?parseFloat(m[4]):1;
+                    if(a<0.25) return null;
+                    return 0.299*parseInt(m[1],10)+0.587*parseInt(m[2],10)+0.114*parseInt(m[3],10);
+                  }
+                  var meta=document.querySelector('meta[name="color-scheme"]');
+                  var cs=(getComputedStyle(document.documentElement).colorScheme||'')+' '+(meta?meta.content||'':'');
+                  var htmlLum=parseLum(getComputedStyle(document.documentElement).backgroundColor);
+                  var bodyLum=document.body?parseLum(getComputedStyle(document.body).backgroundColor):null;
+                  var lum=bodyLum!==null?bodyLum:htmlLum;
+                  var alreadyDark=isDarkHost || /\bdark\b/i.test(cs) || (lum!==null && lum<115);
+                  if(alreadyDark){
+                    if(oldEl) oldEl.remove();
+                    return;
+                  }
+                  if(!oldEl && document.body){
+                    var scrim=document.createElement('div');
+                    scrim.id=sid;
+                    scrim.setAttribute('aria-hidden','true');
+                    scrim.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483645;background:rgba(15,18,26,0.28);mix-blend-mode:multiply;';
+                    document.body.appendChild(scrim);
                   }
                 })();
                 """.trimIndent()

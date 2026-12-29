@@ -68,4 +68,53 @@ class OndwaveVoiceCommandEngineTest {
         val explicitAsk = OndwaveVoiceCommandEngine.parseCommand("ask who won the 2026 final")
         assertTrue(explicitAsk is OndwaveVoiceCommandEngine.VoiceIntent.AskOryn)
     }
+
+    @Test
+    fun `switches search engines, searches active site, types, and manages tabs`() {
+        val sw = OndwaveVoiceCommandEngine.parseCommand("switch to duckduckgo") as OndwaveVoiceCommandEngine.VoiceIntent.SwitchSearchEngine
+        assertEquals("DUCKDUCKGO", sw.engineKey)
+        assertEquals("DuckDuckGo", sw.displayName)
+
+        val here = OndwaveVoiceCommandEngine.parseCommand("search laptops on this page") as OndwaveVoiceCommandEngine.VoiceIntent.SearchCurrentSite
+        assertEquals("laptops", here.query)
+
+        val typed = OndwaveVoiceCommandEngine.parseCommand("write hello world") as OndwaveVoiceCommandEngine.VoiceIntent.TypeIntoElement
+        assertEquals("hello world", typed.value)
+
+        val tab = OndwaveVoiceCommandEngine.parseCommand("switch to tab 3") as OndwaveVoiceCommandEngine.VoiceIntent.SwitchToTab
+        assertEquals(2, tab.tabIndex)
+
+        val wake = OndwaveVoiceCommandEngine.parseCommand("hey flows, open swiggy") as OndwaveVoiceCommandEngine.VoiceIntent.OpenUrl
+        assertEquals("https://www.swiggy.com", wake.url)
+
+        val ytSuffix = OndwaveVoiceCommandEngine.parseCommand("search coldplay on youtube") as OndwaveVoiceCommandEngine.VoiceIntent.SearchWeb
+        assertEquals("YouTube", ytSuffix.site)
+    }
+
+    @Test
+    fun `understands conversational phrasing, typos, and multilingual commands`() {
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.SetDarkTheme(true),
+            OndwaveVoiceCommandEngine.parseCommand("mind making the page darker for my eyes?")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.AdjustVolume(-20),
+            OndwaveVoiceCommandEngine.parseCommand("my ears hurt lower the sound a bit")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.HideShortForm,
+            OndwaveVoiceCommandEngine.parseCommand("could you get rid of those annoying shorts")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature(OndwaveVoiceCommandEngine.BrowserFeature.CLEAR_HISTORY, "Clear history"),
+            OndwaveVoiceCommandEngine.parseCommand("please wipe my browsing history")
+        )
+        val fuzzyYt = OndwaveVoiceCommandEngine.parseCommand("open yutube") as OndwaveVoiceCommandEngine.VoiceIntent.OpenUrl
+        assertEquals("https://m.youtube.com", fuzzyYt.url)
+        val hindiYt = OndwaveVoiceCommandEngine.parseCommand("youtube kholo") as OndwaveVoiceCommandEngine.VoiceIntent.OpenUrl
+        assertEquals("https://m.youtube.com", hindiYt.url)
+        val spanishDark = OndwaveVoiceCommandEngine.parseCommand("modo oscuro")
+        assertEquals(OndwaveVoiceCommandEngine.VoiceIntent.SetDarkTheme(true), spanishDark)
+        assertTrue(OndwaveVoiceCommandEngine.parseCommand("why is the sky blue") is OndwaveVoiceCommandEngine.VoiceIntent.Unmatched)
+    }
 }

@@ -81,7 +81,7 @@ object OndwaveVoiceCommandEngine {
         if (t.matches(Regex("""^(resume|start|enable|unpause)\s+(all\s+)?flows?$"""))) {
             return VoiceIntent.SetFlowsMaster(true)
         }
-        if (t.contains("create flow") || t.contains("new flow") || t.contains("add flow") || t.contains("make a flow")) {
+        if (Regex("""\b(create|new|add|make)\s+(a\s+|an\s+)?flow\b""").containsMatchIn(t)) {
             return VoiceIntent.OpenCreateFlow
         }
         if (t == "my flows" || t == "show flows" || t == "list flows") {

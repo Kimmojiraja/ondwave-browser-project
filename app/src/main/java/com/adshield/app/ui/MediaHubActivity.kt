@@ -21770,6 +21770,11 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun showAiProviderPickerSheet(
         currentProvider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider,
         hasAttachableContext: Boolean,
+        sheetTitle: String = "Select AI Provider",
+        sheetSubtitle: String = "Sign in with your own account · Switch anytime",
+        badgeProvider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider? = null,
+        badgeText: String = "Default",
+        putCurrentFirst: Boolean = false,
         onPick: (com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider) -> Unit,
         onPasteContext: () -> Unit
     ) {
@@ -21812,14 +21817,14 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         })
         root.addView(TextView(this).apply {
-            text = "Select AI Provider"
+            text = sheetTitle
             textSize = 18f
             typeface = orynTypeface(bold = true)
             setTextColor(titleCol)
             setPadding(dp(4), 0, dp(4), dp(2))
         })
         root.addView(TextView(this).apply {
-            text = "Sign in with your own account · Switch anytime"
+            text = sheetSubtitle
             textSize = 12f
             setTextColor(subCol)
             setPadding(dp(4), 0, dp(4), dp(12))
@@ -21829,7 +21834,12 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.values().forEach { prov ->
+        val orderedProviders = if (putCurrentFirst) {
+            listOf(currentProvider) + com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.values().filterNot { it == currentProvider }
+        } else {
+            com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.values().toList()
+        }
+        orderedProviders.forEach { prov ->
             val sel = prov == currentProvider
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -21869,12 +21879,34 @@ open class MediaHubActivity : AppCompatActivity() {
                 orientation = LinearLayout.VERTICAL
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
-            meta.addView(TextView(this).apply {
+            val nameRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            nameRow.addView(TextView(this).apply {
                 text = prov.displayName
                 textSize = 14.5f
                 typeface = orynTypeface(bold = sel, semibold = !sel)
                 setTextColor(titleCol)
             })
+            if (prov == badgeProvider) {
+                nameRow.addView(TextView(this).apply {
+                    text = badgeText
+                    textSize = 10f
+                    typeface = orynTypeface(bold = true)
+                    setTextColor(accentCol)
+                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = dp(7) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 999f
+                        setColor(Color.parseColor(if (isLight) "#CCFBF1" else "#123834"))
+                    }
+                })
+            }
+            meta.addView(nameRow)
             meta.addView(TextView(this).apply {
                 text = aiProviderSubtitle(prov)
                 textSize = 11.4f
@@ -22074,14 +22106,40 @@ open class MediaHubActivity : AppCompatActivity() {
                         )
                     },
                     onPasteContext = {
-                        val txt = pendingPromptToFill.ifBlank {
-                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cm?.primaryClip?.getItemAt(0)?.coerceToText(this@MediaHubActivity)?.toString().orEmpty()
+                        fun dispatchPageContext(obj: org.json.JSONObject?) {
+                            val built = com.adshield.app.engine.OndwaveAiPanelEngine.buildPromptWithContext(
+                                instruction = "What is this page about? Give a clear, concise summary.",
+                                pageTitle = obj?.optString("title").orEmpty().ifBlank { srcWebView?.title.orEmpty() },
+                                pageUrl = obj?.optString("url").orEmpty().ifBlank { srcUrl },
+                                cleanBody = obj?.optString("body").orEmpty(),
+                                author = obj?.optString("author").orEmpty(),
+                                published = obj?.optString("published").orEmpty(),
+                                selectedText = obj?.optString("selected").orEmpty()
+                            )
+                            pendingPromptToFill = built
+                            injectOrCopyPrompt(built)
                         }
-                        if (txt.isNotBlank()) {
-                            injectOrCopyPrompt(txt)
+                        if (pendingPromptToFill.isNotBlank()) {
+                            injectOrCopyPrompt(pendingPromptToFill)
+                        } else if (canAttachPage && cachedPageJson != null) {
+                            dispatchPageContext(cachedPageJson)
+                        } else if (canAttachPage) {
+                            srcWebView?.evaluateJavascript(com.adshield.app.engine.OndwaveAiPanelEngine.buildCleanContextJs()) { raw ->
+                                val parsed = runCatching {
+                                    val s = org.json.JSONTokener(raw ?: "{}").nextValue()?.toString().orEmpty()
+                                    org.json.JSONObject(s)
+                                }.getOrNull()
+                                cachedPageJson = parsed
+                                dispatchPageContext(parsed)
+                            }
                         } else {
-                            Toast.makeText(this@MediaHubActivity, "Tap a page chip first", Toast.LENGTH_SHORT).show()
+                            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val clip = cm?.primaryClip?.getItemAt(0)?.coerceToText(this@MediaHubActivity)?.toString().orEmpty()
+                            if (clip.isNotBlank()) {
+                                injectOrCopyPrompt(clip)
+                            } else {
+                                Toast.makeText(this@MediaHubActivity, "Open a webpage first to attach context", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                 )
@@ -22109,88 +22167,6 @@ open class MediaHubActivity : AppCompatActivity() {
             })
         })
         outer.addView(header)
-
-        // Slim dismissible webpage context strip — user-initiated only, never auto-submits
-        if (canAttachPage) {
-            val stripRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), 0, dp(10), dp(7))
-            }
-            val tmplScroll = android.widget.HorizontalScrollView(this).apply {
-                isHorizontalScrollBarEnabled = false
-                clipToPadding = false
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            val tmplRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-            val contextChips = listOf(
-                "This page" to "What is this page about? Give a clear, concise summary.",
-                "Summarize" to com.adshield.app.engine.OndwaveAiPanelEngine.PromptTemplate.SUMMARIZE.instruction,
-                "Key points" to com.adshield.app.engine.OndwaveAiPanelEngine.PromptTemplate.KEY_POINTS.instruction,
-                "Explain" to com.adshield.app.engine.OndwaveAiPanelEngine.PromptTemplate.EXPLAIN.instruction
-            )
-            contextChips.forEach { (label, instruction) ->
-                tmplRow.addView(TextView(this).apply {
-                    text = label
-                    textSize = 11.2f
-                    typeface = orynTypeface(semibold = true)
-                    setTextColor(accentCol)
-                    setPadding(dp(10), dp(5), dp(10), dp(5))
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(Color.parseColor(if (isLight) "#E6FFFA" else "#0F2F2A"))
-                        setStroke(dp(1).coerceAtLeast(1), Color.parseColor(if (isLight) "#99F6E4" else "#1E4D45"))
-                    }
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        marginEnd = dp(6)
-                    }
-                    setOnClickListener {
-                        fun dispatchWithContext(obj: org.json.JSONObject?) {
-                            val built = com.adshield.app.engine.OndwaveAiPanelEngine.buildPromptWithContext(
-                                instruction = instruction,
-                                pageTitle = obj?.optString("title").orEmpty().ifBlank { srcWebView?.title.orEmpty() },
-                                pageUrl = obj?.optString("url").orEmpty().ifBlank { srcUrl },
-                                cleanBody = obj?.optString("body").orEmpty(),
-                                author = obj?.optString("author").orEmpty(),
-                                published = obj?.optString("published").orEmpty(),
-                                selectedText = obj?.optString("selected").orEmpty()
-                            )
-                            pendingPromptToFill = built
-                            (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)
-                                ?.setPrimaryClip(ClipData.newPlainText("ondwave Context", built))
-                            injectOrCopyPrompt(built)
-                        }
-                        if (cachedPageJson != null) {
-                            dispatchWithContext(cachedPageJson)
-                        } else {
-                            srcWebView?.evaluateJavascript(com.adshield.app.engine.OndwaveAiPanelEngine.buildCleanContextJs()) { raw ->
-                                val parsed = runCatching {
-                                    val s = org.json.JSONTokener(raw ?: "{}").nextValue()?.toString().orEmpty()
-                                    org.json.JSONObject(s)
-                                }.getOrNull()
-                                cachedPageJson = parsed
-                                dispatchWithContext(parsed)
-                            }
-                        }
-                    }
-                })
-            }
-            tmplScroll.addView(tmplRow)
-            stripRow.addView(tmplScroll)
-            stripRow.addView(FrameLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginStart = dp(4) }
-                isClickable = true
-                isFocusable = true
-                contentDescription = "Hide page context chips"
-                setOnClickListener { stripRow.visibility = View.GONE }
-                addView(ImageView(this@MediaHubActivity).apply {
-                    setImageResource(R.drawable.ic_close)
-                    imageTintList = ColorStateList.valueOf(subCol)
-                    layoutParams = FrameLayout.LayoutParams(dp(12), dp(12), Gravity.CENTER)
-                })
-            })
-            outer.addView(stripRow)
-        }
 
         // Slim loading indicator
         val progressBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -24626,7 +24602,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 val flag = if (m.hasUnreadChange) " [UPDATED]" else ""
                                 "- ${m.title} (${m.domain})$flag | Baseline: ${m.baselineValue.take(80)} | Prev: ${m.previousValue.take(80)} | Now: ${m.currentValue.take(120)}"
                             }
-                            launchFokkAiWithCustomContext(
+                            confirmAiProviderForEpoch(
                                 title = "Epoch Monitor Briefing (${monitors.size} tracked)",
                                 url = "epoch://monitors",
                                 domain = "ondwave Epoch",
@@ -24961,7 +24937,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
                         dialog.dismiss()
-                        launchFokkAiWithCustomContext(
+                        confirmAiProviderForEpoch(
                             title = "Pulse Privacy Audit · ${summary.pageHost}",
                             url = "epoch://pulse/${summary.pageHost}",
                             domain = summary.pageHost,
@@ -25292,7 +25268,7 @@ open class MediaHubActivity : AppCompatActivity() {
             elevation = 8f * d
             isClickable = true
             isFocusable = true
-            contentDescription = "Ask Oryn AI about your saved memory"
+            contentDescription = "Ask AI about your saved memory"
             setOnClickListener {
                 if (!isPro) {
                     dialog.dismiss()
@@ -25305,7 +25281,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val dateStr = android.text.format.DateFormat.format("MMM d, HH:mm", s.updatedAt)
                     "SAVED_PAGE [${s.title}] (${s.domain} · $dateStr):\n${s.cleanText.replace("\n", " ").take(450)}"
                 }
-                launchFokkAiWithCustomContext(
+                confirmAiProviderForEpoch(
                     title = "Epoch Memory (${store.getSnapshotCount()} saved)",
                     url = "epoch://memory",
                     domain = "ondwave Epoch",
@@ -25419,9 +25395,56 @@ open class MediaHubActivity : AppCompatActivity() {
         showAiSummarySheet(introJson.toString(), initialTab = 1)
     }
 
+    private fun confirmAiProviderForEpoch(
+        title: String,
+        url: String,
+        domain: String,
+        contextText: String,
+        leadImage: String = "",
+        autoAskPrompt: String = "",
+        followUps: List<String> = emptyList()
+    ) {
+        val defaultAi = com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN
+        showAiProviderPickerSheet(
+            currentProvider = defaultAi,
+            hasAttachableContext = false,
+            sheetTitle = "Choose AI for Epoch",
+            sheetSubtitle = "Oryn AI is selected by default · Pick any AI to continue",
+            badgeProvider = defaultAi,
+            badgeText = "Default",
+            putCurrentFirst = true,
+            onPick = { prov ->
+                if (prov == defaultAi) {
+                    launchFokkAiWithCustomContext(
+                        title = title,
+                        url = url,
+                        domain = domain,
+                        contextText = contextText,
+                        leadImage = leadImage,
+                        autoAskPrompt = autoAskPrompt,
+                        followUps = followUps
+                    )
+                } else {
+                    val prompt = com.adshield.app.engine.OndwaveAiPanelEngine.buildPromptWithContext(
+                        instruction = autoAskPrompt.ifBlank { "Analyze and summarize this Epoch content clearly." },
+                        pageTitle = title,
+                        pageUrl = url,
+                        cleanBody = contextText
+                    )
+                    showAiProviderPanel(
+                        initialPrompt = prompt,
+                        preferredProvider = prov,
+                        attachActivePage = false
+                    )
+                }
+            },
+            onPasteContext = {}
+        )
+    }
+
     private fun launchFokkAiWithEpochSnapshot(snap: com.adshield.app.engine.EpochSnapshot) {
         val firstImg = snap.imageUrls.split('|').firstOrNull { it.startsWith("http") }.orEmpty()
-        launchFokkAiWithCustomContext(
+        confirmAiProviderForEpoch(
             title = snap.title,
             url = snap.url,
             domain = snap.domain,
@@ -25667,7 +25690,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         })
         actionBar.addView(TextView(this).apply {
-            text = if (isPro) "Explain with Oryn AI" else "AI Diff · Pro"
+            text = if (isPro) "Explain with AI" else "AI Diff · Pro"
             setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
             textSize = 13f
             typeface = orynTypeface(semibold = true)
@@ -25685,7 +25708,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     showVpnProDialog()
                     return@setOnClickListener
                 }
-                launchFokkAiWithCustomContext(
+                confirmAiProviderForEpoch(
                     title = "Monitor Diff · ${mon.title}",
                     url = "epoch://monitor/${mon.id}",
                     domain = mon.domain,
@@ -25932,7 +25955,7 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             setImageResource(if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo)
             imageTintList = null
-            contentDescription = "Ask Oryn AI"
+            contentDescription = "Ask AI"
             scaleType = ImageView.ScaleType.FIT_CENTER
             setOnClickListener {
                 viewerDialog.dismiss()
@@ -26054,7 +26077,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     diffScroll.addView(diffLinesBox)
                     diffRoot.addView(diffScroll)
                     diffRoot.addView(TextView(this@MediaHubActivity).apply {
-                        text = "Explain with Oryn AI"
+                        text = "Explain with AI"
                         setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
                         textSize = 13.5f
                         typeface = orynTypeface(semibold = true)
@@ -26070,7 +26093,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         setOnClickListener {
                             diffSheet.dismiss()
                             viewerDialog.dismiss()
-                            launchFokkAiWithCustomContext(
+                            confirmAiProviderForEpoch(
                                 title = "${snap.title} · Revision Diff",
                                 url = "epoch://diff/${snap.id}",
                                 domain = snap.domain,

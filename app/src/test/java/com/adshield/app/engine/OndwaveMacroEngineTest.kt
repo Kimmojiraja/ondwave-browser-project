@@ -40,7 +40,7 @@ class OndwaveMacroEngineTest {
     }
 
     @Test
-    fun `buildReplayStepJs pauses on password steps and emits captcha/otp guards`() {
+    fun `buildReplayStepJs pauses on password steps and emits captcha and otp guards`() {
         val pwJs = OndwaveMacroEngine.buildReplayStepJs(
             OndwaveMacroEngine.MacroStep(OndwaveMacroEngine.StepType.INPUT, "#pw", "Password", isPassword = true)
         )

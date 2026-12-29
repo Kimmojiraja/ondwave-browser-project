@@ -36,7 +36,7 @@ object OndwaveFlowsAudioEngine {
     private const val MAX_HISTORY_ITEMS = 200
     private const val SAMPLE_RATE = 44100
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private var mutedStreamMusicByUs = false
 
     enum class VoicePreset(

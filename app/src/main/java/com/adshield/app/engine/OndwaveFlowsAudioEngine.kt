@@ -40,6 +40,7 @@ object OndwaveFlowsAudioEngine {
 
     private val mainHandler: Handler by lazy { Handler(Looper.getMainLooper()) }
     private var mutedStreamMusicByUs = false
+    private var mutedStreamSystemByUs = false
 
     enum class VoicePreset(
         val id: String,
@@ -92,7 +93,8 @@ object OndwaveFlowsAudioEngine {
             silenceSystemBeep = p.getBoolean(KEY_SILENCE_SYS_BEEP, true),
             saveFlowsHistory = p.getBoolean(KEY_SAVE_HISTORY, true),
             autoListenOverlay = p.getBoolean(KEY_AUTO_LISTEN, true),
-            wakeWordEnabled = p.getBoolean(KEY_WAKE_WORD_ENABLED, false),
+            // Force false until dedicated offline KWS engine (sherpa-onnx) ships; avoids SpeechRecognizer restart loops.
+            wakeWordEnabled = false,
             wakeWordPhrase = OndwaveWakeWordEngine.WakePhrase.fromId(
                 p.getString(KEY_WAKE_WORD_PHRASE, OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS.id)
             ),
@@ -213,9 +215,22 @@ object OndwaveFlowsAudioEngine {
         runCatching {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
+                var mutedAny = false
                 if (!am.isStreamMute(AudioManager.STREAM_MUSIC) && !mutedStreamMusicByUs) {
-                    am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
-                    mutedStreamMusicByUs = true
+                    runCatching {
+                        am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0)
+                        mutedStreamMusicByUs = true
+                        mutedAny = true
+                    }
+                }
+                if (!am.isStreamMute(AudioManager.STREAM_SYSTEM) && !mutedStreamSystemByUs) {
+                    runCatching {
+                        am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_MUTE, 0)
+                        mutedStreamSystemByUs = true
+                        mutedAny = true
+                    }
+                }
+                if (mutedAny) {
                     mainHandler.postDelayed({ restoreSystemBeep(context) }, 420L)
                 }
             }
@@ -223,12 +238,20 @@ object OndwaveFlowsAudioEngine {
     }
 
     fun restoreSystemBeep(context: Context) {
-        if (!mutedStreamMusicByUs) return
+        val unmuteMusic = mutedStreamMusicByUs
+        val unmuteSystem = mutedStreamSystemByUs
+        if (!unmuteMusic && !unmuteSystem) return
         mutedStreamMusicByUs = false
+        mutedStreamSystemByUs = false
         runCatching {
             val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0)
+                if (unmuteMusic) {
+                    runCatching { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0) }
+                }
+                if (unmuteSystem) {
+                    runCatching { am.adjustStreamVolume(AudioManager.STREAM_SYSTEM, AudioManager.ADJUST_UNMUTE, 0) }
+                }
             }
         }
     }

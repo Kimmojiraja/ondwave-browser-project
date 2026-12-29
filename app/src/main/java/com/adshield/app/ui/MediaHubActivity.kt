@@ -11562,12 +11562,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         binding.btnNavAi.setOnClickListener {
-            val curUrl = activeWebView?.url.orEmpty()
-            if (curUrl.startsWith("http") && !isHomePageUrl(curUrl)) {
-                showFlowsGlassOverlay()
-            } else {
-                showOndwaveFlowsSheet(initialTab = 0)
-            }
+            showFlowsGlassOverlay()
         }
         binding.btnNavAi.setOnLongClickListener {
             showOndwaveFlowsSheet(initialTab = 0)
@@ -16095,12 +16090,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.btnMenuAskAi.setOnClickListener {
             dialog.dismiss()
-            val curUrl = activeWebView?.url.orEmpty()
-            if (curUrl.startsWith("http") && !isHomePageUrl(curUrl)) {
-                showFlowsGlassOverlay()
-            } else {
-                showOndwaveFlowsSheet(initialTab = 0)
-            }
+            showOndwaveFlowsSheet(initialTab = 0)
         }
 
         sheetBinding.rowNavShieldStatus.setOnClickListener {
@@ -19775,6 +19765,11 @@ open class MediaHubActivity : AppCompatActivity() {
         isManualTap: Boolean = false
     ) {
         val actions = rule.actions.take(com.adshield.app.engine.OndwaveFlowEngine.MAX_ACTIONS_PER_FLOW)
+        if (com.adshield.app.engine.OndwaveFlowEngine.FlowActionType.ADAPTIVE_DARK_MODE in actions &&
+            (host.contains("youtube.com", true) || host.contains("youtu.be", true))
+        ) {
+            syncYouTubeThemeCookie(true)
+        }
         val js = com.adshield.app.engine.OndwaveFlowEngine.buildPageActionJs(actions, rule.customJs)
         if (js.isNotBlank() && webView != null) {
             webView.evaluateJavascript(js, null)
@@ -19859,151 +19854,14 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun syncWakeWordListenerState() {
-        val cfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
-        val hasMic = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        val am = getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-        val audioBusy = isMediaPlaying || (am?.isMusicActive == true)
-        val shouldRun = isActivityResumed &&
-            !isFinishing &&
-            !isDestroyed &&
-            cfg.wakeWordEnabled &&
-            hasMic &&
-            !audioBusy &&
-            !isMacroRecording &&
-            activeFlowsGlassOverlay == null &&
-            activeFlowsSpeechRecognizer == null &&
-            android.speech.SpeechRecognizer.isRecognitionAvailable(this)
-        if (!shouldRun) {
-            stopWakeWordListener()
-            return
-        }
-        if (isWakeWordLoopActive && activeWakeWordRecognizer != null) return
-        startWakeWordListener(allowOfflineFirst = true)
+        // Android SpeechRecognizer cannot run silently in a continuous restart loop (causes
+        // looping OS mic indicator + OEM earcon beeps + ambient false triggers). Keep stopped
+        // until the dedicated offline KWS engine (sherpa-onnx) is integrated.
+        stopWakeWordListener()
     }
 
     private fun startWakeWordListener(allowOfflineFirst: Boolean = true) {
-        if (!isActivityResumed || isFinishing || isDestroyed) return
-        val cfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
-        if (!cfg.wakeWordEnabled || activeFlowsGlassOverlay != null || activeFlowsSpeechRecognizer != null) {
-            stopWakeWordListener()
-            return
-        }
         stopWakeWordListener()
-        isWakeWordLoopActive = true
-        val phrase = cfg.wakeWordPhrase
-
-        fun scheduleRestart(delayMs: Long) {
-            pendingWakeRestartRunnable?.let { mainHandler.removeCallbacks(it) }
-            val r = Runnable {
-                pendingWakeRestartRunnable = null
-                if (isWakeWordLoopActive) {
-                    isWakeWordLoopActive = false
-                    syncWakeWordListenerState()
-                }
-            }
-            pendingWakeRestartRunnable = r
-            mainHandler.postDelayed(r, delayMs)
-        }
-
-        fun handleWakeTranscript(raw: String, isFinal: Boolean) {
-            if (System.currentTimeMillis() < wakeWordCooldownUntilMs) return
-            val match = com.adshield.app.engine.OndwaveWakeWordEngine.detectWake(raw, phrase) ?: return
-            wakeWordCooldownUntilMs = System.currentTimeMillis() + 1400L
-            stopWakeWordListener()
-            com.adshield.app.engine.OndwaveFlowsAudioEngine.playListenStartChime(this)
-            if (match.hasInlineCommand && (isFinal || match.commandAfterWake.length >= 6)) {
-                executePlannedFlowsInput(
-                    rawCommand = match.commandAfterWake,
-                    fromVoice = true,
-                    speakEnabled = cfg.voiceReplyEnabled,
-                    onStatus = { headline, _, state ->
-                        if (state == OndwaveFlowsOrbView.OrbState.SUCCESS) {
-                            Toast.makeText(this, headline, Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    onCompiledFlow = { rule ->
-                        val existing = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
-                        com.adshield.app.engine.OndwaveFlowEngine.saveFlows(this, listOf(rule) + existing)
-                        Toast.makeText(this, "Saved flow ${rule.name}", Toast.LENGTH_SHORT).show()
-                    },
-                    onUnmatched = { txt, _ ->
-                        showFlowsGlassOverlay(forceAutoListen = false)
-                        Toast.makeText(this, "Say a command or search \"$txt\"", Toast.LENGTH_SHORT).show()
-                    },
-                    onDismissContainer = { dismissFlowsGlassOverlay() }
-                )
-                mainHandler.postDelayed({ syncWakeWordListenerState() }, 1800L)
-            } else {
-                val curUrl = activeWebView?.url.orEmpty()
-                if (curUrl.startsWith("http") && !isHomePageUrl(curUrl)) {
-                    showFlowsGlassOverlay(forceAutoListen = true)
-                } else {
-                    showOndwaveFlowsSheet(initialTab = 0, autoStartVoice = true)
-                }
-            }
-        }
-
-        runCatching {
-            val rec = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
-            activeWakeWordRecognizer = rec
-            rec.setRecognitionListener(object : android.speech.RecognitionListener {
-                override fun onReadyForSpeech(params: android.os.Bundle?) {
-                    wakeWordRestartDelayMs = 800L
-                }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(error: Int) {
-                    if (!isWakeWordLoopActive) return
-                    val nextDelay = when (error) {
-                        android.speech.SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> 2200L
-                        android.speech.SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
-                        android.speech.SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED -> {
-                            if (allowOfflineFirst) {
-                                isWakeWordLoopActive = false
-                                mainHandler.postDelayed({ startWakeWordListener(allowOfflineFirst = false) }, 600L)
-                                return
-                            }
-                            5000L
-                        }
-                        android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
-                            stopWakeWordListener()
-                            return
-                        }
-                        else -> (wakeWordRestartDelayMs + 300L).coerceAtMost(2400L)
-                    }
-                    wakeWordRestartDelayMs = nextDelay
-                    scheduleRestart(nextDelay)
-                }
-                override fun onResults(results: android.os.Bundle?) {
-                    if (!isWakeWordLoopActive) return
-                    val spoken = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
-                    val matchedBefore = wakeWordCooldownUntilMs > System.currentTimeMillis()
-                    if (spoken.isNotBlank()) handleWakeTranscript(spoken, isFinal = true)
-                    if (!matchedBefore && isWakeWordLoopActive) scheduleRestart(650L)
-                }
-                override fun onPartialResults(partialResults: android.os.Bundle?) {
-                    if (!isWakeWordLoopActive) return
-                    val partial = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull().orEmpty()
-                    if (partial.isNotBlank()) handleWakeTranscript(partial, isFinal = false)
-                }
-                override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
-            })
-            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, allowOfflineFirst)
-                putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            }
-            rec.startListening(intent)
-        }.onFailure {
-            scheduleRestart(3500L)
-        }
     }
 
     private fun startFlowsSpeechCapture(
@@ -20038,6 +19896,7 @@ open class MediaHubActivity : AppCompatActivity() {
             rec.setRecognitionListener(object : android.speech.RecognitionListener {
                 override fun onReadyForSpeech(params: android.os.Bundle?) {
                     com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this@MediaHubActivity)
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.playListenStartChime(this@MediaHubActivity)
                     onState("Listening...", "Say any browser task or automation", OndwaveFlowsOrbView.OrbState.LISTENING)
                 }
                 override fun onBeginningOfSpeech() {}
@@ -20118,7 +19977,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, allowOfflineFirst && !retriedOnline)
                 putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
             }
-            com.adshield.app.engine.OndwaveFlowsAudioEngine.playListenStartChime(this)
             com.adshield.app.engine.OndwaveFlowsAudioEngine.muteSystemBeepBriefly(this)
             rec.startListening(intent)
         }.onFailure {
@@ -20137,6 +19995,87 @@ open class MediaHubActivity : AppCompatActivity() {
             activeFlowsSpeechRecognizer?.stopListening()
             activeFlowsSpeechRecognizer?.cancel()
         }
+    }
+
+    private fun showFlowsFeedbackPill(label: String, onUndo: (() -> Unit)? = null) {
+        val decor = window.decorView as? FrameLayout ?: return
+        val pillTag = "ondwave_flows_feedback_pill"
+        for (i in decor.childCount - 1 downTo 0) {
+            val child = decor.getChildAt(i)
+            if (child.tag == pillTag) {
+                child.animate().cancel()
+                decor.removeViewAt(i)
+            }
+        }
+        val d = resources.displayMetrics.density
+        fun dp(v: Int) = (v * d).toInt()
+        val isLight = isAppInLightMode()
+        val bgCol = Color.parseColor(if (isLight) "#F5FFFFFF" else "#F2111827")
+        val strokeCol = Color.parseColor(if (isLight) "#260F172A" else "#33FFFFFF")
+        val fgCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+
+        val pill = LinearLayout(this).apply {
+            tag = pillTag
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(9), if (onUndo != null) dp(8) else dp(14), dp(9))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(bgCol)
+                setStroke(dp(1).coerceAtLeast(1), strokeCol)
+            }
+            elevation = 10f * d
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            ).apply {
+                topMargin = systemTopInsetPx + dp(12)
+                leftMargin = dp(16)
+                rightMargin = dp(16)
+            }
+        }
+        pill.addView(TextView(this).apply {
+            text = label
+            textSize = 12.2f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(fgCol)
+            maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END
+        })
+        var dismissed = false
+        fun dismissPill() {
+            if (dismissed) return
+            dismissed = true
+            pill.animate().alpha(0f).translationY(-14f * d).setDuration(180).withEndAction {
+                (pill.parent as? ViewGroup)?.removeView(pill)
+            }.start()
+        }
+        if (onUndo != null) {
+            pill.addView(TextView(this).apply {
+                text = "Undo"
+                textSize = 11.4f
+                typeface = orynTypeface(bold = true)
+                setTextColor(accentCol)
+                setPadding(dp(10), dp(4), dp(8), dp(4))
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = dp(6) }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener {
+                    onUndo()
+                    dismissPill()
+                }
+            })
+        }
+        pill.alpha = 0f
+        pill.translationY = -14f * d
+        decor.addView(pill)
+        pill.animate().alpha(1f).translationY(0f).setDuration(180).start()
+        mainHandler.postDelayed({ dismissPill() }, 2400L)
     }
 
     private fun dismissFlowsGlassOverlay() {
@@ -20567,10 +20506,37 @@ open class MediaHubActivity : AppCompatActivity() {
                     startTextToSpeech(spokenTrail.joinToString(". "), "flows_voice")
                 }
                 if (!shouldKeepOpenAfterFinish && onDismissContainer != null) {
+                    val lastIntent = plan.steps.lastOrNull()
+                    val feedbackText = if (trail.size == 1) trail.first() else "${trail.size} tasks completed"
+                    val undoAction: (() -> Unit)? = when (lastIntent) {
+                        is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetVideoSpeed -> ({
+                            activeWebView?.evaluateJavascript(
+                                "(function(){document.querySelectorAll('video,audio').forEach(function(m){m.playbackRate=1.0;});})();",
+                                null
+                            )
+                        })
+                        is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetDarkTheme -> ({
+                            val revertLight = lastIntent.dark
+                            prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, false).putBoolean(PREF_LIGHT_THEME, revertLight).apply()
+                            applyAppTheme(revertLight, animated = true, reloadWebPages = true)
+                        })
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.HideShortForm -> ({
+                            activeWebView?.evaluateJavascript("document.getElementById('ondwave-flow-focus')?.remove();", null)
+                        })
+                        com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.RemoveClutter -> ({
+                            activeWebView?.evaluateJavascript("document.getElementById('ondwave-flow-clutter')?.remove();", null)
+                        })
+                        is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.MediaControl ->
+                            if (lastIntent.cmd == com.adshield.app.engine.OndwaveVoiceCommandEngine.MediaCommand.MUTE) ({
+                                activeWebView?.evaluateJavascript("(function(){document.querySelectorAll('video,audio').forEach(function(m){m.muted=false;});})();", null)
+                            }) else null
+                        else -> null
+                    }
                     pendingFlowsOverlayDismissRunnable?.let { mainHandler.removeCallbacks(it) }
                     val dismissJob = Runnable {
                         pendingFlowsOverlayDismissRunnable = null
                         onDismissContainer()
+                        showFlowsFeedbackPill(feedbackText, undoAction)
                     }
                     pendingFlowsOverlayDismissRunnable = dismissJob
                     mainHandler.postDelayed(dismissJob, 140L)
@@ -20585,13 +20551,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetWakeWordEnabled -> {
                     val curCfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
-                    com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, curCfg.copy(wakeWordEnabled = intent.enabled))
-                    if (intent.enabled && ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        flowsMicPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, curCfg.copy(wakeWordEnabled = false))
+                    stopWakeWordListener()
+                    val msg = if (intent.enabled) {
+                        "Offline wake word (sherpa-onnx) coming soon"
                     } else {
-                        syncWakeWordListenerState()
+                        "Wake word off"
                     }
-                    trail.add(intent.confirmationLabel)
+                    trail.add(msg)
                 }
                 is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SwitchSearchEngine -> {
                     val eng = SearchEngine.values().firstOrNull { it.name.equals(intent.engineKey, ignoreCase = true) }
@@ -20768,19 +20735,30 @@ open class MediaHubActivity : AppCompatActivity() {
                     activeWebView?.evaluateJavascript("""
                         (function(){
                           var q=$lit;
-                          var list=Array.from(document.querySelectorAll('a,button,[role="button"],input[type="submit"],[role="tab"],li'));
-                          var match=list.find(function(el){
-                            var t=(el.innerText||el.value||el.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().toLowerCase();
-                            return t===q;
-                          }) || list.find(function(el){
-                            var t=(el.innerText||el.value||el.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().toLowerCase();
-                            return t && t.indexOf(q)>=0;
-                          });
-                          if(match){match.scrollIntoView({behavior:'smooth',block:'center'});match.click();return '1';}
+                          var list=Array.from(document.querySelectorAll('a,button,[role="button"],input[type="submit"],[role="tab"],[role="menuitem"]'));
+                          var best=null, bestScore=0;
+                          for(var i=0;i<list.length;i++){
+                            var el=list[i];
+                            if(el.disabled || el.getAttribute('aria-disabled')==='true') continue;
+                            var r=el.getBoundingClientRect();
+                            if(r.width<=0 || r.height<=0) continue;
+                            var txt=(el.innerText||el.value||'').replace(/\s+/g,' ').trim().toLowerCase();
+                            var aria=(el.getAttribute('aria-label')||'').replace(/\s+/g,' ').trim().toLowerCase();
+                            var score=0;
+                            if(txt && txt===q) score=100;
+                            else if(aria && aria===q) score=95;
+                            else if(txt && txt.indexOf(q)===0) score=72;
+                            else if(aria && aria.indexOf(q)===0) score=68;
+                            else if(txt && txt.indexOf(q)>=0) score=44;
+                            else if(aria && aria.indexOf(q)>=0) score=40;
+                            if(score>0 && (el.tagName==='BUTTON'||el.getAttribute('role')==='button')) score+=10;
+                            if(score>bestScore){ bestScore=score; best=el; }
+                          }
+                          if(best){best.scrollIntoView({behavior:'smooth',block:'center'});best.click();return '1';}
                           return '0';
                         })();
                     """.trimIndent()) { r ->
-                        if (r?.trim('"') == "0") Toast.makeText(this, "No button matching \"${intent.targetLabel}\"", Toast.LENGTH_SHORT).show()
+                        if (r?.trim('"') == "0") Toast.makeText(this, "No visible button matching \"${intent.targetLabel}\"", Toast.LENGTH_SHORT).show()
                     }
                     trail.add(intent.confirmationLabel)
                 }
@@ -21345,41 +21323,15 @@ open class MediaHubActivity : AppCompatActivity() {
             addDiv()
             prefCard.addView(makeSwitchRow(
                 "Hands-free wake word",
-                "Say \"${cur.wakeWordPhrase.displayLabel}\" while Ondwave is open",
-                cur.wakeWordEnabled
-            ) { enabled ->
-                com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, cur.copy(wakeWordEnabled = enabled))
-                if (enabled && ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                    flowsMicPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                } else {
-                    syncWakeWordListenerState()
-                }
-                onChanged?.invoke()
+                "Offline keyword engine coming soon (loop disabled to stop beeps)",
+                false
+            ) { _ ->
+                com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, cur.copy(wakeWordEnabled = false))
+                stopWakeWordListener()
+                Toast.makeText(this, "Offline wake word (sherpa-onnx) is coming in the next update", Toast.LENGTH_SHORT).show()
                 renderSettings()
             })
             body.addView(prefCard)
-
-            if (cur.wakeWordEnabled) {
-                body.addView(TextView(this).apply { text = "WAKE PHRASE"; textSize = 10.2f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f; setTextColor(subCol); setPadding(dp(4), dp(14), 0, dp(7)) })
-                val wpRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                com.adshield.app.engine.OndwaveWakeWordEngine.WakePhrase.values().forEachIndexed { idx, wp ->
-                    val sel = cur.wakeWordPhrase == wp
-                    wpRow.addView(TextView(this).apply {
-                        text = wp.displayLabel; textSize = 11.2f; typeface = orynTypeface(bold = sel, semibold = !sel); gravity = Gravity.CENTER
-                        setTextColor(if (sel) onAccentCol else titleCol); setPadding(dp(6), dp(8), dp(6), dp(8))
-                        maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-                        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 11f * d; setColor(if (sel) accentCol else cardCol); setStroke(dp(1).coerceAtLeast(1), if (sel) accentCol else strokeCol) }
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { if (idx < com.adshield.app.engine.OndwaveWakeWordEngine.WakePhrase.values().lastIndex) marginEnd = dp(5) }
-                        setOnClickListener {
-                            com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this@MediaHubActivity, cur.copy(wakeWordPhrase = wp))
-                            stopWakeWordListener()
-                            syncWakeWordListenerState()
-                            renderSettings()
-                        }
-                    })
-                }
-                body.addView(wpRow)
-            }
 
             body.addView(TextView(this).apply { text = "SPEAKING SPEED"; textSize = 10.2f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f; setTextColor(subCol); setPadding(dp(4), dp(16), 0, dp(7)) })
             val spdRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }

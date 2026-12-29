@@ -20,13 +20,13 @@ object OndwaveWakeWordEngine {
             id = "hey_flows",
             displayLabel = "Hey Flows",
             shortName = "Flows",
-            phrases = listOf("hey flows", "hey flow", "hay flows", "hay flow", "a flows", "he flows", "hey floss")
+            phrases = listOf("hey flows", "hey flow")
         ),
         HEY_WAVE(
             id = "hey_wave",
             displayLabel = "Hey Wave",
             shortName = "Wave",
-            phrases = listOf("hey wave", "hey waves", "hay wave", "a wave", "hey wade")
+            phrases = listOf("hey wave", "hey waves")
         ),
         OK_FLOWS(
             id = "ok_flows",
@@ -38,7 +38,7 @@ object OndwaveWakeWordEngine {
             id = "ondwave",
             displayLabel = "Ondwave",
             shortName = "Ondwave",
-            phrases = listOf("hey ondwave", "hey on wave", "ondwave", "on wave", "ond wave", "own wave")
+            phrases = listOf("hey ondwave", "ondwave", "on wave")
         );
 
         companion object {

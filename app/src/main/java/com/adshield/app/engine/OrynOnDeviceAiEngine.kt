@@ -3,9 +3,9 @@ package com.adshield.app.engine
 import android.content.Context
 import android.util.Log
 import com.google.mlkit.genai.common.DownloadCallback
+import com.google.mlkit.genai.common.DownloadStatus
 import com.google.mlkit.genai.common.FeatureStatus
 import com.google.mlkit.genai.common.GenAiException
-import com.google.mlkit.genai.prompt.DownloadStatus
 import com.google.mlkit.genai.prompt.Generation
 import com.google.mlkit.genai.prompt.GenerativeModel
 import com.google.mlkit.genai.prompt.TextPart

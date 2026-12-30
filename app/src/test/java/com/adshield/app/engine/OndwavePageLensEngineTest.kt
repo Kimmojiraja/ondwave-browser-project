@@ -117,5 +117,13 @@ class OndwavePageLensEngineTest {
         )
         assertFalse(musicNoise.any { it.contains("\n") || it.equals("Facebook", true) || it.equals("Instagram", true) })
         assertTrue(musicNoise.contains("Halsey"))
+
+        val xCaps = OndwavePageLensEngine.extractRelatedTopics(
+            title = "BREAKING: Arsenal CONSIDERING move",
+            bodyText = "Arsenal made ENQUIRIES for Karim Adeyemi.",
+            entities = emptyList()
+        )
+        assertFalse(xCaps.any { it.equals("CONSIDERING", true) || it.equals("ENQUIRIES", true) })
+        assertTrue(xCaps.contains("Arsenal"))
     }
 }

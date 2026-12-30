@@ -110,9 +110,21 @@ object OndwavePageVerifier {
         RegexOption.IGNORE_CASE
     )
 
+    private val LEADING_A11Y_NOISE_REGEX = Regex(
+        """^(?:\s*#{1,3}\s*(?:to view keyboard shortcuts[^#\n]*|post|home|explore|navigation)\s*)+""",
+        RegexOption.IGNORE_CASE
+    )
+
     private fun stripPeripheralSections(text: String): String {
-        val m = SECTION_CUTOFF_REGEX.find(text)
-        return if (m != null && m.range.first > 40) text.substring(0, m.range.first) else text
+        val trimmedHead = text
+            .replace(LEADING_A11Y_NOISE_REGEX, "")
+            .replace(Regex("""\bview\s+keyboard\s+shortcuts\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\bpress\s+question\s+mark\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*#{1,3}\s*Post\s*#\s*[^:\n]{2,60}:\s*["“]?""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^\s*\|\s*"""), "")
+            .trim()
+        val m = SECTION_CUTOFF_REGEX.find(trimmedHead)
+        return if (m != null && m.range.first > 40) trimmedHead.substring(0, m.range.first) else trimmedHead
     }
 
     private fun isNoisyClaimSentence(s: String): Boolean {

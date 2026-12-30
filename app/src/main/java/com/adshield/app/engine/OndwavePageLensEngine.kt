@@ -289,7 +289,8 @@ object OndwavePageLensEngine {
         Regex("""\b([A-Z][a-zA-Z0-9]+(?:[ \t]+[A-Z][a-zA-Z0-9]+){0,2})\b""").findAll(sample).forEach { m ->
             val phrase = m.groupValues[1].replace(Regex("""\s+"""), " ").trim()
             val low = phrase.lowercase(Locale.ROOT)
-            if (phrase.length in 4..28 && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
+            val isLongAllCapsShout = phrase.length >= 6 && phrase == phrase.uppercase(Locale.ROOT) && !phrase.contains(' ')
+            if (!isLongAllCapsShout && phrase.length in 4..28 && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
                 val words = low.split(' ')
                 if (words.none { it in TOPIC_STOP_WORDS }) {
                     out.putIfAbsent(low, phrase)

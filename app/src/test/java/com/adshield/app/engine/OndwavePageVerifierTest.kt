@@ -124,4 +124,18 @@ class OndwavePageVerifierTest {
         assertTrue(report.checks.none { it.claimText.contains("Terms of Service", ignoreCase = true) })
         assertTrue(report.checks.any { it.claimText.contains("cooling loops", ignoreCase = true) })
     }
+
+    @Test
+    fun `strips X accessibility keyboard shortcut headers from claims`() {
+        val report = OndwavePageVerifier.verify(
+            title = "Breaking transfer rumor",
+            url = "https://x.com/Example/status/456",
+            host = "x.com",
+            bodyText = "## To view keyboard shortcuts, press question mark View keyboard shortcuts ## Post # MatchdayHQ on X: \" | BREAKING: Arsenal are considering a January transfer move for the winger and have made enquiries.",
+            sources = emptyList(),
+            aiGeneratedProb = 10
+        )
+        assertTrue(report.checks.none { it.claimText.contains("keyboard shortcuts", ignoreCase = true) })
+        assertTrue(report.checks.any { it.claimText.contains("Arsenal", ignoreCase = true) })
+    }
 }

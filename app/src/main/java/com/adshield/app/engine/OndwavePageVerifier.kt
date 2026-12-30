@@ -40,7 +40,10 @@ object OndwavePageVerifier {
         val debunkHitCount: Int,
         val redFlags: List<VerificationFlag>,
         val checks: List<ClaimCheck>,
-        val extractiveBullets: List<String>
+        val extractiveBullets: List<String>,
+        val sourceTier: OndwaveIntelligenceSuite.SourceTier = OndwaveIntelligenceSuite.SourceTier.UNKNOWN_WEB,
+        val citationChain: List<OndwaveIntelligenceSuite.CitationStep> = emptyList(),
+        val recycledWarning: OndwaveIntelligenceSuite.RecycledWarning? = null
     )
 
     private val SUSPICIOUS_TLDS = setOf(
@@ -346,6 +349,22 @@ object OndwavePageVerifier {
             }
         }
 
+        val verifyIntel = OndwaveIntelligenceSuite.analyzeSourceChainAndFreshness(
+            url = url,
+            host = normHost,
+            title = title,
+            bodyText = bodyText,
+            publishedDate = published,
+            sources = externalSources
+        )
+        verifyIntel.recycledWarning?.let { rw ->
+            flags += VerificationFlag(
+                title = rw.title,
+                detail = rw.detail,
+                severity = FlagSeverity.MEDIUM
+            )
+        }
+
         // Compute transparent deterministic score (honest — never inflates unverified claims)
         var score = if (isOwnReputable) 72 else 52
         score += (reputableSources.size * 8).coerceAtMost(24)
@@ -412,7 +431,10 @@ object OndwavePageVerifier {
             debunkHitCount = debunkSources.size,
             redFlags = flags,
             checks = checks,
-            extractiveBullets = extractive
+            extractiveBullets = extractive,
+            sourceTier = verifyIntel.ownTier,
+            citationChain = verifyIntel.citationChain,
+            recycledWarning = verifyIntel.recycledWarning
         )
     }
 }

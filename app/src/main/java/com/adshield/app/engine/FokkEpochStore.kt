@@ -411,6 +411,16 @@ class FokkEpochStore private constructor(context: Context) :
             .take(limit)
     }
 
+    fun getSnapshotByUrl(url: String): EpochSnapshot? {
+        if (url.isBlank()) return null
+        readableDatabase.rawQuery(
+            "SELECT id, url, domain, title, clean_text, word_count, content_hash, captured_at, updated_at, COALESCE(image_urls, '') FROM epoch_snapshots WHERE url = ? LIMIT 1",
+            arrayOf(url)
+        ).use { c ->
+            return if (c.moveToFirst()) readSnapshotCursor(c) else null
+        }
+    }
+
     fun getSnapshotRevisions(url: String, limit: Int = 5): List<EpochSnapshotRevision> {
         val out = mutableListOf<EpochSnapshotRevision>()
         readableDatabase.rawQuery(

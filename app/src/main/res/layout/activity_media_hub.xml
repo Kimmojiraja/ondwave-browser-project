@@ -562,7 +562,7 @@
                 android:background="@drawable/bg_nav_ai_pill"
                 android:clickable="true"
                 android:focusable="true"
-                android:contentDescription="Flows">
+                android:contentDescription="Oryn AI">
 
                 <ImageView
                     android:id="@+id/imgNavAiIcon"

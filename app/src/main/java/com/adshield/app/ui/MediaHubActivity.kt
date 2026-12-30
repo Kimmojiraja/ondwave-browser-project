@@ -6945,62 +6945,26 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         refreshPreviewOverlay()
 
-        fun addSectionLabel(textStr: String) {
-            root.addView(TextView(this).apply {
-                text = textStr
-                setTextColor(subCol)
-                textSize = 11.5f
-                setTypeface(null, Typeface.BOLD)
-                letterSpacing = 0.04f
-                setPadding(0, dp(2), 0, dp(6))
-            })
-        }
-
-        // Sync Mode Dual Selector: Beat Sync | Lyrics Sync (Play Store safe, user-controlled)
-        addSectionLabel("SYNC ENGINE")
-        val syncModeBar = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(pillBgCol)
-                setStroke(dp(1), strokeCol)
-                cornerRadius = 14f * d
-            }
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(6)
-            }
-        }
-        val syncStatusDesc = TextView(this).apply {
-            setTextColor(subCol)
-            textSize = 11.2f
-            typeface = orynTypeface()
-            setPadding(dp(2), dp(2), dp(2), dp(10))
-        }
+        // Sync Mode toggles (compact borderless hairline rows — zero heavy cards or verbose text)
+        val syncStatusDesc = TextView(this).apply { visibility = View.GONE }
         val lyricsSectionWrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             visibility = if (settings.lyricsSyncEnabled) View.VISIBLE else View.GONE
         }
         fun updateSyncModeUi() {
-            syncStatusDesc.text = when {
-                settings.beatSyncEnabled && settings.lyricsSyncEnabled -> "Both Beat Sync & Lyrics Sync are active simultaneously."
-                settings.beatSyncEnabled -> "Beat Sync active — glow pulses with live rhythm (no lyrics loaded)."
-                settings.lyricsSyncEnabled -> "Lyrics Sync active — displays user .LRC or page captions."
-                else -> "Both sync modes are off — showing smooth ambient edge lighting."
-            }
             lyricsSectionWrap.visibility = if (settings.lyricsSyncEnabled) View.VISIBLE else View.GONE
+        }
+        fun addHairlineDiv() {
+            root.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                setBackgroundColor(strokeCol)
+            })
         }
         fun addSyncToggleChip(label: String, subtitle: String, isOnInitial: Boolean, onChanged: (Boolean) -> Unit) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(if (isLight) Color.parseColor("#F1F5F9") else pillBgCol)
-                    cornerRadius = 14f * d
-                }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
-                }
+                setPadding(0, dp(11), 0, dp(11))
             }
             val txtCol = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -7008,13 +6972,13 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             txtCol.addView(TextView(this).apply {
                 text = label
-                textSize = 13f
-                typeface = orynTypeface(semibold = true)
+                textSize = 14f
+                typeface = orynTypeface(medium = true)
                 setTextColor(titleCol)
             })
             txtCol.addView(TextView(this).apply {
                 text = subtitle
-                textSize = 11f
+                textSize = 11.4f
                 typeface = orynTypeface()
                 setTextColor(subCol)
             })
@@ -7026,14 +6990,15 @@ open class MediaHubActivity : AppCompatActivity() {
             row.addView(sw)
             root.addView(row)
         }
-        addSyncToggleChip("Beat Sync", "Direct screen/media audio FFT (zero mic pickup)", settings.beatSyncEnabled) { checked ->
+        addSyncToggleChip("Beat Sync", "Live audio rhythm glow", settings.beatSyncEnabled) { checked ->
             settings = settings.copy(beatSyncEnabled = checked)
             com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
             updateSyncModeUi()
             refreshPreviewOverlay()
             if (isPro) syncHaloAmbientUi()
         }
-        addSyncToggleChip("Lyrics Sync", "Play-safe: user-imported .LRC or page captions only", settings.lyricsSyncEnabled) { checked ->
+        addHairlineDiv()
+        addSyncToggleChip("Lyrics Sync", "Captions or local .LRC file", settings.lyricsSyncEnabled) { checked ->
             settings = settings.copy(lyricsSyncEnabled = checked)
             com.adshield.app.engine.FokkHaloEngine.saveSettings(this@MediaHubActivity, settings, rawToggle)
             haloLyricsFetchKey = ""
@@ -7041,20 +7006,30 @@ open class MediaHubActivity : AppCompatActivity() {
             refreshPreviewOverlay()
             if (isPro) syncHaloAmbientUi()
         }
+        addHairlineDiv()
         root.addView(syncStatusDesc)
 
-        // Preset Mode Chips
-        addSectionLabel("COLOR SOURCE")
+        // Color Source (flat borderless pills — solid active, soft idle)
+        root.addView(TextView(this).apply {
+            text = "COLOR SOURCE"
+            setTextColor(subCol)
+            textSize = 10.4f
+            typeface = orynTypeface(semibold = true)
+            letterSpacing = 0.08f
+            setPadding(0, dp(16), 0, dp(8))
+        })
         val chipScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(10)
+                bottomMargin = dp(8)
             }
         }.also { attachHorizontalTouchGuard(it) }
         val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val chipViews = mutableMapOf<com.adshield.app.engine.HaloPresetMode, TextView>()
         val customRowScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             visibility = if (settings.presetMode == com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE) View.VISIBLE else View.GONE
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(10)
@@ -7069,11 +7044,10 @@ open class MediaHubActivity : AppCompatActivity() {
         fun updatePresetChips() {
             chipViews.forEach { (mode, tv) ->
                 val selected = settings.presetMode == mode
-                tv.setTextColor(if (selected) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
+                tv.setTextColor(if (selected) (if (isLight) Color.WHITE else Color.parseColor("#090B0F")) else titleCol)
                 tv.background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(if (selected) accentCol else pillBgCol)
-                    if (!selected) setStroke(dp(1), strokeCol)
-                    cornerRadius = 18f * d
+                    cornerRadius = 999f
                 }
             }
             customRowScroll.visibility = if (settings.presetMode == com.adshield.app.engine.HaloPresetMode.CUSTOM_DUOTONE) {
@@ -7086,11 +7060,11 @@ open class MediaHubActivity : AppCompatActivity() {
         com.adshield.app.engine.HaloPresetMode.entries.forEach { mode ->
             val chip = TextView(this).apply {
                 text = mode.label
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(dp(13), dp(7), dp(13), dp(7))
+                textSize = 12.2f
+                typeface = orynTypeface(semibold = true)
+                setPadding(dp(14), dp(7), dp(14), dp(7))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(8)
+                    marginEnd = dp(6)
                 }
                 setOnClickListener {
                     settings = settings.copy(presetMode = mode)
@@ -7106,16 +7080,16 @@ open class MediaHubActivity : AppCompatActivity() {
         chipScroll.addView(chipRow)
         root.addView(chipScroll)
 
-        // Custom Palette Swatches (shown when Custom Glow active)
+        // Custom Palette Swatches (shown only when Custom Glow selected)
         com.adshield.app.engine.FokkHaloEngine.CUSTOM_THEMES.forEachIndexed { idx, theme ->
             val swatch = View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(8) }
+                layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(10) }
                 background = android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                     intArrayOf(theme.primary, theme.secondary)
                 ).apply {
                     shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setStroke(if (settings.customPaletteIndex == idx) dp(2) else 0, Color.WHITE)
+                    setStroke(if (settings.customPaletteIndex == idx) dp(2) else 0, if (isLight) Color.parseColor("#0F172A") else Color.WHITE)
                 }
                 setOnClickListener {
                     settings = settings.copy(customPaletteIndex = idx)
@@ -7124,7 +7098,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val v = customRowHolder.getChildAt(cIdx)
                         (v.background as? android.graphics.drawable.GradientDrawable)?.setStroke(
                             if (cIdx == idx) dp(2) else 0,
-                            Color.WHITE
+                            if (isLight) Color.parseColor("#0F172A") else Color.WHITE
                         )
                     }
                     refreshPreviewOverlay()
@@ -7136,10 +7110,18 @@ open class MediaHubActivity : AppCompatActivity() {
         root.addView(customRowScroll)
         updatePresetChips()
 
-        // Visual Shader Style Selector (Aurora Wash | Pulse Spectrum | Prism Flow | Minimal Rim)
-        addSectionLabel("LIGHTING STYLE")
+        // Lighting Style (borderless flat pills)
+        root.addView(TextView(this).apply {
+            text = "LIGHTING STYLE"
+            setTextColor(subCol)
+            textSize = 10.4f
+            typeface = orynTypeface(semibold = true)
+            letterSpacing = 0.08f
+            setPadding(0, dp(10), 0, dp(8))
+        })
         val styleScroll = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(12)
             }
@@ -7149,22 +7131,21 @@ open class MediaHubActivity : AppCompatActivity() {
         fun updateStyleChips() {
             styleChips.forEach { (st, tv) ->
                 val sel = settings.visualStyle == st
-                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
+                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#090B0F")) else titleCol)
                 tv.background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(if (sel) accentCol else pillBgCol)
-                    if (!sel) setStroke(dp(1), strokeCol)
-                    cornerRadius = 18f * d
+                    cornerRadius = 999f
                 }
             }
         }
         com.adshield.app.engine.HaloVisualStyle.entries.forEach { st ->
             val tv = TextView(this).apply {
                 text = st.label
-                textSize = 12f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(dp(13), dp(7), dp(13), dp(7))
+                textSize = 12.2f
+                typeface = orynTypeface(semibold = true)
+                setPadding(dp(14), dp(7), dp(14), dp(7))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(8)
+                    marginEnd = dp(6)
                 }
                 setOnClickListener {
                     settings = settings.copy(visualStyle = st)
@@ -7181,20 +7162,41 @@ open class MediaHubActivity : AppCompatActivity() {
         root.addView(styleScroll)
         updateStyleChips()
 
-        fun addSliderRow(label: String, initialNorm: Float, minVal: Float, maxVal: Float, onChanged: (Float) -> Unit) {
-            val lbl = TextView(this).apply {
-                text = "$label · ${((minVal + initialNorm * (maxVal - minVal)) * 100).toInt()}%"
-                setTextColor(titleCol)
-                textSize = 12.5f
-                setTypeface(null, Typeface.BOLD)
+        // Collapsible Advanced controls container (keeps default Halo Studio ultra-clean)
+        val advancedContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        fun addSliderRow(label: String, initialNorm: Float, minVal: Float, maxVal: Float, target: LinearLayout = root, onChanged: (Float) -> Unit) {
+            val topLine = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(0, dp(6), 0, 0)
             }
+            val lbl = TextView(this).apply {
+                text = label
+                setTextColor(titleCol)
+                textSize = 12.8f
+                typeface = orynTypeface(medium = true)
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            val pctTv = TextView(this).apply {
+                text = "${((minVal + initialNorm * (maxVal - minVal)) * 100).toInt()}%"
+                setTextColor(subCol)
+                textSize = 12f
+                typeface = orynTypeface(semibold = true, mono = true)
+            }
+            topLine.addView(lbl)
+            topLine.addView(pctTv)
             val bar = android.widget.SeekBar(this).apply {
                 max = 100
                 progress = (initialNorm * 100f).toInt().coerceIn(0, 100)
+                progressTintList = ColorStateList.valueOf(accentCol)
+                thumbTintList = ColorStateList.valueOf(accentCol)
                 setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
                         val v = minVal + (p / 100f) * (maxVal - minVal)
-                        lbl.text = "$label · ${(v * 100).toInt()}%"
+                        pctTv.text = "${(v * 100).toInt()}%"
                         onChanged(v)
                     }
                     override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
@@ -7204,8 +7206,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 })
             }
-            root.addView(lbl)
-            root.addView(bar)
+            target.addView(topLine)
+            target.addView(bar)
         }
 
         addSliderRow("Glow Intensity", (settings.intensity - 0.25f) / 0.75f, 0.25f, 1.0f) { v ->
@@ -7216,14 +7218,35 @@ open class MediaHubActivity : AppCompatActivity() {
             settings = settings.copy(thickness = v)
             refreshPreviewOverlay()
         }
-        addSliderRow("Beat Reactivity", (settings.sensitivity - 0.50f) / 1.50f, 0.50f, 2.0f) { v ->
+        addSliderRow("Beat Reactivity", (settings.sensitivity - 0.50f) / 1.50f, 0.50f, 2.0f, advancedContainer) { v ->
             settings = settings.copy(sensitivity = v)
             refreshPreviewOverlay()
         }
-        addSliderRow("Motion Speed", (settings.speed - 0.40f) / 1.40f, 0.40f, 1.80f) { v ->
+        addSliderRow("Motion Speed", (settings.speed - 0.40f) / 1.40f, 0.40f, 1.80f, advancedContainer) { v ->
             settings = settings.copy(speed = v)
             refreshPreviewOverlay()
         }
+        val advancedToggle = TextView(this).apply {
+            text = "More options  ▾"
+            textSize = 12.6f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(subCol)
+            gravity = Gravity.CENTER
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+                bottomMargin = dp(4)
+            }
+            isClickable = true; isFocusable = true
+        }
+        var advancedOpen = false
+        advancedToggle.setOnClickListener {
+            advancedOpen = !advancedOpen
+            advancedContainer.visibility = if (advancedOpen) View.VISIBLE else View.GONE
+            advancedToggle.text = if (advancedOpen) "Less options  ▴" else "More options  ▾"
+        }
+        root.addView(advancedToggle)
+        root.addView(advancedContainer)
 
         // Synced Lyrics Mode, Fine Offset Calibration & Local .LRC Importer (visible in Lyrics Sync mode)
         lyricsSectionWrap.addView(TextView(this).apply {
@@ -7370,8 +7393,15 @@ open class MediaHubActivity : AppCompatActivity() {
         updateLyricModeChips()
         updateSyncModeUi()
 
-        // Sleep Fade Timer
-        addSectionLabel("SLEEP FADE TIMER")
+        // Sleep Fade Timer (inside More options)
+        advancedContainer.addView(TextView(this).apply {
+            text = "SLEEP TIMER"
+            setTextColor(subCol)
+            textSize = 10.4f
+            typeface = orynTypeface(semibold = true)
+            letterSpacing = 0.08f
+            setPadding(0, dp(10), 0, dp(6))
+        })
         val sleepRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -7384,22 +7414,21 @@ open class MediaHubActivity : AppCompatActivity() {
         fun updateSleepChips() {
             sleepChips.forEach { (mins, tv) ->
                 val sel = settings.sleepTimerMinutes == mins
-                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#042F2E")) else titleCol)
+                tv.setTextColor(if (sel) (if (isLight) Color.WHITE else Color.parseColor("#090B0F")) else titleCol)
                 tv.background = android.graphics.drawable.GradientDrawable().apply {
                     setColor(if (sel) accentCol else pillBgCol)
-                    if (!sel) setStroke(dp(1), strokeCol)
-                    cornerRadius = 16f * d
+                    cornerRadius = 999f
                 }
             }
         }
         sleepOptions.forEach { (mins, label) ->
             val tv = TextView(this).apply {
                 text = label
-                textSize = 11.5f
-                setTypeface(null, Typeface.BOLD)
-                setPadding(dp(12), dp(6), dp(12), dp(6))
+                textSize = 11.8f
+                typeface = orynTypeface(semibold = true)
+                setPadding(dp(13), dp(6), dp(13), dp(6))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    marginEnd = dp(8)
+                    marginEnd = dp(6)
                 }
                 setOnClickListener {
                     settings = settings.copy(sleepTimerMinutes = mins)
@@ -7412,7 +7441,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sleepChips[mins] = tv
             sleepRow.addView(tv)
         }
-        root.addView(sleepRow)
+        advancedContainer.addView(sleepRow)
         updateSleepChips()
 
         fun addToggleRow(titleTxt: String, checked: Boolean, onToggle: (Boolean) -> Unit) {
@@ -7424,6 +7453,7 @@ open class MediaHubActivity : AppCompatActivity() {
             row.addView(TextView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 text = titleTxt
+                typeface = orynTypeface(medium = true)
                 setTextColor(titleCol)
                 textSize = 13f
             })
@@ -7432,7 +7462,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 setOnCheckedChangeListener { _, c -> onToggle(c) }
             }
             row.addView(sw)
-            root.addView(row)
+            advancedContainer.addView(row)
         }
 
         addToggleRow("Glow softly on portrait music & video tabs", settings.glowInPortraitMedia) { checked ->
@@ -11663,7 +11693,19 @@ open class MediaHubActivity : AppCompatActivity() {
             openDefaultAssistant(fromCommandBar = true)
         }
         binding.btnNavAi.setOnLongClickListener {
-            showOndwaveFlowsSheet(initialTab = 0)
+            showAiProviderPickerSheet(
+                currentProvider = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this),
+                hasAttachableContext = activeWebView?.url?.startsWith("http") == true,
+                onPick = { prov ->
+                    com.adshield.app.engine.OndwaveAiPanelEngine.saveSelectedProvider(this, prov)
+                    if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
+                        showSmartPageSummaryDialog(initialTab = 0)
+                    } else {
+                        showAiProviderPanel(preferredProvider = prov, attachActivePage = true)
+                    }
+                },
+                onPasteContext = {}
+            )
             true
         }
 
@@ -13401,7 +13443,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         syncSearchButtonTint()
 
-        var currentTab = initialTab
+        var currentTab = initialTab.coerceIn(0, 1)
         val density = resources.displayMetrics.density
         val dividerColor = if (isLight) Color.parseColor("#E8EEF5") else Color.parseColor("#162235")
         val rippleColor = if (isLight) Color.parseColor("#140284C7") else Color.parseColor("#1E38BDF8")
@@ -15301,7 +15343,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (item is FrameLayout) {
                         item.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
                         val innerIcon = item.getChildAt(0)
-                        if (innerIcon is ImageView && child != b.rowNavGeneral && child != b.rowNavShieldStatus) {
+                        if (innerIcon is ImageView && child != b.rowNavGeneral && child != b.rowNavOrynAi && child != b.rowNavShieldStatus) {
                             innerIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
                         }
                     } else if (item is TextView) {
@@ -15762,34 +15804,19 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.imgMenuMoreChevron.animate().rotation(if (isToolsShelfExpanded) 180f else 0f).setDuration(200).start()
         }
 
-        // Populate unified hero card based on single Default Assistant Mode (Flows or AI)
-        run {
-            val defMode = com.adshield.app.engine.OndwaveAiPanelEngine.loadDefaultMode(this)
-            if (defMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI) {
-                val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
-                sheetBinding.textMenuFlowsTitle.text = prov.displayName
-                sheetBinding.textMenuFlowsSub.text = "Default AI · Tap to open"
-                loadAiProviderLogoInto(sheetBinding.imgMenuAskAi, prov)
-            } else {
-                sheetBinding.textMenuFlowsTitle.text = "Flows"
-                sheetBinding.imgMenuAskAi.setImageResource(R.drawable.ic_flows_neutral_mark)
-                sheetBinding.imgMenuAskAi.imageTintList = null
-                val flowsList = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
-                val masterOn = com.adshield.app.engine.OndwaveFlowEngine.isMasterEnabled(this)
-                val activeCount = flowsList.count { it.enabled }
-                val totalRuns = flowsList.sumOf { it.runCount }
-                sheetBinding.textMenuFlowsSub.text = when {
-                    !masterOn -> "Paused · Tap to resume"
-                    activeCount > 0 && totalRuns > 0 -> "$activeCount active · $totalRuns ${if (totalRuns == 1) "run" else "runs"} · Voice & Ask"
-                    activeCount > 0 -> "$activeCount active · Voice & Automate"
-                    else -> "Voice · Automate · Control"
-                }
-            }
+        // Hide legacy top Flows hero card; Oryn AI now sits cleanly below General & Search Engines
+        sheetBinding.btnMenuAskAi.visibility = View.GONE
+        val curAiProv = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
+        loadAiProviderLogoInto(sheetBinding.imgRowNavOrynAi, curAiProv)
+        sheetBinding.textRowNavOrynAi.text = if (curAiProv == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) "Oryn AI" else "Oryn AI · ${curAiProv.displayName}"
+        sheetBinding.rowNavOrynAi.setOnClickListener {
+            dialog.dismiss()
+            openDefaultAssistant(fromCommandBar = false)
         }
 
         // Live search filter for menu actions
         val searchableItems: List<Pair<View, String>> = listOfNotNull(
-            sheetBinding.btnMenuAskAi to "ondwave flows voice assistant automate automation shortcuts macros workflows burn exit cinema reader oryn ai ask",
+            sheetBinding.rowNavOrynAi to "oryn ai ask summary verify chatgpt claude gemini perplexity",
             sheetBinding.rowNewTab to "new tab",
             sheetBinding.rowPrivateTab to "private incognito tab",
             sheetBinding.btnToolLiveSports to "live sports",
@@ -19792,25 +19819,14 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun runMatchingPageLoadFlows(webView: WebView, pageUrl: String) {
-        if (!com.adshield.app.engine.OndwaveFlowEngine.isMasterEnabled(this)) return
-        val flows = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
-        if (flows.isEmpty()) return
-        val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
-        val matched = com.adshield.app.engine.OndwaveFlowEngine.evaluateMatchingFlows(
-            flows = flows,
-            trigger = com.adshield.app.engine.OndwaveFlowEngine.FlowTrigger.ON_PAGE_LOAD,
-            rawUrl = pageUrl,
-            masterEnabled = true,
-            isPro = isPro
-        )
-        if (matched.isEmpty()) return
-        val host = com.adshield.app.engine.OndwaveFlowEngine.extractHostAndPath(pageUrl)?.first.orEmpty()
-        for (rule in matched) {
-            executeFlowActions(rule, webView, pageUrl, host)
-        }
+        return
     }
 
     private fun runTabCloseFlows(closedUrl: String?) {
+        return
+    }
+
+    private fun runTabCloseFlowsLegacyDisabled(closedUrl: String?) {
         if (closedUrl.isNullOrBlank() || !closedUrl.startsWith("http")) return
         if (!com.adshield.app.engine.OndwaveFlowEngine.isMasterEnabled(this)) return
         val flows = com.adshield.app.engine.OndwaveFlowEngine.loadFlows(this)
@@ -21750,16 +21766,11 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun openDefaultAssistant(fromCommandBar: Boolean) {
-        val mode = com.adshield.app.engine.OndwaveAiPanelEngine.loadDefaultMode(this)
-        if (mode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI) {
-            val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
-            if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
-                showSmartPageSummaryDialog(initialTab = 0)
-            } else {
-                showAiProviderPanel(attachActivePage = true)
-            }
+        val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
+        if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
+            showSmartPageSummaryDialog(initialTab = 0)
         } else {
-            if (fromCommandBar) showFlowsGlassOverlay() else showOndwaveFlowsSheet(initialTab = 0)
+            showAiProviderPanel(attachActivePage = true)
         }
     }
 
@@ -22122,18 +22133,12 @@ open class MediaHubActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(14), dp(7), dp(14), dp(7))
         }
-        header.addView(buildAssistantModeSwitch(
-            activeMode = com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI,
-            isLight = isLight
-        ) { nextMode ->
-            if (nextMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS) {
-                com.adshield.app.engine.OndwaveAiPanelEngine.saveDefaultMode(
-                    this@MediaHubActivity,
-                    com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS
-                )
-                dialog.dismiss()
-                showOndwaveFlowsSheet(initialTab = 0)
-            }
+        header.addView(TextView(this).apply {
+            text = "Oryn AI"
+            textSize = 14.5f
+            typeface = orynTypeface(bold = true)
+            letterSpacing = -0.01f
+            setTextColor(titleCol)
         })
         header.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
@@ -23384,6 +23389,12 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showFlowsGlassOverlay(forceAutoListen: Boolean = false, initialCommand: String = "") {
+        // Flows voice orb overlay removed permanently — open Oryn AI directly.
+        dismissFlowsGlassOverlay()
+        openDefaultAssistant(fromCommandBar = false)
+    }
+
+    private fun showFlowsGlassOverlayLegacyDisabled(forceAutoListen: Boolean = false, initialCommand: String = "") {
         com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
         stopWakeWordListener()
         dismissFlowsGlassOverlay()
@@ -23650,6 +23661,11 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showOndwaveFlowsSheet(initialTab: Int = 0, autoStartVoice: Boolean = false) {
+        // Flows removed permanently — open Oryn AI directly.
+        openDefaultAssistant(fromCommandBar = false)
+    }
+
+    private fun showOndwaveFlowsSheetLegacyDisabled(initialTab: Int = 0, autoStartVoice: Boolean = false) {
         if (!shouldOpenBottomSheet("ondwave_flows")) return
         com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
         stopWakeWordListener()
@@ -24755,8 +24771,7 @@ open class MediaHubActivity : AppCompatActivity() {
             setPadding(dp(14), dp(10), dp(14), dp(10))
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(pillBgCol)
-                setStroke(dp(1), strokeCol)
-                cornerRadius = 12f * d
+                cornerRadius = 999f
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 bottomMargin = dp(12)
@@ -24945,7 +24960,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             text = mon.title
                             setTextColor(titleCol)
                             textSize = 14f
-                            setTypeface(null, Typeface.BOLD)
+                            typeface = orynTypeface(semibold = true)
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                         })
@@ -25060,7 +25075,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             text = snap.title
                             setTextColor(titleCol)
                             textSize = 14f
-                            setTypeface(null, Typeface.BOLD)
+                            typeface = orynTypeface(semibold = true)
                             maxLines = 1
                             ellipsize = android.text.TextUtils.TruncateAt.END
                         })
@@ -27511,18 +27526,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = uDp(2) }
                 }
-                unifiedHeader.addView(buildAssistantModeSwitch(
-                    activeMode = com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI,
-                    isLight = isLight
-                ) { nextMode ->
-                    if (nextMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS) {
-                        com.adshield.app.engine.OndwaveAiPanelEngine.saveDefaultMode(
-                            this@MediaHubActivity,
-                            com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.FLOWS
-                        )
-                        sheetDialog.dismiss()
-                        showOndwaveFlowsSheet(initialTab = 0)
-                    }
+                unifiedHeader.addView(TextView(this@MediaHubActivity).apply {
+                    text = "Oryn AI"
+                    textSize = 14.5f
+                    typeface = orynTypeface(bold = true)
+                    letterSpacing = -0.01f
+                    setTextColor(if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F4F5F7"))
                 })
                 unifiedHeader.addView(View(this@MediaHubActivity).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f)

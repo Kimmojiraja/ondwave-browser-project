@@ -158,12 +158,13 @@
                 android:contentDescription="Downloads" />
         </LinearLayout>
 
-        <!-- ONDWAVE FLOWS HERO CARD — Unified Voice, Automation & Ask hub with neutral orb mark -->
+        <!-- Legacy Flows Hero Card (hidden — replaced by clean Oryn AI hub row below General & Search Engines) -->
         <FrameLayout
             android:id="@+id/btnMenuAskAi"
             android:layout_width="match_parent"
             android:layout_height="96dp"
             android:layout_marginBottom="10dp"
+            android:visibility="gone"
             android:background="@drawable/bg_menu_ai_hero"
             android:clickable="true"
             android:focusable="true"
@@ -1580,6 +1581,50 @@
                         android:layout_marginStart="12dp"
                         android:layout_weight="1"
                         android:text="General &amp; Search Engines"
+                        android:textColor="@color/text_primary"
+                        android:textSize="13.5sp" />
+
+                    <ImageView
+                        android:layout_width="15dp"
+                        android:layout_height="15dp"
+                        android:src="@drawable/ic_arrow_forward"
+                        app:tint="@color/text_secondary" />
+                </LinearLayout>
+
+                <View android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginHorizontal="14dp" android:background="#1E2430" />
+
+                <!-- Oryn AI (placed cleanly right below General &amp; Search Engines) -->
+                <LinearLayout
+                    android:id="@+id/rowNavOrynAi"
+                    android:layout_width="match_parent"
+                    android:layout_height="54dp"
+                    android:background="?attr/selectableItemBackground"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="14dp">
+
+                    <FrameLayout
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:background="@drawable/bg_circle_icon_button">
+                        <ImageView
+                            android:id="@+id/imgRowNavOrynAi"
+                            android:layout_width="20dp"
+                            android:layout_height="20dp"
+                            android:layout_gravity="center"
+                            android:src="@drawable/ic_fokk_ai_logo"
+                            android:contentDescription="Oryn AI" />
+                    </FrameLayout>
+
+                    <TextView
+                        android:id="@+id/textRowNavOrynAi"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="12dp"
+                        android:layout_weight="1"
+                        android:text="Oryn AI"
                         android:textColor="@color/text_primary"
                         android:textSize="13.5sp" />
 

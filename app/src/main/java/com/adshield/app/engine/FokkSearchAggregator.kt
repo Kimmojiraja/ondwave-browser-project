@@ -2765,7 +2765,7 @@ object FokkSearchAggregator {
                 RegexOption.IGNORE_CASE
             )
             val genericNewsHomepageTitleRx = Regex(
-                """^(?:latest|breaking|today'?s)\s+news\b.*(?:headlines|top\s+stories|current\s+affairs)|^(?:[a-z]+\s+)?news\s*\|\s*today'?s\s+top\s+stories$""",
+                """^(?:latest|breaking|today'?s|top)\s+(?:news|headlines?)\b.*(?:headlines?|top\s+stories|breaking\s+news|current\s+affairs|updates?)|^(?:[a-z]+\s+)?news\s*\|\s*today'?s\s+top\s+stories$""",
                 RegexOption.IGNORE_CASE
             )
             val socialSpamHosts = setOf("facebook.com", "m.facebook.com", "fb.com", "instagram.com", "tiktok.com", "pinterest.com", "linkedin.com")
@@ -2795,7 +2795,9 @@ object FokkSearchAggregator {
             // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or crime news on a song query)
             // when the query specifies concrete topic entities that have zero match in the candidate.
             // Uses accent-folding and light prefix/edit tolerance so minor user typos (e.g. magalahais/magalhaes) still match.
-            val relevantCandidates = if (coreKeywords.size >= 2 || subjectEntityKeywords.isNotEmpty()) {
+            // Broad news roundups (e.g. "Today's top headlines" / "Give concise numbered takeaways...") must NOT
+            // drop real breaking newsroom stories just because a headline lacks meta words like "concise" or "headlines".
+            val relevantCandidates = if (!isBroadNewsRoundup && (coreKeywords.size >= 2 || subjectEntityKeywords.isNotEmpty())) {
                 val minCoreMatches = minOf(2, coreKeywords.size)
                 qualityFilteredCandidates.filter { (src, _, _) ->
                     if (src.sourceType == "FACT_DB") return@filter true

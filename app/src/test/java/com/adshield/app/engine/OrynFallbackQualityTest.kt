@@ -90,5 +90,60 @@ class OrynFallbackQualityTest {
         val f = FokkAiEngine.buildContextualFollowUps("Oryn AI", "Today's top headlines")
         assertEquals(2, f.size)
         assertTrue(f.any { it.contains("headlines", ignoreCase = true) || it.contains("stories", ignoreCase = true) })
+        assertTrue(f.none { it.contains("these stories", ignoreCase = true) })
+    }
+
+    @Test
+    fun `news brief never falls back to wikipedia and strips leading dash from snippets`() {
+        val wikiOnly = listOf(
+            CorroboratedSource(
+                title = "Epos Now",
+                url = "https://en.wikipedia.org/wiki/Epos_Now",
+                domain = "en.wikipedia.org",
+                snippet = "Epos Now is a SaaS and payments services provider.",
+                sourceType = "ENCYCLOPEDIA"
+            )
+        )
+        val outWiki = FokkAiEngine.buildOfflineForensicSynthesis(
+            query = "Which of these stories is developing fastest right now?",
+            pageContext = "",
+            sources = wikiOnly
+        )
+        assertFalse(outWiki.contains("Epos Now"))
+        assertFalse(outWiki.contains("cloud LLM keys disabled"))
+
+        val dashNews = listOf(
+            CorroboratedSource(
+                title = "Key Court Ruling Expected Friday in Major Antitrust Case",
+                url = "https://www.reuters.com/legal/court-ruling-antitrust-2026-12-30/",
+                domain = "reuters.com",
+                snippet = "- Regulators presented final arguments after a six-week hearing.",
+                sourceType = "NEWS"
+            )
+        )
+        val outDash = FokkAiEngine.buildOfflineForensicSynthesis(
+            query = "Today's top headlines",
+            pageContext = "",
+            sources = dashNews
+        )
+        assertTrue(outDash.contains("— Regulators presented final arguments"))
+        assertFalse(outDash.contains("— - "))
+    }
+
+    @Test
+    fun `isBroadNewsBriefQuery matches Home news starters with formatting instructions`() {
+        assertTrue(
+            OrynQueryRouter.isBroadNewsBriefQuery(
+                "What are today's top breaking news headlines worldwide and in India? Give concise numbered takeaways from verified newsrooms."
+            )
+        )
+        assertTrue(
+            OrynQueryRouter.isBroadNewsBriefQuery(
+                "What are the biggest technology and AI developments in the news today? Summarize concisely with sources."
+            )
+        )
+        assertFalse(
+            OrynQueryRouter.isBroadNewsBriefQuery("What is the latest news about Arsenal transfer rumours?")
+        )
     }
 }

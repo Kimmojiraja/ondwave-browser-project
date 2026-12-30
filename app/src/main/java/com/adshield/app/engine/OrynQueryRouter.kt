@@ -41,12 +41,17 @@ object OrynQueryRouter {
 
     private val BROAD_NEWS_STOP_TOKENS = setOf(
         "what", "which", "who", "when", "where", "tell", "give", "show", "get", "me", "the", "are",
-        "is", "for", "and", "with", "about", "today", "todays", "tonight", "now", "right", "latest",
-        "breaking", "news", "headline", "headlines", "story", "stories", "biggest", "major", "main",
-        "top", "daily", "morning", "evening", "current", "events", "happened", "update", "updates",
-        "world", "global", "international", "tech", "technology", "business", "economy", "economic",
-        "markets", "sports", "sport", "science", "politics", "political", "entertainment", "culture",
-        "health", "lifestyle", "gaming", "india", "indian", "usa", "america", "american", "uk",
+        "is", "for", "and", "with", "about", "from", "into", "across", "today", "todays", "tonight",
+        "now", "right", "latest", "breaking", "news", "headline", "headlines", "story", "stories",
+        "biggest", "major", "main", "top", "daily", "morning", "evening", "current", "events",
+        "happened", "update", "updates", "upcoming", "developments", "development",
+        "world", "worldwide", "global", "international", "tech", "technology", "business",
+        "economy", "economic", "markets", "sports", "sport", "score", "scores", "match", "matches",
+        "science", "politics", "political", "entertainment", "culture", "health", "lifestyle", "gaming",
+        "concise", "concisely", "numbered", "takeaway", "takeaways", "verified", "newsroom", "newsrooms",
+        "source", "sources", "summarize", "summary", "brief", "briefing", "bullet", "bullets", "points",
+        "short", "quick", "fresh", "real", "key", "only",
+        "india", "indian", "usa", "america", "american", "uk",
         "britain", "british", "canada", "canadian", "germany", "german", "australia", "australian",
         "france", "french", "japan", "japanese", "singapore", "uae", "dubai", "brazil", "ireland",
         "irish", "netherlands", "dutch", "korea", "korean", "mexico", "mexican", "new", "zealand",
@@ -54,7 +59,7 @@ object OrynQueryRouter {
     )
 
     private val BROAD_NEWS_PHRASE_RX = Regex(
-        """\b(?:breaking\s+news|latest\s+(?:[a-z]+\s+)?news|top\s+(?:[a-z]+\s+){0,2}(?:news|stories|headlines?)|news\s+today|headlines?\s+today|today'?s?\s+(?:[a-z]+\s+)?news|world\s+news|daily\s+news|current\s+events?|what\s+happened\s+today|news\s+updates?|biggest\s+(?:breaking\s+)?news|main\s+news|morning\s+news|evening\s+news)\b"""
+        """\b(?:breaking\s+news|latest\s+(?:[a-z]+\s+)?news|top\s+(?:[a-z]+\s+){0,2}(?:news|stories|headlines?)|news\s+today|headlines?\s+today|today'?s?\s+(?:[a-z]+\s+)?news|in\s+the\s+news\s+today|world\s+news|daily\s+news|current\s+events?|what\s+happened\s+today|news\s+updates?|biggest\s+(?:breaking\s+)?news|main\s+news|morning\s+news|evening\s+news)\b"""
     )
 
     private val EXPLICIT_MEDIA_WORD_RX = Regex(

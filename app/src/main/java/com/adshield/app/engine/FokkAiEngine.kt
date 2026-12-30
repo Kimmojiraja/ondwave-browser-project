@@ -3656,10 +3656,19 @@ object FokkAiEngine {
         } else if (wasCancelled) {
             ""
         } else {
+            val isAnaphoricFollowUp = Regex(
+                """\b(?:these|those|this)\s+(?:stories|headlines|items|articles|results|picks|ones)\b""",
+                RegexOption.IGNORE_CASE
+            ).containsMatchIn(userQuery)
+            val fallbackSources = when {
+                isAnaphoricFollowUp && previousSources.isNotEmpty() -> previousSources
+                externalSources.isNotEmpty() -> externalSources
+                else -> previousSources
+            }
             buildOfflineForensicSynthesis(
                 query = userQuery,
                 pageContext = cleanContext,
-                sources = externalSources,
+                sources = fallbackSources,
                 pageTitle = pageTitle,
                 pageHost = pageHost,
                 pageAuthor = pageAuthor,
@@ -4064,8 +4073,8 @@ object FokkAiEngine {
             return list
         }
         if (Regex("""\b(?:headlines?|breaking\s+news|top\s+news|top\s+stories|news\s+brief|today'?s\s+news)\b""").containsMatchIn(qLower)) {
-            list.add("Which of these stories is developing fastest right now?")
             list.add("What are the biggest global headlines today?")
+            list.add("What are today's top tech and business stories?")
             return list
         }
         val cleanSubject = pageTitle
@@ -5990,6 +5999,7 @@ object FokkAiEngine {
             var snippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
                 .replace(Regex("""\((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\)"""), "")
                 .replace(Regex("""\s*\(\d{4}-\d{2}-\d{2}\)"""), "")
+                .trimStart('-', '–', '—', '•', '·', ':', ' ')
                 .trim()
 
             // Remove duplicated title prefix inside snippet or nav-menu boilerplate
@@ -6005,7 +6015,7 @@ object FokkAiEngine {
 
         fun isGenericNewsHomepage(src: CorroboratedSource, cleanTitle: String): Boolean {
             if (src.sourceType == "ENCYCLOPEDIA") return true
-            val titleLooksGeneric = Regex("""^(?:latest|breaking|today'?s)\s+news\b.*(?:headlines|top\s+stories|current\s+affairs)""", RegexOption.IGNORE_CASE)
+            val titleLooksGeneric = Regex("""^(?:latest|breaking|today'?s|top)\s+(?:news|headlines?)\b.*(?:headlines?|top\s+stories|breaking\s+news|current\s+affairs|updates?)""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(cleanTitle) ||
                 Regex("""^(?:[a-z]+\s+)?news\s*\|\s*today'?s\s+top\s+stories$""", RegexOption.IGNORE_CASE)
                     .containsMatchIn(cleanTitle)
@@ -6084,20 +6094,26 @@ object FokkAiEngine {
                 sb.append("\n")
             }
         } else if (isNewsBriefQuery) {
-            val specificNews = orderedSources.filter { src -> !isGenericNewsHomepage(src, cleanSourceFields(src).first) }
-            val chosen = specificNews.ifEmpty { orderedSources.filter { it.sourceType != "ENCYCLOPEDIA" } }.ifEmpty { orderedSources }.take(5)
-            sb.append("### Top Headlines\n")
-            chosen.forEachIndexed { idx, src ->
-                val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
-                val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
-                val summaryLine = if (cleanSnippet.contains("|")) {
-                    cleanSnippet.split("|").firstOrNull { it.length > 40 && !isPromoOrNavNoiseLine(it) }?.trim().orEmpty()
-                } else {
-                    truncateCleanly(cleanSnippet, 180)
+            val nonWiki = orderedSources.filter { it.sourceType != "ENCYCLOPEDIA" }
+            val specificNews = nonWiki.filter { src -> !isGenericNewsHomepage(src, cleanSourceFields(src).first) }
+            val chosen = specificNews.ifEmpty { nonWiki }.take(6)
+            if (chosen.isNotEmpty()) {
+                sb.append("### Top Headlines\n")
+                chosen.forEachIndexed { idx, src ->
+                    val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
+                    val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
+                    val summaryLine = if (cleanSnippet.contains("|")) {
+                        cleanSnippet.split("|").firstOrNull { it.length > 40 && !isPromoOrNavNoiseLine(it) }
+                            ?.trimStart('-', '–', '—', '•', '·', ':', ' ')?.trim().orEmpty()
+                    } else {
+                        truncateCleanly(cleanSnippet, 180)
+                    }
+                    sb.append("${idx + 1}. **$cleanTitle** ($pub) [$citeNum]")
+                    if (summaryLine.isNotBlank()) sb.append(" — $summaryLine")
+                    sb.append("\n")
                 }
-                sb.append("${idx + 1}. **$cleanTitle** ($pub) [$citeNum]")
-                if (summaryLine.isNotBlank()) sb.append(" — $summaryLine")
-                sb.append("\n")
+            } else {
+                sb.append("No verified breaking headlines came back just now. Tap **Explore Ondwave News** below or retry in a moment.")
             }
         } else {
             // Non-recommendation or prose-heavy sources: lead with encyclopedic/fact summary first
@@ -6133,9 +6149,7 @@ object FokkAiEngine {
             }
         }
 
-        if (ON_DEVICE_ONLY_MODE) {
-            sb.append("\n> Showing verified local extraction & live web sources (cloud LLM keys disabled for on-device AICore testing).")
-        } else {
+        if (!ON_DEVICE_ONLY_MODE) {
             when (failureReason) {
                 InferenceFailureReason.RATE_LIMITED -> {
                     sb.append("\n> Built-in cloud AI quota is currently full. Showing extracted web intelligence — tap **AI Key (+)** below to connect a free Google Gemini or Groq key for full AI synthesis.")

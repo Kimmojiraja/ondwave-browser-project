@@ -82,6 +82,31 @@ data class ComparisonSideItem(
 )
 
 /**
+ * Zero-token lyrics preview fetched from free LRCLIB API.
+ */
+data class LyricsSnippetItem(
+    val trackName: String,
+    val artistName: String,
+    val albumName: String,
+    val lines: List<String>,
+    val synced: Boolean
+)
+
+/**
+ * Zero-token GitHub repository quick-reference metadata.
+ */
+data class GitHubRepoMeta(
+    val fullName: String,
+    val description: String,
+    val stars: Int,
+    val forks: Int,
+    val language: String,
+    val license: String,
+    val updatedDate: String,
+    val htmlUrl: String
+)
+
+/**
  * Fokk AI Intelligence Aggregator — multi-source, ranked, cross-corroborated web intelligence.
  *
  * Sources & Methodology:
@@ -5911,6 +5936,104 @@ object FokkSearchAggregator {
         val a = fetchOne(sideA) ?: return@withContext null
         val b = fetchOne(sideB) ?: return@withContext null
         a to b
+    }
+
+    /**
+     * Zero-token lyrics excerpt via free LRCLIB API (no API key, no LLM tokens).
+     */
+    suspend fun fetchLyricsSnippet(
+        songTitle: String,
+        artistName: String,
+        maxLines: Int = 8
+    ): LyricsSnippetItem? = withContext(Dispatchers.IO) {
+        val cleanTrack = songTitle.replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ").replace(Regex("""\s+"""), " ").trim()
+        val cleanArtist = artistName.replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ").replace(Regex("""\s+"""), " ").trim()
+        if (cleanTrack.isBlank()) return@withContext null
+
+        fun httpGet(url: String): String {
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                } else ""
+            } catch (_: Exception) {
+                ""
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        val directObj = if (cleanArtist.isNotBlank()) {
+            val body = httpGet("https://lrclib.net/api/get?artist_name=${Uri.encode(cleanArtist)}&track_name=${Uri.encode(cleanTrack)}")
+            if (body.isNotBlank()) runCatching { JSONObject(body) }.getOrNull() else null
+        } else null
+
+        val hitObj = directObj ?: run {
+            val q = listOf(cleanArtist, cleanTrack).filter { it.isNotBlank() }.joinToString(" ")
+            val body = httpGet("https://lrclib.net/api/search?q=${Uri.encode(q)}")
+            if (body.isNotBlank()) runCatching { org.json.JSONArray(body).optJSONObject(0) }.getOrNull() else null
+        } ?: return@withContext null
+
+        val syncedRaw = hitObj.optString("syncedLyrics").trim()
+        val plainRaw = hitObj.optString("plainLyrics").trim()
+        val isSynced = syncedRaw.isNotBlank()
+        val sourceRaw = if (isSynced) syncedRaw else plainRaw
+        if (sourceRaw.isBlank()) return@withContext null
+
+        val lines = sourceRaw.lineSequence()
+            .map { it.replace(Regex("""\[\d{1,2}:\d{2}(?:\.\d{1,3})?]\s*"""), "").trim() }
+            .filter { it.length in 3..90 && !it.startsWith("[") && !it.startsWith("by:") }
+            .take(maxLines)
+            .toList()
+        if (lines.size < 2) return@withContext null
+
+        LyricsSnippetItem(
+            trackName = hitObj.optString("trackName").ifBlank { cleanTrack },
+            artistName = hitObj.optString("artistName").ifBlank { cleanArtist },
+            albumName = hitObj.optString("albumName").trim(),
+            lines = lines,
+            synced = isSynced
+        )
+    }
+
+    /**
+     * Zero-token GitHub repository metadata via public REST API (no API key, no LLM tokens).
+     */
+    suspend fun fetchGitHubRepoMeta(owner: String, repo: String): GitHubRepoMeta? = withContext(Dispatchers.IO) {
+        var conn: HttpURLConnection? = null
+        try {
+            val url = "https://api.github.com/repos/${Uri.encode(owner)}/${Uri.encode(repo)}"
+            conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                setRequestProperty("Accept", "application/vnd.github+json")
+                connectTimeout = 3000
+                readTimeout = 3000
+            }
+            if (conn.responseCode != HttpURLConnection.HTTP_OK) return@withContext null
+            val body = conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+            val o = JSONObject(body)
+            val fullName = o.optString("full_name").ifBlank { "$owner/$repo" }
+            val lic = o.optJSONObject("license")?.optString("spdx_id").orEmpty().takeIf { it != "NOASSERTION" }.orEmpty()
+            GitHubRepoMeta(
+                fullName = fullName,
+                description = o.optString("description").trim(),
+                stars = o.optInt("stargazers_count", 0),
+                forks = o.optInt("forks_count", 0),
+                language = o.optString("language").trim(),
+                license = lic,
+                updatedDate = o.optString("pushed_at").take(10),
+                htmlUrl = o.optString("html_url").ifBlank { "https://github.com/$owner/$repo" }
+            )
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn?.disconnect()
+        }
     }
 
 }

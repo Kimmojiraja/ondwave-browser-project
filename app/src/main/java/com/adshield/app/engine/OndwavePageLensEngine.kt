@@ -61,12 +61,12 @@ object OndwavePageLensEngine {
     )
 
     private val MUSIC_TITLE_HINT = Regex(
-        """\b(?:official\s+(?:music\s+)?video|official\s+audio|lyric(?:s)?\s+video|music\s+video|full\s+song|ft\.|feat\.|vevo|visualizer|live\s+session|acoustic\s+version)\b""",
+        """\b(?:official\s+(?:music\s+)?video|official\s+audio|lyric(?:s)?\s+video|music\s+video|full\s+song|ft\.|feat\.|vevo|visualizer|live\s+session|acoustic\s+version|provided\s+to\s+youtube|listen\s+on\s+spotify|apple\s+music)\b""",
         RegexOption.IGNORE_CASE
     )
 
     private val MOVIE_TEXT_HINT = Regex(
-        """\b(?:official\s+trailer|teaser\s+trailer|box\s+office|directed\s+by|starring|rotten\s+tomatoes|imdb\s+rating|season\s+\d+|episode\s+\d+|release\s+date|in\s+theaters|in\s+cinemas|now\s+streaming|web\s+series|netflix\s+series|feature\s+film|movie\s+scene(?:s)?|film\s+scene(?:s)?|climax\s+scene|comedy\s+scene|action\s+scene|full\s+movie|telugu\s+movie|hindi\s+movie|tamil\s+movie)\b""",
+        """\b(?:official\s+trailer|teaser\s+trailer|box[\s-]office|directed\s+by|starring|rotten\s+tomatoes|imdb(?:\s+rating)?|metacritic|tmdb|season\s+\d+|episode\s+\d+|release\s+date|in\s+theaters|in\s+cinemas|now\s+streaming|web\s+series|tv\s+series|mini[\s-]series|netflix\s+series|feature\s+film|theatrical\s+runtime|director'?s\s+cut|academy\s+awards?|screenplay|movie\s+scene(?:s)?|film\s+scene(?:s)?|movie\s+clip(?:s)?|climax\s+scene|comedy\s+scene|action\s+scene|fight\s+scene|ending\s+explained|full\s+movie|telugu\s+movie|hindi\s+movie|tamil\s+movie|\(film\)|\(movie\)|\(\d{4}\s+film\)|(?:19|20)\d{2}\s+(?:epic|drama|thriller|sci-fi|action|horror|biopic)\b)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -317,7 +317,8 @@ object OndwavePageLensEngine {
 
     fun extractMediaSearchHint(title: String): String {
         val cleaned = cleanHeadline(title)
-            .replace(Regex("""\b(?:official|teaser|trailer|review|ending\s+explained|full\s+movie|watch\s+online|season\s+\d+|episode\s+\d+|imdb|rotten\s+tomatoes|netflix|prime\s+video|box\s+office)\b""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\b(?:official|teaser|trailer|review|ending\s+explained|full\s+movie|watch\s+online|season\s+\d+|episode\s+\d+|imdb|rotten\s+tomatoes|wikipedia|netflix|prime\s+video|box[\s-]office|movie\s+scenes?|film\s+scenes?|movie\s+clips?|film|movie|cast|plot)\b""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
             .replace(Regex("""[\(\)\[\]\|:\-–—]+"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
@@ -337,11 +338,15 @@ object OndwavePageLensEngine {
             extractCitedSources("$title\n$bodyText", host)
         } else emptyList()
 
-        val isMusic = kind == PageKind.YOUTUBE_VIDEO && MUSIC_TITLE_HINT.containsMatchIn("$title ${bodyText.take(260)}")
+        val hasArtistSongSep = kind == PageKind.YOUTUBE_VIDEO && Regex("""^.{2,40}\s+[-–—]\s+.{2,50}$""").containsMatchIn(cleanHeadline(title))
+        val bodyMusicCue = Regex("""\b(?:spotify|apple\s+music|lyrics?|album|record\s+label|vevo|produced\s+by|written\s+by)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(bodyText.take(400))
+        val isMusic = kind == PageKind.YOUTUBE_VIDEO &&
+            (MUSIC_TITLE_HINT.containsMatchIn("$title ${bodyText.take(400)}") || (hasArtistSongSep && bodyMusicCue))
         val (artist, song) = if (isMusic) parseArtistAndSong(title) else "" to ""
 
         val isMovie = kind == PageKind.MOVIE_OR_SHOW ||
-            (kind == PageKind.YOUTUBE_VIDEO && MOVIE_TEXT_HINT.containsMatchIn(title))
+            (kind == PageKind.YOUTUBE_VIDEO && MOVIE_TEXT_HINT.containsMatchIn("$title ${bodyText.take(280)}"))
         val mediaHint = if (isMovie) extractMediaSearchHint(title) else ""
 
         val topics = extractRelatedTopics(title, bodyText, entities, pageUrl = url)

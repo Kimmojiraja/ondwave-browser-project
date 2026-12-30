@@ -38726,7 +38726,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         val lensProfile = com.adshield.app.engine.OndwavePageLensEngine.analyze(
                             host = sourceHost,
                             url = activeUrl,
-                            title = title,
+                            title = cleanSearchTitle.ifBlank { title },
                             bodyText = pageCtx,
                             entities = topEntitiesFromJs
                         )

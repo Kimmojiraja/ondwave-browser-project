@@ -91,7 +91,11 @@ object OndwavePageLensEngine {
         "members", "member", "notes", "follow", "following", "followers", "promoted",
         "facebook", "instagram", "insta", "tiktok", "snapchat", "spotify", "soundcloud",
         "itunes", "apple", "discord", "patreon", "merch", "pinterest", "threads", "twitch",
-        "linkedin", "whatsapp", "telegram", "subscribe"
+        "linkedin", "whatsapp", "telegram", "subscribe",
+        "need", "want", "episode", "season", "scene", "scenes", "don", "dont", "cant", "wont",
+        "didn", "didnt", "isn", "isnt", "why", "how", "who", "what", "does", "did", "make", "love",
+        "part", "show", "series", "movie", "film", "trailer", "clip", "back", "best", "good",
+        "great", "first", "last", "time", "year", "years", "day", "days", "new", "big", "old"
     )
 
     private val NOISE_UI_PHRASES = Regex(
@@ -316,8 +320,32 @@ object OndwavePageLensEngine {
     }
 
     fun extractMediaSearchHint(title: String): String {
-        val cleaned = cleanHeadline(title)
-            .replace(Regex("""\b(?:official|teaser|trailer|review|ending\s+explained|full\s+movie|watch\s+online|season\s+\d+|episode\s+\d+|imdb|rotten\s+tomatoes|wikipedia|netflix|prime\s+video|box[\s-]office|movie\s+scenes?|film\s+scenes?|movie\s+clips?|film|movie|cast|plot)\b""", RegexOption.IGNORE_CASE), " ")
+        val rawClean = cleanHeadline(title)
+        val segments = rawClean.split(Regex("""\s*(?:\||::|\s+—\s+|\s+–\s+)\s*"""))
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+        val cueRx = Regex(
+            """\b(?:season\s+\d+|episode\s+\d+|s\d{1,2}\s*e\d{1,2}|official\s+trailer|teaser|movie\s+scenes?|film\s+scenes?|movie\s+clips?|full\s+movie|film|movie|series|netflix|hbo|amc|prime\s+video|imdb|rotten\s+tomatoes)\b""",
+            RegexOption.IGNORE_CASE
+        )
+        val noiseOnlyRx = Regex(
+            """^(?:official\s+trailer|teaser\s+trailer|trailer|teaser|full\s+movie|movie\s+clips?|clip|clips|hd|4k|scene|scenes|ending\s+explained|review)$""",
+            RegexOption.IGNORE_CASE
+        )
+        val chosenSeg = if (segments.size >= 2) {
+            val withCue = segments.filter { cueRx.containsMatchIn(it) && !noiseOnlyRx.matches(it) }
+            if (withCue.isNotEmpty()) {
+                withCue.minByOrNull { seg ->
+                    val stripped = seg.replace(cueRx, " ").replace(Regex("""\s+"""), " ").trim()
+                    if (stripped.length >= 2) stripped.length else 999
+                } ?: segments.first()
+            } else {
+                segments.firstOrNull { !noiseOnlyRx.matches(it) && !it.endsWith("?") } ?: segments.first()
+            }
+        } else rawClean
+
+        val cleaned = chosenSeg
+            .replace(Regex("""\b(?:official|teaser|trailer|review|ending\s+explained|full\s+movie|watch\s+online|season\s+\d+|episode\s+\d+|s\d{1,2}\s*e\d{1,2}|imdb|rotten\s+tomatoes|wikipedia|netflix|prime\s+video|box[\s-]office|movie\s+scenes?|film\s+scenes?|movie\s+clips?|clips?|scenes?|film|movie|series|cast|plot)\b""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
             .replace(Regex("""[\(\)\[\]\|:\-–—]+"""), " ")
             .replace(Regex("""\s+"""), " ")
@@ -338,16 +366,23 @@ object OndwavePageLensEngine {
             extractCitedSources("$title\n$bodyText", host)
         } else emptyList()
 
-        val hasArtistSongSep = kind == PageKind.YOUTUBE_VIDEO && Regex("""^.{2,40}\s+[-–—]\s+.{2,50}$""").containsMatchIn(cleanHeadline(title))
-        val bodyMusicCue = Regex("""\b(?:spotify|apple\s+music|lyrics?|album|record\s+label|vevo|produced\s+by|written\s+by)\b""", RegexOption.IGNORE_CASE)
-            .containsMatchIn(bodyText.take(400))
-        val isMusic = kind == PageKind.YOUTUBE_VIDEO &&
-            (MUSIC_TITLE_HINT.containsMatchIn("$title ${bodyText.take(400)}") || (hasArtistSongSep && bodyMusicCue))
-        val (artist, song) = if (isMusic) parseArtistAndSong(title) else "" to ""
-
         val isMovie = kind == PageKind.MOVIE_OR_SHOW ||
             (kind == PageKind.YOUTUBE_VIDEO && MOVIE_TEXT_HINT.containsMatchIn("$title ${bodyText.take(280)}"))
         val mediaHint = if (isMovie) extractMediaSearchHint(title) else ""
+
+        // Explicit music markers in title can override; never let generic TV/movie descriptions hijack Listen next / Lyrics!
+        val explicitMusicTitle = Regex(
+            """\b(?:official\s+(?:music\s+)?video|official\s+audio|lyric(?:s)?\s+video|music\s+video|full\s+song|ft\.|feat\.|vevo|visualizer|acoustic\s+version)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(title)
+        val hasArtistSongSep = kind == PageKind.YOUTUBE_VIDEO &&
+            !isMovie &&
+            Regex("""^.{2,40}\s+[-–—]\s+.{2,50}$""").containsMatchIn(cleanHeadline(title))
+        val bodyMusicCue = Regex("""\b(?:provided\s+to\s+youtube|listen\s+on\s+spotify|apple\s+music|record\s+label|official\s+audio|music\s+video)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(bodyText.take(400))
+        val isMusic = kind == PageKind.YOUTUBE_VIDEO &&
+            (explicitMusicTitle || (!isMovie && (MUSIC_TITLE_HINT.containsMatchIn("$title ${bodyText.take(360)}") || (hasArtistSongSep && bodyMusicCue))))
+        val (artist, song) = if (isMusic) parseArtistAndSong(title) else "" to ""
 
         val topics = extractRelatedTopics(title, bodyText, entities, pageUrl = url)
         val comparison = detectComparison(title)

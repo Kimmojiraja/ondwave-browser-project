@@ -574,18 +574,48 @@
             const ytDesc = document.querySelector('ytm-expandable-video-description-body-renderer, .expandable-video-description-body, #description-inline-expander, ytd-text-inline-expander, #description')?.innerText ||
                            document.querySelector('meta[name="description"]')?.content || '';
 
+            // Verify active YouTube videoId before reading ytInitialPlayerResponse (SPA never refreshes it!)
+            let activeYtDesc = ytDesc || '';
+            try {
+                let curVid = '';
+                const curUrl = new URL(window.location.href);
+                curVid = curUrl.searchParams.get('v') || '';
+                if (!curVid) {
+                    const sm = curUrl.pathname.match(/\/shorts\/([A-Za-z0-9_-]{6,})/);
+                    if (sm) curVid = sm[1];
+                }
+                if (!curVid && curUrl.hostname.includes('youtu.be')) {
+                    const bm = curUrl.pathname.match(/^\/([A-Za-z0-9_-]{6,})/);
+                    if (bm) curVid = bm[1];
+                }
+                let livePr = null;
+                try {
+                    const mp = document.querySelector('#movie_player');
+                    if (mp && typeof mp.getPlayerResponse === 'function') livePr = mp.getPlayerResponse();
+                } catch (_mp) {}
+                const initPr = window.ytInitialPlayerResponse;
+                const matchedPr = (livePr && livePr.videoDetails && curVid && String(livePr.videoDetails.videoId || '') === curVid)
+                    ? livePr
+                    : ((initPr && initPr.videoDetails && curVid && String(initPr.videoDetails.videoId || '') === curVid) ? initPr : null);
+                const fullDesc = matchedPr?.videoDetails?.shortDescription || '';
+                if (fullDesc) {
+                    activeYtDesc = fullDesc;
+                }
+            } catch (_e) {}
+
+            // Replace raw ytDesc entry with verified active description (never leaks prior SPA song!)
             const ytLines = [];
             if (ytTitle.trim()) ytLines.push(`Video Title: ${ytTitle.trim()}`);
             if (ytChannel.trim()) ytLines.push(`Channel: ${ytChannel.trim()}`);
-            if (ytDesc.trim()) {
-                const cleanDesc = ytDesc
+            if (activeYtDesc.trim()) {
+                const cleanDesc = activeYtDesc
                     .split(/\r?\n/)
                     .map(l => l.replace(/https?:\/\/\S+/gi, '').trim())
                     .filter(l => l.length > 2 && !/^(?:listen|stream|subscribe|follow us|connect with us)\s*:?$/i.test(l))
                     .join(' ')
                     .replace(/\s+/g, ' ')
                     .trim()
-                    .slice(0, 2500);
+                    .slice(0, 2800);
                 if (cleanDesc) ytLines.push(`Notes: ${cleanDesc}`);
             }
 
@@ -601,15 +631,6 @@
                     if (segs.length > 0) {
                         ytLines.push(`Transcript: ${segs.join(' | ')}`);
                     }
-                }
-            } catch (_e) {}
-
-            // Fallback: extract video chapters / shortDescription from ytInitialPlayerResponse if present
-            try {
-                const pr = window.ytInitialPlayerResponse;
-                const fullDesc = pr?.videoDetails?.shortDescription;
-                if (fullDesc && fullDesc.length > (ytDesc || '').length) {
-                    ytLines.push(`Full Description: ${fullDesc.replace(/\s+/g, ' ').slice(0, 3500)}`);
                 }
             } catch (_e) {}
 

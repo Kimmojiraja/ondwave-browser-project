@@ -289,7 +289,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Private on-device Oryn AI (no cloud limits) and 2 on-device license activations across up to 2 devices."
+                    android:text="Hybrid Oryn AI (on-device where supported + fast Tier-1 cloud fallback) and 2 on-device license activations across up to 2 devices."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>
@@ -379,7 +379,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Private on-device summaries (no cloud limits), Epoch Memory recall, fact-checking, and Pulse tracker audits across 2 devices."
+                    android:text="Private on-device AI where supported plus Tier-1 cloud fallback, Epoch Memory recall, fact-checking, and Pulse tracker audits across 2 devices."
                     android:textColor="#94A3B8"
                     android:textSize="12sp" />
             </LinearLayout>

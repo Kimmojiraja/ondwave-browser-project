@@ -161,11 +161,23 @@ private data class CachedPageAnalysis(
 object FokkAiEngine {
 
     /**
-     * When true, all cloud LLM keys, pools, and edge chat-completion calls are completely
-     * disabled so Oryn AI runs purely on-device via Android AICore (Gemini Nano) with
-     * deterministic zero-API extraction fallback. Search/news aggregation remains active.
+     * When true, all cloud LLM keys, pools, and edge chat-completion calls are disabled.
+     * Kept false in hybrid mode so non-AICore devices seamlessly use strong Tier-1/2 cloud models.
      */
-    const val ON_DEVICE_ONLY_MODE = true
+    const val ON_DEVICE_ONLY_MODE = false
+
+    /**
+     * Hybrid architecture: try on-device Gemini Nano (Android AICore) first ($0, private)
+     * whenever the user has not supplied a personal BYOK key, then fall back to clean
+     * Tier-1/2 cloud models, then to the upgraded zero-API deterministic extractor.
+     */
+    const val HYBRID_ON_DEVICE_FIRST = true
+
+    /**
+     * Excludes weak Tier-3 small/drift cloud models (8B, 14B, GLM-4.5, openrouter/free)
+     * to prevent hallucinations and multilingual drift.
+     */
+    const val TIER1_AND_CAPABLE_CLOUD_ONLY = true
 
     private const val DEFAULT_CONNECT_TIMEOUT = 6000
     private const val DEFAULT_READ_TIMEOUT = 22000  // Increased for high-quality synthesis
@@ -721,7 +733,8 @@ object FokkAiEngine {
             slots.add(AiEndpointSlot("mistral_${idx}_8b", "Mistral · Ministral-8B", "https://api.mistral.ai/v1/chat/completions", key, "ministral-8b-latest", tier = 3))
         }
 
-        return if (needVision) slots.filter { it.supportsVision } else slots
+        val filtered = if (TIER1_AND_CAPABLE_CLOUD_ONLY) slots.filter { it.tier <= 2 } else slots
+        return if (needVision) filtered.filter { it.supportsVision } else filtered
     }
 
     /**
@@ -739,14 +752,16 @@ object FokkAiEngine {
                 else -> "Custom · OpenRouter"
             }
         }
+        if (HYBRID_ON_DEVICE_FIRST && OrynOnDeviceAiEngine.isAnyReadyNow()) {
+            return "On-Device · Gemini Nano (AICore)"
+        }
         val pool = buildMultiOrgPool(needVision = false)
         val activeOrgs = pool.map { it.label.substringBefore(" · ") }.distinct()
-        return if (activeOrgs.size > 1) {
-            "Multi-Org Pool (${activeOrgs.take(3).joinToString(" + ")})"
-        } else if (lastUsedProviderLabel.isNotBlank()) {
-            lastUsedProviderLabel
-        } else {
-            activeOrgs.firstOrNull() ?: "Offline Smart Extraction"
+        return when {
+            activeOrgs.size > 1 -> "Hybrid · ${activeOrgs.take(3).joinToString(" + ")}"
+            lastUsedProviderLabel.isNotBlank() -> lastUsedProviderLabel
+            activeOrgs.isNotEmpty() -> "Hybrid · ${activeOrgs.first()}"
+            else -> OrynOnDeviceAiEngine.getStatusLabel()
         }
     }
 
@@ -2218,35 +2233,23 @@ object FokkAiEngine {
             append("Strictly ZERO emojis anywhere in your response.")
         }
 
-        val userQuery = if (cleanContext.isNotBlank()) {
-            "Synthesize and audit this article:\n\n${cleanContext.take(24000)}"
+        val cleanForLlm = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanContext)).ifBlank { cleanContext }
+        val userQuery = if (cleanForLlm.isNotBlank()) {
+            "Synthesize and audit this article:\n\n${cleanForLlm.take(24000)}"
         } else {
             "Summarize and audit this page: '$pageTitle' on $pageHost."
         }
 
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
-        val rawAnswer = if (ON_DEVICE_ONLY_MODE) {
-            ""
-        } else {
-            queryInferencePipeline(
-                apiKey = apiKey,
-                systemPrompt = systemPrompt,
-                userQuery = userQuery,
-                isCustomKey = hasCustomOrBuildKey(context),
-                explicitCustomKey = userCustomKey
-            )
-        }
-
-        if (ON_DEVICE_ONLY_MODE) {
+        if ((ON_DEVICE_ONLY_MODE || HYBRID_ON_DEVICE_FIRST) && userCustomKey.isBlank()) {
             val publisher = FokkSearchAggregator.cleanPublisherName(pageHost)
-            val cleanForLocal = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanContext)).ifBlank { cleanContext }
-            val looksLikeConversation = cleanForLocal.lines().count {
+            val looksLikeConversation = cleanForLlm.lines().count {
                 Regex("""^[A-Za-z0-9_@ ]{2,24}:\s+.+""").containsMatchIn(it.trim())
             } >= 4
             val nanoBullets = OrynOnDeviceAiEngine.summarizeToBullets(
                 context = context,
-                rawText = cleanForLocal,
+                rawText = cleanForLlm,
                 isConversation = looksLikeConversation
             )
             val nanoLeadRaw = if (nanoBullets.isNotEmpty()) {
@@ -2258,7 +2261,7 @@ object FokkAiEngine {
                         bullets = nanoBullets
                     ),
                     temperature = 0.18f,
-                    maxOutputTokens = 160
+                    maxOutputTokens = 260
                 )
             } else {
                 OrynOnDeviceAiEngine.generateText(
@@ -2266,17 +2269,17 @@ object FokkAiEngine {
                     prompt = OrynOnDevicePolicy.buildShortPageSummaryPrompt(
                         title = pageTitle,
                         publisher = publisher,
-                        text = cleanContext.ifBlank { pageTitle }
+                        text = cleanForLlm.ifBlank { pageTitle }
                     ),
                     temperature = 0.18f,
-                    maxOutputTokens = 180
+                    maxOutputTokens = 220
                 )
             }
             val nanoLead = sanitizeLlmOutput(nanoLeadRaw).trim()
             if (nanoBullets.isNotEmpty() || nanoLead.isNotBlank()) {
                 lastUsedProviderLabel = OrynOnDeviceAiEngine.getStatusLabel()
                 lastInferenceFailureReason = InferenceFailureReason.NONE
-                val base = synthesizeOfflineAnalysis(pageTitle, pageHost, cleanContext, externalSources, pageAuthor, pagePublished)
+                val base = synthesizeOfflineAnalysis(pageTitle, pageHost, cleanForLlm, externalSources, pageAuthor, pagePublished)
                 val finalBullets = if (nanoBullets.isNotEmpty()) nanoBullets else base.keyEvidencePoints
                 val finalLead = nanoLead.ifBlank { finalBullets.take(2).joinToString(" ") }
                 val finalTagged = finalBullets.map { TaggedEvidencePoint(it, classifyBullet(it)) }
@@ -2290,17 +2293,27 @@ object FokkAiEngine {
                 analysisCache[analysisCacheKey] = CachedPageAnalysis(onDeviceResult, System.currentTimeMillis())
                 return@withContext onDeviceResult
             }
-            val offlineResult = synthesizeOfflineAnalysis(pageTitle, pageHost, cleanContext, externalSources, pageAuthor, pagePublished)
-            analysisCache[analysisCacheKey] = CachedPageAnalysis(offlineResult, System.currentTimeMillis())
-            return@withContext offlineResult
+            if (ON_DEVICE_ONLY_MODE) {
+                val offlineResult = synthesizeOfflineAnalysis(pageTitle, pageHost, cleanForLlm, externalSources, pageAuthor, pagePublished)
+                analysisCache[analysisCacheKey] = CachedPageAnalysis(offlineResult, System.currentTimeMillis())
+                return@withContext offlineResult
+            }
         }
 
+        val rawAnswer = queryInferencePipeline(
+            apiKey = apiKey,
+            systemPrompt = systemPrompt,
+            userQuery = userQuery,
+            isCustomKey = hasCustomOrBuildKey(context),
+            explicitCustomKey = userCustomKey
+        )
+
         if (rawAnswer.isNotBlank()) {
-            val parsed = parseAnalysisOutput(rawAnswer, externalSources, pageTitle, pageHost, cleanContext)
+            val parsed = parseAnalysisOutput(rawAnswer, externalSources, pageTitle, pageHost, cleanForLlm)
             analysisCache[analysisCacheKey] = CachedPageAnalysis(parsed, System.currentTimeMillis())
             parsed
         } else {
-            synthesizeOfflineAnalysis(pageTitle, pageHost, cleanContext, externalSources, pageAuthor, pagePublished)
+            synthesizeOfflineAnalysis(pageTitle, pageHost, cleanForLlm, externalSources, pageAuthor, pagePublished)
         }
     }
 
@@ -3600,7 +3613,8 @@ object FokkAiEngine {
             OrynQueryRouter.isBroadNewsBriefQuery(userQuery, isSocialAttach = pageHost.isNotBlank() && FokkSearchAggregator.isSocialDomain(pageHost)) -> 1536
             else -> 2560
         }
-        val rawAnswer = if (ON_DEVICE_ONLY_MODE) {
+        var rawAnswer = ""
+        if ((ON_DEVICE_ONLY_MODE || HYBRID_ON_DEVICE_FIRST) && userCustomKey.isBlank() && attachedImageBase64.isNullOrBlank()) {
             val pub = if (pageHost.isNotBlank()) FokkSearchAggregator.cleanPublisherName(pageHost) else ""
             val sourceLines = externalSources.take(6).mapIndexed { idx, s ->
                 val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(360)
@@ -3611,7 +3625,7 @@ object FokkAiEngine {
                 deviceDate = fullDateTimeStr,
                 pageTitle = if (isInternalPage) "" else pageTitle,
                 pagePublisher = if (isInternalPage) "" else pub,
-                pageExcerpt = if (isInternalPage) "" else cleanContext,
+                pageExcerpt = if (isInternalPage) "" else stripRawMetaPrefixes(cleanContext),
                 sourceLines = sourceLines,
                 epochMemory = epochMemoryContext,
                 recentTurns = conversationHistory
@@ -3620,19 +3634,18 @@ object FokkAiEngine {
                 context = context,
                 prompt = nanoPrompt,
                 temperature = if (allowDeepReasoning) 0.25f else 0.18f,
-                maxOutputTokens = if (allowDeepReasoning) 640 else 448,
+                maxOutputTokens = if (allowDeepReasoning) 760 else 560,
                 requestControl = requestControl,
                 onPartialText = safePartialTextCallback
             )
             if (generated.isNotBlank()) {
                 lastUsedProviderLabel = OrynOnDeviceAiEngine.getStatusLabel()
                 lastInferenceFailureReason = InferenceFailureReason.NONE
-            } else {
-                lastInferenceFailureReason = InferenceFailureReason.NONE
+                rawAnswer = generated
             }
-            generated
-        } else {
-            queryInferencePipeline(
+        }
+        if (rawAnswer.isBlank() && !ON_DEVICE_ONLY_MODE && requestControl?.cancelled?.get() != true) {
+            rawAnswer = queryInferencePipeline(
                 apiKey = apiKey,
                 systemPrompt = systemPrompt,
                 userQuery = userQuery,
@@ -5396,23 +5409,26 @@ object FokkAiEngine {
         }
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
-        val userQuery = "Title: $pageTitle ($pageHost)\n\nContent:\n$cleanCtx"
-        val raw = if (ON_DEVICE_ONLY_MODE) {
+        val cleanCtxDepth = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanCtx)).ifBlank { cleanCtx }
+        val userQuery = "Title: $pageTitle ($pageHost)\n\nContent:\n$cleanCtxDepth"
+        var raw = ""
+        if ((ON_DEVICE_ONLY_MODE || HYBRID_ON_DEVICE_FIRST) && userCustomKey.isBlank()) {
             val publisher = FokkSearchAggregator.cleanPublisherName(pageHost)
             val nanoPrompt = OrynOnDevicePolicy.buildDepthRewritePrompt(
                 isEli5 = isEli5,
                 title = pageTitle,
                 publisher = publisher,
-                pageContext = cleanCtx
+                pageContext = cleanCtxDepth
             )
-            OrynOnDeviceAiEngine.generateText(
+            raw = OrynOnDeviceAiEngine.generateText(
                 context = context,
                 prompt = nanoPrompt,
                 temperature = if (isEli5) 0.25f else 0.18f,
-                maxOutputTokens = 320
+                maxOutputTokens = 520
             )
-        } else {
-            queryInferencePipeline(
+        }
+        if (raw.isBlank() && !ON_DEVICE_ONLY_MODE) {
+            raw = queryInferencePipeline(
                 apiKey = apiKey,
                 systemPrompt = systemPrompt,
                 userQuery = userQuery,
@@ -5633,7 +5649,7 @@ object FokkAiEngine {
             - Reply with exactly __NEED_WEB__ only if the question strictly requires fresh current facts that are missing from your input.
         """.trimIndent()
 
-        if (ON_DEVICE_ONLY_MODE) {
+        if ((ON_DEVICE_ONLY_MODE || HYBRID_ON_DEVICE_FIRST) && !isByok) {
             val publisher = FokkSearchAggregator.cleanPublisherName(pageHost)
             val webLines1 = initialWebHits.map { s ->
                 val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(340)
@@ -5645,11 +5661,11 @@ object FokkAiEngine {
                     question = cleanQ,
                     pageTitle = pageTitle,
                     pagePublisher = publisher,
-                    pageExcerpt = cleanCtx,
+                    pageExcerpt = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanCtx)).ifBlank { cleanCtx },
                     webSnippets = webLines1
                 ),
                 temperature = 0.18f,
-                maxOutputTokens = 280
+                maxOutputTokens = 420
             )
             val firstClean = sanitizeLlmOutput(firstRaw).trim()
             if (firstClean.isNotBlank() && !firstClean.contains("No confirmed details found", ignoreCase = true)) {
@@ -5657,35 +5673,36 @@ object FokkAiEngine {
                 return@withContext FollowUpReply(firstClean, filterRelevantSourcesForReply(combinedSources, firstClean))
             }
 
-            // Second-pass live web lookup if proactive search was skipped on pass 1
-            val webHits = if (initialWebHits.isNotEmpty()) initialWebHits else fetchWebHits()
-            val finalSources = (webHits + usedCached)
-                .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.").ifBlank { it.url } }
-                .take(5)
-            if (webHits.isNotEmpty() && initialWebHits.isEmpty()) {
-                val webLines2 = webHits.map { s ->
-                    val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(340)
-                    "${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(100)} — $sn"
+            if (ON_DEVICE_ONLY_MODE) {
+                val webHits = if (initialWebHits.isNotEmpty()) initialWebHits else fetchWebHits()
+                val finalSources = (webHits + usedCached)
+                    .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.").ifBlank { it.url } }
+                    .take(5)
+                if (webHits.isNotEmpty() && initialWebHits.isEmpty()) {
+                    val webLines2 = webHits.map { s ->
+                        val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(340)
+                        "${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(100)} — $sn"
+                    }
+                    val secondRaw = OrynOnDeviceAiEngine.generateText(
+                        context = context,
+                        prompt = OrynOnDevicePolicy.buildGroundedFollowUpPrompt(
+                            question = cleanQ,
+                            pageTitle = pageTitle,
+                            pagePublisher = publisher,
+                            pageExcerpt = cleanCtx.take(2200),
+                            webSnippets = webLines2
+                        ),
+                        temperature = 0.18f,
+                        maxOutputTokens = 420
+                    )
+                    val secondClean = sanitizeLlmOutput(secondRaw).trim()
+                    if (secondClean.isNotBlank() && !secondClean.contains("No confirmed details found", ignoreCase = true)) {
+                        lastUsedProviderLabel = OrynOnDeviceAiEngine.getStatusLabel()
+                        return@withContext FollowUpReply(secondClean, filterRelevantSourcesForReply(finalSources, secondClean))
+                    }
                 }
-                val secondRaw = OrynOnDeviceAiEngine.generateText(
-                    context = context,
-                    prompt = OrynOnDevicePolicy.buildGroundedFollowUpPrompt(
-                        question = cleanQ,
-                        pageTitle = pageTitle,
-                        pagePublisher = publisher,
-                        pageExcerpt = cleanCtx.take(2200),
-                        webSnippets = webLines2
-                    ),
-                    temperature = 0.18f,
-                    maxOutputTokens = 280
-                )
-                val secondClean = sanitizeLlmOutput(secondRaw).trim()
-                if (secondClean.isNotBlank() && !secondClean.contains("No confirmed details found", ignoreCase = true)) {
-                    lastUsedProviderLabel = OrynOnDeviceAiEngine.getStatusLabel()
-                    return@withContext FollowUpReply(secondClean, filterRelevantSourcesForReply(finalSources, secondClean))
-                }
+                return@withContext extractBestExcerpt(finalSources, preferWeb = needsProactiveSearch)
             }
-            return@withContext extractBestExcerpt(finalSources, preferWeb = needsProactiveSearch)
         }
 
         if (hasAnyKey) {
@@ -6152,14 +6169,12 @@ object FokkAiEngine {
         if (!ON_DEVICE_ONLY_MODE) {
             when (failureReason) {
                 InferenceFailureReason.RATE_LIMITED -> {
-                    sb.append("\n> Built-in cloud AI quota is currently full. Showing extracted web intelligence — tap **AI Key (+)** below to connect a free Google Gemini or Groq key for full AI synthesis.")
+                    sb.append("\n> Cloud AI is temporarily busy. Showing clean live excerpts — retry in a moment or add your own key in **Oryn AI Engine**.")
                 }
-                InferenceFailureReason.AUTH_ERROR, InferenceFailureReason.NO_KEY -> {
-                    sb.append("\n> Cloud AI key is missing or invalid. Add a free Google Gemini or Groq key via **(+)** to enable full generative answers.")
+                InferenceFailureReason.AUTH_ERROR -> {
+                    sb.append("\n> Cloud AI key could not be verified. Check **Oryn AI Engine** settings or try again shortly.")
                 }
-                else -> {
-                    sb.append("\n> Full AI synthesis was temporarily unavailable for this request, so only cleaned web excerpts are shown above. Tap to retry.")
-                }
+                else -> Unit
             }
         }
 

@@ -41022,81 +41022,6 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showAiApiKeyConfigDialog() {
-        if (FokkAiEngine.ON_DEVICE_ONLY_MODE) {
-            val container = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                val pad = (20 * resources.displayMetrics.density).toInt()
-                setPadding(pad, pad / 2, pad, pad / 2)
-            }
-            val statusTv = TextView(this).apply {
-                text = "Checking Android AICore (Gemini Nano) status..."
-                textSize = 13.5f
-                setPadding(0, 0, 0, (10 * resources.displayMetrics.density).toInt())
-            }
-            val detailTv = TextView(this).apply {
-                text = "Cloud LLM API keys are disabled in this build so you can test pure on-device inference (zero tokens, zero cloud limits) with instant deterministic fallback."
-                textSize = 12.5f
-                alpha = 0.8f
-            }
-            container.addView(statusTv)
-            container.addView(detailTv)
-
-            val dialog = AlertDialog.Builder(this)
-                .setTitle("Oryn On-Device AI Engine")
-                .setView(container)
-                .setPositiveButton("Done", null)
-                .setNeutralButton("Refresh", null)
-                .setNegativeButton("Download Model", null)
-                .create()
-
-            fun renderStatus(snap: com.adshield.app.engine.OrynOnDeviceAiEngine.StatusSnapshot) {
-                statusTv.text = "Summarizer: ${snap.summarizerState.name}\nPrompt API: ${snap.promptState.name}"
-                detailTv.text = "${snap.detailMessage}\n\nCloud LLM keys are disabled in this test build. Live web search remains active for grounded citations."
-                val dlBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
-                dlBtn?.visibility = if (snap.isAnyDownloadable && !snap.isAnyDownloading) View.VISIBLE else View.GONE
-            }
-
-            dialog.setOnShowListener {
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.visibility = View.GONE
-                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
-                    statusTv.text = "Refreshing AICore status..."
-                    lifecycleScope.launch {
-                        val snap = com.adshield.app.engine.OrynOnDeviceAiEngine.checkStatus(
-                            this@MediaHubActivity,
-                            forceRefresh = true
-                        )
-                        if (dialog.isShowing) renderStatus(snap)
-                    }
-                }
-                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
-                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.isEnabled = false
-                    statusTv.text = "Starting Gemini Nano download via AICore..."
-                    lifecycleScope.launch {
-                        val finalSnap = com.adshield.app.engine.OrynOnDeviceAiEngine.downloadModels(
-                            this@MediaHubActivity
-                        ) { progress ->
-                            runOnUiThread {
-                                if (dialog.isShowing) renderStatus(progress)
-                            }
-                        }
-                        if (dialog.isShowing) {
-                            renderStatus(finalSnap)
-                            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.isEnabled = true
-                        }
-                    }
-                }
-                lifecycleScope.launch {
-                    val snap = com.adshield.app.engine.OrynOnDeviceAiEngine.checkStatus(
-                        this@MediaHubActivity,
-                        forceRefresh = true
-                    )
-                    if (dialog.isShowing) renderStatus(snap)
-                }
-            }
-            dialog.show()
-            return
-        }
-
         val currentCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         val providerLabel = FokkAiEngine.getActiveProviderLabel(this)
         val container = LinearLayout(this).apply {
@@ -41104,22 +41029,38 @@ open class MediaHubActivity : AppCompatActivity() {
             val pad = (20 * resources.displayMetrics.density).toInt()
             setPadding(pad, pad / 2, pad, pad / 2)
         }
-        val infoTv = TextView(this).apply {
-            text = "Current Engine: $providerLabel\n\nPaste a free Google Gemini (AIza...), Groq (gsk_...), or OpenRouter (sk-or-...) key for unlimited fast synthesis:"
+        val onDeviceTv = TextView(this).apply {
+            text = "On-Device AI (AICore): Checking..."
             textSize = 13f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, 0, 0, (4 * resources.displayMetrics.density).toInt())
+        }
+        val infoTv = TextView(this).apply {
+            text = "Active Engine: $providerLabel\n\nOn supported phones Gemini Nano runs privately on-device first (\$0). Elsewhere, Oryn AI automatically uses Tier-1 cloud fallback — or paste your own Gemini, Groq, or OpenRouter key below:"
+            textSize = 12.5f
             setPadding(0, 0, 0, (12 * resources.displayMetrics.density).toInt())
         }
+        val downloadBtn = TextView(this).apply {
+            text = "Download On-Device Model"
+            textSize = 12.5f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(Color.parseColor("#38BDF8"))
+            visibility = View.GONE
+            setPadding(0, 0, 0, (10 * resources.displayMetrics.density).toInt())
+        }
         val input = android.widget.EditText(this).apply {
-            hint = "AIza... or gsk_... or sk-or-..."
+            hint = "Optional: AIza... or gsk_... or sk-or-..."
             setText(currentCustomKey)
             isSingleLine = true
             textSize = 13.5f
         }
+        container.addView(onDeviceTv)
+        container.addView(downloadBtn)
         container.addView(infoTv)
         container.addView(input)
 
-        AlertDialog.Builder(this)
-            .setTitle("Oryn AI Engine & API Key")
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Oryn AI Engine")
             .setView(container)
             .setPositiveButton("Save Key") { _, _ ->
                 val entered = input.text.toString().trim()
@@ -41129,10 +41070,42 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             .setNeutralButton("Reset Default") { _, _ ->
                 FokkAiEngine.saveCustomApiKey(this, "")
-                Toast.makeText(this, "Reset to built-in Oryn AI tier", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Reset to hybrid on-device + Tier-1 cloud mode", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("Cancel", null)
-            .show()
+            .setNegativeButton("Done", null)
+            .create()
+
+        fun renderOnDevice(snap: com.adshield.app.engine.OrynOnDeviceAiEngine.StatusSnapshot) {
+            onDeviceTv.text = when {
+                snap.isAnyReady -> "On-Device AI: Ready (Gemini Nano active)"
+                snap.isAnyDownloading -> "On-Device AI: Downloading${snap.downloadProgressPercent?.let { " $it%" }.orEmpty()}"
+                snap.isAnyDownloadable -> "On-Device AI: Supported — ready to download"
+                else -> "On-Device AI: Not on this device (using Tier-1 cloud)"
+            }
+            downloadBtn.visibility = if (snap.isAnyDownloadable && !snap.isAnyDownloading) View.VISIBLE else View.GONE
+        }
+
+        downloadBtn.setOnClickListener {
+            downloadBtn.isEnabled = false
+            onDeviceTv.text = "On-Device AI: Starting download..."
+            lifecycleScope.launch {
+                val finalSnap = com.adshield.app.engine.OrynOnDeviceAiEngine.downloadModels(this@MediaHubActivity) { prog ->
+                    runOnUiThread { if (dialog.isShowing) renderOnDevice(prog) }
+                }
+                if (dialog.isShowing) {
+                    renderOnDevice(finalSnap)
+                    downloadBtn.isEnabled = true
+                }
+            }
+        }
+
+        dialog.setOnShowListener {
+            lifecycleScope.launch {
+                val snap = com.adshield.app.engine.OrynOnDeviceAiEngine.checkStatus(this@MediaHubActivity, forceRefresh = true)
+                if (dialog.isShowing) renderOnDevice(snap)
+            }
+        }
+        dialog.show()
     }
 
     private fun saveBitmapToGallery(bitmap: Bitmap, fileNamePrefix: String = "Fokk_AI") {

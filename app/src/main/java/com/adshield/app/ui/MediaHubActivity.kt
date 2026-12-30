@@ -35697,10 +35697,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(moreActionsTray)
 
                 // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
-                if (FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
+                if (!FokkAiEngine.ON_DEVICE_ONLY_MODE && (
+                    FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
                     FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ||
                     FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.NO_KEY
-                ) {
+                )) {
                     val hasUserKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
                     val nudgeLabel = when {
                         FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED && hasUserKey ->
@@ -40972,6 +40973,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun checkAndIncrementAiQuota(): Boolean {
+        if (FokkAiEngine.ON_DEVICE_ONLY_MODE) return true
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
         val hasCustomKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
         if (isPro || hasCustomKey) return true
@@ -40985,7 +40987,7 @@ open class MediaHubActivity : AppCompatActivity() {
             prefs.edit().putString("fokk_ai_quota_date", today).putInt("fokk_ai_quota_count", 0).apply()
         }
 
-        if (count >= 5) {
+        if (count >= FokkAiEngine.FREE_DAILY_AI_LIMIT) {
             return false
         }
 
@@ -40994,13 +40996,14 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showAiQuotaExceededDialog() {
+        val freeCap = FokkAiEngine.FREE_DAILY_AI_LIMIT
         AlertDialog.Builder(this)
             .setTitle("Oryn AI Free Tier Limit")
-            .setMessage("You have reached your 5 free AI queries for today. Upgrade to ondwave Pro for 150 Oryn AI queries/day, Ask My Memory across saved Epoch snapshots, AI monitor diffs, and Pulse privacy audits — or add your own Gemini, Groq, or OpenRouter API key.")
+            .setMessage("You have reached your $freeCap free AI queries for today. Upgrade to ondwave Pro for private on-device summaries, Ask My Memory across saved Epoch snapshots, AI monitor diffs, and Pulse privacy audits.")
             .setPositiveButton("Upgrade to Pro") { _, _ ->
                 showVpnProDialog()
             }
-            .setNeutralButton("Add AI Key") { _, _ ->
+            .setNeutralButton("AI Engine") { _, _ ->
                 showAiApiKeyConfigDialog()
             }
             .setNegativeButton("OK", null)
@@ -41008,6 +41011,81 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showAiApiKeyConfigDialog() {
+        if (FokkAiEngine.ON_DEVICE_ONLY_MODE) {
+            val container = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                val pad = (20 * resources.displayMetrics.density).toInt()
+                setPadding(pad, pad / 2, pad, pad / 2)
+            }
+            val statusTv = TextView(this).apply {
+                text = "Checking Android AICore (Gemini Nano) status..."
+                textSize = 13.5f
+                setPadding(0, 0, 0, (10 * resources.displayMetrics.density).toInt())
+            }
+            val detailTv = TextView(this).apply {
+                text = "Cloud LLM API keys are disabled in this build so you can test pure on-device inference (zero tokens, zero cloud limits) with instant deterministic fallback."
+                textSize = 12.5f
+                alpha = 0.8f
+            }
+            container.addView(statusTv)
+            container.addView(detailTv)
+
+            val dialog = AlertDialog.Builder(this)
+                .setTitle("Oryn On-Device AI Engine")
+                .setView(container)
+                .setPositiveButton("Done", null)
+                .setNeutralButton("Refresh", null)
+                .setNegativeButton("Download Model", null)
+                .create()
+
+            fun renderStatus(snap: com.adshield.app.engine.OrynOnDeviceAiEngine.StatusSnapshot) {
+                statusTv.text = "Summarizer: ${snap.summarizerState.name}\nPrompt API: ${snap.promptState.name}"
+                detailTv.text = "${snap.detailMessage}\n\nCloud LLM keys are disabled in this test build. Live web search remains active for grounded citations."
+                val dlBtn = dialog.getButton(AlertDialog.BUTTON_NEGATIVE)
+                dlBtn?.visibility = if (snap.isAnyDownloadable && !snap.isAnyDownloading) View.VISIBLE else View.GONE
+            }
+
+            dialog.setOnShowListener {
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.visibility = View.GONE
+                dialog.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+                    statusTv.text = "Refreshing AICore status..."
+                    lifecycleScope.launch {
+                        val snap = com.adshield.app.engine.OrynOnDeviceAiEngine.checkStatus(
+                            this@MediaHubActivity,
+                            forceRefresh = true
+                        )
+                        if (dialog.isShowing) renderStatus(snap)
+                    }
+                }
+                dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.setOnClickListener {
+                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.isEnabled = false
+                    statusTv.text = "Starting Gemini Nano download via AICore..."
+                    lifecycleScope.launch {
+                        val finalSnap = com.adshield.app.engine.OrynOnDeviceAiEngine.downloadModels(
+                            this@MediaHubActivity
+                        ) { progress ->
+                            runOnUiThread {
+                                if (dialog.isShowing) renderStatus(progress)
+                            }
+                        }
+                        if (dialog.isShowing) {
+                            renderStatus(finalSnap)
+                            dialog.getButton(AlertDialog.BUTTON_NEGATIVE)?.isEnabled = true
+                        }
+                    }
+                }
+                lifecycleScope.launch {
+                    val snap = com.adshield.app.engine.OrynOnDeviceAiEngine.checkStatus(
+                        this@MediaHubActivity,
+                        forceRefresh = true
+                    )
+                    if (dialog.isShowing) renderStatus(snap)
+                }
+            }
+            dialog.show()
+            return
+        }
+
         val currentCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         val providerLabel = FokkAiEngine.getActiveProviderLabel(this)
         val container = LinearLayout(this).apply {
@@ -46272,6 +46350,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.adshield.app.engine.OrynOnDeviceAiEngine.setForeground(true)
         hideIncognitoBlurShield()
         isActivityResumed = true
         windowFocusLostWhileMedia = false
@@ -46556,6 +46635,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
     override fun onPause() {
         isActivityResumed = false
+        com.adshield.app.engine.OrynOnDeviceAiEngine.setForeground(false)
         showIncognitoBlurShield()
         stopHaloLoops()
         stopWakeWordListener()
@@ -46906,6 +46986,7 @@ open class MediaHubActivity : AppCompatActivity() {
         stopPlaybackRunnable = null
         if (isFinishing) {
             backgroundPlaybackArmed = false
+            com.adshield.app.engine.OrynOnDeviceAiEngine.release()
             com.adshield.app.service.FokkMediaPlaybackService.stop(this)
         }
         suggestionJob?.cancel()

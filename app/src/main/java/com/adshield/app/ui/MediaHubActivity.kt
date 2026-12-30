@@ -22298,6 +22298,7 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         })
 
+        lateinit var aiWebView: WebView
         lateinit var injectOrCopyPrompt: (String) -> Unit
 
         val selectorLogoIv = ImageView(this).apply {
@@ -22442,7 +22443,6 @@ open class MediaHubActivity : AppCompatActivity() {
         var isPanelHeaderCollapsed = false
         var lastPanelScrollToggleAt = 0L
         var restingPanelHdrH = 0
-        lateinit var aiWebView: WebView
         fun animatePanelHeader(collapse: Boolean) {
             if (collapse == isPanelHeaderCollapsed) return
             val now = android.os.SystemClock.uptimeMillis()

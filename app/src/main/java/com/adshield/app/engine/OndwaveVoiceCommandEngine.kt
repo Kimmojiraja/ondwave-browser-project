@@ -1145,22 +1145,60 @@ object OndwaveVoiceCommandEngine {
             }
         }
 
-        // 11. Ondwave browser hubs & tools
-        if (t == "open epoch" || t == "epoch" || t == "show epoch" || t == "my watchers" || t == "watchers") return VoiceIntent.OpenFeature(BrowserFeature.EPOCH, "Opening Epoch")
-        if (t == "open downloads" || t == "downloads" || t == "show downloads") return VoiceIntent.OpenFeature(BrowserFeature.DOWNLOADS, "Opening Downloads")
-        if (t == "flows history" || t == "command history" || t == "voice history") return VoiceIntent.OpenFeature(BrowserFeature.FLOWS_HISTORY, "Opening Flows History")
-        if (t == "open history" || t == "history" || t == "show history") return VoiceIntent.OpenFeature(BrowserFeature.HISTORY, "Opening History")
-        if (t == "open bookmarks" || t == "bookmarks" || t == "show bookmarks" || t == "saved pages" || t == "favorites") return VoiceIntent.OpenFeature(BrowserFeature.BOOKMARKS, "Opening Bookmarks")
-        if (t == "open sports" || t == "live sports" || t == "sports" || t == "scores" || t == "live scores") return VoiceIntent.OpenFeature(BrowserFeature.SPORTS, "Opening Live Sports")
-        if (t == "news brief" || t == "open news brief" || t == "headlines" || t == "daily brief") return VoiceIntent.OpenFeature(BrowserFeature.NEWS_BRIEF, "Opening News Brief")
-        if (t.contains("split screen") || t.contains("dual screen") || t.contains("dual deck")) return VoiceIntent.OpenFeature(BrowserFeature.SPLIT_SCREEN, "Toggled split screen")
-        if (t.contains("veil") || t == "open vpn" || t == "vpn" || t == "proxy") return VoiceIntent.OpenFeature(BrowserFeature.VEIL, "Opening ondwave Veil")
-        if (t == "settings" || t == "open settings" || t == "preferences") return VoiceIntent.OpenFeature(BrowserFeature.SETTINGS, "Opening Settings")
-        if (t.contains("media grabber") || t.contains("grab video") || t.contains("download video")) return VoiceIntent.OpenFeature(BrowserFeature.MEDIA_GRABBER, "Opening Media Grabber")
-        if (t.contains("qr") || t.contains("scan code") || t == "scanner") return VoiceIntent.OpenFeature(BrowserFeature.QR_SCANNER, "Opening QR Scanner")
+        // 11. Ondwave browser hubs & tools (natural phrasing — strips "open", "our", "my", "the", "ondwave", "browser", etc.)
+        val isExternalSearchOrDomain = t.startsWith("search ") || t.startsWith("google ") ||
+            t.startsWith("bing ") || t.startsWith("find ") || t.contains("google news") ||
+            Regex("""\b[a-z0-9-]+\.(?:com|org|net|in|io|ai|co|dev|app|edu|gov|tv|me)\b""").containsMatchIn(t)
+        val featureTarget = t
+            .replace(Regex("""^(?:open|show|launch|view|check|bring|pull|take|go|navigate|head|let|switch|get|display)\s+(?:up\s+|me\s+|to\s+|see\s+)*"""), "")
+            .replace(Regex("""^(?:(?:our|my|your|the|this|app|apps|browser|browsers|ondwave|fokk|oryn|built\s*in|today'?s?|latest|current)\s+)+"""), "")
+            .replace(Regex("""\s+(?:page|screen|tab|section|panel|menu|view|please|now)$"""), "")
+            .trim()
+        if (!isExternalSearchOrDomain && featureTarget.isNotBlank()) {
+            val ft = featureTarget
+            when {
+                ft in setOf("news brief", "daily brief", "morning brief", "evening brief", "news digest", "news", "our news", "today news", "todays news", "latest news", "top news", "headlines", "top headlines", "news summary", "briefing", "brief", "breaking news") ||
+                    ft.contains("news brief") || ft.contains("daily brief") || ft.contains("morning brief") ||
+                    ft.contains("evening brief") || ft.contains("news digest") || ft.contains("news briefing") ||
+                    ft.contains("headline") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.NEWS_BRIEF, "Opening News Brief")
+                ft in setOf("epoch", "watchers", "price watchers", "snapshots", "saved snapshots") || ft.contains("epoch") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.EPOCH, "Opening Epoch")
+                ft in setOf("downloads", "download list", "downloaded files", "download manager") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.DOWNLOADS, "Opening Downloads")
+                ft in setOf("flows history", "flow history", "voice history", "command history", "automation history", "assistant history") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.FLOWS_HISTORY, "Opening Flows History")
+                ft in setOf("history", "browsing history", "recent history", "recent pages", "visited pages") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.HISTORY, "Opening History")
+                ft in setOf("bookmarks", "saved pages", "favorites", "favourites", "reading list", "saved sites", "saved links") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.BOOKMARKS, "Opening Bookmarks")
+                ft in setOf("sports", "live sports", "scores", "live scores", "match scores", "fixtures", "standings", "scoreboard") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.SPORTS, "Opening Live Sports")
+                ft in setOf("flows settings", "flow settings", "voice settings", "assistant settings", "assistant voice", "change voice", "wake word settings", "mic settings") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.FLOWS_SETTINGS, "Opening Flows Settings")
+                ft in setOf("my flows", "flows", "all flows", "automations", "routines") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.MY_FLOWS, "Opening My Flows")
+                ft in setOf("templates", "flow templates", "automation templates", "presets") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.TEMPLATES, "Opening Flow templates")
+                ft in setOf("activity", "flow activity", "flow log", "flows log", "automation log", "log", "logs") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.ACTIVITY, "Opening Activity")
+                ft in setOf("settings", "preferences", "options", "general settings") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.SETTINGS, "Opening Settings")
+                ft in setOf("listen later", "audio queue", "listen queue") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.LISTEN_LATER, "Opening Listen Later")
+                ft.contains("split screen") || ft.contains("dual screen") || ft.contains("dual deck") || ft == "side by side" ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.SPLIT_SCREEN, "Toggled split screen")
+                ft.contains("veil") || ft in setOf("vpn", "proxy", "private tunnel", "shield vpn") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.VEIL, "Opening ondwave Veil")
+                ft.contains("media grabber") || ft.contains("video grabber") || ft.contains("grab video") || ft.contains("download video") || ft == "grab media" ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.MEDIA_GRABBER, "Opening Media Grabber")
+                ft.contains("qr") || ft.contains("scan code") || ft in setOf("scanner", "barcode scanner") ->
+                    return VoiceIntent.OpenFeature(BrowserFeature.QR_SCANNER, "Opening QR Scanner")
+            }
+        }
 
         // 12. Open known site alias (supports multi-word aliases like "prime video", "google maps", "stack overflow") or domain
-        val navMatch = Regex("""^(?:open|go\s+to|visit|launch|navigate\s+to|take\s+me\s+to|load)\s+(.+)$""").find(t)
+        val navMatch = Regex("""^(?:open|go\s+to|visit|launch|navigate\s+to|take\s+me\s+to|bring\s+up|pull\s+up|show\s+me|head\s+to|load)\s+(?:our\s+|the\s+|my\s+)?(.+)$""").find(t)
         if (navMatch != null) {
             val target = navMatch.groupValues[1].trim()
             KNOWN_SITE_ALIASES[target]?.let { return VoiceIntent.OpenUrl(it) }

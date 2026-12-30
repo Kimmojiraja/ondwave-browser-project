@@ -156,4 +156,34 @@ class OndwaveVoiceCommandEngineTest {
         assertEquals("YouTube", ytSearch.site)
         assertTrue(ytSearch.url.contains("search_query=breaking+bad"))
     }
+
+    @Test
+    fun `matches natural phrases for built-in ondwave features instead of searching google`() {
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature(OndwaveVoiceCommandEngine.BrowserFeature.NEWS_BRIEF, "Opening News Brief"),
+            OndwaveVoiceCommandEngine.parseCommand("open our news brief")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature(OndwaveVoiceCommandEngine.BrowserFeature.NEWS_BRIEF, "Opening News Brief"),
+            OndwaveVoiceCommandEngine.parseCommand("show me today's headlines")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature(OndwaveVoiceCommandEngine.BrowserFeature.DOWNLOADS, "Opening Downloads"),
+            OndwaveVoiceCommandEngine.parseCommand("show me my downloads page")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature(OndwaveVoiceCommandEngine.BrowserFeature.SPORTS, "Opening Live Sports"),
+            OndwaveVoiceCommandEngine.parseCommand("check our live scores")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature(OndwaveVoiceCommandEngine.BrowserFeature.FLOWS_SETTINGS, "Opening Flows Settings"),
+            OndwaveVoiceCommandEngine.parseCommand("open the voice settings please")
+        )
+        assertEquals(
+            OndwaveVoiceCommandEngine.VoiceIntent.OpenFeature(OndwaveVoiceCommandEngine.BrowserFeature.BOOKMARKS, "Opening Bookmarks"),
+            OndwaveVoiceCommandEngine.parseCommand("pull up my saved pages")
+        )
+        val gNews = OndwaveVoiceCommandEngine.parseCommand("open google news") as OndwaveVoiceCommandEngine.VoiceIntent.OpenUrl
+        assertTrue(gNews.url.contains("news.google.com"))
+    }
 }

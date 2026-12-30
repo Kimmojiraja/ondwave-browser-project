@@ -260,25 +260,28 @@ object OndwavePageLensEngine {
     }
 
     fun extractRelatedTopics(title: String, bodyText: String, entities: List<String>, max: Int = 6): List<String> {
+        val replyCutMatch = Regex(
+            """(?:##\s*(?:conversation|comments|replies)|\n\s*(?:conversation|top comments|replies)\s*\n|\bview\s+quotes\b|\brelevant\s*\n)""",
+            RegexOption.IGNORE_CASE
+        ).find(bodyText)
+        val mainBodyFull = if (replyCutMatch != null) bodyText.substring(0, replyCutMatch.range.first) else bodyText
+        val replyTailLow = if (replyCutMatch != null) bodyText.substring(replyCutMatch.range.first).lowercase(Locale.ROOT) else ""
+        val mainLow = "${cleanHeadline(title)} $mainBodyFull".lowercase(Locale.ROOT)
+        val mainBodyOnly = mainBodyFull.take(600)
+
         val out = LinkedHashMap<String, String>()
         entities.forEach { raw ->
             val t = raw.trim().replace(Regex("""\s+"""), " ")
             val low = t.lowercase(Locale.ROOT)
             val words = low.split(' ')
-            if (t.length in 3..32 && low !in TOPIC_STOP_WORDS &&
+            val onlyInReplies = replyTailLow.isNotBlank() && replyTailLow.contains(low) && !mainLow.contains(low)
+            if (!onlyInReplies && t.length in 3..32 && low !in TOPIC_STOP_WORDS &&
                 !NOISE_UI_PHRASES.matches(t) && words.none { it in TOPIC_STOP_WORDS }
             ) {
                 out.putIfAbsent(low, t)
             }
         }
-        // Strip X/social reply sections so random reply usernames (e.g. Hardricch) never pollute Related topics
-        val mainBodyOnly = bodyText
-            .substringBefore("## Conversation")
-            .substringBefore("\nConversation\n")
-            .substringBefore("View quotes")
-            .substringBefore("Relevant\n")
-            .take(600)
-        // Extract capitalized proper-noun phrases (1–3 words) from clean title & opening body
+        // Extract capitalized proper-noun phrases (1–3 words) from clean title & opening body only
         val sample = "${cleanHeadline(title)}. $mainBodyOnly"
         Regex("""\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){0,2})\b""").findAll(sample).forEach { m ->
             val phrase = m.groupValues[1].trim()

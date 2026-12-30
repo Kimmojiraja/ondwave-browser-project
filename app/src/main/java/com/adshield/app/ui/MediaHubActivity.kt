@@ -28576,29 +28576,62 @@ open class MediaHubActivity : AppCompatActivity() {
                 hostBox.visibility = View.VISIBLE
                 val qaBlock = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    setPadding(0, (10 * density).toInt(), 0, (10 * density).toInt())
+                    setPadding(0, (12 * density).toInt(), 0, (10 * density).toInt())
                 }
-                qaBlock.addView(View(this@MediaHubActivity).apply {
+                // Right-aligned user message bubble (conversational chat feel)
+                val userBubbleWrap = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.END
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        (1 * density).toInt().coerceAtLeast(1)
+                        ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = (10 * density).toInt() }
-                    setBackgroundColor(Color.parseColor(if (isLight) "#E4E7EC" else "#1F242D"))
-                })
-                qaBlock.addView(TextView(this@MediaHubActivity).apply {
+                }
+                val bubbleRadii = floatArrayOf(
+                    16f * density, 16f * density,
+                    16f * density, 16f * density,
+                    4f * density, 4f * density,
+                    16f * density, 16f * density
+                )
+                val maxBubbleW = (resources.displayMetrics.widthPixels * 0.78f).toInt()
+                userBubbleWrap.addView(TextView(this@MediaHubActivity).apply {
                     text = cleanQ
-                    textSize = 13.4f
-                    typeface = orynTypeface(semibold = true)
+                    textSize = 13.6f
+                    typeface = orynTypeface(medium = true)
                     setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+                    maxWidth = maxBubbleW
+                    setPadding((14 * density).toInt(), (9 * density).toInt(), (14 * density).toInt(), (9 * density).toInt())
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadii = bubbleRadii
+                        setColor(Color.parseColor(if (isLight) "#E8EDF5" else "#1E2636"))
+                    }
                 })
+                qaBlock.addView(userBubbleWrap)
+
                 val ansTv = TextView(this@MediaHubActivity).apply {
-                    text = "Checking this page…"
-                    textSize = 13.4f
-                    setLineSpacing(3.5f * density, 1.08f)
-                    setTextColor(Color.parseColor(if (isLight) "#475569" else "#CBD5E1"))
-                    setPadding(0, (4 * density).toInt(), 0, 0)
+                    text = "Thinking…"
+                    textSize = 13.8f
+                    setLineSpacing(4f * density, 1.1f)
+                    setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                    setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
                 }
                 qaBlock.addView(ansTv)
+                // Inline sources row attached directly beneath THIS answer (never detached at bottom!)
+                val inlineSourcesScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                    isHorizontalScrollBarEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (8 * density).toInt() }
+                }
+                val inlineSourcesRow = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                inlineSourcesScroll.addView(inlineSourcesRow)
+                qaBlock.addView(inlineSourcesScroll)
                 hostBox.addView(qaBlock)
                 sheetBinding.layoutAiSummarySection.post {
                     if (sheetDialog.isShowing) {
@@ -28607,7 +28640,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 lifecycleScope.launch(Dispatchers.IO) {
-                    val reply = FokkAiEngine.answerSimplePageFollowUp(
+                    val reply = FokkAiEngine.answerSimplePageFollowUpDetailed(
                         context = this@MediaHubActivity,
                         question = cleanQ,
                         pageTitle = title,
@@ -28617,8 +28650,41 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                     withContext(Dispatchers.Main) {
                         if (!sheetDialog.isShowing) return@withContext
-                        ansTv.text = formatMarkdownToSpanned(stripEmojis(reply))
-                        ansTv.setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
+                        ansTv.text = formatMarkdownToSpanned(stripEmojis(reply.answer))
+                        ansTv.setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E5E7EB"))
+                        if (reply.sources.isNotEmpty()) {
+                            inlineSourcesRow.removeAllViews()
+                            reply.sources.take(4).forEachIndexed { sIdx, src ->
+                                val chip = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    setPadding((8 * density).toInt(), (4 * density).toInt(), (9 * density).toInt(), (4 * density).toInt())
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        cornerRadius = 999f
+                                        setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#161C27"))
+                                    }
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { if (sIdx < reply.sources.lastIndex) marginEnd = (6 * density).toInt() }
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener { openFromAiTab(src.url, 0) }
+                                }
+                                chip.addView(createEpochSourceLogoView(src.domain, sizeDp = 12, marginEndDp = 5))
+                                chip.addView(TextView(this@MediaHubActivity).apply {
+                                    text = FokkSearchAggregator.cleanPublisherName(src.domain)
+                                    textSize = 10.8f
+                                    typeface = orynTypeface(semibold = true)
+                                    setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                                })
+                                inlineSourcesRow.addView(chip)
+                            }
+                            inlineSourcesScroll.visibility = View.VISIBLE
+                        }
+                        // Also tuck away the detached bottom SOURCES bar once inline sources are attached to an answer
+                        sheetBinding.layoutAiCorroborationHeader.visibility = View.GONE
+                        sheetBinding.scrollAiSources.visibility = View.GONE
                     }
                 }
             }
@@ -40009,10 +40075,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     // Always load 3+ relevant visual media even without LLM tokens (never override an active post photo!)
                     val lensTopicsForVisuals = com.adshield.app.engine.OndwavePageLensEngine.extractRelatedTopics(
-                        title = title,
+                        title = cleanSearchTitle.ifBlank { title },
                         bodyText = pageCtx,
                         entities = topEntitiesFromJs,
-                        max = 6
+                        max = 6,
+                        pageUrl = activeUrl
                     )
                     val baseVisualEntities = (topEntitiesFromJs + lensTopicsForVisuals)
                         .map { it.trim() }

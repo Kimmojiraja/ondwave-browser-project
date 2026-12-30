@@ -731,7 +731,12 @@ object OndwaveIntelligenceSuite {
         "could", "should", "been", "being", "also", "more", "most", "some", "than",
         "then", "them", "only", "video", "official", "news", "live", "today", "latest",
         "watch", "review", "update", "report", "page", "article", "summary", "search",
-        "results", "google", "youtube", "twitter", "reddit", "home", "oryn", "chat", "post"
+        "results", "google", "youtube", "twitter", "reddit", "home", "oryn", "chat", "post",
+        "like", "want", "need", "love", "make", "know", "does", "dont", "cant", "wont",
+        "didnt", "isnt", "scene", "scenes", "episode", "season", "clip", "clips", "part",
+        "back", "best", "good", "great", "just", "time", "year", "years", "days", "week",
+        "month", "show", "film", "movie", "why", "how", "who", "first", "last", "next",
+        "said", "says", "very", "here", "there"
     )
 
     fun buildWebBrainClusters(history: List<BrainHistoryItem>, maxClusters: Int = 8): List<TopicCluster> {

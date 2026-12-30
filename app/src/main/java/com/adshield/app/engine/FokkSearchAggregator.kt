@@ -6034,7 +6034,25 @@ object FokkSearchAggregator {
         val hitObj = directObj ?: run {
             val q = listOf(cleanArtist, cleanTrack).filter { it.isNotBlank() }.joinToString(" ")
             val body = httpGet("https://lrclib.net/api/search?q=${Uri.encode(q)}")
-            if (body.isNotBlank()) runCatching { org.json.JSONArray(body).optJSONObject(0) }.getOrNull() else null
+            if (body.isBlank()) return@run null
+            val arr = runCatching { org.json.JSONArray(body) }.getOrNull() ?: return@run null
+            val wantTrackLow = cleanTrack.lowercase(Locale.ROOT)
+            val wantArtistLow = cleanArtist.lowercase(Locale.ROOT)
+            val trackToks = wantTrackLow.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+            var best: JSONObject? = null
+            for (i in 0 until arr.length()) {
+                val cand = arr.optJSONObject(i) ?: continue
+                val cTrack = cand.optString("trackName").lowercase(Locale.ROOT)
+                val cArtist = cand.optString("artistName").lowercase(Locale.ROOT)
+                val artistOk = wantArtistLow.isBlank() || cArtist.contains(wantArtistLow) || wantArtistLow.contains(cArtist)
+                val trackTokHits = if (trackToks.isEmpty()) 0 else trackToks.count { cTrack.contains(it) }
+                val trackExact = cTrack == wantTrackLow || (wantTrackLow.length >= 5 && cTrack.contains(wantTrackLow))
+                if ((trackExact && artistOk) || (artistOk && trackTokHits >= trackToks.size.coerceAtMost(2) && trackToks.size >= 2)) {
+                    best = cand
+                    break
+                }
+            }
+            best
         } ?: return@withContext null
 
         val syncedRaw = hitObj.optString("syncedLyrics").trim()
@@ -6050,10 +6068,17 @@ object FokkSearchAggregator {
             .toList()
         if (lines.size < 2) return@withContext null
 
+        val rawAlbum = hitObj.optString("albumName").substringBefore('\n').replace(Regex("""\s+"""), " ").trim()
+        val safeAlbum = if (rawAlbum.length in 1..68 &&
+            !rawAlbum.contains("[Verse", ignoreCase = true) &&
+            !rawAlbum.contains("[Chorus", ignoreCase = true) &&
+            !Regex("""[.!?].+[.!?]""").containsMatchIn(rawAlbum)
+        ) rawAlbum else ""
+
         LyricsSnippetItem(
             trackName = hitObj.optString("trackName").ifBlank { cleanTrack },
             artistName = hitObj.optString("artistName").ifBlank { cleanArtist },
-            albumName = hitObj.optString("albumName").trim(),
+            albumName = safeAlbum,
             lines = lines,
             synced = isSynced
         )

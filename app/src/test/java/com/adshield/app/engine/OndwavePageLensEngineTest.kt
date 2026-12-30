@@ -143,5 +143,16 @@ class OndwavePageLensEngineTest {
         )
         assertTrue(serpMovie.isMovieOrShow)
         assertEquals("Troy", serpMovie.mediaSearchHint)
+
+        val bbScene = OndwavePageLensEngine.analyze(
+            host = "m.youtube.com",
+            url = "https://m.youtube.com/watch?v=bb123",
+            title = "Why Don't You Like Them? | Breaking Bad Season 2 Episode 2",
+            bodyText = "Tuco confronts Walt and Jesse. Listen on Spotify or follow our channel for more clips."
+        )
+        assertTrue(bbScene.isMovieOrShow)
+        assertFalse(bbScene.isLikelyMusicVideo)
+        assertEquals("Breaking Bad", bbScene.mediaSearchHint)
+        assertFalse(bbScene.relatedTopics.any { it.equals("Episode", true) || it.equals("Need", true) })
     }
 }

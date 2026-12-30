@@ -5237,6 +5237,11 @@ object FokkAiEngine {
      * Ultra-safe, low-token inline follow-up answerer grounded ONLY in the current page text
      * and already-fetched corroborated source snippets. Avoids extra web pulls and hallucination.
      */
+    data class FollowUpReply(
+        val answer: String,
+        val sources: List<CorroboratedSource>
+    )
+
     suspend fun answerSimplePageFollowUp(
         context: Context,
         question: String,
@@ -5244,21 +5249,38 @@ object FokkAiEngine {
         pageHost: String,
         pageContext: String,
         cachedSources: List<CorroboratedSource>
-    ): String = withContext(Dispatchers.IO) {
+    ): String = answerSimplePageFollowUpDetailed(
+        context = context,
+        question = question,
+        pageTitle = pageTitle,
+        pageHost = pageHost,
+        pageContext = pageContext,
+        cachedSources = cachedSources
+    ).answer
+
+    suspend fun answerSimplePageFollowUpDetailed(
+        context: Context,
+        question: String,
+        pageTitle: String,
+        pageHost: String,
+        pageContext: String,
+        cachedSources: List<CorroboratedSource>
+    ): FollowUpReply = withContext(Dispatchers.IO) {
         val cleanQ = question.trim().take(240)
-        val cleanCtx = cleanDropCaps(pageContext).take(3800)
-        val sourceSnippets = cachedSources.take(5).joinToString("\n") { s ->
-            val cleanSnippet = s.snippet.replace(Regex("""\s+"""), " ").trim().take(170)
+        val cleanCtx = cleanDropCaps(pageContext).take(4600)
+        val usedCached = cachedSources.take(4)
+        val sourceSnippets = usedCached.joinToString("\n") { s ->
+            val cleanSnippet = s.snippet.replace(Regex("""\s+"""), " ").trim().take(200)
             "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(90)} — $cleanSnippet"
         }
         val combinedEvidence = buildString {
             append("Page: $pageTitle (${FokkSearchAggregator.cleanPublisherName(pageHost)})\n")
             if (cleanCtx.isNotBlank()) append("Text:\n$cleanCtx\n")
-            if (sourceSnippets.isNotBlank()) append("\nCached source snippets:\n$sourceSnippets")
+            if (sourceSnippets.isNotBlank()) append("\nReference facts:\n$sourceSnippets")
         }.trim()
 
         // Local zero-token extractive fallback (honest, never hallucinates)
-        fun extractiveFallback(): String {
+        fun extractiveFallback(): FollowUpReply {
             val qTokens = cleanQ.lowercase(Locale.ROOT)
                 .split(Regex("""[^a-z0-9]+"""))
                 .filter { it.length >= 3 && it !in setOf("the", "and", "for", "that", "this", "with", "from", "what", "when", "where", "who", "how", "why", "has", "have", "was", "were", "are", "does", "did", "many", "much") }
@@ -5266,7 +5288,7 @@ object FokkAiEngine {
             val candidateLines = (cleanCtx.split(Regex("""(?<=[.!?])\s+|\n+""")) +
                 cachedSources.flatMap { listOf(it.title, it.snippet) })
                 .map { it.replace(Regex("""\s+"""), " ").trim() }
-                .filter { it.length in 24..260 }
+                .filter { it.length in 24..280 }
                 .distinct()
             val best = candidateLines
                 .map { line ->
@@ -5278,10 +5300,14 @@ object FokkAiEngine {
                 .sortedByDescending { it.second }
                 .take(2)
                 .map { it.first }
+            val matchedSrcs = cachedSources.filter { s ->
+                val low = "${s.title} ${s.snippet}".lowercase(Locale.ROOT)
+                qTokens.any { low.contains(it) }
+            }.take(3)
             return if (best.isNotEmpty()) {
-                best.joinToString(" ")
+                FollowUpReply(best.joinToString(" "), matchedSrcs.ifEmpty { usedCached.take(2) })
             } else {
-                "This page doesn't mention that directly."
+                FollowUpReply("This page doesn't mention that directly.", emptyList())
             }
         }
 
@@ -5289,11 +5315,12 @@ object FokkAiEngine {
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         val systemPrompt = """
-            You are Oryn AI. Answer the user's follow-up question strictly in 1 to 3 crisp, plain sentences.
-            - Use ONLY the provided page text and source snippets.
-            - If the provided text does NOT contain the answer, reply with exactly: __MISSING__
-            - NEVER invent numbers, dates, views, directors, or facts that are not in the provided text.
-            - Zero emojis, zero markdown headings, zero filler openers.
+            You are Oryn AI. Answer the user's follow-up clearly in 2 to 4 crisp, direct sentences.
+            - Use the page text and reference facts first.
+            - Be natural and specific — name the people, motives, numbers, or causes involved.
+            - If the provided text lacks enough detail to answer well, reply with exactly: __MISSING__
+            - NEVER invent dates, views, or facts outside the text.
+            - NEVER mention "snippets", "provided text", or "context". Zero emojis, zero markdown headings.
         """.trimIndent()
         val raw = if (apiKey.isBlank() && userCustomKey.isBlank()) {
             ""
@@ -5305,8 +5332,8 @@ object FokkAiEngine {
                     userQuery = "$combinedEvidence\n\nQuestion: $cleanQ",
                     isCustomKey = hasCustomOrBuildKey(context),
                     explicitCustomKey = userCustomKey,
-                    maxTokensOverride = 1024,
-                    temperatureOverride = 0.05
+                    maxTokensOverride = 1200,
+                    temperatureOverride = 0.1
                 )
             }.getOrDefault("")
         }
@@ -5317,12 +5344,14 @@ object FokkAiEngine {
             cleaned.contains("does not mention that", ignoreCase = true) ||
             cleaned.contains("not mentioned in the", ignoreCase = true)
 
-        if (!needsWebFallback) return@withContext cleaned
+        if (!needsWebFallback) {
+            return@withContext FollowUpReply(cleaned, usedCached.take(3))
+        }
 
-        // One lightweight free snippet lookup so Explore Further questions return real grounded answers instead of dead-ends.
+        // One lightweight free snippet lookup so follow-ups return real, cited answers instead of dead-ends.
         val webHits = runCatching {
             val lookupQ = listOf(
-                pageTitle.replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ").trim().take(48),
+                pageTitle.replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ").trim().take(52),
                 cleanQ.take(96)
             ).filter { it.isNotBlank() }.joinToString(" ")
             FokkSearchAggregator.aggregate(
@@ -5338,13 +5367,13 @@ object FokkAiEngine {
         }
 
         val webEvidence = webHits.joinToString("\n") { s ->
-            val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(210)
-            "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(90)} — $sn"
+            val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(240)
+            "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(96)} — $sn"
         }
         if (apiKey.isNotBlank() || userCustomKey.isNotBlank()) {
             val webPrompt = """
-                You are Oryn AI. Answer the question in 1 to 2 crisp, factual sentences using ONLY the provided reference facts.
-                - Attribute the publisher naturally (e.g., "Per Variety, ...").
+                You are Oryn AI. Answer the question clearly in 2 to 3 crisp, factual sentences using the reference facts.
+                - Attribute the source naturally when helpful.
                 - NEVER say "the provided snippets", "snippets", or "context" in your reply.
                 - If the reference facts do not answer the exact question, reply briefly: "No confirmed details found for that yet."
                 - Do NOT invent any detail outside the facts. Zero emojis, zero headings.
@@ -5353,23 +5382,24 @@ object FokkAiEngine {
                 queryInferencePipeline(
                     apiKey = apiKey,
                     systemPrompt = webPrompt,
-                    userQuery = "Question: $cleanQ\n\nWeb snippets:\n$webEvidence",
+                    userQuery = "Question: $cleanQ\n\nReference facts:\n$webEvidence",
                     isCustomKey = hasCustomOrBuildKey(context),
                     explicitCustomKey = userCustomKey,
-                    maxTokensOverride = 1024,
-                    temperatureOverride = 0.05
+                    maxTokensOverride = 1200,
+                    temperatureOverride = 0.1
                 )
             }.getOrDefault("")
             val webClean = sanitizeLlmOutput(webRaw).trim()
             if (webClean.isNotBlank() && !webClean.contains("__MISSING__", ignoreCase = true)) {
-                return@withContext webClean
+                return@withContext FollowUpReply(webClean, webHits.take(3))
             }
         }
         // Zero-token fallback directly quotes best web snippet with publisher name
         val top = webHits.first()
         val pub = FokkSearchAggregator.cleanPublisherName(top.domain)
-        val topSnippet = top.snippet.replace(Regex("""\s+"""), " ").trim().take(200)
-        if (topSnippet.isNotBlank()) "Per $pub: $topSnippet" else "Per $pub: ${top.title}"
+        val topSnippet = top.snippet.replace(Regex("""\s+"""), " ").trim().take(220)
+        val ans = if (topSnippet.isNotBlank()) "Per $pub: $topSnippet" else "Per $pub: ${top.title}"
+        FollowUpReply(ans, webHits.take(3))
     }
 
     /**

@@ -38296,6 +38296,420 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (idx < externalCompared.lastIndex) hostBox.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(vDivCol) })
                             }
                         }
+
+                        // Adaptive Zero-Token Page Lens (YouTube timestamps, X cited sources, Worth Reading, Topics, Music previews & Movie banners)
+                        val lensProfile = com.adshield.app.engine.OndwavePageLensEngine.analyze(
+                            host = sourceHost,
+                            url = activeUrl,
+                            title = title,
+                            bodyText = pageCtx,
+                            entities = topEntitiesFromJs
+                        )
+                        val sumContainer = sheetBinding.layoutSummaryInnerContent
+                        val lensHost = sumContainer.findViewWithTag<LinearLayout>("ondwave_page_lens_host")
+                            ?: LinearLayout(this@MediaHubActivity).apply {
+                                tag = "ondwave_page_lens_host"
+                                orientation = LinearLayout.VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { topMargin = vDp(8) }
+                            }.also { lh ->
+                                // Insert right after Explore Further / Related Sources (above bottom action divider)
+                                val srcScrollIdx = sumContainer.indexOfChild(sheetBinding.scrollAiSources)
+                                val insertAt = if (srcScrollIdx >= 0) srcScrollIdx + 1 else (sumContainer.childCount - 2).coerceAtLeast(0)
+                                sumContainer.addView(lh, insertAt.coerceAtMost(sumContainer.childCount))
+                            }
+                        lensHost.removeAllViews()
+
+                        // Quiet adaptive lens kicker at the very top of Summary (e.g. "MOMENTS & CHAPTERS", "SOURCES & CONTEXT")
+                        if (sumContainer.findViewWithTag<View>("ondwave_lens_kicker") == null) {
+                            sumContainer.addView(TextView(this@MediaHubActivity).apply {
+                                tag = "ondwave_lens_kicker"
+                                text = lensProfile.kind.label.uppercase(Locale.ROOT)
+                                textSize = 10.5f
+                                typeface = orynTypeface(semibold = true)
+                                letterSpacing = 0.08f
+                                setTextColor(vSubCol)
+                                setPadding(0, 0, 0, vDp(8))
+                            }, 0)
+                        }
+
+                        fun addLensHeader(label: String, topGapDp: Int = 18) {
+                            lensHost.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                                    topMargin = vDp(topGapDp); bottomMargin = vDp(14)
+                                }
+                                setBackgroundColor(vDivCol)
+                            })
+                            lensHost.addView(TextView(this@MediaHubActivity).apply {
+                                text = label
+                                textSize = 13.5f
+                                typeface = orynTypeface(bold = true)
+                                setTextColor(vTitleCol)
+                                setPadding(0, 0, 0, vDp(8))
+                            })
+                        }
+
+                        // 1. YouTube clickable chapters / timestamps (jumps live player directly!)
+                        if (lensProfile.timestamps.isNotEmpty()) {
+                            addLensHeader("Key moments", topGapDp = 12)
+                            lensProfile.timestamps.forEachIndexed { tIdx, ts ->
+                                val tRow = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    setPadding(0, vDp(8), 0, vDp(8))
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener {
+                                        val sec = ts.seconds
+                                        activeWebView?.evaluateJavascript(
+                                            "(function(){var v=document.querySelector('video');if(v){v.currentTime=$sec;v.play();return '1';}return '0';})();"
+                                        ) { res ->
+                                            if (res?.trim('"') == "1") {
+                                                sheetDialog.dismiss()
+                                                Toast.makeText(this@MediaHubActivity, "Jumped to ${ts.timeLabel}", Toast.LENGTH_SHORT).show()
+                                            } else if (activeUrl.startsWith("http")) {
+                                                sheetDialog.dismiss()
+                                                val base = activeUrl.substringBefore("&t=").substringBefore("?t=")
+                                                val sep = if (base.contains("?")) "&" else "?"
+                                                loadUrlInActiveWebView("$base${sep}t=${sec}s")
+                                            }
+                                        }
+                                    }
+                                }
+                                tRow.addView(TextView(this@MediaHubActivity).apply {
+                                    text = ts.timeLabel
+                                    textSize = 12.2f
+                                    typeface = orynTypeface(bold = true)
+                                    setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                    layoutParams = LinearLayout.LayoutParams(vDp(54), ViewGroup.LayoutParams.WRAP_CONTENT)
+                                })
+                                tRow.addView(TextView(this@MediaHubActivity).apply {
+                                    text = ts.label
+                                    textSize = 13.4f
+                                    setTextColor(vTitleCol)
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                })
+                                lensHost.addView(tRow)
+                                if (tIdx < lensProfile.timestamps.lastIndex) {
+                                    lensHost.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { leftMargin = vDp(54) }
+                                        setBackgroundColor(vDivCol)
+                                    })
+                                }
+                            }
+                        }
+
+                        // 2. X / Social cited sources & handles inline (zero heavy boxes)
+                        if (lensProfile.citedSources.isNotEmpty()) {
+                            addLensHeader("Cited in post", topGapDp = 12)
+                            val citeScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                isHorizontalScrollBarEnabled = false
+                                overScrollMode = View.OVER_SCROLL_NEVER
+                            }
+                            val citeRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                            lensProfile.citedSources.forEachIndexed { cIdx, cite ->
+                                citeRow.addView(TextView(this@MediaHubActivity).apply {
+                                    text = cite.display
+                                    textSize = 12.8f
+                                    typeface = orynTypeface(semibold = true)
+                                    setTextColor(if (cite.url != null) Color.parseColor(if (isLight) "#0284C7" else "#38BDF8") else vTitleCol)
+                                    setPadding(0, vDp(4), vDp(6), vDp(4))
+                                    if (cite.url != null) {
+                                        isClickable = true
+                                        isFocusable = true
+                                        setOnClickListener {
+                                            sheetDialog.dismiss()
+                                            addNewTab(cite.url, isPrivate = activeTab?.isPrivate == true)
+                                        }
+                                    }
+                                })
+                                if (cIdx < lensProfile.citedSources.lastIndex) {
+                                    citeRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "·"
+                                        textSize = 13f
+                                        setTextColor(vSubCol)
+                                        setPadding(0, 0, vDp(6), 0)
+                                    })
+                                }
+                            }
+                            citeScroll.addView(citeRow)
+                            lensHost.addView(citeScroll)
+                        }
+
+                        // 3. Worth Reading (curated independent articles across every site type)
+                        val worthReading = sources.filter {
+                            val d = it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                            val own = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                            d.isNotBlank() && d != own
+                        }.take(4)
+                        if (worthReading.isNotEmpty()) {
+                            addLensHeader("Worth reading")
+                            worthReading.forEachIndexed { wIdx, src ->
+                                val wRow = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    setPadding(0, vDp(9), 0, vDp(9))
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener {
+                                        sheetDialog.dismiss()
+                                        addNewTab(src.url, isPrivate = activeTab?.isPrivate == true)
+                                    }
+                                }
+                                val wHead = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                                wHead.addView(createEpochSourceLogoView(src.domain, sizeDp = 14, marginEndDp = 6))
+                                wHead.addView(TextView(this@MediaHubActivity).apply {
+                                    text = FokkSearchAggregator.cleanPublisherName(src.domain)
+                                    textSize = 11.4f
+                                    typeface = orynTypeface(semibold = true)
+                                    setTextColor(vSubCol)
+                                })
+                                wRow.addView(wHead)
+                                wRow.addView(TextView(this@MediaHubActivity).apply {
+                                    text = src.title
+                                    textSize = 13.5f
+                                    typeface = orynTypeface(medium = true)
+                                    setTextColor(vTitleCol)
+                                    maxLines = 2
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    setPadding(0, vDp(3), 0, 0)
+                                })
+                                lensHost.addView(wRow)
+                                if (wIdx < worthReading.lastIndex) {
+                                    lensHost.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                                        setBackgroundColor(vDivCol)
+                                    })
+                                }
+                            }
+                        }
+
+                        // 4. Related Topics (tappable clean minimal links — zero LLM tokens)
+                        if (lensProfile.relatedTopics.isNotEmpty()) {
+                            addLensHeader("Related topics")
+                            val tScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                isHorizontalScrollBarEnabled = false
+                                overScrollMode = View.OVER_SCROLL_NEVER
+                            }
+                            val tRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                            lensProfile.relatedTopics.forEachIndexed { rIdx, topic ->
+                                tRow.addView(TextView(this@MediaHubActivity).apply {
+                                    text = topic
+                                    textSize = 12.2f
+                                    typeface = orynTypeface(medium = true)
+                                    setTextColor(vTitleCol)
+                                    setPadding(vDp(11), vDp(6), vDp(11), vDp(6))
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        cornerRadius = 999f
+                                        setColor(vSoftBg)
+                                    }
+                                    layoutParams = LinearLayout.LayoutParams(
+                                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                                        ViewGroup.LayoutParams.WRAP_CONTENT
+                                    ).apply { if (rIdx < lensProfile.relatedTopics.lastIndex) marginEnd = vDp(7) }
+                                    isClickable = true
+                                    isFocusable = true
+                                    setOnClickListener {
+                                        sheetDialog.dismiss()
+                                        loadUrlInActiveWebView(currentSearchEngine.searchUrl + Uri.encode(topic))
+                                    }
+                                })
+                            }
+                            tScroll.addView(tRow)
+                            lensHost.addView(tScroll)
+                        }
+
+                        // 5. Async zero-token Music previews shelf (YouTube music videos) via free Apple iTunes Search
+                        if (lensProfile.isLikelyMusicVideo && (lensProfile.musicSongHint.isNotBlank() || lensProfile.musicArtistHint.isNotBlank())) {
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val tracks = runCatching {
+                                    FokkSearchAggregator.fetchSimilarMusicRecommendations(
+                                        songTitle = lensProfile.musicSongHint,
+                                        artistName = lensProfile.musicArtistHint,
+                                        max = 5
+                                    )
+                                }.getOrDefault(emptyList())
+                                withContext(Dispatchers.Main) {
+                                    if (!sheetDialog.isShowing || tracks.isEmpty()) return@withContext
+                                    addLensHeader("Listen next")
+                                    val mScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                        isHorizontalScrollBarEnabled = false
+                                        overScrollMode = View.OVER_SCROLL_NEVER
+                                    }
+                                    val mRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                                    mScroll.addView(mRow)
+                                    tracks.forEachIndexed { idx, tr ->
+                                        val itemCol = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            layoutParams = LinearLayout.LayoutParams(vDp(116), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                if (idx < tracks.lastIndex) marginEnd = vDp(10)
+                                            }
+                                            isClickable = true
+                                            isFocusable = true
+                                        }
+                                        val artWrap = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                            radius = 10f * density
+                                            cardElevation = 0f
+                                            setCardBackgroundColor(vSoftBg)
+                                            layoutParams = LinearLayout.LayoutParams(vDp(116), vDp(116))
+                                        }
+                                        val artIv = ImageView(this@MediaHubActivity).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                        }
+                                        artWrap.addView(artIv)
+                                        val playBadge = ImageView(this@MediaHubActivity).apply {
+                                            setImageResource(android.R.drawable.ic_media_play)
+                                            imageTintList = ColorStateList.valueOf(Color.WHITE)
+                                            setPadding(vDp(6), vDp(6), vDp(6), vDp(6))
+                                            background = android.graphics.drawable.GradientDrawable().apply {
+                                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                                setColor(Color.parseColor("#B3000000"))
+                                            }
+                                            layoutParams = FrameLayout.LayoutParams(vDp(28), vDp(28), Gravity.BOTTOM or Gravity.END).apply {
+                                                bottomMargin = vDp(6); marginEnd = vDp(6)
+                                            }
+                                            visibility = if (tr.previewUrl.startsWith("http")) View.VISIBLE else View.GONE
+                                        }
+                                        artWrap.addView(playBadge)
+                                        itemCol.addView(artWrap)
+                                        itemCol.addView(TextView(this@MediaHubActivity).apply {
+                                            text = tr.title; textSize = 12.2f; typeface = orynTypeface(semibold = true)
+                                            setTextColor(vTitleCol); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                                            setPadding(0, vDp(6), 0, 0)
+                                        })
+                                        itemCol.addView(TextView(this@MediaHubActivity).apply {
+                                            text = tr.artist; textSize = 11f; setTextColor(vSubCol)
+                                            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                                        })
+                                        itemCol.setOnClickListener {
+                                            if (tr.previewUrl.startsWith("http")) {
+                                                if (activeInlinePlayUrl == tr.previewUrl && activeInlineMediaPlayer != null) {
+                                                    stopInlineMediaPlayback()
+                                                } else {
+                                                    stopInlineMediaPlayback()
+                                                    activeInlinePlayUrl = tr.previewUrl
+                                                    activeInlinePlayBtn = playBadge
+                                                    playBadge.setImageResource(android.R.drawable.ic_media_pause)
+                                                    runCatching {
+                                                        activeInlineMediaPlayer = android.media.MediaPlayer().apply {
+                                                            setAudioAttributes(
+                                                                android.media.AudioAttributes.Builder()
+                                                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                                                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                                                    .build()
+                                                            )
+                                                            setDataSource(tr.previewUrl)
+                                                            setOnPreparedListener { it.start() }
+                                                            setOnCompletionListener { stopInlineMediaPlayback() }
+                                                            setOnErrorListener { _, _, _ -> stopInlineMediaPlayback(); true }
+                                                            prepareAsync()
+                                                        }
+                                                    }.onFailure { stopInlineMediaPlayback() }
+                                                }
+                                            } else if (tr.openUrl.startsWith("http")) {
+                                                sheetDialog.dismiss()
+                                                addNewTab(tr.openUrl, isPrivate = activeTab?.isPrivate == true)
+                                            }
+                                        }
+                                        mRow.addView(itemCol)
+                                        if (tr.artworkUrl.startsWith("http")) {
+                                            lifecycleScope.launch(Dispatchers.IO) {
+                                                val bmp = fetchFastBitmap(tr.artworkUrl, maxDim = 320)
+                                                if (bmp != null) withContext(Dispatchers.Main) {
+                                                    if (sheetDialog.isShowing) artIv.setImageBitmap(bmp)
+                                                }
+                                            }
+                                        }
+                                    }
+                                    lensHost.addView(mScroll)
+                                }
+                            }
+                        }
+
+                        // 6. Async zero-token Movie & Show banners shelf via free Apple iTunes Search
+                        if (lensProfile.isMovieOrShow && lensProfile.mediaSearchHint.isNotBlank()) {
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val banners = runCatching {
+                                    val q = Uri.encode(lensProfile.mediaSearchHint)
+                                    val out = mutableListOf<Triple<String, String, String>>()
+                                    listOf("movie", "tvSeason").forEach { ent ->
+                                        if (out.size >= 5) return@forEach
+                                        val conn = (java.net.URL("https://itunes.apple.com/search?term=$q&entity=$ent&limit=5").openConnection() as java.net.HttpURLConnection).apply {
+                                            connectTimeout = 3500; readTimeout = 3500
+                                        }
+                                        val body = runCatching { conn.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+                                        conn.disconnect()
+                                        if (body.isBlank()) return@forEach
+                                        val arr = org.json.JSONObject(body).optJSONArray("results") ?: return@forEach
+                                        for (i in 0 until arr.length()) {
+                                            if (out.size >= 6) break
+                                            val o = arr.optJSONObject(i) ?: continue
+                                            val t = o.optString("trackName").ifBlank { o.optString("collectionName") }.trim()
+                                            val art = o.optString("artworkUrl100").replace("100x100", "400x600")
+                                            val open = o.optString("trackViewUrl").ifBlank { o.optString("collectionViewUrl") }
+                                            if (t.isNotBlank() && art.startsWith("http") && out.none { it.first.equals(t, ignoreCase = true) }) {
+                                                out.add(Triple(t, art, open))
+                                            }
+                                        }
+                                    }
+                                    out
+                                }.getOrDefault(emptyList())
+                                withContext(Dispatchers.Main) {
+                                    if (!sheetDialog.isShowing || banners.isEmpty()) return@withContext
+                                    addLensHeader("Related films & shows")
+                                    val bScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                        isHorizontalScrollBarEnabled = false
+                                        overScrollMode = View.OVER_SCROLL_NEVER
+                                    }
+                                    val bRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                                    bScroll.addView(bRow)
+                                    banners.forEachIndexed { idx, (bTitle, bArt, bUrl) ->
+                                        val bCol = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            layoutParams = LinearLayout.LayoutParams(vDp(108), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                if (idx < banners.lastIndex) marginEnd = vDp(10)
+                                            }
+                                            isClickable = true
+                                            isFocusable = true
+                                            setOnClickListener {
+                                                sheetDialog.dismiss()
+                                                if (bUrl.startsWith("http")) addNewTab(bUrl, isPrivate = activeTab?.isPrivate == true)
+                                                else loadUrlInActiveWebView(currentSearchEngine.searchUrl + Uri.encode(bTitle))
+                                            }
+                                        }
+                                        val pCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                            radius = 10f * density
+                                            cardElevation = 0f
+                                            setCardBackgroundColor(vSoftBg)
+                                            layoutParams = LinearLayout.LayoutParams(vDp(108), vDp(156))
+                                        }
+                                        val pIv = ImageView(this@MediaHubActivity).apply {
+                                            scaleType = ImageView.ScaleType.CENTER_CROP
+                                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                        }
+                                        pCard.addView(pIv)
+                                        bCol.addView(pCard)
+                                        bCol.addView(TextView(this@MediaHubActivity).apply {
+                                            text = bTitle; textSize = 11.6f; typeface = orynTypeface(medium = true)
+                                            setTextColor(vTitleCol); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                                            setPadding(0, vDp(5), 0, 0)
+                                        })
+                                        bRow.addView(bCol)
+                                        lifecycleScope.launch(Dispatchers.IO) {
+                                            val bmp = fetchFastBitmap(bArt, maxDim = 420)
+                                            if (bmp != null) withContext(Dispatchers.Main) {
+                                                if (sheetDialog.isShowing) applyFaceSafeCrop(pIv, bmp, biasY = 0.2f)
+                                            }
+                                        }
+                                    }
+                                    lensHost.addView(bScroll)
+                                }
+                            }
+                        }
                     }
 
                     // Always load relevant visual media even without LLM tokens (never override an active post photo!)

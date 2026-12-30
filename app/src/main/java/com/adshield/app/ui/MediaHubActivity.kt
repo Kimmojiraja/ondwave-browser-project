@@ -229,7 +229,8 @@ data class AiSourceReturnState(
     val openedNewTab: Boolean,
     val summaryJson: String,
     val activeAiTab: Int,
-    val sessionKey: String
+    val sessionKey: String,
+    val scrollY: Int = 0
 )
 
 open class MediaHubActivity : AppCompatActivity() {
@@ -27102,7 +27103,7 @@ open class MediaHubActivity : AppCompatActivity() {
     // =========================================================================
     // 100% ON-DEVICE AI SUMMARY SHEET & TEXT-TO-SPEECH
     // =========================================================================
-    fun showAiSummarySheet(summaryJson: String, initialTab: Int = 0) {
+    fun showAiSummarySheet(summaryJson: String, initialTab: Int = 0, initialScrollY: Int = 0) {
         try {
             val json = JSONObject(summaryJson)
             val title = json.optString("title", "Article Summary").trim()
@@ -27117,9 +27118,14 @@ open class MediaHubActivity : AppCompatActivity() {
             val bulletsArray = json.optJSONArray("bullets") ?: JSONArray()
             val metricsArray = json.optJSONArray("metrics") ?: JSONArray()
             val questionsArray = json.optJSONArray("followUpQuestions") ?: json.optJSONArray("questions") ?: JSONArray()
-            val leadImage = json.optString("leadImage", "").trim()
+            val rawLeadImage = json.optString("leadImage", "").trim()
             val explicitSummary = json.optString("executiveSummary", json.optString("summary", "")).trim()
             val activeUrl = json.optString("url", activeWebView?.url.orEmpty())
+            // On YouTube, ALWAYS derive canonical thumbnail from the active video ID (never stale SPA og:image or Up-Next thumb like Ed Sheeran!)
+            val activeYtId = if (activeUrl.contains("youtube.com", ignoreCase = true) || activeUrl.contains("youtu.be", ignoreCase = true)) {
+                Regex("""(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})""").find(activeUrl)?.groupValues?.getOrNull(1).orEmpty()
+            } else ""
+            val leadImage = if (activeYtId.isNotBlank()) "https://i.ytimg.com/vi/$activeYtId/hqdefault.jpg" else rawLeadImage
             val postUrl = json.optString("postUrl", "").trim()
             val autoAskPrompt = json.optString("autoAskPrompt", "").trim()
             val extractedContext = json.optString("extractedContext", "").trim()
@@ -28370,6 +28376,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         val labelTv = TextView(this@MediaHubActivity).apply {
                             text = metric.label
+                                .replace("**", "")
+                                .replace("__", "")
+                                .replace("`", "")
+                                .replace("*", "")
+                                .trim()
                             setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
                             textSize = 12f
                             maxLines = 2
@@ -28557,6 +28568,41 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             askInlineFollowUpFunc = { q -> askInlineFollowUp(q) }
+
+            // Wire sleek inline custom follow-up input bar right under Explore Further
+            sheetBinding.layoutInlineAskBar.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#121824"))
+                setStroke(
+                    (1 * density).toInt().coerceAtLeast(1),
+                    Color.parseColor(if (isLight) "#DCE3EE" else "#232D3F")
+                )
+            }
+            sheetBinding.editInlineFollowUp.setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+            sheetBinding.editInlineFollowUp.setHintTextColor(Color.parseColor(if (isLight) "#64748B" else "#8A92A2"))
+            sheetBinding.btnSendInlineFollowUp.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+            }
+            sheetBinding.btnSendInlineFollowUp.imageTintList = ColorStateList.valueOf(
+                Color.parseColor(if (isLight) "#FFFFFF" else "#0A0B0E")
+            )
+            fun submitInlineFollowUpInput() {
+                val customQ = sheetBinding.editInlineFollowUp.text?.toString()?.trim().orEmpty()
+                if (customQ.isBlank()) return
+                sheetBinding.editInlineFollowUp.text?.clear()
+                (getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                    ?.hideSoftInputFromWindow(sheetBinding.editInlineFollowUp.windowToken, 0)
+                inlineAnsweredSet.remove(customQ.lowercase(Locale.ROOT))
+                askInlineFollowUp(customQ)
+            }
+            sheetBinding.btnSendInlineFollowUp.setOnClickListener { submitInlineFollowUpInput() }
+            sheetBinding.editInlineFollowUp.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                    submitInlineFollowUpInput()
+                    true
+                } else false
+            }
 
             fun renderFollowUpSection(questions: List<String>) {
                 sheetBinding.layoutFollowUpQuestions.removeAllViews()
@@ -28756,10 +28802,36 @@ open class MediaHubActivity : AppCompatActivity() {
                 }, 0)
             }
 
-            sheetBinding.layoutSummaryBullets.removeAllViews()
-            currentBullets.forEachIndexed { idx, bullet ->
-                renderBulletRow(bullet, sheetBinding.layoutSummaryBullets, showDivider = idx < currentBullets.size - 1)
+            fun renderFilteredBullets(rawBullets: List<String>) {
+                val sumNorm = currentExecutiveSummary.lowercase(Locale.ROOT)
+                    .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+                val unique = rawBullets.filter { raw ->
+                    val clean = raw.replace("**", "").replace("*", "").replace("__", "").trim()
+                    if (clean.isBlank()) return@filter false
+                    if (sumNorm.size >= 8) {
+                        val bTokens = clean.lowercase(Locale.ROOT)
+                            .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+                        if (bTokens.size >= 6) {
+                            val overlap = bTokens.intersect(sumNorm).size.toFloat() / bTokens.size.toFloat()
+                            if (overlap >= 0.78f) return@filter false
+                        }
+                    }
+                    true
+                }
+                sheetBinding.layoutSummaryBullets.removeAllViews()
+                if (unique.isEmpty()) {
+                    sheetBinding.textAiKeyInsightsHeader.visibility = View.GONE
+                    sheetBinding.layoutSummaryBullets.visibility = View.GONE
+                } else {
+                    sheetBinding.textAiKeyInsightsHeader.visibility = View.VISIBLE
+                    sheetBinding.layoutSummaryBullets.visibility = View.VISIBLE
+                    unique.forEachIndexed { idx, bullet ->
+                        renderBulletRow(bullet, sheetBinding.layoutSummaryBullets, showDivider = idx < unique.size - 1)
+                    }
+                }
             }
+
+            renderFilteredBullets(currentBullets)
 
             renderKeyMetrics(currentMetrics)
             renderFollowUpSection(currentQuestions)
@@ -28906,7 +28978,37 @@ open class MediaHubActivity : AppCompatActivity() {
             // Single-page Summary default (standalone Ask chat page removed; follow-ups run inline below action bar)
             sheetBinding.layoutAiTabsContainer.visibility = View.GONE
             lastChatSessionLeftForSource = null
-            switchAiMode(if (initialTab == 2) 2 else 0)
+            val restoredAiTab = if (initialTab == 2) 2 else 0
+            switchAiMode(restoredAiTab)
+            if (initialScrollY > 0) {
+                val targetScrollView = if (restoredAiTab == 2) sheetBinding.layoutAiRealityAuditSection else sheetBinding.layoutAiSummarySection
+                targetScrollView.postDelayed({
+                    if (sheetDialog.isShowing) {
+                        targetScrollView.scrollTo(0, initialScrollY)
+                    }
+                }, 240L)
+            }
+
+            // Opens any AI source/music/movie link in a new tab and remembers exact tab + scroll spot for Back navigation
+            fun openFromAiTab(targetUrl: String, fromTabMode: Int = currentAiMode) {
+                if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) return
+                val savedScrollY = if (fromTabMode == 2) {
+                    sheetBinding.layoutAiRealityAuditSection.scrollY
+                } else {
+                    sheetBinding.layoutAiSummarySection.scrollY
+                }
+                pendingAiReturnState = AiSourceReturnState(
+                    originalTabIndex = activeTabIndex,
+                    openedNewTab = true,
+                    summaryJson = persistedSummaryJson,
+                    activeAiTab = fromTabMode,
+                    sessionKey = sessionKey,
+                    scrollY = savedScrollY
+                )
+                if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                sheetDialog.dismiss()
+                addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
+            }
 
             // Fast downsampled image fetcher (3-5x faster, ~8x less memory than raw decodeStream)
             fun fetchFastBitmap(url: String, maxDim: Int = 480): Bitmap? {
@@ -28917,12 +29019,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     var conn: java.net.HttpURLConnection? = null
                     try {
                         val httpConn = (java.net.URL(target).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 3500
-                            readTimeout = 3500
+                            connectTimeout = 4000
+                            readTimeout = 4000
                             instanceFollowRedirects = true
                             doInput = true
-                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
-                            if (activeUrl.startsWith("http")) setRequestProperty("Referer", activeUrl)
+                            val isWikimedia = target.contains("wikimedia.org", ignoreCase = true) || target.contains("wikipedia.org", ignoreCase = true)
+                            if (isWikimedia) {
+                                // Wikimedia returns 403 for fake browser UAs / cross-site Referers; use proper app UA and omit Referer
+                                setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app; contact@ondwave.app)")
+                            } else {
+                                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
+                                if (activeUrl.startsWith("http")) setRequestProperty("Referer", activeUrl)
+                            }
                         }
                         conn = httpConn
                         val code = httpConn.responseCode
@@ -28993,19 +29101,130 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            // Clean inline horizontal pure-image strip (ZERO cards, ZERO captions, ZERO black side bars) woven into Summary!
-            fun renderSummaryInlineImageStrip(visuals: List<VisualEvidenceItem>) {
-                val collected = mutableListOf<Triple<String, String, String>>()
-                if (hasExplicitPageLeadImage) {
-                    collected.add(Triple(leadImage, displayHeadline.ifBlank { title }, activeUrl))
+            // Modern dark-footer visual card builder matching Visual Context & Entities (obsidian footer on both light & dark themes)
+            fun buildDarkFooterVisualCard(
+                imgUrl: String,
+                cardTitle: String,
+                cardCaption: String,
+                sourceUrl: String,
+                widthDp: Int,
+                imgHeightDp: Int,
+                fromTabMode: Int,
+                hideUntilLoaded: Boolean = false
+            ): androidx.cardview.widget.CardView {
+                val footerBg = Color.parseColor(if (isLight) "#11161F" else "#19202D")
+                val cardWrap = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                    radius = 13f * density
+                    cardElevation = 0f
+                    setCardBackgroundColor(footerBg)
+                    layoutParams = LinearLayout.LayoutParams(
+                        (widthDp * density).toInt(),
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginEnd = (10 * density).toInt() }
+                    if (hideUntilLoaded) visibility = View.INVISIBLE
                 }
-                visuals.forEach { v ->
-                    if (v.imageUrl.startsWith("http") && collected.none { entry -> entry.first == v.imageUrl }) {
-                        collected.add(Triple(v.imageUrl, v.title, v.sourceUrl))
+                val col = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    )
+                }
+                val iv = ImageView(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        (imgHeightDp * density).toInt()
+                    )
+                    setBackgroundColor(Color.parseColor(if (isLight) "#1C2331" else "#101622"))
+                }
+                col.addView(iv)
+                val textWrap = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setBackgroundColor(footerBg)
+                    setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { openFromAiTab(sourceUrl, fromTabMode) }
+                }
+                textWrap.addView(TextView(this@MediaHubActivity).apply {
+                    text = cardTitle
+                    setTextColor(Color.parseColor("#F8FAFC"))
+                    textSize = 12.2f
+                    typeface = orynTypeface(bold = true)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
+                })
+                textWrap.addView(TextView(this@MediaHubActivity).apply {
+                    text = cardCaption.ifBlank { "Tap to view source" }
+                    setTextColor(Color.parseColor("#A3AEC2"))
+                    textSize = 10.6f
+                    maxLines = 2
+                    ellipsize = TextUtils.TruncateAt.END
+                    setLineSpacing(1.5f * density, 1f)
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (2 * density).toInt() }
+                })
+                col.addView(textWrap)
+                cardWrap.addView(col)
+
+                var loadedBmp: Bitmap? = null
+                iv.isClickable = true
+                iv.isFocusable = true
+                iv.setOnClickListener {
+                    val bmp = loadedBmp
+                    if (bmp != null) {
+                        showAiImagePreviewDialog(
+                            bitmap = bmp,
+                            title = cardTitle,
+                            sourceUrl = sourceUrl.takeIf { it.startsWith("http") },
+                            sourceDomain = runCatching { Uri.parse(sourceUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { sourceHost.ifBlank { "Web" } },
+                            onOpenSource = { u -> openFromAiTab(u, fromTabMode) }
+                        )
+                    } else {
+                        openFromAiTab(sourceUrl, fromTabMode)
                     }
                 }
-                val stripUrls = collected.take(5)
-                if (stripUrls.isEmpty()) return
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val bmp = fetchFastBitmap(imgUrl, maxDim = 520)
+                    withContext(Dispatchers.Main) {
+                        if (!sheetDialog.isShowing) return@withContext
+                        if (bmp != null) {
+                            loadedBmp = bmp
+                            applyFaceSafeCrop(iv, bmp, biasY = 0.22f)
+                            cardWrap.visibility = View.VISIBLE
+                        } else {
+                            // Never leave blank gray squares in Summary or Verify galleries if an image fails to decode/fetch
+                            (cardWrap.parent as? ViewGroup)?.removeView(cardWrap)
+                            if (sheetBinding.layoutAuditVisualList.childCount == 0) {
+                                sheetBinding.layoutAuditVisualSection.visibility = View.GONE
+                            }
+                        }
+                    }
+                }
+                return cardWrap
+            }
+
+            // Summary horizontal visual strip with dark obsidian footer panel & relevant info below every image
+            fun renderSummaryInlineImageStrip(visuals: List<VisualEvidenceItem>) {
+                val collected = mutableListOf<VisualEvidenceItem>()
+                if (hasExplicitPageLeadImage) {
+                    val leadLabel = if (activeYtId.isNotBlank()) "YouTube · Current video" else FokkSearchAggregator.cleanPublisherName(sourceHost).ifBlank { "Featured image" }
+                    collected.add(VisualEvidenceItem(
+                        title = displayHeadline.ifBlank { title },
+                        caption = leadLabel,
+                        imageUrl = leadImage,
+                        sourceUrl = activeUrl
+                    ))
+                }
+                visuals.forEach { v ->
+                    if (v.imageUrl.startsWith("http") && collected.none { entry -> entry.imageUrl == v.imageUrl }) {
+                        collected.add(v)
+                    }
+                }
+                val stripItems = collected.take(6)
+                if (stripItems.isEmpty()) return
                 val sumRoot = sheetBinding.layoutSummaryInnerContent
                 val existing = sumRoot.findViewWithTag<android.widget.HorizontalScrollView>("ondwave_summary_image_strip")
                 val hScroll = existing ?: android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
@@ -29017,10 +29236,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = (14 * density).toInt()
-                        bottomMargin = (4 * density).toInt()
+                        bottomMargin = (6 * density).toInt()
                     }
                 }.also { view ->
-                    // Mix placement naturally: after prose paragraph (middle of summary) instead of pinned on top!
                     val execIdx = sumRoot.indexOfChild(sheetBinding.textAiExecutiveSummary)
                     val insertIdx = if (execIdx >= 0 && currentExecutiveSummary.length >= 120) execIdx + 1 else {
                         (sumRoot.indexOfChild(sheetBinding.textSummaryTitle) + 1).coerceAtLeast(0)
@@ -29030,49 +29248,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 hScroll.removeAllViews()
                 val row = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
                 hScroll.addView(row)
-                stripUrls.forEachIndexed { idx, (imgUrl, imgTitle, imgSrcUrl) ->
-                    val frame = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                        radius = 10f * density
-                        cardElevation = 0f
-                        setCardBackgroundColor(Color.parseColor(if (isLight) "#EAECEF" else "#161922"))
-                        layoutParams = LinearLayout.LayoutParams(
-                            (138 * density).toInt(),
-                            (96 * density).toInt()
-                        ).apply { if (idx < stripUrls.lastIndex) marginEnd = (8 * density).toInt() }
-                        visibility = View.INVISIBLE
-                    }
-                    val iv = ImageView(this@MediaHubActivity).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
+                stripItems.forEach { item ->
+                    row.addView(
+                        buildDarkFooterVisualCard(
+                            imgUrl = item.imageUrl,
+                            cardTitle = item.title,
+                            cardCaption = item.caption,
+                            sourceUrl = item.sourceUrl,
+                            widthDp = 152,
+                            imgHeightDp = 104,
+                            fromTabMode = 0,
+                            hideUntilLoaded = true
                         )
-                    }
-                    frame.addView(iv)
-                    row.addView(frame)
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        val bmp = fetchFastBitmap(imgUrl, maxDim = 480)
-                        withContext(Dispatchers.Main) {
-                            if (!sheetDialog.isShowing) return@withContext
-                            if (bmp != null) {
-                                applyFaceSafeCrop(iv, bmp, biasY = 0.16f)
-                                frame.visibility = View.VISIBLE
-                                frame.setOnClickListener {
-                                    showAiImagePreviewDialog(
-                                        bitmap = bmp,
-                                        title = imgTitle,
-                                        sourceUrl = imgSrcUrl.takeIf { it.startsWith("http") },
-                                        sourceDomain = sourceHost.ifBlank { "Web" },
-                                        onOpenSource = { u ->
-                                            sheetDialog.dismiss()
-                                            addNewTab(u, isPrivate = activeTab?.isPrivate == true)
-                                        }
-                                    )
-                                }
-                            } else {
-                                (frame.parent as? ViewGroup)?.removeView(frame)
-                            }
-                        }
-                    }
+                    )
                 }
             }
 
@@ -29081,7 +29269,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 renderSummaryInlineImageStrip(emptyList())
             }
 
-            // Render Visual Context & Entities photo gallery in Verify (fast parallel downsampled + face-safe crop)
+            // Render Visual Context & Entities gallery in Verify (same modern dark-footer card style!)
             fun renderVisualEvidenceGallery(items: List<VisualEvidenceItem>) {
                 renderSummaryInlineImageStrip(items)
                 sheetBinding.layoutAuditVisualList.removeAllViews()
@@ -29091,107 +29279,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 sheetBinding.layoutAuditVisualSection.visibility = View.VISIBLE
                 for (item in items) {
-                    val card = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        background = ContextCompat.getDrawable(
-                            this@MediaHubActivity,
-                            if (isLight) R.drawable.bg_ai_card_light else R.drawable.bg_ai_card
+                    sheetBinding.layoutAuditVisualList.addView(
+                        buildDarkFooterVisualCard(
+                            imgUrl = item.imageUrl,
+                            cardTitle = item.title,
+                            cardCaption = item.caption,
+                            sourceUrl = item.sourceUrl,
+                            widthDp = 150,
+                            imgHeightDp = 122,
+                            fromTabMode = 2,
+                            hideUntilLoaded = false
                         )
-                        layoutParams = LinearLayout.LayoutParams(
-                            (146 * density).toInt(),
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = (10 * density).toInt() }
-                    }
-
-                    val imgCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                        radius = 12 * density
-                        cardElevation = 0f
-                        setCardBackgroundColor(Color.parseColor(if (isLight) "#EAECEF" else "#111827"))
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            (132 * density).toInt()
-                        )
-                    }
-                    val iv = ImageView(this@MediaHubActivity).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                    }
-                    imgCard.addView(iv)
-                    card.addView(imgCard)
-
-                    var loadedEvidenceBmp: Bitmap? = null
-                    lifecycleScope.launch(Dispatchers.IO) {
-                        val bmp = fetchFastBitmap(item.imageUrl, maxDim = 480)
-                        if (bmp != null) {
-                            loadedEvidenceBmp = bmp
-                            withContext(Dispatchers.Main) {
-                                if (sheetDialog.isShowing) applyFaceSafeCrop(iv, bmp, biasY = 0.22f)
-                            }
-                        }
-                    }
-
-                    val openSourceAction = {
-                        pendingAiReturnState = AiSourceReturnState(
-                            originalTabIndex = activeTabIndex,
-                            openedNewTab = true,
-                            summaryJson = persistedSummaryJson,
-                            activeAiTab = 2,
-                            sessionKey = sessionKey
-                        )
-                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                        sheetDialog.dismiss()
-                        addNewTab(item.sourceUrl, isPrivate = activeTab?.isPrivate == true)
-                    }
-
-                    imgCard.isClickable = true
-                    imgCard.isFocusable = true
-                    imgCard.setOnClickListener {
-                        val bmp = loadedEvidenceBmp
-                        if (bmp != null) {
-                            showAiImagePreviewDialog(
-                                bitmap = bmp,
-                                title = item.title,
-                                sourceUrl = item.sourceUrl,
-                                sourceDomain = Uri.parse(item.sourceUrl).host?.removePrefix("www.") ?: "Wikipedia",
-                                onOpenSource = { _ -> openSourceAction() }
-                            )
-                        } else {
-                            openSourceAction()
-                        }
-                    }
-
-                    val textWrap = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener { openSourceAction() }
-                    }
-                    val titleTv = TextView(this@MediaHubActivity).apply {
-                        text = item.title
-                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                        textSize = 12.5f
-                        setTypeface(null, Typeface.BOLD)
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    }
-                    val capTv = TextView(this@MediaHubActivity).apply {
-                        text = item.caption
-                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
-                        textSize = 11f
-                        maxLines = 2
-                        ellipsize = TextUtils.TruncateAt.END
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { topMargin = (2 * density).toInt() }
-                    }
-                    textWrap.addView(titleTv)
-                    textWrap.addView(capTv)
-                    card.addView(textWrap)
-                    sheetBinding.layoutAuditVisualList.addView(card)
+                    )
                 }
             }
 
@@ -37868,16 +37967,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     isClickable = true
                                     isFocusable = true
                                     setOnClickListener {
-                                        pendingAiReturnState = AiSourceReturnState(
-                                            originalTabIndex = activeTabIndex,
-                                            openedNewTab = true,
-                                            summaryJson = persistedSummaryJson,
-                                            activeAiTab = 0,
-                                            sessionKey = sessionKey
-                                        )
-                                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                                        sheetDialog.dismiss()
-                                        addNewTab(src.url, isPrivate = activeTab?.isPrivate == true)
+                                        openFromAiTab(src.url, 0)
                                     }
                                 }
 
@@ -38022,23 +38112,57 @@ open class MediaHubActivity : AppCompatActivity() {
                             setTextColor(vTitleCol)
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         })
+                        val pillBgCol = Color.parseColor(when (vReport.verdictTone) {
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.GOOD -> if (isLight) "#ECFDF5" else "#0F2922"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.CAUTION -> if (isLight) "#FEF3C7" else "#2B210C"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.RISK -> if (isLight) "#FEE2E2" else "#2D1214"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.NEUTRAL -> if (isLight) "#EEF2F6" else "#1D2432"
+                        })
+                        val meterStartCol = Color.parseColor(when (vReport.verdictTone) {
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.GOOD -> if (isLight) "#34D399" else "#059669"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.CAUTION -> if (isLight) "#FBBF24" else "#D97706"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.RISK -> if (isLight) "#F87171" else "#DC2626"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.NEUTRAL -> if (isLight) "#94A3B8" else "#64748B"
+                        })
                         vHead.addView(TextView(this@MediaHubActivity).apply {
                             text = "${vReport.trustScore}%"
-                            textSize = 18f
+                            textSize = 14.5f
                             typeface = orynTypeface(bold = true)
                             setTextColor(vColor)
+                            setPadding(vDp(11), vDp(4), vDp(11), vDp(4))
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 999f
+                                setColor(pillBgCol)
+                            }
                         })
                         hostBox.addView(vHead)
 
-                        hostBox.addView(android.widget.ProgressBar(this@MediaHubActivity, null, android.R.attr.progressBarStyleHorizontal).apply {
-                            max = 100
-                            progress = vReport.trustScore
-                            progressTintList = ColorStateList.valueOf(vColor)
-                            progressBackgroundTintList = ColorStateList.valueOf(vDivCol)
-                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, vDp(3)).apply {
-                                topMargin = vDp(10); bottomMargin = vDp(10)
+                        // Modern 8dp rounded gradient meter track (replaces dated skinny ProgressBar)
+                        val meterTrack = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 999f
+                                setColor(Color.parseColor(if (isLight) "#E5EAF1" else "#1B2230"))
                             }
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, vDp(8)).apply {
+                                topMargin = vDp(12); bottomMargin = vDp(12)
+                            }
+                            clipToOutline = true
+                        }
+                        val fillPct = vReport.trustScore.coerceIn(4, 100)
+                        meterTrack.addView(View(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, fillPct.toFloat())
+                            background = android.graphics.drawable.GradientDrawable(
+                                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                                intArrayOf(meterStartCol, vColor)
+                            ).apply { cornerRadius = 999f }
                         })
+                        if (fillPct < 100) {
+                            meterTrack.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, (100 - fillPct).toFloat())
+                            })
+                        }
+                        hostBox.addView(meterTrack)
                         hostBox.addView(TextView(this@MediaHubActivity).apply {
                             text = vReport.summaryLine
                             textSize = 13.2f
@@ -38142,8 +38266,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (chk.matchedUrl.startsWith("http")) {
                                         isClickable = true; isFocusable = true
                                         setOnClickListener {
-                                            sheetDialog.dismiss()
-                                            addNewTab(chk.matchedUrl, isPrivate = activeTab?.isPrivate == true)
+                                            openFromAiTab(chk.matchedUrl, 2)
                                         }
                                     }
                                 }
@@ -38174,8 +38297,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     orientation = LinearLayout.VERTICAL; setPadding(0, vDp(9), 0, vDp(9))
                                     isClickable = true; isFocusable = true
                                     setOnClickListener {
-                                        sheetDialog.dismiss()
-                                        addNewTab(src.url, isPrivate = activeTab?.isPrivate == true)
+                                        openFromAiTab(src.url, 2)
                                     }
                                 }
                                 val sHead = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -38285,11 +38407,30 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 artWrap.addView(playBadge)
                                 itemCol.addView(artWrap)
-                                itemCol.addView(TextView(this@MediaHubActivity).apply {
+                                val mTitleRow = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    setPadding(0, vDp(6), 0, 0)
+                                }
+                                mTitleRow.addView(TextView(this@MediaHubActivity).apply {
                                     text = tr.title; textSize = 12.2f; typeface = orynTypeface(semibold = true)
                                     setTextColor(vTitleCol); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                                    setPadding(0, vDp(6), 0, 0)
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                 })
+                                if (tr.openUrl.startsWith("http")) {
+                                    mTitleRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "↗"
+                                        textSize = 12f
+                                        typeface = orynTypeface(bold = true)
+                                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                        setPadding(vDp(5), 0, vDp(2), 0)
+                                        isClickable = true
+                                        isFocusable = true
+                                        contentDescription = "Open ${tr.title}"
+                                        setOnClickListener { openFromAiTab(tr.openUrl, 0) }
+                                    })
+                                }
+                                itemCol.addView(mTitleRow)
                                 itemCol.addView(TextView(this@MediaHubActivity).apply {
                                     text = tr.artist; textSize = 11f; setTextColor(vSubCol)
                                     maxLines = 1; ellipsize = TextUtils.TruncateAt.END
@@ -38320,8 +38461,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }.onFailure { stopInlineMediaPlayback() }
                                         }
                                     } else if (tr.openUrl.startsWith("http")) {
-                                        sheetDialog.dismiss()
-                                        addNewTab(tr.openUrl, isPrivate = activeTab?.isPrivate == true)
+                                        openFromAiTab(tr.openUrl, 0)
                                     }
                                 }
                                 mRow.addView(itemCol)
@@ -38354,9 +38494,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                     isClickable = true
                                     isFocusable = true
                                     setOnClickListener {
-                                        sheetDialog.dismiss()
-                                        if (mb.openUrl.startsWith("http")) addNewTab(mb.openUrl, isPrivate = activeTab?.isPrivate == true)
-                                        else loadUrlInActiveWebView(currentSearchEngine.searchUrl + Uri.encode(mb.title))
+                                        val dest = if (mb.openUrl.startsWith("http")) mb.openUrl else currentSearchEngine.searchUrl + Uri.encode(mb.title)
+                                        openFromAiTab(dest, 0)
                                     }
                                 }
                                 val pCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
@@ -38371,11 +38510,24 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 pCard.addView(pIv)
                                 bCol.addView(pCard)
-                                bCol.addView(TextView(this@MediaHubActivity).apply {
+                                val bTitleRow = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    setPadding(0, vDp(5), 0, 0)
+                                }
+                                bTitleRow.addView(TextView(this@MediaHubActivity).apply {
                                     text = mb.title; textSize = 11.8f; typeface = orynTypeface(semibold = true)
                                     setTextColor(vTitleCol); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                                    setPadding(0, vDp(5), 0, 0)
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                                 })
+                                bTitleRow.addView(TextView(this@MediaHubActivity).apply {
+                                    text = "↗"
+                                    textSize = 11.5f
+                                    typeface = orynTypeface(bold = true)
+                                    setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                    setPadding(vDp(4), 0, vDp(1), 0)
+                                })
+                                bCol.addView(bTitleRow)
                                 val metaParts = listOf(mb.rating, mb.year, mb.runtime.ifBlank { mb.kind }).filter { it.isNotBlank() }.take(2)
                                 if (metaParts.isNotEmpty()) {
                                     bCol.addView(TextView(this@MediaHubActivity).apply {
@@ -38430,8 +38582,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             isClickable = true
                                             isFocusable = true
                                             setOnClickListener {
-                                                sheetDialog.dismiss()
-                                                addNewTab(side.sourceUrl, isPrivate = activeTab?.isPrivate == true)
+                                                openFromAiTab(side.sourceUrl, 0)
                                             }
                                         }
                                         if (side.imageUrl.startsWith("http")) {
@@ -38562,8 +38713,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         isClickable = true
                                         isFocusable = true
                                         setOnClickListener {
-                                            sheetDialog.dismiss()
-                                            addNewTab(cite.url, isPrivate = activeTab?.isPrivate == true)
+                                            openFromAiTab(cite.url, 0)
                                         }
                                     }
                                 })
@@ -38595,8 +38745,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     isClickable = true
                                     isFocusable = true
                                     setOnClickListener {
-                                        sheetDialog.dismiss()
-                                        addNewTab(src.url, isPrivate = activeTab?.isPrivate == true)
+                                        openFromAiTab(src.url, 0)
                                     }
                                 }
                                 val wHead = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -38653,8 +38802,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     isClickable = true
                                     isFocusable = true
                                     setOnClickListener {
-                                        sheetDialog.dismiss()
-                                        loadUrlInActiveWebView(currentSearchEngine.searchUrl + Uri.encode(topic))
+                                        openFromAiTab(currentSearchEngine.searchUrl + Uri.encode(topic), 0)
                                     }
                                 })
                             }
@@ -38798,12 +38946,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
-                    // Always load relevant visual media even without LLM tokens (never override an active post photo!)
+                    // Always load 3+ relevant visual media even without LLM tokens (never override an active post photo!)
+                    val lensTopicsForVisuals = com.adshield.app.engine.OndwavePageLensEngine.extractRelatedTopics(
+                        title = title,
+                        bodyText = pageCtx,
+                        entities = topEntitiesFromJs,
+                        max = 6
+                    )
+                    val baseVisualEntities = (topEntitiesFromJs + lensTopicsForVisuals)
+                        .map { it.trim() }
+                        .filter { it.length >= 3 }
+                        .distinct()
+                        .take(6)
                     lifecycleScope.launch(Dispatchers.IO) {
                         val baseVisuals = FokkSearchAggregator.fetchVisualEvidence(
-                            entities = topEntitiesFromJs,
+                            entities = baseVisualEntities,
                             fallbackTitle = cleanSearchTitle.ifBlank { title },
-                            max = 5,
+                            max = 6,
                             contextText = "$cleanSearchTitle ${pageCtx.take(350)} ${sources.take(3).joinToString(" ") { it.title }}"
                         )
                         withContext(Dispatchers.Main) {
@@ -38869,10 +39028,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         if (analysis.keyEvidencePoints.isNotEmpty()) {
                             currentBullets = analysis.keyEvidencePoints.map { stripEmojis(it) }.toMutableList()
-                            sheetBinding.layoutSummaryBullets.removeAllViews()
-                            currentBullets.forEachIndexed { idx, point ->
-                                renderBulletRow(point, sheetBinding.layoutSummaryBullets, showDivider = idx < currentBullets.size - 1)
-                            }
+                            renderFilteredBullets(currentBullets)
                         }
 
                         if (analysis.keyMetrics.isNotEmpty()) {
@@ -38934,17 +39090,17 @@ open class MediaHubActivity : AppCompatActivity() {
                             fullJson = cachedAiSummaryJson!!
                         )
 
-                        // Fetch high-relevance Visual Context & Entities photography (free Wikipedia PageImages API)
-                        val visualEntitiesQuery = (analysis.visualEntities + topEntitiesFromJs)
+                        // Fetch high-relevance Visual Context & Entities photography (at least 3+ relevant cards via combined entities + topics)
+                        val visualEntitiesQuery = (analysis.visualEntities + topEntitiesFromJs + lensTopicsForVisuals)
                             .map { it.trim() }
                             .filter { it.length >= 2 }
                             .distinct()
-                            .take(5)
+                            .take(6)
                         lifecycleScope.launch(Dispatchers.IO) {
                             val visuals = FokkSearchAggregator.fetchVisualEvidence(
                                 entities = visualEntitiesQuery,
                                 fallbackTitle = title,
-                                max = 5,
+                                max = 6,
                                 contextText = "$title ${currentExecutiveSummary.take(400)} ${sources.take(3).joinToString(" ") { "${it.title} ${it.snippet.take(120)}" }}"
                             )
                             withContext(Dispatchers.Main) {
@@ -44400,7 +44556,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     closeTab(activeTabIndex)
                 }
                 mainHandler.postDelayed({
-                    showAiSummarySheet(returnState.summaryJson, initialTab = returnState.activeAiTab)
+                    showAiSummarySheet(returnState.summaryJson, initialTab = returnState.activeAiTab, initialScrollY = returnState.scrollY)
                 }, 180L)
             }
         } else if (pendingSportsDialog != null) {

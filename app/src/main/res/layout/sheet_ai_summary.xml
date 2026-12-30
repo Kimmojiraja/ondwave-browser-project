@@ -871,6 +871,46 @@
                     android:orientation="vertical"
                     android:visibility="gone" />
 
+                <!-- Minimal inline follow-up question input bar -->
+                <LinearLayout
+                    android:id="@+id/layoutInlineAskBar"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="14dp"
+                    android:background="@drawable/bg_ai_pill"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="5dp"
+                    android:paddingVertical="4dp">
+
+                    <EditText
+                        android:id="@+id/editInlineFollowUp"
+                        android:layout_width="0dp"
+                        android:layout_height="38dp"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:hint="Ask a follow-up…"
+                        android:imeOptions="actionSend"
+                        android:inputType="textCapSentences"
+                        android:maxLines="1"
+                        android:singleLine="true"
+                        android:textColor="#F8FAFC"
+                        android:textColorHint="#64748B"
+                        android:textSize="13.5sp" />
+
+                    <ImageButton
+                        android:id="@+id/btnSendInlineFollowUp"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:background="@drawable/bg_circle_btn_accent"
+                        android:contentDescription="Send follow-up question"
+                        android:padding="7dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_send"
+                        app:tint="#06080D" />
+                </LinearLayout>
+
                 <!-- Sources Section (compact publisher strip at the very bottom) -->
                 <LinearLayout
                     android:id="@+id/layoutAiCorroborationHeader"

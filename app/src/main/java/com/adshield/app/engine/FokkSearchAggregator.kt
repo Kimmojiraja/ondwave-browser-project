@@ -4798,7 +4798,7 @@ object FokkSearchAggregator {
             .map { it.replace(Regex("""[*_`"]"""), "").trim() }
             .filter(::isValidVisualEntity)
             .distinctBy { it.lowercase(Locale.ROOT) }
-            .take(5)
+            .take(max.coerceIn(1, 8))
             .ifEmpty {
                 val cleaned = fallbackTitle
                     .replace(Regex("""[^\p{L}\p{N}\s\-']"""), " ")

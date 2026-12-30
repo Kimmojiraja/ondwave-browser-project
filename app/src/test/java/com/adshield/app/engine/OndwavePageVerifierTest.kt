@@ -87,4 +87,41 @@ class OndwavePageVerifierTest {
         assertEquals(OndwavePageVerifier.VerdictTone.NEUTRAL, report.verdictTone)
         assertEquals(0, report.independentSourceCount)
     }
+
+    @Test
+    fun `filters YouTube player UI noise and hashtag spam from claims checked`() {
+        val report = OndwavePageVerifier.verify(
+            title = "Charlie Puth - Attention [Official Video]",
+            url = "https://m.youtube.com/watch?v=nfs8NYg7yQM",
+            host = "m.youtube.com",
+            bodyText = "#CharliePuth #Attention #MusicVideo Playback Position: [0:15]. Subscribe for the latest music videos, performances, and more. Attention is the lead single from Voicenotes released in 2018.",
+            sources = emptyList(),
+            aiGeneratedProb = 10
+        )
+        assertTrue(report.checks.none { it.claimText.contains("Playback Position", ignoreCase = true) })
+        assertTrue(report.checks.none { it.claimText.contains("Subscribe for", ignoreCase = true) })
+        assertTrue(report.checks.any { it.claimText.contains("Voicenotes", ignoreCase = true) })
+    }
+
+    @Test
+    fun `structurally truncates reply threads, legal footers, and promoted ads`() {
+        val report = OndwavePageVerifier.verify(
+            title = "Space agency restores cooling loops",
+            url = "https://x.com/NASA/status/123",
+            host = "x.com",
+            bodyText = """
+                Astronauts completed their third spacewalk to restore both external cooling loops on the station.
+                ## Conversation
+                @randomuser 12h Some unrelated reply that should never be checked as a claim.
+                Special promo Ad from example.com 3K views click here now.
+                Terms of Service apply to all users worldwide.
+            """.trimIndent(),
+            sources = emptyList(),
+            aiGeneratedProb = 10
+        )
+        assertTrue(report.checks.none { it.claimText.contains("unrelated reply", ignoreCase = true) })
+        assertTrue(report.checks.none { it.claimText.contains("Ad from example", ignoreCase = true) })
+        assertTrue(report.checks.none { it.claimText.contains("Terms of Service", ignoreCase = true) })
+        assertTrue(report.checks.any { it.claimText.contains("cooling loops", ignoreCase = true) })
+    }
 }

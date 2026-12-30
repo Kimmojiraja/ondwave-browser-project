@@ -5288,29 +5288,86 @@ object FokkAiEngine {
         val apiKey = resolveApiKey(context)
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
-        if (apiKey.isBlank() && userCustomKey.isBlank()) {
-            return@withContext extractiveFallback()
-        }
-
         val systemPrompt = """
             You are Oryn AI. Answer the user's follow-up question strictly in 1 to 3 crisp, plain sentences.
-            - Use ONLY the provided page text and cached source snippets.
-            - If the provided text does NOT contain the answer, reply plainly: "This page doesn't mention that directly."
+            - Use ONLY the provided page text and source snippets.
+            - If the provided text does NOT contain the answer, reply with exactly: __MISSING__
             - NEVER invent numbers, dates, views, directors, or facts that are not in the provided text.
             - Zero emojis, zero markdown headings, zero filler openers.
         """.trimIndent()
-        val raw = runCatching {
-            queryInferencePipeline(
-                apiKey = apiKey,
-                systemPrompt = systemPrompt,
-                userQuery = "$combinedEvidence\n\nQuestion: $cleanQ",
-                isCustomKey = hasCustomOrBuildKey(context),
-                explicitCustomKey = userCustomKey,
-                maxTokensOverride = 220,
-                temperatureOverride = 0.05
-            )
-        }.getOrDefault("")
-        if (raw.isNotBlank()) sanitizeLlmOutput(raw) else extractiveFallback()
+        val raw = if (apiKey.isBlank() && userCustomKey.isBlank()) {
+            ""
+        } else {
+            runCatching {
+                queryInferencePipeline(
+                    apiKey = apiKey,
+                    systemPrompt = systemPrompt,
+                    userQuery = "$combinedEvidence\n\nQuestion: $cleanQ",
+                    isCustomKey = hasCustomOrBuildKey(context),
+                    explicitCustomKey = userCustomKey,
+                    maxTokensOverride = 190,
+                    temperatureOverride = 0.05
+                )
+            }.getOrDefault("")
+        }
+        val cleaned = sanitizeLlmOutput(raw).trim()
+        val needsWebFallback = cleaned.isBlank() ||
+            cleaned.contains("__MISSING__", ignoreCase = true) ||
+            cleaned.contains("doesn't mention that directly", ignoreCase = true) ||
+            cleaned.contains("does not mention that", ignoreCase = true) ||
+            cleaned.contains("not mentioned in the", ignoreCase = true)
+
+        if (!needsWebFallback) return@withContext cleaned
+
+        // One lightweight free snippet lookup so Explore Further questions return real grounded answers instead of dead-ends.
+        val webHits = runCatching {
+            val lookupQ = listOf(
+                pageTitle.replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ").trim().take(48),
+                cleanQ.take(96)
+            ).filter { it.isNotBlank() }.joinToString(" ")
+            FokkSearchAggregator.aggregate(
+                query = lookupQ,
+                pageTitle = pageTitle,
+                pageHost = pageHost,
+                maxResults = 4
+            ).take(3)
+        }.getOrDefault(emptyList())
+
+        if (webHits.isEmpty()) {
+            return@withContext extractiveFallback()
+        }
+
+        val webEvidence = webHits.joinToString("\n") { s ->
+            val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(210)
+            "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(90)} — $sn"
+        }
+        if (apiKey.isNotBlank() || userCustomKey.isNotBlank()) {
+            val webPrompt = """
+                You are Oryn AI. Answer the question in 1 to 2 crisp, factual sentences using ONLY these web snippets.
+                - Attribute the publisher naturally (e.g., "Per Billboard, ...").
+                - Do NOT invent any detail outside the snippets. Zero emojis, zero headings.
+            """.trimIndent()
+            val webRaw = runCatching {
+                queryInferencePipeline(
+                    apiKey = apiKey,
+                    systemPrompt = webPrompt,
+                    userQuery = "Question: $cleanQ\n\nWeb snippets:\n$webEvidence",
+                    isCustomKey = hasCustomOrBuildKey(context),
+                    explicitCustomKey = userCustomKey,
+                    maxTokensOverride = 180,
+                    temperatureOverride = 0.05
+                )
+            }.getOrDefault("")
+            val webClean = sanitizeLlmOutput(webRaw).trim()
+            if (webClean.isNotBlank() && !webClean.contains("__MISSING__", ignoreCase = true)) {
+                return@withContext webClean
+            }
+        }
+        // Zero-token fallback directly quotes best web snippet with publisher name
+        val top = webHits.first()
+        val pub = FokkSearchAggregator.cleanPublisherName(top.domain)
+        val topSnippet = top.snippet.replace(Regex("""\s+"""), " ").trim().take(200)
+        if (topSnippet.isNotBlank()) "Per $pub: $topSnippet" else "Per $pub: ${top.title}"
     }
 
     /**

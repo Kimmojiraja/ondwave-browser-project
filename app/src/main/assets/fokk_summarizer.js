@@ -369,6 +369,15 @@
     }
 
     function extractLeadImage(pageType, socialMeta) {
+        // Always derive YouTube thumbnail from the active video ID (SPA pages keep stale og:image or Up-Next thumbs)
+        try {
+            const h = (location.hostname || '').toLowerCase();
+            if (h.includes('youtube.com') || h.includes('youtu.be')) {
+                const m = (location.href || '').match(/(?:[?&]v=|\/shorts\/|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+                if (m && m[1]) return `https://i.ytimg.com/vi/${m[1]}/hqdefault.jpg`;
+            }
+        } catch (_) {}
+
         if (pageType === 'twitter' || pageType === 'instagram') {
             const socialImg = normalizeImageUrl(socialMeta?.leadImage);
             if (socialImg) return socialImg;

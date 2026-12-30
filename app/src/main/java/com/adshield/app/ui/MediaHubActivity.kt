@@ -6796,8 +6796,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showFokkHaloSheet(isFromFullscreen: Boolean = false) {
         if (!shouldOpenBottomSheet("fokk_halo")) return
-        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
-        trackActiveBottomSheet("fokk_halo", dialog)
+        val dialog = android.app.Dialog(this, android.R.style.Theme_NoTitleBar)
+        activeAssistantDialog?.let { if (it.isShowing) runCatching { it.dismiss() } }
+        activeAssistantDialog = dialog
 
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
         var settings = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
@@ -6806,69 +6807,105 @@ open class MediaHubActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
-        val bgCol = Color.parseColor(if (isLight) "#FAFBFD" else "#090B0F")
-        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#12161E")
-        val pillBgCol = Color.parseColor(if (isLight) "#ECEFF4" else "#161B24")
-        val strokeCol = Color.parseColor(if (isLight) "#E5E9F0" else "#1D2432")
+        val bgCol = Color.parseColor(if (isLight) "#F9F9F8" else "#08090C")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#111318")
+        val pillBgCol = Color.parseColor(if (isLight) "#ECEEF2" else "#161920")
+        val strokeCol = Color.parseColor(if (isLight) "#E4E7EC" else "#1E222B")
         val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
-        val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A94A6")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A909B")
         val accentCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
 
+        val swStates = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf(-android.R.attr.state_checked))
+        val swTrackTint = ColorStateList(
+            swStates,
+            intArrayOf(
+                Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"),
+                Color.parseColor(if (isLight) "#DCE1E8" else "#232833")
+            )
+        )
+        val swThumbTint = ColorStateList(
+            swStates,
+            intArrayOf(
+                Color.parseColor(if (isLight) "#FFFFFF" else "#08090C"),
+                Color.parseColor(if (isLight) "#FFFFFF" else "#9BA3B0")
+            )
+        )
+        val swOutlineTint = ColorStateList.valueOf(Color.TRANSPARENT)
+        fun styleMonoSwitch(sw: com.google.android.material.materialswitch.MaterialSwitch) {
+            sw.trackTintList = swTrackTint
+            sw.thumbTintList = swThumbTint
+            sw.trackDecorationTintList = swOutlineTint
+        }
+
+        val outerShell = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
-            setPadding(dp(20), dp(10), dp(20), dp(24))
+            setPadding(dp(20), dp(4), dp(20), dp(28))
         }
-        root.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(12)
-            }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f
-                setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3242"))
-            }
-        })
 
-        // Header
+        // Crisp full-screen Header (flush below status bar — zero blank top gap)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(14))
+            setPadding(dp(20), systemTopInsetPx + dp(10), dp(16), dp(12))
         }
         val titleColBox = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(10) }
         }
         titleColBox.addView(TextView(this).apply {
             text = if (isPro) "Halo Studio" else "Halo Studio · Preview"
             setTextColor(titleCol)
-            textSize = 19.5f
+            textSize = 20f
             typeface = orynTypeface(bold = true)
-            letterSpacing = -0.02f
+            letterSpacing = -0.025f
         })
         titleColBox.addView(TextView(this).apply {
-            text = "Real-time edge glow, beat sync & timed lyrics"
+            text = "Ambient cinema & music edge glow"
             setTextColor(subCol)
-            textSize = 11.8f
+            textSize = 12f
             typeface = orynTypeface()
         })
         header.addView(titleColBox)
 
         val masterSwitch = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
             isChecked = if (isPro) rawToggle else false
+            styleMonoSwitch(this)
         }
         header.addView(masterSwitch)
-        root.addView(header)
+
+        val btnCloseHalo = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(10) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(pillBgCol)
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Close Halo Studio"
+            setOnClickListener { dialog.dismiss() }
+            addView(ImageView(this@MediaHubActivity).apply {
+                setImageResource(R.drawable.ic_close)
+                imageTintList = ColorStateList.valueOf(subCol)
+                layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
+            })
+        }
+        header.addView(btnCloseHalo)
+        outerShell.addView(header)
 
         // Live Interactive Mini-Preview Cinema Stage
         val previewFrame = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(148)).apply {
-                bottomMargin = dp(18)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(164)).apply {
+                bottomMargin = dp(20)
             }
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.parseColor("#05070C"))
-                cornerRadius = 20f * d
+                setColor(Color.parseColor("#030407"))
+                cornerRadius = 22f * d
             }
             clipChildren = true
             clipToOutline = true
@@ -6983,8 +7020,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 setTextColor(subCol)
             })
             row.addView(txtCol)
-            val sw = androidx.appcompat.widget.SwitchCompat(this).apply {
+            val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
                 isChecked = isOnInitial
+                styleMonoSwitch(this)
                 setOnCheckedChangeListener { _, checked -> onChanged(checked) }
             }
             row.addView(sw)
@@ -7167,7 +7205,7 @@ open class MediaHubActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        fun addSliderRow(label: String, initialNorm: Float, minVal: Float, maxVal: Float, target: LinearLayout = root, onChanged: (Float) -> Unit) {
+        fun addSliderRow(label: String, initialNorm: Float, minVal: Float, maxVal: Float, target: LinearLayout = root, displayNormPct: Boolean = false, onChanged: (Float) -> Unit) {
             val topLine = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -7180,8 +7218,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 typeface = orynTypeface(medium = true)
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             }
+            val initPct = if (displayNormPct) (initialNorm.coerceIn(0f, 1f) * 100f).toInt() else ((minVal + initialNorm * (maxVal - minVal)) * 100).toInt()
             val pctTv = TextView(this).apply {
-                text = "${((minVal + initialNorm * (maxVal - minVal)) * 100).toInt()}%"
+                text = "${initPct}%"
                 setTextColor(subCol)
                 textSize = 12f
                 typeface = orynTypeface(semibold = true, mono = true)
@@ -7196,7 +7235,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(sb: android.widget.SeekBar?, p: Int, fromUser: Boolean) {
                         val v = minVal + (p / 100f) * (maxVal - minVal)
-                        pctTv.text = "${(v * 100).toInt()}%"
+                        pctTv.text = if (displayNormPct) "$p%" else "${(v * 100).toInt()}%"
                         onChanged(v)
                     }
                     override fun onStartTrackingTouch(sb: android.widget.SeekBar?) {}
@@ -7214,15 +7253,15 @@ open class MediaHubActivity : AppCompatActivity() {
             settings = settings.copy(intensity = v)
             refreshPreviewOverlay()
         }
-        addSliderRow("Edge Spread", (settings.thickness - 0.45f) / 1.05f, 0.45f, 1.50f) { v ->
+        addSliderRow("Edge Spread", (settings.thickness - 0.45f) / 1.05f, 0.45f, 1.50f, displayNormPct = true) { v ->
             settings = settings.copy(thickness = v)
             refreshPreviewOverlay()
         }
-        addSliderRow("Beat Reactivity", (settings.sensitivity - 0.50f) / 1.50f, 0.50f, 2.0f, advancedContainer) { v ->
+        addSliderRow("Beat Reactivity", (settings.sensitivity - 0.50f) / 1.50f, 0.50f, 2.0f, advancedContainer, displayNormPct = true) { v ->
             settings = settings.copy(sensitivity = v)
             refreshPreviewOverlay()
         }
-        addSliderRow("Motion Speed", (settings.speed - 0.40f) / 1.40f, 0.40f, 1.80f, advancedContainer) { v ->
+        addSliderRow("Motion Speed", (settings.speed - 0.40f) / 1.40f, 0.40f, 1.80f, advancedContainer, displayNormPct = true) { v ->
             settings = settings.copy(speed = v)
             refreshPreviewOverlay()
         }
@@ -7459,6 +7498,7 @@ open class MediaHubActivity : AppCompatActivity() {
             })
             val sw = com.google.android.material.materialswitch.MaterialSwitch(this).apply {
                 isChecked = checked
+                styleMonoSwitch(this)
                 setOnCheckedChangeListener { _, c -> onToggle(c) }
             }
             row.addView(sw)
@@ -7530,13 +7570,26 @@ open class MediaHubActivity : AppCompatActivity() {
         })
 
         val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             isNestedScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_NEVER
             isFillViewport = true
             addView(root)
         }
-        dialog.setContentView(scroll)
+        outerShell.addView(scroll)
+        ViewCompat.setOnApplyWindowInsetsListener(outerShell) { _, insets ->
+            val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            header.setPadding(dp(20), maxOf(sysBars.top, systemTopInsetPx) + dp(10), dp(16), dp(12))
+            root.setPadding(dp(20), dp(4), dp(20), sysBars.bottom + dp(28))
+            insets
+        }
+        dialog.setContentView(outerShell)
+        dialog.setOnShowListener {
+            configureFullScreenAssistantDialog(dialog, bgCol, isLight)
+            ViewCompat.requestApplyInsets(outerShell)
+        }
         dialog.setOnDismissListener {
+            if (activeAssistantDialog === dialog) activeAssistantDialog = null
             previewOverlay.stopGlow()
             if (isFromFullscreen) syncHaloAmbientUi()
         }
@@ -15188,14 +15241,12 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun applyThemeToBrowserMenu(b: SheetBrowserMenuBinding, isLight: Boolean) {
-        val defMode = com.adshield.app.engine.OndwaveAiPanelEngine.loadDefaultMode(this)
-        if (defMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI) {
-            val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
-            loadAiProviderLogoInto(b.imgMenuAskAi, prov)
-        } else {
-            b.imgMenuAskAi.setImageResource(R.drawable.ic_flows_neutral_mark)
-            b.imgMenuAskAi.imageTintList = null
-        }
+        val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
+        // Ask Oryn AI hero card stays dark obsidian-emerald in both themes -> use dark-surface crisp logo/watermark.
+        loadAiProviderLogoInto(b.imgMenuAskAi, prov, useLightSurface = false)
+        b.imgMenuAskAi.alpha = 0.56f
+        // Settings row sits on a light surface in Light mode -> switch Oryn wave mark for crisp contrast.
+        loadAiProviderLogoInto(b.imgRowNavOrynAi, prov, useLightSurface = isLight)
         val meshLogoRes = if (isLight) R.drawable.ic_fokk_veil_logo_light else R.drawable.ic_fokk_veil_logo
         b.imgMenuMeshIcon.setImageResource(meshLogoRes)
         b.imgMenuMeshIcon.imageTintList = null
@@ -15804,18 +15855,38 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.imgMenuMoreChevron.animate().rotation(if (isToolsShelfExpanded) 180f else 0f).setDuration(200).start()
         }
 
-        // Hide legacy top Flows hero card; Oryn AI now sits cleanly below General & Search Engines
-        sheetBinding.btnMenuAskAi.visibility = View.GONE
-        val curAiProv = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
-        loadAiProviderLogoInto(sheetBinding.imgRowNavOrynAi, curAiProv)
-        sheetBinding.textRowNavOrynAi.text = if (curAiProv == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) "Oryn AI" else "Oryn AI · ${curAiProv.displayName}"
-        sheetBinding.rowNavOrynAi.setOnClickListener {
-            dialog.dismiss()
-            openDefaultAssistant(fromCommandBar = false)
+        // Show sleek Ask Oryn AI hero bar directly above ondwave Epoch with active provider watermark
+        run {
+            val curAiProv = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
+            sheetBinding.btnMenuAskAi.visibility = View.VISIBLE
+            sheetBinding.textMenuAiEyebrow.text = if (curAiProv == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
+                "ORYN AI"
+            } else {
+                "DEFAULT AI"
+            }
+            sheetBinding.textMenuFlowsTitle.text = if (curAiProv == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
+                "Ask Oryn AI"
+            } else {
+                "Ask ${curAiProv.displayName}"
+            }
+            sheetBinding.textMenuFlowsSub.text = if (curAiProv == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
+                "Summarize, verify & ask anything"
+            } else {
+                "Opens with live page context"
+            }
+            loadAiProviderLogoInto(sheetBinding.imgMenuAskAi, curAiProv, useLightSurface = false)
+            sheetBinding.imgMenuAskAi.alpha = 0.56f
+            loadAiProviderLogoInto(sheetBinding.imgRowNavOrynAi, curAiProv, useLightSurface = isAppInLightMode())
+            sheetBinding.textRowNavOrynAi.text = if (curAiProv == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) "Oryn AI" else "Oryn AI · ${curAiProv.displayName}"
+            sheetBinding.rowNavOrynAi.setOnClickListener {
+                dialog.dismiss()
+                openDefaultAssistant(fromCommandBar = false)
+            }
         }
 
         // Live search filter for menu actions
         val searchableItems: List<Pair<View, String>> = listOfNotNull(
+            sheetBinding.btnMenuAskAi to "ask oryn ai summary verify chatgpt claude gemini perplexity",
             sheetBinding.rowNavOrynAi to "oryn ai ask summary verify chatgpt claude gemini perplexity",
             sheetBinding.rowNewTab to "new tab",
             sheetBinding.rowPrivateTab to "private incognito tab",
@@ -21713,7 +21784,10 @@ open class MediaHubActivity : AppCompatActivity() {
         dlg.show()
     }
 
-    private fun aiProviderLogoRes(provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider): Int = when (provider) {
+    private fun aiProviderLogoRes(
+        provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider,
+        useLightSurface: Boolean = false
+    ): Int = when (provider) {
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.CHATGPT -> R.drawable.ic_ai_chatgpt
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.CLAUDE -> R.drawable.ic_ai_claude
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.GEMINI -> R.drawable.ic_ai_gemini
@@ -21721,14 +21795,16 @@ open class MediaHubActivity : AppCompatActivity() {
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.DEEPSEEK -> R.drawable.ic_ai_deepseek
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.COPILOT -> R.drawable.ic_ai_copilot
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.MISTRAL -> R.drawable.ic_ai_mistral
-        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN -> R.drawable.ic_nav_ai_wave
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN ->
+            if (useLightSurface) R.drawable.ic_nav_ai_wave_light else R.drawable.ic_nav_ai_wave
     }
 
     private fun loadAiProviderLogoInto(
         target: ImageView,
-        provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider
+        provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider,
+        useLightSurface: Boolean = false
     ) {
-        target.setImageResource(aiProviderLogoRes(provider))
+        target.setImageResource(aiProviderLogoRes(provider, useLightSurface))
         target.imageTintList = null
         val url = provider.officialLogoUrl()
         if (url.isBlank()) return
@@ -24534,8 +24610,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showFokkEpochDialog() {
         if (!shouldOpenBottomSheet("fokk_epoch")) return
-        val dialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
-        trackActiveBottomSheet("fokk_epoch", dialog)
+        val dialog = android.app.Dialog(this, android.R.style.Theme_NoTitleBar)
+        activeAssistantDialog?.let { if (it.isShowing) runCatching { it.dismiss() } }
+        activeAssistantDialog = dialog
 
         val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
@@ -24543,23 +24620,23 @@ open class MediaHubActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
 
-        val bgCol = Color.parseColor(if (isLight) "#FAFBFD" else "#090B0F")
-        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#12161E")
-        val pillBgCol = Color.parseColor(if (isLight) "#ECEFF4" else "#161B24")
-        val strokeCol = Color.parseColor(if (isLight) "#E5E9F0" else "#1D2432")
+        val bgCol = Color.parseColor(if (isLight) "#F9F9F8" else "#08090C")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#111318")
+        val pillBgCol = Color.parseColor(if (isLight) "#ECEEF2" else "#161920")
+        val strokeCol = Color.parseColor(if (isLight) "#E4E7EC" else "#1E222B")
         val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
-        val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A94A6")
-        val accentCol = Color.parseColor(if (isLight) "#059669" else "#34D399")
-        val accentSoftCol = Color.parseColor(if (isLight) "#ECFDF5" else "#0D241E")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A909B")
+        val accentCol = Color.parseColor(if (isLight) "#047857" else "#34D399")
+        val accentSoftCol = Color.parseColor(if (isLight) "#E8F8F2" else "#1434D399")
         val primaryBgCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
-        val primaryFgCol = Color.parseColor(if (isLight) "#FFFFFF" else "#090B0F")
+        val primaryFgCol = Color.parseColor(if (isLight) "#FFFFFF" else "#08090C")
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
             isFocusable = true
             isFocusableInTouchMode = true
-            setPadding(dp(20), dp(10), dp(20), dp(0))
+            setPadding(dp(20), systemTopInsetPx + dp(10), dp(20), dp(0))
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         val dialogRootFrame = android.widget.FrameLayout(this).apply {
@@ -24567,22 +24644,12 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         dialogRootFrame.addView(root)
-        root.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(10)
-            }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f
-                setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2A3242"))
-            }
-        })
 
-        // Header row: crisp monochrome Brand icon + Title + Search / Check / "+ Watch"
+        // Header row: crisp monochrome Brand icon + Title + Search / Check / "+ Watch" / Close (flush below status bar)
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(14))
         }
         val logo = ImageView(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) }
@@ -24669,6 +24736,22 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         header.addView(btnWatchCurrent)
+        header.addView(FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(6) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(pillBgCol)
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Close Epoch"
+            setOnClickListener { dialog.dismiss() }
+            addView(ImageView(this@MediaHubActivity).apply {
+                setImageResource(R.drawable.ic_close)
+                imageTintList = ColorStateList.valueOf(subCol)
+                layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+            })
+        })
         root.addView(header)
 
         // Minimalist hairline telemetry strip (replaces 4 heavy bordered mini-boxes)
@@ -25575,18 +25658,18 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         fabAi.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_fokk_ai_logo)
+            setImageResource(R.drawable.ic_nav_ai_wave)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = android.widget.FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER)
+            layoutParams = android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
         })
         dialogRootFrame.addView(fabAi)
 
-        // Apply live edge-to-edge top/bottom window insets so header sits flush below status bar (no gap)
+        // Apply live edge-to-edge top/bottom window insets so header sits flush below status bar (zero gap)
         ViewCompat.setOnApplyWindowInsetsListener(dialogRootFrame) { _, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottomClear = maxOf(sysBars.bottom, ime.bottom)
-            root.setPadding(dp(18), sysBars.top + dp(4), dp(18), 0)
+            root.setPadding(dp(20), maxOf(sysBars.top, systemTopInsetPx) + dp(10), dp(20), 0)
             listContainer.setPadding(0, 0, 0, bottomClear + dp(88))
             (fabAi.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
                 lp.bottomMargin = bottomClear + dp(18)
@@ -25599,37 +25682,13 @@ open class MediaHubActivity : AppCompatActivity() {
         renderList()
         dialog.setContentView(dialogRootFrame)
         dialog.setOnShowListener {
-            dialog.window?.let { w ->
-                WindowCompat.setDecorFitsSystemWindows(w, false)
-                @Suppress("DEPRECATION")
-                w.navigationBarColor = Color.TRANSPARENT
-                w.setSoftInputMode(
-                    WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN or
-                        WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
-                )
-                applySheetSystemBarAppearance(w, isLight, if (isLight) "#FAF9F6" else "#06080D")
-            }
-            dialogRootFrame.layoutParams = dialogRootFrame.layoutParams?.apply {
-                height = ViewGroup.LayoutParams.MATCH_PARENT
-            } ?: ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-            dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.let { sheet ->
-                sheet.layoutParams = sheet.layoutParams.apply {
-                    height = ViewGroup.LayoutParams.MATCH_PARENT
-                }
-                sheet.setBackgroundColor(bgCol)
-                sheet.setPadding(0, 0, 0, 0)
-                sheet.requestLayout()
-                com.google.android.material.bottomsheet.BottomSheetBehavior.from(sheet).apply {
-                    isFitToContents = false
-                    expandedOffset = 0
-                    maxHeight = ViewGroup.LayoutParams.MATCH_PARENT
-                    state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-                    skipCollapsed = true
-                }
-            }
+            configureFullScreenAssistantDialog(dialog, bgCol, isLight)
             ViewCompat.requestApplyInsets(dialogRootFrame)
             searchBox.clearFocus()
             root.requestFocus()
+        }
+        dialog.setOnDismissListener {
+            if (activeAssistantDialog === dialog) activeAssistantDialog = null
         }
         dialog.show()
         searchBox.clearFocus()
@@ -25739,7 +25798,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun showEpochMonitorHistoryDialog(
         mon: com.adshield.app.engine.EpochMonitor,
         isPro: Boolean,
-        epochDialog: BottomSheetDialog
+        epochDialog: android.app.Dialog
     ) {
         val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
         val history = store.getMonitorHistory(mon.id, limit = 25)
@@ -27484,19 +27543,19 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
                     sheetBinding.btnSendAiQuestion.contentDescription = "Send Question"
                     sheetBinding.btnSendAiQuestion.backgroundTintList = null
-                    sheetBinding.btnSendAiQuestion.background = makeMutedCircleBg(
-                        fillHex = if (isLight) "#E2E8F0" else "#1E293B",
-                        strokeHex = if (isLight) "#CBD5E1" else "#334155"
-                    )
+                    sheetBinding.btnSendAiQuestion.background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+                    }
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
-                        Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0")
+                        Color.parseColor(if (isLight) "#FFFFFF" else "#08090C")
                     )
                     sheetBinding.btnSendAiQuestion.isEnabled = true
                     sheetBinding.btnSendAiQuestion.alpha = 1f
                 }
             }
 
-            val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
+            val aiLogoRes = if (isLight) R.drawable.ic_nav_ai_wave_light else R.drawable.ic_nav_ai_wave
             sheetBinding.imgAiHeaderLogo.setImageResource(aiLogoRes)
             sheetBinding.imgAiHeaderLogo.imageTintList = null
             sheetBinding.imgAiResumeLogo.setImageResource(aiLogoRes)
@@ -27526,12 +27585,21 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = uDp(2) }
                 }
-                unifiedHeader.addView(TextView(this@MediaHubActivity).apply {
-                    text = "Oryn AI"
-                    textSize = 14.5f
-                    typeface = orynTypeface(bold = true)
-                    letterSpacing = -0.01f
-                    setTextColor(if (isLight) Color.parseColor("#0F172A") else Color.parseColor("#F4F5F7"))
+                unifiedHeader.addView(FrameLayout(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34))
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(uChipBg)
+                    }
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "New chat"
+                    setOnClickListener { sheetBinding.btnAiNewChat.performClick() }
+                    addView(ImageView(this@MediaHubActivity).apply {
+                        setImageResource(R.drawable.ic_add)
+                        imageTintList = ColorStateList.valueOf(uTitleCol)
+                        layoutParams = FrameLayout.LayoutParams(uDp(16), uDp(16), Gravity.CENTER)
+                    })
                 })
                 unifiedHeader.addView(View(this@MediaHubActivity).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
@@ -27636,24 +27704,32 @@ open class MediaHubActivity : AppCompatActivity() {
             fun applyComposerCardChrome(focused: Boolean) {
                 val strokeHex = when {
                     isLight && focused -> "#94A3B8"
-                    isLight -> "#DCE3EE"
-                    focused -> "#3B4E6E"
-                    else -> "#222E44"
+                    isLight -> "#E2E6EC"
+                    focused -> "#353A46"
+                    else -> "#23262E"
                 }
                 sheetBinding.layoutAiComposerCard.backgroundTintList = null
                 sheetBinding.layoutAiComposerCard.background = android.graphics.drawable.GradientDrawable().apply {
                     shape = android.graphics.drawable.GradientDrawable.RECTANGLE
-                    cornerRadius = 26f * density
-                    setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0E1420"))
+                    cornerRadius = 28f * density
+                    setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#15171C"))
                     setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(strokeHex))
                 }
             }
             sheetBinding.editAiUserQuestion.setOnFocusChangeListener { _, hasFocus ->
                 applyComposerCardChrome(hasFocus)
             }
+            val greetingHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+            sheetBinding.textWelcomeAiTitle.text = when {
+                greetingHour in 5..11 -> "Good morning"
+                greetingHour in 12..16 -> "Good afternoon"
+                greetingHour in 17..22 -> "Good evening"
+                else -> "What's on your mind?"
+            }
+            sheetBinding.textWelcomeAiTitle.typeface = orynTypeface(semibold = true)
             if (isLight) {
                 applyLightThemeToSheet(sheetBinding.root, sheetDialog)
-                val lightSheetBg = Color.parseColor("#F6F7F9")
+                val lightSheetBg = Color.parseColor("#F9F9F8")
                 sheetDialog.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(lightSheetBg)
                 sheetBinding.root.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiSummarySection.setBackgroundColor(lightSheetBg)
@@ -27661,7 +27737,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.layoutAiChatSection.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiChatScrollHost.setBackgroundColor(lightSheetBg)
                 sheetBinding.scrollAiChatResponses.setBackgroundColor(lightSheetBg)
-                sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#EEF2F6"))
+                sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#EEF0F4"))
                 sheetBinding.textAiStickyQuestion.setTextColor(Color.parseColor("#475569"))
                 sheetBinding.textWelcomeAiTitle.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.textWelcomeAiSubtitle.setTextColor(Color.parseColor("#64748B"))
@@ -27672,9 +27748,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#E4E7EC"))
                 sheetBinding.editAiUserQuestion.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.editAiUserQuestion.setHintTextColor(Color.parseColor("#64748B"))
+                sheetBinding.btnAiInputOptions.background = null
+                sheetBinding.btnAiInputOptions.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
-                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#F1F5F9", "#DCE3EE")
-                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
+                sheetBinding.btnAiVoiceInput.background = null
+                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
                 updateComposerSendButton()
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
                 sheetBinding.btnListenSummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
@@ -27699,7 +27777,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#0F172A"))
                 sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#0284C7"))
             } else {
-                val darkSheetBg = Color.parseColor("#0A0B0E")
+                val darkSheetBg = Color.parseColor("#08090C")
                 sheetDialog.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(darkSheetBg)
                 sheetBinding.root.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiSummarySection.setBackgroundColor(darkSheetBg)
@@ -27710,17 +27788,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.textAiStickyQuestion.setBackgroundColor(Color.parseColor("#0F1218"))
                 sheetBinding.textAiStickyQuestion.setTextColor(Color.parseColor("#94A3B8"))
                 sheetBinding.textWelcomeAiTitle.setTextColor(Color.parseColor("#F4F5F7"))
-                sheetBinding.textWelcomeAiSubtitle.setTextColor(Color.parseColor("#8A92A2"))
+                sheetBinding.textWelcomeAiSubtitle.setTextColor(Color.parseColor("#8A909B"))
                 sheetBinding.layoutAiComposerDock.setBackgroundColor(darkSheetBg)
                 applyComposerCardChrome(false)
                 sheetBinding.layoutAiTopFixedArea.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
-                sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#1F242D"))
-                sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#F8FAFC"))
+                sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#1E222B"))
+                sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#F4F5F7"))
                 sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#38BDF8"))
+                sheetBinding.btnAiInputOptions.background = null
+                sheetBinding.btnAiInputOptions.imageTintList = ColorStateList.valueOf(Color.parseColor("#9DA3AF"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
-                sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#141C2B", "#222E44")
-                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
+                sheetBinding.btnAiVoiceInput.background = null
+                sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#9DA3AF"))
                 updateComposerSendButton()
                 sheetBinding.btnListenSummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
                 sheetBinding.btnListenSummary.strokeWidth = 0
@@ -27735,8 +27815,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#9CA3AF"))
                 sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#9CA3AF"))
                 sheetBinding.progressAudioBrief.progressTintList = ColorStateList.valueOf(Color.parseColor("#F4F5F7"))
-                sheetBinding.progressAudioBrief.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#1F242D"))
-                val divColor = Color.parseColor("#1A2333")
+                sheetBinding.progressAudioBrief.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#1E222B"))
+                val divColor = Color.parseColor("#1A1E26")
                 sheetBinding.dividerAuditHero.setBackgroundColor(divColor)
                 sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
                 sheetBinding.dividerCounterPerspective.setBackgroundColor(divColor)
@@ -27808,12 +27888,26 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             sheetDialog.setOnShowListener {
+                val aiSurfaceHex = if (isLight) "#F9F9F8" else "#08090C"
+                val aiSurfaceCol = Color.parseColor(aiSurfaceHex)
                 sheetDialog.window?.let { w ->
-                    applySheetSystemBarAppearance(w, isLight, if (isLight) "#FAF9F6" else "#06080D")
+                    WindowCompat.setDecorFitsSystemWindows(w, false)
+                    applySheetSystemBarAppearance(w, isLight, aiSurfaceHex)
+                    @Suppress("DEPRECATION")
+                    w.statusBarColor = aiSurfaceCol
                 }
                 val bsView = sheetDialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
                 if (bsView != null) {
-                    bsView.setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#06080D"))
+                    (bsView.parent as? android.view.View)?.fitsSystemWindows = false
+                    (bsView.parent?.parent as? android.view.View)?.fitsSystemWindows = false
+                    bsView.fitsSystemWindows = false
+                    bsView.setBackgroundColor(aiSurfaceCol)
+                    sheetBinding.layoutAiTopFixedArea.setPadding(
+                        (18 * density).toInt(),
+                        systemTopInsetPx + (8 * density).toInt(),
+                        (18 * density).toInt(),
+                        (8 * density).toInt()
+                    )
                     val fullH = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
                         windowManager.currentWindowMetrics.bounds.height()
                     } else {
@@ -28437,8 +28531,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             fun switchAiMode(mode: Int) {
-                // Standalone Ask Oryn AI chat page is removed: route everything except Verify (2) to Summary (0).
-                val targetMode = if (mode == 2) 2 else 0
+                val targetMode = mode.coerceIn(0, 2)
                 currentAiMode = targetMode
                 sheetBinding.textAiHeaderModeSubtitle.text = if (targetMode == 2) "· Verify" else ""
                 if (isAiTabsCollapsed) {
@@ -29459,10 +29552,16 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnTabAiAudit.setOnClickListener { switchAiMode(2) }
             sheetBinding.tabAiAuditContainer.setOnClickListener { switchAiMode(2) }
 
-            // Single-page Summary default (standalone Ask chat page removed; follow-ups run inline below action bar)
+            // Real webpages open straight into Summary; Home/New Tab opens clean ChatGPT/Gemini-style Welcome Ask canvas.
             sheetBinding.layoutAiTabsContainer.visibility = View.GONE
             lastChatSessionLeftForSource = null
-            val restoredAiTab = if (initialTab == 2) 2 else 0
+            val isEmptyHomeOryn = (activeUrl.isBlank() || isHomePageUrl(activeUrl) || activeUrl.contains("fokk_start.html")) &&
+                !activeUrl.startsWith("epoch://")
+            val restoredAiTab = when {
+                initialTab == 2 -> 2
+                initialTab == 1 || isEmptyHomeOryn -> 1
+                else -> 0
+            }
             switchAiMode(restoredAiTab)
             if (initialScrollY > 0) {
                 val targetScrollView = if (restoredAiTab == 2) sheetBinding.layoutAiRealityAuditSection else sheetBinding.layoutAiSummarySection
@@ -45256,28 +45355,15 @@ open class MediaHubActivity : AppCompatActivity() {
             lastAiYouTubeCaptionPageUrl = ""
             val introJson = org.json.JSONObject().apply {
                 put("title", "Oryn AI")
-                put("source", "Open Web")
+                put("url", "about:home")
+                put("source", "")
                 put("sourceHost", "")
-                put("readingTime", "1 min read")
-                put("wordCount", 120)
-                put("executiveSummary", "Oryn AI delivers private, zero-latency summaries of articles, news stories, and technical pages entirely on your device. Ask any question about the current page in real time.")
-                put("bullets", org.json.JSONArray().apply {
-                    put("Open any webpage or article in ondwave.")
-                    put("Tap the AI button to get an instant executive briefing.")
-                    put("Ask follow-up questions in the Ask Oryn AI tab.")
-                    put("Listen to summaries aloud or save them for offline research.")
-                })
-                put("metrics", org.json.JSONArray().apply {
-                    put("On-Device :: Local page parsing")
-                    put("Zero Tracking :: No ad profiling")
-                    put("Live Search :: Web-grounded Q&A")
-                    put("3-Layer :: Source & bias audit")
-                })
-                put("followUpQuestions", org.json.JSONArray().apply {
-                    put("How does Oryn AI verify claims across independent sources?")
-                })
+                put("executiveSummary", "")
+                put("bullets", org.json.JSONArray())
+                put("metrics", org.json.JSONArray())
+                put("followUpQuestions", org.json.JSONArray())
             }
-            showAiSummarySheet(introJson.toString(), initialTab)
+            showAiSummarySheet(introJson.toString(), if (initialTab == 2) 2 else 1)
             return
         }
 

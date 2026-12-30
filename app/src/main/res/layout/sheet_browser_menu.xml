@@ -158,67 +158,81 @@
                 android:contentDescription="Downloads" />
         </LinearLayout>
 
-        <!-- Legacy Flows Hero Card (hidden — replaced by clean Oryn AI hub row below General & Search Engines) -->
+        <!-- ASK ORYN AI HERO BAR — sleek bar directly above ondwave Epoch with live default AI watermark -->
         <FrameLayout
             android:id="@+id/btnMenuAskAi"
             android:layout_width="match_parent"
-            android:layout_height="96dp"
-            android:layout_marginBottom="10dp"
-            android:visibility="gone"
+            android:layout_height="76dp"
+            android:layout_marginHorizontal="6dp"
+            android:layout_marginBottom="8dp"
             android:background="@drawable/bg_menu_ai_hero"
             android:clickable="true"
             android:focusable="true"
             android:foreground="?attr/selectableItemBackground">
 
-            <!-- Neutral organic wave-ring emblem on right -->
-            <ImageView
-                android:id="@+id/imgMenuAskAi"
-                android:layout_width="68dp"
-                android:layout_height="68dp"
+            <!-- Subtle circular frosted halo keeps any provider logo legible as a clean watermark -->
+            <FrameLayout
+                android:layout_width="60dp"
+                android:layout_height="60dp"
                 android:layout_gravity="end|center_vertical"
                 android:layout_marginEnd="14dp"
-                android:src="@drawable/ic_flows_neutral_mark"
-                android:alpha="0.90"
-                android:scaleType="fitCenter"
-                android:contentDescription="Flows" />
+                android:background="@drawable/bg_circle_dot"
+                android:backgroundTint="#18FFFFFF">
+
+                <ImageView
+                    android:id="@+id/imgMenuAskAi"
+                    android:layout_width="38dp"
+                    android:layout_height="38dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_nav_ai_wave"
+                    android:alpha="0.52"
+                    android:scaleType="fitCenter"
+                    android:contentDescription="Oryn AI" />
+            </FrameLayout>
 
             <LinearLayout
-                android:layout_width="wrap_content"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_vertical"
+                android:layout_marginEnd="84dp"
                 android:orientation="vertical"
-                android:paddingHorizontal="18dp">
+                android:paddingStart="18dp"
+                android:paddingEnd="8dp">
 
                 <TextView
+                    android:id="@+id/textMenuAiEyebrow"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="ONDWAVE"
-                    android:textColor="#94A3B8"
+                    android:text="ORYN AI"
+                    android:textColor="#6EE7B7"
                     android:textSize="9.5sp"
                     android:textStyle="bold"
-                    android:letterSpacing="0.12" />
+                    android:letterSpacing="0.11"
+                    android:maxLines="1" />
 
                 <TextView
                     android:id="@+id/textMenuFlowsTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="3dp"
-                    android:text="Flows"
+                    android:layout_marginTop="2dp"
+                    android:text="Ask Oryn AI"
                     android:textColor="#FFFFFF"
-                    android:textSize="20sp"
+                    android:textSize="16.5sp"
                     android:textStyle="bold"
-                    android:letterSpacing="-0.02"
-                    android:maxLines="1" />
+                    android:letterSpacing="-0.01"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
 
                 <TextView
                     android:id="@+id/textMenuFlowsSub"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="2dp"
-                    android:text="Voice · Automate · Control"
-                    android:textColor="#CBD5E1"
-                    android:textSize="11.8sp"
-                    android:maxLines="1" />
+                    android:layout_marginTop="1dp"
+                    android:text="Summarize, verify &amp; ask anything"
+                    android:textColor="#B7E4D6"
+                    android:textSize="11.5sp"
+                    android:maxLines="1"
+                    android:ellipsize="end" />
             </LinearLayout>
         </FrameLayout>
 

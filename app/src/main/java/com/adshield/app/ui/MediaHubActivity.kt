@@ -21808,7 +21808,9 @@ open class MediaHubActivity : AppCompatActivity() {
             })
         }
 
-        val sc = android.widget.ScrollView(this).apply {
+        val sc = androidx.core.widget.NestedScrollView(this).apply {
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(380))
         }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -22074,7 +22076,9 @@ open class MediaHubActivity : AppCompatActivity() {
             setPadding(dp(4), 0, dp(4), dp(12))
         })
 
-        val scroll = android.widget.ScrollView(this).apply {
+        val scroll = androidx.core.widget.NestedScrollView(this).apply {
+            isNestedScrollingEnabled = true
+            overScrollMode = View.OVER_SCROLL_NEVER
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -23325,9 +23329,13 @@ open class MediaHubActivity : AppCompatActivity() {
         outer.addView(head)
         outer.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(strokeCol) })
 
-        val sc = android.widget.ScrollView(this).apply {
+        val sc = androidx.core.widget.NestedScrollView(this).apply {
+            isNestedScrollingEnabled = true
             overScrollMode = View.OVER_SCROLL_NEVER
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(500))
+            layoutParams = LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (resources.displayMetrics.heightPixels * 0.68f).toInt()
+            )
         }
         val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(6), dp(22), dp(26)) }
         sc.addView(body); outer.addView(sc)
@@ -24193,7 +24201,11 @@ open class MediaHubActivity : AppCompatActivity() {
             })
             root.addView(head)
 
-            val scroll = android.widget.ScrollView(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(470)) }
+            val scroll = androidx.core.widget.NestedScrollView(this).apply {
+                isNestedScrollingEnabled = true
+                overScrollMode = View.OVER_SCROLL_NEVER
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(470))
+            }
             val form = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(4), dp(20), dp(16)) }
             scroll.addView(form); root.addView(scroll)
 
@@ -24507,7 +24519,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 1 -> {
-                    val scroll = android.widget.ScrollView(this).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+                    val scroll = androidx.core.widget.NestedScrollView(this).apply {
+                        isNestedScrollingEnabled = true
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
                     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(14), dp(18), dp(28)) }
                     scroll.addView(col)
 
@@ -24670,7 +24686,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 2 -> {
-                    val scroll = android.widget.ScrollView(this).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+                    val scroll = androidx.core.widget.NestedScrollView(this).apply {
+                        isNestedScrollingEnabled = true
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
                     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(6), dp(18), dp(28)) }
                     scroll.addView(col)
                     val templates = com.adshield.app.engine.OndwaveFlowEngine.builtInTemplates()
@@ -24723,7 +24743,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 else -> {
-                    val scroll = android.widget.ScrollView(this).apply { layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT) }
+                    val scroll = androidx.core.widget.NestedScrollView(this).apply {
+                        isNestedScrollingEnabled = true
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
                     val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(14), dp(18), dp(28)) }
                     scroll.addView(col)
                     val logs = com.adshield.app.engine.OndwaveFlowEngine.loadRunLog(this)

@@ -22183,61 +22183,48 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         outer.addView(progressBar)
 
-        var baseHeaderH = 0
         var isHeaderCollapsed = false
-        var headerAnim: android.animation.ValueAnimator? = null
+        var isHeaderAnimating = false
         var scrollCollapseArmedAtMs = System.currentTimeMillis() + 1400L
-        var lastScrollYRef = 0
+        var ignoreScrollUntilMs = 0L
         var accumDownPx = 0
         var accumUpPx = 0
-        header.post { if (header.height > 0) baseHeaderH = header.height }
 
+        // Single-commit collapse/expand (avoids per-frame WebView height resizing that makes ChatGPT/Claude bounce!)
         fun animateAiHeader(collapse: Boolean) {
-            if (collapse == isHeaderCollapsed) return
-            val targetH = if (collapse) 0 else (baseHeaderH.takeIf { it > 0 } ?: dp(50))
-            val curH = header.height.takeIf { it > 0 || collapse } ?: 0
-            if (!collapse) {
-                header.visibility = View.VISIBLE
-            }
+            if (collapse == isHeaderCollapsed || isHeaderAnimating) return
+            isHeaderAnimating = true
             isHeaderCollapsed = collapse
-            headerAnim?.cancel()
-            headerAnim = android.animation.ValueAnimator.ofInt(curH, targetH).apply {
-                duration = if (collapse) 180L else 200L
-                interpolator = android.view.animation.DecelerateInterpolator()
-                addUpdateListener { va ->
-                    val h = va.animatedValue as Int
-                    val lp = header.layoutParams
-                    lp.height = h
-                    header.layoutParams = lp
-                    val denom = (baseHeaderH.takeIf { it > 0 } ?: dp(50)).toFloat()
-                    header.alpha = (h.toFloat() / denom).coerceIn(0f, 1f)
-                }
-                addListener(object : android.animation.AnimatorListenerAdapter() {
-                    override fun onAnimationEnd(animation: android.animation.Animator) {
-                        if (collapse && isHeaderCollapsed) {
-                            header.visibility = View.GONE
-                        } else if (!collapse && !isHeaderCollapsed) {
-                            header.layoutParams = header.layoutParams.apply {
-                                height = ViewGroup.LayoutParams.WRAP_CONTENT
-                            }
-                            header.alpha = 1f
-                        }
+            accumDownPx = 0
+            accumUpPx = 0
+            ignoreScrollUntilMs = System.currentTimeMillis() + 480L
+            header.animate().cancel()
+            if (collapse) {
+                header.animate().alpha(0f).setDuration(120L).withEndAction {
+                    if (isHeaderCollapsed && dialog.isShowing) {
+                        header.visibility = View.GONE
                     }
-                })
-                start()
+                    isHeaderAnimating = false
+                }.start()
+            } else {
+                header.alpha = 0f
+                header.visibility = View.VISIBLE
+                header.animate().alpha(1f).setDuration(150L).withEndAction {
+                    isHeaderAnimating = false
+                }.start()
             }
         }
 
         // Scroll DOWN collapses header; pulling DOWN slightly (scroll UP) reveals it (browser command-bar behavior).
         fun onAiScrollDirection(dir: String) {
             if (!dialog.isShowing) return
-            if (System.currentTimeMillis() < scrollCollapseArmedAtMs) return
+            val now = System.currentTimeMillis()
+            if (now < scrollCollapseArmedAtMs || now < ignoreScrollUntilMs) return
             val rootIme = ViewCompat.getRootWindowInsets(outer)?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
             if (rootIme > dp(60)) {
                 if (isHeaderCollapsed) animateAiHeader(false)
                 return
             }
-            if (baseHeaderH <= 0 && header.height > 0) baseHeaderH = header.height
             when (dir) {
                 "down" -> if (!isHeaderCollapsed) animateAiHeader(true)
                 "up", "top" -> if (isHeaderCollapsed) animateAiHeader(false)
@@ -22248,6 +22235,7 @@ open class MediaHubActivity : AppCompatActivity() {
         aiWebView = WebView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             setBackgroundColor(bgCol)
+            overScrollMode = View.OVER_SCROLL_NEVER
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -22271,29 +22259,28 @@ open class MediaHubActivity : AppCompatActivity() {
             }, "OndwaveScrollBridge")
             setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                 val dy = scrollY - oldScrollY
+                if (kotlin.math.abs(dy) < 4) return@setOnScrollChangeListener
                 if (scrollY <= 8) {
                     accumDownPx = 0
                     accumUpPx = 0
-                    lastScrollYRef = scrollY
                     onAiScrollDirection("top")
                     return@setOnScrollChangeListener
                 }
                 if (dy > 0) {
                     accumDownPx += dy
                     accumUpPx = 0
-                    if (accumDownPx >= 28 && scrollY > 24) {
+                    if (accumDownPx >= 42 && scrollY > 36) {
                         accumDownPx = 0
                         onAiScrollDirection("down")
                     }
-                } else if (dy < 0) {
+                } else {
                     accumUpPx += -dy
                     accumDownPx = 0
-                    if (accumUpPx >= 18) {
+                    if (accumUpPx >= 30) {
                         accumUpPx = 0
                         onAiScrollDirection("up")
                     }
                 }
-                lastScrollYRef = scrollY
             }
             webChromeClient = object : android.webkit.WebChromeClient() {
                 override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -22312,6 +22299,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     view?.evaluateJavascript(
                         """
                         (function(){
+                          try {
+                            var s = document.getElementById('__ondwave_no_bounce');
+                            if (!s) {
+                              s = document.createElement('style');
+                              s.id = '__ondwave_no_bounce';
+                              s.textContent = 'html, body { overscroll-behavior-y: none !important; }';
+                              (document.head || document.documentElement).appendChild(s);
+                            }
+                          } catch(_e){}
                           if(window.__ondwaveScrollHooked) return;
                           window.__ondwaveScrollHooked = true;
                           var lastMap = new WeakMap();
@@ -22320,11 +22316,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             var el = e.target;
                             var target = (el === document || el === window) ? (document.scrollingElement || document.documentElement) : el;
                             if(!target) return;
-                            if(target.scrollHeight !== undefined && target.clientHeight !== undefined && target.scrollHeight <= target.clientHeight + 48) return;
+                            if(target.scrollHeight !== undefined && target.clientHeight !== undefined && target.scrollHeight <= target.clientHeight + 60) return;
                             var cur = target.scrollTop || window.scrollY || 0;
                             var prev = lastMap.has(target) ? lastMap.get(target) : cur;
                             lastMap.set(target, cur);
                             var dy = cur - prev;
+                            if(Math.abs(dy) < 4) return;
                             if(cur <= 8){
                               accDown = 0; accUp = 0;
                               try { if(window.OndwaveScrollBridge) window.OndwaveScrollBridge.onScrollDirection('top'); } catch(_e){}
@@ -22332,13 +22329,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             if(dy > 0){
                               accDown += dy; accUp = 0;
-                              if(accDown >= 28 && cur > 24){
+                              if(accDown >= 42 && cur > 36){
                                 accDown = 0;
                                 try { if(window.OndwaveScrollBridge) window.OndwaveScrollBridge.onScrollDirection('down'); } catch(_e){}
                               }
-                            } else if(dy < 0){
+                            } else {
                               accUp += (-dy); accDown = 0;
-                              if(accUp >= 18){
+                              if(accUp >= 30){
                                 accUp = 0;
                                 try { if(window.OndwaveScrollBridge) window.OndwaveScrollBridge.onScrollDirection('up'); } catch(_e){}
                               }
@@ -22413,7 +22410,7 @@ open class MediaHubActivity : AppCompatActivity() {
         aiWebView.loadUrl(com.adshield.app.engine.OndwaveAiPanelEngine.buildLaunchUrl(currentProvider, pendingPromptToFill))
 
         dialog.setOnDismissListener {
-            headerAnim?.cancel()
+            header.animate().cancel()
             if (activeAssistantDialog === dialog) activeAssistantDialog = null
             runCatching {
                 aiWebView.removeJavascriptInterface("OndwaveScrollBridge")
@@ -27538,16 +27535,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
                 sheetBinding.btnListenSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
                 sheetBinding.btnListenSummary.strokeWidth = (1 * density).toInt()
-                sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F1F5F9"))
-                sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
-                sheetBinding.btnCopySummary.strokeWidth = (1 * density).toInt()
-                sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#0F172A"))
-                sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
-                sheetBinding.btnShareSummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F1F5F9"))
-                sheetBinding.btnShareSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#E2E8F0"))
-                sheetBinding.btnShareSummary.strokeWidth = (1 * density).toInt()
-                sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#0F172A"))
-                sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
+                sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                sheetBinding.btnCopySummary.strokeWidth = 0
+                sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#475569"))
+                sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#475569"))
+                sheetBinding.btnShareSummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                sheetBinding.btnShareSummary.strokeWidth = 0
+                sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#475569"))
+                sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#475569"))
                 sheetBinding.progressAudioBrief.progressTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
                 sheetBinding.progressAudioBrief.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#E4E7EC"))
                 sheetBinding.btnListenSummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
@@ -27584,16 +27579,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#141C2B", "#222E44")
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
                 updateComposerSendButton()
-                sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#171A22"))
-                sheetBinding.btnCopySummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#262C38"))
-                sheetBinding.btnCopySummary.strokeWidth = (1 * density).toInt()
-                sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#E5E7EB"))
-                sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#E5E7EB"))
-                sheetBinding.btnShareSummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#171A22"))
-                sheetBinding.btnShareSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#262C38"))
-                sheetBinding.btnShareSummary.strokeWidth = (1 * density).toInt()
-                sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#E5E7EB"))
-                sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#E5E7EB"))
+                sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                sheetBinding.btnCopySummary.strokeWidth = 0
+                sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#9CA3AF"))
+                sheetBinding.btnCopySummary.iconTint = ColorStateList.valueOf(Color.parseColor("#9CA3AF"))
+                sheetBinding.btnShareSummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                sheetBinding.btnShareSummary.strokeWidth = 0
+                sheetBinding.btnShareSummary.setTextColor(Color.parseColor("#9CA3AF"))
+                sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#9CA3AF"))
                 sheetBinding.progressAudioBrief.progressTintList = ColorStateList.valueOf(Color.parseColor("#F4F5F7"))
                 sheetBinding.progressAudioBrief.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#1F242D"))
                 sheetBinding.btnListenSummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F4F5F7"))
@@ -28251,45 +28244,28 @@ open class MediaHubActivity : AppCompatActivity() {
             var isAiProgrammaticScroll = false
             var userTouchedScrollDuringTurn = false
 
-            var orynTopHeaderBaseH = 0
             var isOrynTopCollapsed = false
-            var orynTopAnim: ValueAnimator? = null
-            sheetBinding.layoutAiTopFixedArea.post {
-                if (sheetBinding.layoutAiTopFixedArea.height > 0) {
-                    orynTopHeaderBaseH = sheetBinding.layoutAiTopFixedArea.height
-                }
-            }
+            var isOrynTopAnimating = false
+            var ignoreOrynScrollUntilMs = 0L
 
             fun animateOrynTopHeader(collapse: Boolean) {
-                if (collapse == isOrynTopCollapsed) return
+                if (collapse == isOrynTopCollapsed || isOrynTopAnimating) return
                 val bar = sheetBinding.layoutAiTopFixedArea
-                if (orynTopHeaderBaseH <= 0 && bar.height > 0) orynTopHeaderBaseH = bar.height
-                val fullH = orynTopHeaderBaseH.takeIf { it > 0 } ?: (96 * density).toInt()
-                val curH = bar.height.takeIf { it > 0 || collapse } ?: 0
-                if (!collapse) bar.visibility = View.VISIBLE
+                isOrynTopAnimating = true
                 isOrynTopCollapsed = collapse
-                orynTopAnim?.cancel()
-                orynTopAnim = ValueAnimator.ofInt(curH, if (collapse) 0 else fullH).apply {
-                    duration = if (collapse) 180L else 200L
-                    interpolator = DecelerateInterpolator()
-                    addUpdateListener { va ->
-                        val h = va.animatedValue as Int
-                        bar.layoutParams.height = h
-                        bar.alpha = (h.toFloat() / fullH.toFloat()).coerceIn(0f, 1f)
-                        bar.requestLayout()
-                    }
-                    addListener(object : AnimatorListenerAdapter() {
-                        override fun onAnimationEnd(animation: Animator) {
-                            if (collapse && isOrynTopCollapsed) {
-                                bar.visibility = View.GONE
-                            } else if (!collapse && !isOrynTopCollapsed) {
-                                bar.layoutParams.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                                bar.alpha = 1f
-                                bar.requestLayout()
-                            }
-                        }
-                    })
-                    start()
+                ignoreOrynScrollUntilMs = System.currentTimeMillis() + 450L
+                bar.animate().cancel()
+                if (collapse) {
+                    bar.animate().alpha(0f).setDuration(120L).withEndAction {
+                        if (isOrynTopCollapsed && sheetDialog.isShowing) bar.visibility = View.GONE
+                        isOrynTopAnimating = false
+                    }.start()
+                } else {
+                    bar.alpha = 0f
+                    bar.visibility = View.VISIBLE
+                    bar.animate().alpha(1f).setDuration(150L).withEndAction {
+                        isOrynTopAnimating = false
+                    }.start()
                 }
             }
 
@@ -28298,7 +28274,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 var accUp = 0
                 nsv.setOnScrollChangeListener(androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                     if (isAiProgrammaticScroll) return@OnScrollChangeListener
+                    if (System.currentTimeMillis() < ignoreOrynScrollUntilMs) return@OnScrollChangeListener
                     val dy = scrollY - oldScrollY
+                    if (kotlin.math.abs(dy) < 4) return@OnScrollChangeListener
                     if (scrollY <= 10) {
                         accDown = 0
                         accUp = 0
@@ -28308,14 +28286,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (dy > 0) {
                         accDown += dy
                         accUp = 0
-                        if (accDown >= (28 * density).toInt() && scrollY > (24 * density).toInt()) {
+                        if (accDown >= (36 * density).toInt() && scrollY > (28 * density).toInt()) {
                             accDown = 0
                             if (!isOrynTopCollapsed) animateOrynTopHeader(true)
                         }
-                    } else if (dy < 0) {
+                    } else {
                         accUp += -dy
                         accDown = 0
-                        if (accUp >= (18 * density).toInt()) {
+                        if (accUp >= (24 * density).toInt()) {
                             accUp = 0
                             if (isOrynTopCollapsed) animateOrynTopHeader(false)
                         }
@@ -37727,16 +37705,15 @@ open class MediaHubActivity : AppCompatActivity() {
                             sheetBinding.scrollAiSources.visibility = View.VISIBLE
                             sheetBinding.layoutAiSourcesList.removeAllViews()
 
-                            for (src in sources) {
-                                val pill = LinearLayout(this@MediaHubActivity).apply {
+                            for ((sIdx, src) in sources.withIndex()) {
+                                val item = LinearLayout(this@MediaHubActivity).apply {
                                     orientation = LinearLayout.HORIZONTAL
                                     gravity = Gravity.CENTER_VERTICAL
-                                    background = ContextCompat.getDrawable(this@MediaHubActivity, R.drawable.bg_ai_pill)
-                                    setPadding((10 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
+                                    setPadding(0, (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
                                     layoutParams = LinearLayout.LayoutParams(
                                         ViewGroup.LayoutParams.WRAP_CONTENT,
                                         ViewGroup.LayoutParams.WRAP_CONTENT
-                                    ).apply { marginEnd = (8 * density).toInt() }
+                                    ).apply { marginEnd = (10 * density).toInt() }
                                     isClickable = true
                                     isFocusable = true
                                     setOnClickListener {
@@ -37783,14 +37760,26 @@ open class MediaHubActivity : AppCompatActivity() {
 
                                 val domainTv = TextView(this@MediaHubActivity).apply {
                                     text = FokkSearchAggregator.cleanPublisherName(src.domain)
-                                    setTextColor(Color.parseColor("#E2E8F0"))
-                                    textSize = 12f
-                                    setTypeface(null, Typeface.BOLD)
+                                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E5E7EB"))
+                                    textSize = 12.6f
+                                    typeface = orynTypeface(medium = true)
                                 }
 
-                                pill.addView(faviconIv)
-                                pill.addView(domainTv)
-                                sheetBinding.layoutAiSourcesList.addView(pill)
+                                item.addView(faviconIv)
+                                item.addView(domainTv)
+                                sheetBinding.layoutAiSourcesList.addView(item)
+                                if (sIdx < sources.lastIndex) {
+                                    sheetBinding.layoutAiSourcesList.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "·"
+                                        textSize = 13f
+                                        setTextColor(Color.parseColor(if (isLight) "#CBD5E1" else "#374151"))
+                                        setPadding(0, 0, (10 * density).toInt(), 0)
+                                        layoutParams = LinearLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT
+                                        ).apply { gravity = Gravity.CENTER_VERTICAL }
+                                    })
+                                }
                             }
                         } else {
                             sheetBinding.layoutAiCorroborationHeader.visibility = View.GONE
@@ -37902,13 +37891,14 @@ open class MediaHubActivity : AppCompatActivity() {
                             setLineSpacing(3f * density, 1.05f)
                         })
 
-                        // Minimal 3-stat strip
+                        // Flat unboxed editorial stat strip separated by subtle hairlines
                         val statRow = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply { topMargin = vDp(14) }
+                            ).apply { topMargin = vDp(16) }
                         }
                         listOf(
                             "Sources" to "${vReport.independentSourceCount}",
@@ -37917,21 +37907,22 @@ open class MediaHubActivity : AppCompatActivity() {
                         ).forEachIndexed { idx, (lbl, valStr) ->
                             statRow.addView(LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.VERTICAL
-                                setPadding(vDp(12), vDp(10), vDp(12), vDp(10))
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    cornerRadius = 10f * density
-                                    setColor(vSoftBg)
-                                }
                                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                                    if (idx < 2) marginEnd = vDp(8)
+                                    if (idx > 0) marginStart = vDp(14)
                                 }
                                 addView(TextView(this@MediaHubActivity).apply {
-                                    text = valStr; textSize = 16.5f; typeface = orynTypeface(bold = true); setTextColor(vTitleCol)
+                                    text = valStr; textSize = 17f; typeface = orynTypeface(bold = true); setTextColor(vTitleCol)
                                 })
                                 addView(TextView(this@MediaHubActivity).apply {
-                                    text = lbl; textSize = 11f; setTextColor(vSubCol)
+                                    text = lbl; textSize = 11.4f; setTextColor(vSubCol)
                                 })
                             })
+                            if (idx < 2) {
+                                statRow.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams(1, vDp(28))
+                                    setBackgroundColor(vDivCol)
+                                })
+                            }
                         }
                         hostBox.addView(statRow)
 

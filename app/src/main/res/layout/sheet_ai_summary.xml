@@ -416,13 +416,11 @@
                         android:id="@+id/btnSummaryTrustPill"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:background="@drawable/bg_ai_pill"
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
                         android:orientation="horizontal"
-                        android:paddingHorizontal="10dp"
-                        android:paddingVertical="5dp">
+                        android:paddingVertical="3dp">
 
                         <ImageView
                             android:id="@+id/imgSummaryTrustIcon"
@@ -726,16 +724,19 @@
                         android:orientation="horizontal" />
                 </HorizontalScrollView>
 
-                <!-- Minimal Audio Playback Strip (single speed toggle, flat hairline surface) -->
+                <!-- Flat Divider + Minimal Unboxed Read Aloud Controls -->
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginTop="24dp"
+                    android:background="#2664748B" />
+
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="24dp"
-                    android:background="@drawable/bg_ai_card"
                     android:orientation="vertical"
-                    android:paddingHorizontal="14dp"
-                    android:paddingTop="12dp"
-                    android:paddingBottom="13dp">
+                    android:paddingTop="14dp"
+                    android:paddingBottom="6dp">
 
                     <ProgressBar
                         android:id="@+id/progressAudioBrief"
@@ -823,11 +824,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnListenSummary"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
-                            android:layout_weight="1.25"
+                            android:layout_height="38dp"
+                            android:layout_weight="1.2"
                             android:minWidth="0dp"
-                            android:paddingStart="8dp"
-                            android:paddingEnd="8dp"
+                            android:paddingStart="10dp"
+                            android:paddingEnd="10dp"
                             android:insetLeft="0dp"
                             android:insetRight="0dp"
                             android:insetTop="0dp"
@@ -841,18 +842,19 @@
                             android:textStyle="bold"
                             app:icon="@drawable/ic_play_fill"
                             app:iconGravity="textStart"
-                            app:iconPadding="4dp"
+                            app:iconPadding="5dp"
                             app:iconSize="14dp"
                             app:iconTint="#0A0B0E"
                             app:backgroundTint="#F4F5F7"
-                            app:cornerRadius="10dp" />
+                            app:elevation="0dp"
+                            app:cornerRadius="999dp" />
 
                         <ImageButton
                             android:id="@+id/btnStopSummary"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
+                            android:layout_width="38dp"
+                            android:layout_height="38dp"
                             android:layout_marginStart="8dp"
-                            android:background="@drawable/bg_ai_pill"
+                            android:background="?attr/selectableItemBackgroundBorderless"
                             android:src="@drawable/ic_stop_fill"
                             android:scaleType="centerInside"
                             android:contentDescription="Stop Audio"
@@ -867,10 +869,11 @@
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnCopySummary"
+                            style="@style/Widget.MaterialComponents.Button.TextButton"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
+                            android:layout_height="38dp"
                             android:layout_weight="1"
-                            android:layout_marginStart="8dp"
+                            android:layout_marginStart="6dp"
                             android:minWidth="0dp"
                             android:paddingStart="6dp"
                             android:paddingEnd="6dp"
@@ -882,25 +885,24 @@
                             android:singleLine="true"
                             android:text="Copy"
                             android:textAllCaps="false"
-                            android:textColor="#E5E7EB"
+                            android:textColor="#9CA3AF"
                             android:textSize="12sp"
                             android:textStyle="bold"
                             app:icon="@drawable/ic_copy"
                             app:iconGravity="textStart"
-                            app:iconPadding="4dp"
+                            app:iconPadding="5dp"
                             app:iconSize="14dp"
-                            app:iconTint="#E5E7EB"
-                            app:backgroundTint="#171A22"
-                            app:strokeColor="#262C38"
-                            app:strokeWidth="1dp"
-                            app:cornerRadius="10dp" />
+                            app:iconTint="#9CA3AF"
+                            app:backgroundTint="@android:color/transparent"
+                            app:strokeWidth="0dp" />
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnShareSummary"
+                            style="@style/Widget.MaterialComponents.Button.TextButton"
                             android:layout_width="0dp"
-                            android:layout_height="40dp"
+                            android:layout_height="38dp"
                             android:layout_weight="1"
-                            android:layout_marginStart="8dp"
+                            android:layout_marginStart="4dp"
                             android:minWidth="0dp"
                             android:paddingStart="6dp"
                             android:paddingEnd="6dp"
@@ -912,18 +914,16 @@
                             android:singleLine="true"
                             android:text="Share"
                             android:textAllCaps="false"
-                            android:textColor="#E5E7EB"
+                            android:textColor="#9CA3AF"
                             android:textSize="12sp"
                             android:textStyle="bold"
                             app:icon="@drawable/ic_share"
                             app:iconGravity="textStart"
-                            app:iconPadding="4dp"
+                            app:iconPadding="5dp"
                             app:iconSize="14dp"
-                            app:iconTint="#E5E7EB"
-                            app:backgroundTint="#171A22"
-                            app:strokeColor="#262C38"
-                            app:strokeWidth="1dp"
-                            app:cornerRadius="10dp" />
+                            app:iconTint="#9CA3AF"
+                            app:backgroundTint="@android:color/transparent"
+                            app:strokeWidth="0dp" />
                     </LinearLayout>
                 </LinearLayout>
 

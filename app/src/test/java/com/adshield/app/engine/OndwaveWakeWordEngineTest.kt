@@ -47,4 +47,23 @@ class OndwaveWakeWordEngineTest {
         assertEquals(OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS, OndwaveWakeWordEngine.WakePhrase.fromId("unknown"))
         assertEquals("mute video", OndwaveWakeWordEngine.stripAnyWakePrefix("Hey Wave, mute video"))
     }
+
+    @Test
+    fun `supports bare hey browser verb commands while ignoring casual chatter`() {
+        val openYt = OndwaveWakeWordEngine.detectWake("hey open youtube", OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS)
+        assertNotNull(openYt)
+        assertEquals("open youtube", openYt!!.commandAfterWake)
+
+        val scroll = OndwaveWakeWordEngine.detectWake("hey scroll down", OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS)
+        assertNotNull(scroll)
+        assertEquals("scroll down", scroll!!.commandAfterWake)
+
+        val oryn = OndwaveWakeWordEngine.detectWake("hey oryn summarize this", OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS)
+        assertNotNull(oryn)
+        assertEquals("summarize this", oryn!!.commandAfterWake)
+
+        assertNull(OndwaveWakeWordEngine.detectWake("hey look at that", OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS))
+        assertNull(OndwaveWakeWordEngine.detectWake("hey how are you", OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS))
+        assertEquals("open reddit", OndwaveWakeWordEngine.stripAnyWakePrefix("hey open reddit"))
+    }
 }

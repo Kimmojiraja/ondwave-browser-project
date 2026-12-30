@@ -791,6 +791,8 @@ open class MediaHubActivity : AppCompatActivity() {
     private var fullscreenHaloLyricProgress: View? = null
     private var haloSampleBitmap: Bitmap? = null
     private var haloSampleInFlight = false
+    private var haloSampleStartedAtMs = 0L
+    private var lastHaloAudioRestartMs = 0L
     private var haloSampleStartedAt = 0L
     private var haloConsecutiveBlackFrames = 0
     private var haloArtworkPalette: com.adshield.app.engine.HaloEdgePalette? = null
@@ -1152,7 +1154,10 @@ open class MediaHubActivity : AppCompatActivity() {
     private var activeAssistantDialog: android.app.Dialog? = null
     private var activeWakeWordRecognizer: android.speech.SpeechRecognizer? = null
     private var isWakeWordLoopActive: Boolean = false
+    private val orynMarkwon by lazy { io.noties.markwon.Markwon.create(this) }
     private var wakeWordCooldownUntilMs: Long = 0L
+    private var wakeWordConsecutiveHardErrors: Int = 0
+    private var wakeWordAutoPaused: Boolean = false
     private var pendingWakeRestartRunnable: Runnable? = null
     private var wakeWordRestartDelayMs: Long = 900L
     private var pendingFlowsOverlayDismissRunnable: Runnable? = null
@@ -5185,37 +5190,19 @@ open class MediaHubActivity : AppCompatActivity() {
                     targetHost.startsWith("sso.") || targetHost.startsWith("accounts.") ||
                     targetHost.startsWith("id.") ||
                     AUTH_URL_NAVIGATION_HINT_REGEX.containsMatchIn(rawUrl)
-                val isKnownAdPopunderHost = targetHost.contains("exoclick") || targetHost.contains("exosrv") ||
-                    targetHost.contains("exdynsrv") || targetHost.contains("realsrv") || targetHost.contains("magsrv") ||
-                    targetHost.contains("pemsrv") || targetHost.contains("trafficjunky") || targetHost.contains("tsyndicate") ||
-                    targetHost.contains("juicyads") || targetHost.contains("jads.co") || targetHost.contains("adtng") ||
-                    targetHost.contains("etahub") || targetHost.contains("popads") || targetHost.contains("popcash") ||
-                    targetHost.contains("popunder") || targetHost.contains("popmyads") || targetHost.contains("propellerads") ||
-                    targetHost.contains("adsterra") || targetHost.contains("clickadu") || targetHost.contains("clickaine") ||
-                    targetHost.contains("hilltopads") || targetHost.contains("monetag") || targetHost.contains("admaven") ||
-                    targetHost.contains("twinred") || targetHost.contains("trafficstars") || targetHost.contains("trafficfactory") ||
-                    targetHost.contains("traffichaus") || targetHost.contains("plugrush") || targetHost.contains("ero-advertising") ||
-                    targetHost.contains("eroadvertising") || targetHost.contains("adxadserv") || targetHost.contains("adcash") ||
-                    targetHost.contains("adspyglass") || targetHost.contains("kadam") || targetHost.contains("adnium") ||
-                    targetHost.contains("stripchat") || targetHost.contains("strpst") || targetHost.contains("strpjmp") ||
-                    targetHost.contains("mnaspm") || targetHost.contains("rmhfrtnd") || targetHost.contains("doppiocdn") ||
-                    targetHost.contains("xlirdr") || targetHost.contains("chaturbate") || targetHost.contains("bongacams") ||
-                    targetHost.contains("bngpt") || targetHost.contains("livejasmin") || targetHost.contains("camsoda") ||
-                    targetHost.contains("cam4") || targetHost.contains("mybid") || targetHost.contains("galaksion") ||
-                    targetHost.contains("richads") || targetHost.contains("evadav") || targetHost.contains("crakrevenue") ||
-                    targetHost.contains("crackrevenue") || targetHost.contains("highperformanceformat") ||
-                    targetHost.contains("effectivegatecpm") || targetHost.contains("profitablegatecpm") ||
-                    targetHost.contains("topcreativeformat") || targetHost.contains("revenuecpmgate") ||
-                    targetHost.contains("parimatch") || targetHost.contains("pm-bet") || targetHost.contains("pmaffiliates") ||
-                    targetHost.contains("1xbet") || targetHost.contains("1x-bet") || targetHost.contains("1xlite") ||
-                    targetHost.contains("melbet") || targetHost.contains("mostbet") || targetHost.contains("pin-up") ||
-                    targetHost.contains("pinupbet") || targetHost.contains("4rabet") || targetHost.contains("megapari") ||
-                    targetHost.contains("linebet") || targetHost.contains("22bet") || targetHost.contains("betwinner") ||
-                    targetHost.contains("betway") || targetHost.contains("dafabet") || targetHost.contains("10cric") ||
-                    targetHost.contains("bc.game") || targetHost.contains("bcgame") || targetHost.contains("stake.com") ||
-                    targetHost.contains("rajabets") || targetHost.contains("paripesa") || targetHost.contains("crickex") ||
-                    targetHost.contains("jeetbuzz") || targetHost.contains("baji999") || targetHost.contains("lotus365") ||
-                    targetHost.contains("winbuzz")
+                val isKnownAdPopunderHost = isBlockedAdOrPopunderHost(targetHost) ||
+                    targetHost.contains("twinred") || targetHost.contains("bcgame") ||
+                    targetHost.contains("1xbet") || targetHost.contains("parimatch") ||
+                    targetHost.contains("pin-up") || targetHost.contains("pinupbet") ||
+                    targetHost.contains("melbet") || targetHost.contains("mostbet") ||
+                    targetHost.contains("4rabet") || targetHost.contains("megapari") ||
+                    targetHost.contains("linebet") || targetHost.contains("22bet") ||
+                    targetHost.contains("betwinner") || targetHost.contains("betway") ||
+                    targetHost.contains("dafabet") || targetHost.contains("10cric") ||
+                    targetHost.contains("stake.com") || targetHost.contains("rajabets") ||
+                    targetHost.contains("paripesa") || targetHost.contains("crickex") ||
+                    targetHost.contains("jeetbuzz") || targetHost.contains("baji999") ||
+                    targetHost.contains("lotus365") || targetHost.contains("winbuzz")
                 // Block known popunder/ad-network redirects even when triggered during a user tap on an adult/video page
                 val isBlankPopupToAd = isKnownAdPopunderHost && !isSocialNavigation && !isAuthOrVerifyNav &&
                     (webView?.url.isNullOrBlank() || webView?.url == "about:blank" || currentHost.isBlank() || registrableDomain(currentHost) != registrableDomain(targetHost))
@@ -6017,6 +6004,22 @@ open class MediaHubActivity : AppCompatActivity() {
                     syncHaloAmbientUi()
                 }
             }
+            // Watchdog: recover if Android dropped a PixelCopy callback during fullscreen/tab switch
+            if (haloSampleInFlight && haloSampleStartedAtMs > 0L && nowMs - haloSampleStartedAtMs > 1200L) {
+                haloSampleInFlight = false
+                haloSampleStartedAtMs = 0L
+                haloHandler.post(haloSampleRunnable)
+            }
+            // Watchdog: restart Android Visualizer(0) silently if audio callbacks stalled >1.5s
+            val audioAnalyzer = haloAudioAnalyzer
+            val audioOverlay = haloAudioOverlay
+            if (audioAnalyzer != null && audioOverlay != null && audioAnalyzer.isStale &&
+                !isEffectivelyMuted() && nowMs - lastHaloAudioRestartMs > 2500L
+            ) {
+                lastHaloAudioRestartMs = nowMs
+                val restarted = audioAnalyzer.forceRestart(0)
+                audioOverlay.setDirectAudioActive(restarted)
+            }
             refreshHaloLyricStage()
             checkHaloSleepFade()
             haloHandler.postDelayed(this, 60L)
@@ -6397,8 +6400,10 @@ open class MediaHubActivity : AppCompatActivity() {
             ?: Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888).also { haloSampleBitmap = it }
 
         return try {
+            haloSampleStartedAtMs = SystemClock.uptimeMillis()
             PixelCopy.request(window, rect, bmp, { result ->
                 haloSampleInFlight = false
+                haloSampleStartedAtMs = 0L
                 if (isHaloSampleLoopActive && isActivityResumed && !isFinishing && !isDestroyed) {
                     val curMode = com.adshield.app.engine.FokkHaloEngine.loadSettings(this).presetMode
                     val nextDelay = if (curMode == com.adshield.app.engine.HaloPresetMode.MUSIC_PULSE) 220L else 60L
@@ -6432,6 +6437,8 @@ open class MediaHubActivity : AppCompatActivity() {
             true
         } catch (_: Throwable) {
             // Gracefully fall back without disturbing playback
+            haloSampleInFlight = false
+            haloSampleStartedAtMs = 0L
             false
         }
     }
@@ -6540,7 +6547,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun startHaloDirectAudio(targetOverlay: HaloAmbientOverlayView): Boolean {
         haloAudioOverlay = targetOverlay
         val existing = haloAudioAnalyzer
-        if (existing != null && existing.isRunning) {
+        if (existing != null && existing.isRunning && !existing.isStale) {
             targetOverlay.setDirectAudioActive(true)
             return true
         }
@@ -9405,9 +9412,19 @@ open class MediaHubActivity : AppCompatActivity() {
                     return createBlockedResourceResponse(urlStr)
                 }
 
-                // Dedicated Video Ad Network & VAST/VPAID Interceptor (strict host-boundary matching —
-                // never matches unrelated substrings in query params or legitimate publisher domains).
-                val isVastAdNetworkHost = hostMatchesAny(hostLower, VAST_AND_ADULT_AD_HOSTS)
+                // Dedicated Video Ad Network & VAST/VPAID Interceptor (0ms host-boundary check FIRST,
+                // BEFORE braveEngine cold-start or media/CDN bypasses so adult video/banner ads never leak).
+                val isVastAdNetworkHost = isBlockedAdOrPopunderHost(hostLower)
+                val braveReady = AdShieldApp.instance.braveEngine.isEngineReady()
+                if (isVastAdNetworkHost && (!braveReady || !AdShieldApp.instance.braveEngine.checkNetworkRequest(
+                        url = requestUrl ?: "",
+                        sourceUrl = pageUrl ?: "",
+                        mimeOrType = inferredTypeHint
+                    ).exception)
+                ) {
+                    recordFilteredRequest(view, host)
+                    return createBlockedResourceResponse(urlStr, originHeader)
+                }
                 val isKnownVideoCdnHost = hostMatchesAny(hostLower, KNOWN_VIDEO_CDN_HOSTS)
                 val isVideoCdnMedia = isKnownVideoCdnHost &&
                     !cleanUrlPath.endsWith(".gif") &&
@@ -9440,7 +9457,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Evaluate the native filter engine FIRST across media & rotating CDN requests too
                 // (5s pre-roll .mp4/.m3u8 ads & animated video banners bypass non-media-only checks).
                 // EasyList/uAssets @@ unbreak rules still win, and core streaming hosts stay exempt.
-                val rawBraveDecision = if (!isStreamingHost(host) && !isSameSitePlayerAsset) {
+                // Never block WebView IO threads during cold-start while adblock_rules_curated.txt initializes;
+                // fast 0ms blocklistEngine + VAST_AND_ADULT_AD_HOSTS cover requests until Brave is ready.
+                val rawBraveDecision = if (braveReady && !isStreamingHost(host) && !isSameSitePlayerAsset) {
                     AdShieldApp.instance.braveEngine.checkNetworkRequest(
                         url = requestUrl ?: "",
                         sourceUrl = pageUrl ?: "",
@@ -10449,7 +10468,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     setOf("*")
                 )
             )
-            if (defuserEnabled && defusersScript.isNotEmpty()) {
+            val hostLowForDefuser = host?.lowercase(Locale.ROOT).orEmpty().removePrefix("www.").removePrefix("m.")
+            val isCleanMajorSpa = hostLowForDefuser == "youtube.com" || hostLowForDefuser.endsWith(".youtube.com") ||
+                hostLowForDefuser == "youtu.be" ||
+                hostLowForDefuser == "x.com" || hostLowForDefuser.endsWith(".x.com") ||
+                hostLowForDefuser == "twitter.com" || hostLowForDefuser.endsWith(".twitter.com") ||
+                hostLowForDefuser == "instagram.com" || hostLowForDefuser.endsWith(".instagram.com") ||
+                hostLowForDefuser == "reddit.com" || hostLowForDefuser.endsWith(".reddit.com") ||
+                hostLowForDefuser.startsWith("google.") || hostLowForDefuser.contains(".google.")
+            if (defuserEnabled && defusersScript.isNotEmpty() && !isCleanMajorSpa) {
                 handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, defusersScript, setOf("*")))
             }
             if (ytFilterScript.isNotEmpty()) {
@@ -19900,6 +19927,7 @@ open class MediaHubActivity : AppCompatActivity() {
         isWakeWordLoopActive = false
         pendingWakeRestartRunnable?.let { mainHandler.removeCallbacks(it) }
         pendingWakeRestartRunnable = null
+        com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
         runCatching {
             activeWakeWordRecognizer?.stopListening()
             activeWakeWordRecognizer?.cancel()
@@ -19908,15 +19936,156 @@ open class MediaHubActivity : AppCompatActivity() {
         activeWakeWordRecognizer = null
     }
 
+    private fun scheduleWakeWordRestart(delayMs: Long) {
+        pendingWakeRestartRunnable?.let { mainHandler.removeCallbacks(it) }
+        val r = Runnable {
+            pendingWakeRestartRunnable = null
+            if (!isFinishing && !isDestroyed && isActivityResumed && !wakeWordAutoPaused) {
+                syncWakeWordListenerState()
+            }
+        }
+        pendingWakeRestartRunnable = r
+        mainHandler.postDelayed(r, delayMs)
+    }
+
     private fun syncWakeWordListenerState() {
-        // Android SpeechRecognizer cannot run silently in a continuous restart loop (causes
-        // looping OS mic indicator + OEM earcon beeps + ambient false triggers). Keep stopped
-        // until the dedicated offline KWS engine (sherpa-onnx) is integrated.
-        stopWakeWordListener()
+        val cfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
+        val hasMic = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        val canListen = cfg.wakeWordEnabled &&
+            !wakeWordAutoPaused &&
+            isActivityResumed &&
+            !isFinishing &&
+            !isDestroyed &&
+            hasMic &&
+            activeFlowsSpeechRecognizer == null &&
+            activeFlowsGlassOverlay == null &&
+            ttsPlaybackState == 0 &&
+            android.speech.SpeechRecognizer.isRecognitionAvailable(this)
+        if (!canListen) {
+            stopWakeWordListener()
+            return
+        }
+        if (isWakeWordLoopActive && activeWakeWordRecognizer != null) return
+        startWakeWordListener(allowOfflineFirst = true)
     }
 
     private fun startWakeWordListener(allowOfflineFirst: Boolean = true) {
         stopWakeWordListener()
+        val cfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
+        if (!cfg.wakeWordEnabled || wakeWordAutoPaused || !isActivityResumed || isFinishing || isDestroyed) return
+        if (activeFlowsSpeechRecognizer != null || activeFlowsGlassOverlay != null || ttsPlaybackState != 0) return
+        val hasMic = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasMic || !android.speech.SpeechRecognizer.isRecognitionAvailable(this)) return
+
+        isWakeWordLoopActive = true
+        val handleWakeTranscript: (String) -> Boolean = { raw ->
+            val nowMs = android.os.SystemClock.uptimeMillis()
+            if (nowMs < wakeWordCooldownUntilMs) {
+                false
+            } else {
+                val match = com.adshield.app.engine.OndwaveWakeWordEngine.detectWake(raw, cfg.wakeWordPhrase)
+                if (match != null) {
+                    wakeWordCooldownUntilMs = nowMs + 2200L
+                    wakeWordConsecutiveHardErrors = 0
+                    wakeWordRestartDelayMs = 1200L
+                    stopWakeWordListener()
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.playListenStartChime(this@MediaHubActivity)
+                    if (match.hasInlineCommand) {
+                        showFlowsGlassOverlay(forceAutoListen = false, initialCommand = match.commandAfterWake)
+                    } else {
+                        showFlowsGlassOverlay(forceAutoListen = true)
+                    }
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+
+        runCatching {
+            val rec = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
+            activeWakeWordRecognizer = rec
+            rec.setRecognitionListener(object : android.speech.RecognitionListener {
+                override fun onReadyForSpeech(params: android.os.Bundle?) {
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this@MediaHubActivity)
+                }
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onError(error: Int) {
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this@MediaHubActivity)
+                    if (!isWakeWordLoopActive) return
+                    runCatching { rec.destroy() }
+                    if (activeWakeWordRecognizer === rec) activeWakeWordRecognizer = null
+                    isWakeWordLoopActive = false
+                    if (error == android.speech.SpeechRecognizer.ERROR_NO_MATCH ||
+                        error == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT
+                    ) {
+                        wakeWordConsecutiveHardErrors = 0
+                        wakeWordRestartDelayMs = 1200L
+                        scheduleWakeWordRestart(1200L)
+                        return
+                    }
+                    if (error == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
+                        wakeWordAutoPaused = true
+                        return
+                    }
+                    wakeWordConsecutiveHardErrors++
+                    if (wakeWordConsecutiveHardErrors >= 4) {
+                        wakeWordAutoPaused = true
+                        return
+                    }
+                    val backoff = when (wakeWordConsecutiveHardErrors) {
+                        1 -> 2000L
+                        2 -> 4000L
+                        else -> 8000L
+                    }
+                    wakeWordRestartDelayMs = backoff
+                    scheduleWakeWordRestart(backoff)
+                }
+                override fun onResults(results: android.os.Bundle?) {
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this@MediaHubActivity)
+                    if (!isWakeWordLoopActive) return
+                    val spoken = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty()
+                    if (handleWakeTranscript(spoken)) return
+                    runCatching { rec.destroy() }
+                    if (activeWakeWordRecognizer === rec) activeWakeWordRecognizer = null
+                    isWakeWordLoopActive = false
+                    wakeWordConsecutiveHardErrors = 0
+                    scheduleWakeWordRestart(1200L)
+                }
+                override fun onPartialResults(partialResults: android.os.Bundle?) {
+                    if (!isWakeWordLoopActive) return
+                    val partial = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.firstOrNull()?.trim().orEmpty()
+                    if (partial.isNotBlank()) handleWakeTranscript(partial)
+                }
+                override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
+            })
+            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
+                putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, allowOfflineFirst)
+                putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            com.adshield.app.engine.OndwaveFlowsAudioEngine.muteSystemBeepBriefly(this)
+            rec.startListening(intent)
+        }.onFailure {
+            com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
+            isWakeWordLoopActive = false
+            activeWakeWordRecognizer = null
+            wakeWordConsecutiveHardErrors++
+            if (wakeWordConsecutiveHardErrors < 4) {
+                scheduleWakeWordRestart(if (wakeWordConsecutiveHardErrors == 1) 2000L else 4000L)
+            } else {
+                wakeWordAutoPaused = true
+            }
+        }
     }
 
     private fun startFlowsSpeechCapture(
@@ -20861,7 +21030,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                     pendingFlowsOverlayDismissRunnable = dismissJob
-                    mainHandler.postDelayed(dismissJob, 140L)
+                    mainHandler.postDelayed(dismissJob, 1300L)
                 }
                 return
             }
@@ -20873,10 +21042,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetWakeWordEnabled -> {
                     val curCfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
-                    com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, curCfg.copy(wakeWordEnabled = false))
-                    stopWakeWordListener()
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, curCfg.copy(wakeWordEnabled = intent.enabled))
+                    wakeWordAutoPaused = false
+                    wakeWordConsecutiveHardErrors = 0
+                    syncWakeWordListenerState()
                     val msg = if (intent.enabled) {
-                        "Offline wake word (sherpa-onnx) coming soon"
+                        "Wake word on (${curCfg.wakeWordPhrase.displayLabel} / Hey …)"
                     } else {
                         "Wake word off"
                     }
@@ -21523,7 +21694,13 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             spokenTrail.add(com.adshield.app.engine.OndwaveFlowsAudioEngine.buildSpokenConfirmation(intent))
             onStatus(intent.confirmationLabel, trail.joinToString("  ·  "), OndwaveFlowsOrbView.OrbState.THINKING)
-            val delay = if (idx == plan.steps.lastIndex) 0L else 180L
+            val navigatedPage = intent is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.OpenUrl ||
+                intent is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SearchWeb
+            val delay = when {
+                idx == plan.steps.lastIndex -> 0L
+                navigatedPage -> 1800L
+                else -> 220L
+            }
             if (delay == 0L) runStep(idx + 1) else mainHandler.postDelayed({ runStep(idx + 1) }, delay)
         }
         runStep(0)
@@ -22485,7 +22662,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     showFlowsFeedbackPill(label, undo, undoLbl)
                 }
                 pendingFlowsOverlayDismissRunnable = job
-                mainHandler.postDelayed(job, 140L)
+                mainHandler.postDelayed(job, 1300L)
             } else {
                 showFlowsFeedbackPill(label, undo, undoLbl)
             }
@@ -22809,7 +22986,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                 }
                 pendingFlowsOverlayDismissRunnable = job
-                mainHandler.postDelayed(job, 140L)
+                mainHandler.postDelayed(job, 1300L)
             }
         }
 
@@ -23014,7 +23191,13 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             trail.add(step.label)
             onStatus(step.label, trail.joinToString("  ·  "), OndwaveFlowsOrbView.OrbState.THINKING)
-            val delay = if (idx == plan.steps.lastIndex) 0L else 220L
+            val navigatedPage = step is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.OpenUrl ||
+                step is com.adshield.app.engine.OndwaveAgentPlanner.AgentStep.SearchSite
+            val delay = when {
+                idx == plan.steps.lastIndex -> 0L
+                navigatedPage -> 1800L
+                else -> 260L
+            }
             if (delay == 0L) runAt(idx + 1) else mainHandler.postDelayed({ runAt(idx + 1) }, delay)
         }
         runAt(0)
@@ -23144,12 +23327,13 @@ open class MediaHubActivity : AppCompatActivity() {
             addDiv()
             prefCard.addView(makeSwitchRow(
                 "Hands-free wake word",
-                "Offline keyword engine coming soon (loop disabled to stop beeps)",
-                false
-            ) { _ ->
-                com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, cur.copy(wakeWordEnabled = false))
-                stopWakeWordListener()
-                Toast.makeText(this, "Offline wake word (sherpa-onnx) is coming in the next update", Toast.LENGTH_SHORT).show()
+                "Say \"${cur.wakeWordPhrase.displayLabel}\" or \"Hey open…\" while in browser",
+                cur.wakeWordEnabled
+            ) { enabled ->
+                wakeWordAutoPaused = false
+                wakeWordConsecutiveHardErrors = 0
+                com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, cur.copy(wakeWordEnabled = enabled))
+                syncWakeWordListenerState()
                 renderSettings()
             })
             body.addView(prefCard)
@@ -23257,7 +23441,7 @@ open class MediaHubActivity : AppCompatActivity() {
         dlg.show()
     }
 
-    private fun showFlowsGlassOverlay(forceAutoListen: Boolean = false) {
+    private fun showFlowsGlassOverlay(forceAutoListen: Boolean = false, initialCommand: String = "") {
         com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
         stopWakeWordListener()
         dismissFlowsGlassOverlay()
@@ -23509,7 +23693,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        orb.setOnClickListener { runGlassVoice() }
+        orb.setOnClickListener {
+            pendingFlowsOverlayDismissRunnable?.let { mainHandler.removeCallbacks(it) }
+            pendingFlowsOverlayDismissRunnable = null
+            runGlassVoice()
+        }
         root.addView(floatWrap)
         decor.addView(root)
         activeFlowsGlassOverlay = root
@@ -23517,7 +23705,11 @@ open class MediaHubActivity : AppCompatActivity() {
         floatWrap.translationY = 32f * d
         floatWrap.alpha = 0f
         floatWrap.animate().translationY(0f).alpha(1f).setDuration(180).start()
-        if (forceAutoListen || audioCfgNow.autoListenOverlay) {
+        if (initialCommand.isNotBlank()) {
+            mainHandler.postDelayed({
+                if (activeFlowsGlassOverlay === root) submitGlassText(initialCommand, fromVoice = true)
+            }, 120L)
+        } else if (forceAutoListen || audioCfgNow.autoListenOverlay) {
             mainHandler.postDelayed({ if (activeFlowsGlassOverlay === root) runGlassVoice() }, 140L)
         } else {
             setGlassStatus("Ready", "Tap the orb to speak", OndwaveFlowsOrbView.OrbState.IDLE)
@@ -28680,17 +28872,28 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             val inlineAnsweredSet = mutableSetOf<String>()
+            val inlineAnswerViews = mutableMapOf<String, View>()
             fun askInlineFollowUp(question: String) {
                 val cleanQ = question.trim()
                 if (cleanQ.isBlank()) return
                 val qKey = cleanQ.lowercase(Locale.ROOT)
-                if (!inlineAnsweredSet.add(qKey)) return
                 val hostBox = sheetBinding.layoutInlineFollowUpAnswers
+                val existingBlock = inlineAnswerViews[qKey]
+                if (!inlineAnsweredSet.add(qKey) && existingBlock != null && existingBlock.parent === hostBox) {
+                    sheetBinding.layoutAiSummarySection.post {
+                        if (sheetDialog.isShowing) {
+                            val targetY = (hostBox.top + existingBlock.top - (24 * density).toInt()).coerceAtLeast(0)
+                            sheetBinding.layoutAiSummarySection.smoothScrollTo(0, targetY)
+                        }
+                    }
+                    return
+                }
                 hostBox.visibility = View.VISIBLE
                 val qaBlock = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
                     setPadding(0, (12 * density).toInt(), 0, (10 * density).toInt())
                 }
+                inlineAnswerViews[qKey] = qaBlock
                 // Right-aligned user message bubble (conversational chat feel)
                 val userBubbleWrap = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -28753,18 +28956,27 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 lifecycleScope.launch(Dispatchers.IO) {
-                    val reply = FokkAiEngine.answerSimplePageFollowUpDetailed(
-                        context = this@MediaHubActivity,
-                        question = cleanQ,
-                        pageTitle = title,
-                        pageHost = sourceHost,
-                        pageContext = lastAiPageContext.ifBlank { currentExecutiveSummary },
-                        cachedSources = currentCachedSources.toList()
-                    )
+                    val reply = try {
+                        FokkAiEngine.answerSimplePageFollowUpDetailed(
+                            context = this@MediaHubActivity,
+                            question = cleanQ,
+                            pageTitle = title,
+                            pageHost = sourceHost,
+                            pageContext = lastAiPageContext.ifBlank { currentExecutiveSummary },
+                            cachedSources = currentCachedSources.toList()
+                        )
+                    } catch (_: Exception) {
+                        FokkAiEngine.FollowUpReply(
+                            "Couldn't reach an answer right now. Please tap to retry.",
+                            emptyList()
+                        )
+                    }
                     withContext(Dispatchers.Main) {
                         if (!sheetDialog.isShowing) return@withContext
-                        ansTv.text = formatMarkdownToSpanned(stripEmojis(reply.answer))
+                        val cleanAns = stripEmojis(reply.answer).ifBlank { "No confirmed details found for that yet." }
                         ansTv.setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E5E7EB"))
+                        runCatching { orynMarkwon.setMarkdown(ansTv, cleanAns) }
+                            .onFailure { ansTv.text = formatMarkdownToSpanned(cleanAns) }
                         if (reply.sources.isNotEmpty()) {
                             inlineSourcesRow.removeAllViews()
                             reply.sources.take(4).forEachIndexed { sIdx, src ->
@@ -29393,54 +29605,13 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             openFromAiTabFunc = ::openFromAiTab
 
-            // Fast downsampled image fetcher (3-5x faster, ~8x less memory than raw decodeStream)
+            // Fast downsampled image fetcher via shared HTTP/2 OkHttp pool (preserves Wikimedia app UA & no Referer)
             fun fetchFastBitmap(url: String, maxDim: Int = 480): Bitmap? {
-                if (!url.startsWith("http://") && !url.startsWith("https://")) return null
-                var target = url.trim()
-                var hops = 0
-                while (hops < 4) {
-                    var conn: java.net.HttpURLConnection? = null
-                    try {
-                        val httpConn = (java.net.URL(target).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 4000
-                            readTimeout = 4000
-                            instanceFollowRedirects = true
-                            doInput = true
-                            val isWikimedia = target.contains("wikimedia.org", ignoreCase = true) || target.contains("wikipedia.org", ignoreCase = true)
-                            if (isWikimedia) {
-                                // Wikimedia returns 403 for fake browser UAs / cross-site Referers; use proper app UA and omit Referer
-                                setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app; contact@ondwave.app)")
-                            } else {
-                                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
-                                if (activeUrl.startsWith("http")) setRequestProperty("Referer", activeUrl)
-                            }
-                        }
-                        conn = httpConn
-                        val code = httpConn.responseCode
-                        if (code in 300..399) {
-                            val loc = httpConn.getHeaderField("Location")
-                            if (!loc.isNullOrBlank()) {
-                                target = java.net.URL(java.net.URL(target), loc).toString()
-                                hops++
-                                continue
-                            }
-                        }
-                        if (code !in 200..299) return null
-                        val bytes = httpConn.inputStream.use { it.readBytes() }
-                        if (bytes.size < 200) return null
-                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                        var sample = 1
-                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDim * 2) sample *= 2
-                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-                        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-                    } catch (_: Exception) {
-                        return null
-                    } finally {
-                        conn?.disconnect()
-                    }
-                }
-                return null
+                return com.adshield.app.engine.OndwaveOpenDataEngine.fetchBitmapSync(
+                    url = url,
+                    referer = activeUrl,
+                    maxDim = maxDim
+                )
             }
 
             // Face-safe top-biased Matrix crop with layout listener so square covers never stall left-aligned
@@ -38618,6 +38789,37 @@ open class MediaHubActivity : AppCompatActivity() {
                                 topMargin = vDp(8)
                             }
                         })
+                        if (com.adshield.app.engine.OndwaveOpenDataEngine.isSatireOrParodyHost(sourceHost.ifBlank { activeUrl })) {
+                            hostBox.addView(TextView(this@MediaHubActivity).apply {
+                                text = "Satire / parody domain — verify claims independently"
+                                textSize = 11.4f
+                                typeface = orynTypeface(semibold = true)
+                                setTextColor(Color.parseColor(if (isLight) "#B45309" else "#FBBF24"))
+                                setPadding(0, vDp(6), 0, 0)
+                            })
+                        }
+                        val wikiFactView = TextView(this@MediaHubActivity).apply {
+                            visibility = View.GONE
+                            textSize = 11.4f
+                            setTextColor(vSubCol)
+                            setPadding(0, vDp(6), 0, 0)
+                        }
+                        hostBox.addView(wikiFactView)
+                        val wdEntityQuery = topEntitiesFromJs.firstOrNull { it.length in 3..42 }
+                            ?: FokkSearchAggregator.cleanPublisherName(sourceHost).takeIf { it.length >= 3 && !it.contains(".") }.orEmpty()
+                        if (wdEntityQuery.isNotBlank()) {
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val fact = com.adshield.app.engine.OndwaveOpenDataEngine.fetchEntityFacts(wdEntityQuery)
+                                if (fact != null) {
+                                    withContext(Dispatchers.Main) {
+                                        if (sheetDialog.isShowing && wikiFactView.isAttachedToWindow) {
+                                            wikiFactView.text = "${fact.label} — ${fact.description}"
+                                            wikiFactView.visibility = View.VISIBLE
+                                        }
+                                    }
+                                }
+                            }
+                        }
 
                         // Modern 8dp rounded gradient meter track (replaces dated skinny ProgressBar)
                         val meterTrack = LinearLayout(this@MediaHubActivity).apply {
@@ -39898,7 +40100,71 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 setPadding(0, vDp(4), 0, 0)
                                             })
                                         }
+                                        diff.wordChanges.take(3).forEach { wc ->
+                                            dBox.addView(TextView(this@MediaHubActivity).apply {
+                                                text = "Δ ${wc.take(160)}"
+                                                textSize = 11.2f; setTextColor(vSubCol)
+                                                setPadding(0, vDp(4), 0, 0)
+                                            })
+                                        }
                                         lensHost.addView(dBox)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (lensProfile.kind == com.adshield.app.engine.OndwavePageLensEngine.PageKind.YOUTUBE_VIDEO) {
+                            val ytVidId = com.adshield.app.engine.OndwaveOpenDataEngine.extractYouTubeVideoId(activeUrl)
+                            if (ytVidId.isNotBlank()) {
+                                val sbHost = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    visibility = View.GONE
+                                }
+                                lensHost.addView(sbHost)
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    val segs = com.adshield.app.engine.OndwaveOpenDataEngine.fetchSponsorSegments(ytVidId)
+                                    if (segs.isNotEmpty()) {
+                                        withContext(Dispatchers.Main) {
+                                            if (!sheetDialog.isShowing || !sbHost.isAttachedToWindow) return@withContext
+                                            sbHost.removeAllViews()
+                                            sbHost.addView(TextView(this@MediaHubActivity).apply {
+                                                text = "SPONSORBLOCK SEGMENTS"
+                                                textSize = 10.2f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f
+                                                setTextColor(vSubCol); setPadding(0, vDp(12), 0, vDp(6))
+                                            })
+                                            val chipScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                                isHorizontalScrollBarEnabled = false
+                                                overScrollMode = View.OVER_SCROLL_NEVER
+                                            }
+                                            val chipRow = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL
+                                            }
+                                            segs.forEachIndexed { sIdx, seg ->
+                                                chipRow.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = "Skip ${seg.label} · ${seg.rangeLabel}"
+                                                    textSize = 11.4f; typeface = orynTypeface(semibold = true)
+                                                    setTextColor(vTitleCol)
+                                                    setPadding(vDp(11), vDp(6), vDp(11), vDp(6))
+                                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                                        cornerRadius = 999f; setColor(vSoftBg)
+                                                    }
+                                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                        if (sIdx < segs.lastIndex) marginEnd = vDp(6)
+                                                    }
+                                                    isClickable = true; isFocusable = true
+                                                    setOnClickListener {
+                                                        activeWebView?.evaluateJavascript(
+                                                            "(function(){var v=document.querySelector('video');if(v){v.currentTime=${seg.endSec};v.play();}})();",
+                                                            null
+                                                        )
+                                                        Toast.makeText(this@MediaHubActivity, "Skipped ${seg.label}", Toast.LENGTH_SHORT).show()
+                                                    }
+                                                })
+                                            }
+                                            chipScroll.addView(chipRow)
+                                            sbHost.addView(chipScroll)
+                                            sbHost.visibility = View.VISIBLE
+                                        }
                                     }
                                 }
                             }
@@ -40032,6 +40298,44 @@ open class MediaHubActivity : AppCompatActivity() {
                                     })
                                 }
                                 lensHost.addView(citeRow)
+                                val oaInfoBox = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    gravity = Gravity.CENTER_VERTICAL
+                                    visibility = View.GONE
+                                    setPadding(0, 0, 0, vDp(6))
+                                }
+                                lensHost.addView(oaInfoBox)
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    val oa = com.adshield.app.engine.OndwaveOpenDataEngine.fetchPaperMeta(paperMeta.doi, title)
+                                    if (oa != null && (oa.citedByCount > 0 || oa.openAccessPdfUrl.isNotBlank() || oa.venue.isNotBlank())) {
+                                        withContext(Dispatchers.Main) {
+                                            if (!sheetDialog.isShowing || !oaInfoBox.isAttachedToWindow) return@withContext
+                                            oaInfoBox.removeAllViews()
+                                            val parts = buildList {
+                                                if (oa.citedByCount > 0) add("Cited by ${oa.citedByCount}")
+                                                if (oa.venue.isNotBlank()) add(oa.venue.take(36))
+                                                if (oa.year.isNotBlank()) add(oa.year)
+                                            }.joinToString(" · ")
+                                            if (parts.isNotBlank()) {
+                                                oaInfoBox.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = parts; textSize = 11.4f; setTextColor(vSubCol)
+                                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                                })
+                                            }
+                                            if (oa.openAccessPdfUrl.isNotBlank()) {
+                                                oaInfoBox.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = "Open PDF ↗"; textSize = 11.2f; typeface = orynTypeface(semibold = true)
+                                                    setTextColor(vTitleCol)
+                                                    setPadding(vDp(10), vDp(5), vDp(10), vDp(5))
+                                                    background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(vSoftBg) }
+                                                    isClickable = true; isFocusable = true
+                                                    setOnClickListener { openFromAiTab(oa.openAccessPdfUrl, 0) }
+                                                })
+                                            }
+                                            oaInfoBox.visibility = View.VISIBLE
+                                        }
+                                    }
+                                }
                             }
                             if (sectionHeadingsFromJs.size >= 3) {
                                 var outOpen = false
@@ -40053,6 +40357,100 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 lensHost.addView(outToggle)
                                 lensHost.addView(outBox)
+                            }
+                        }
+
+                        // Open Library book enrichment (zero-key API + Coil memory/disk cached covers)
+                        val bookHostHint = sourceHost.contains("goodreads.com", true) ||
+                            sourceHost.contains("openlibrary.org", true) ||
+                            sourceHost.contains("storygraph.com", true) ||
+                            sourceHost.contains("bookshop.org", true)
+                        val bookTextHint = Regex("""\b(?:book|novel|isbn|hardcover|paperback|author)\b""", RegexOption.IGNORE_CASE)
+                            .containsMatchIn(cleanSearchTitle.ifBlank { title })
+                        if (bookHostHint || bookTextHint) {
+                            val bookQ = cleanSearchTitle.ifBlank { title }
+                                .replace(Regex("""\s*[\(\[](?:book|novel|hardcover|paperback|kindle|edition)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
+                                .substringBefore(" by ")
+                                .substringBefore(" | ")
+                                .substringBefore(" - ")
+                                .trim()
+                            if (bookQ.length in 3..70) {
+                                val bookHostBox = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    visibility = View.GONE
+                                }
+                                lensHost.addView(bookHostBox)
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    val books = com.adshield.app.engine.OndwaveOpenDataEngine.fetchBookMeta(bookQ)
+                                    if (books.isNotEmpty()) {
+                                        withContext(Dispatchers.Main) {
+                                            if (!sheetDialog.isShowing || !bookHostBox.isAttachedToWindow) return@withContext
+                                            bookHostBox.removeAllViews()
+                                            bookHostBox.addView(TextView(this@MediaHubActivity).apply {
+                                                text = "BOOKS & EDITIONS"
+                                                textSize = 10.2f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f
+                                                setTextColor(vSubCol); setPadding(0, vDp(12), 0, vDp(6))
+                                            })
+                                            val bScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                                isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
+                                            }
+                                            val bRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                                            books.take(4).forEachIndexed { bIdx, bk ->
+                                                val card = LinearLayout(this@MediaHubActivity).apply {
+                                                    orientation = LinearLayout.VERTICAL
+                                                    clipToOutline = true
+                                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                                        cornerRadius = 12f * density; setColor(vSoftBg)
+                                                    }
+                                                    layoutParams = LinearLayout.LayoutParams(vDp(116), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                        if (bIdx < books.lastIndex) marginEnd = vDp(8)
+                                                    }
+                                                    isClickable = true; isFocusable = true
+                                                    setOnClickListener { openFromAiTab(bk.openLibraryUrl, 0) }
+                                                }
+                                                val coverIv = ImageView(this@MediaHubActivity).apply {
+                                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, vDp(132))
+                                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                                    setBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#161C27"))
+                                                }
+                                                if (bk.coverUrl.isNotBlank()) {
+                                                    val req = coil.request.ImageRequest.Builder(this@MediaHubActivity)
+                                                        .data(bk.coverUrl)
+                                                        .allowHardware(false)
+                                                        .target(coverIv)
+                                                        .build()
+                                                    com.adshield.app.engine.OndwaveOpenDataEngine.imageLoader(this@MediaHubActivity).enqueue(req)
+                                                }
+                                                card.addView(coverIv)
+                                                val metaPad = LinearLayout(this@MediaHubActivity).apply {
+                                                    orientation = LinearLayout.VERTICAL
+                                                    setPadding(vDp(8), vDp(7), vDp(8), vDp(8))
+                                                    setBackgroundColor(Color.parseColor(if (isLight) "#0F172A" else "#111621"))
+                                                }
+                                                metaPad.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = bk.title; textSize = 11.4f; typeface = orynTypeface(semibold = true)
+                                                    setTextColor(Color.WHITE); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                                                })
+                                                val subParts = listOfNotNull(
+                                                    bk.author.takeIf { it.isNotBlank() }?.take(18),
+                                                    bk.firstYear.takeIf { it.isNotBlank() },
+                                                    bk.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
+                                                ).joinToString(" · ")
+                                                if (subParts.isNotBlank()) {
+                                                    metaPad.addView(TextView(this@MediaHubActivity).apply {
+                                                        text = subParts; textSize = 10f; setTextColor(Color.parseColor("#CBD5E1"))
+                                                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                                                    })
+                                                }
+                                                card.addView(metaPad)
+                                                bRow.addView(card)
+                                            }
+                                            bScroll.addView(bRow)
+                                            bookHostBox.addView(bScroll)
+                                            bookHostBox.visibility = View.VISIBLE
+                                        }
+                                    }
+                                }
                             }
                         }
 
@@ -45706,6 +46104,10 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isHomePageUrl(activeWebView?.url)) {
             pushHomeLiveSportsToWebView(activeWebView)
         }
+        haloSampleInFlight = false
+        haloSampleStartedAtMs = 0L
+        wakeWordAutoPaused = false
+        wakeWordConsecutiveHardErrors = 0
         syncHaloAmbientUi()
         syncWakeWordListenerState()
         val routeFingerprint = getVpnRouteFingerprint()
@@ -46310,6 +46712,7 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stopWakeWordListener()
         stopHaloLoops()
         haloSampleBitmap?.recycle()
         haloSampleBitmap = null
@@ -51262,10 +51665,38 @@ open class MediaHubActivity : AppCompatActivity() {
             "ezoic.net", "mediavine.com", "adthrive.com", "scorecardresearch.com", "quantserve.com"
         )
 
+        private fun isBlockedAdOrPopunderHost(hostLower: String): Boolean {
+            if (hostLower.isBlank()) return false
+            if (hostMatchesAny(hostLower, VAST_AND_ADULT_AD_HOSTS)) return true
+            return hostLower.contains("popunder") || hostLower.contains("onclickalgo") ||
+                hostLower.contains("onclickmax") || hostLower.contains("onclickmega") ||
+                hostLower.contains("onclickperformance") || hostLower.contains("highcpmgate") ||
+                hostLower.contains("highcpmrevenuegate") || hostLower.contains("profitablecpmrate") ||
+                hostLower.contains("revenuecpmgate") || hostLower.contains("effectivegatecpm") ||
+                hostLower.contains("ad-delivery.net") || hostLower.contains("wpadmngr")
+        }
+
         private val VAST_AND_ADULT_AD_HOSTS = setOf(
             "doubleclick.net", "2mdn.net", "googlesyndication.com", "googleadservices.com",
             "fwmrm.net", "innovid.com", "springserve.com",
             "teads.tv", "spotxchange.com",
+            "pubmatic.com", "rubiconproject.com", "openx.net", "casalemedia.com", "adnxs.com",
+            "bidswitch.net", "smartadserver.com", "popunder.net", "popads.com", "acscdn.net",
+            "aucdn.net", "cdn123.net", "rtmark.net", "srv123.net", "ad-delivery.net", "wpadmngr.com",
+            "onclickalgo.com", "onclickmax.com", "onclickmega.com", "onclickperformance.com",
+            "highcpmgate.com", "highcpmrevenuegate.com", "profitablecpmrate.com",
+            "exosrv.net", "exdynsrv.net", "opoxv.net", "onclkds.net", "xlirdr.net",
+            "strpst.net", "rmhfrtnd.net", "mnaspm.net", "bngpt.net", "bngtrak.net",
+            "adxprts.com", "adxpremium.services", "magsrv.org", "pemsrv.org", "realsrv.org",
+            "tsyndicate.org", "jads.net", "etahub.net", "adtng.org", "clickaine.net",
+            "adnium.net", "adskeeper.net", "adskeeper.com", "richpush.net", "richads.net",
+            "evadav.net", "rollerads.net", "galaksion.net", "mybid.net", "trafficjunky.org",
+            "trafficforce.com", "trafficfactory.org", "xhamsterlive.net", "chaturbate.net",
+            "bongacams.net", "livejasmin.net", "camsoda.net", "cam4.net", "stripchat.net",
+            "bet365.com", "roobet.com", "duelbits.com", "bcgame.top", "1xbet.in", "parimatch.in",
+            "melbet.org", "mostbet.in", "pinup.bet", "4rabet.in", "megapari.in", "linebet.in",
+            "22bet.in", "betway.in", "dafabet.in", "stake.bet", "rajabets.in", "winbuzz.in",
+            "lotus365.in", "crickex.in",
             "exoclick.com", "exosrv.com", "exdynsrv.com", "tsyndicate.com", "realsrv.com",
             "magsrv.com", "pemsrv.com", "opoxv.com", "onclkds.com", "ero-advertising.com",
             "eroadvertising.com", "adxadserv.com", "adxpansion.com", "plugrush.com",

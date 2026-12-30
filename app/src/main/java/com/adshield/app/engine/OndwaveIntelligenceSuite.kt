@@ -1,5 +1,7 @@
 package com.adshield.app.engine
 
+import com.github.difflib.DiffUtils
+import com.github.difflib.patch.DeltaType
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -97,9 +99,13 @@ object OndwaveIntelligenceSuite {
         val h = normalizeHost(hostOrUrl)
         if (h.isBlank()) return SourceTier.UNKNOWN_WEB
         if (h.endsWith(".gov") || h.endsWith(".edu") || h.endsWith(".int") ||
-            h.contains(".gov.") || h.contains(".ac.") || hostMatches(h, PRIMARY_HOSTS)
+            h.contains(".gov.") || h.contains(".ac.") || hostMatches(h, PRIMARY_HOSTS) ||
+            OndwaveOpenDataEngine.isPrimaryWireHost(h)
         ) {
             return SourceTier.PRIMARY_OFFICIAL
+        }
+        if (OndwaveOpenDataEngine.isSatireOrParodyHost(hostOrUrl)) {
+            return SourceTier.OPINION_BLOG
         }
         if (hostMatches(h, SOCIAL_HOSTS) || isSocialCitedRelay) {
             return SourceTier.SOCIAL_AGGREGATOR
@@ -254,10 +260,17 @@ object OndwaveIntelligenceSuite {
             }
         }
 
-        // Recycled / zombie news check
+        // Recycled / zombie news or satire/parody check
         val ownDay = parseDateToEpochDay(publishedDate) ?: nowEpochDay
         val looksUrgent = URGENT_RECYCLED_RX.containsMatchIn("$title ${bodyText.take(360)}")
-        val recycledWarning = if (earliest != null) {
+        val satireWarning = if (OndwaveOpenDataEngine.isSatireOrParodyHost(ownHost.ifBlank { url })) {
+            RecycledWarning(
+                title = "Satire / parody publisher",
+                detail = "${FokkSearchAggregator.cleanPublisherName(ownHost)} publishes humor or satire rather than factual news reporting.",
+                ageDays = 0
+            )
+        } else null
+        val recycledWarning = satireWarning ?: if (earliest != null) {
             val gapDays = ownDay - earliest.second
             val isExplicitOldDate = ownDay - earliest.second >= 60 && (looksUrgent || ownTier == SourceTier.SOCIAL_AGGREGATOR)
             if (isExplicitOldDate && gapDays >= 60 && earliest.second >= toEpochDay(2005, 1, 1)) {
@@ -477,7 +490,8 @@ object OndwaveIntelligenceSuite {
         val priceDeltaLabel: String,
         val addedLines: List<String>,
         val removedLines: List<String>,
-        val changeSummary: String
+        val changeSummary: String,
+        val wordChanges: List<String> = emptyList()
     )
 
     private val PRICE_RX = Regex("""([£$€₹])\s?(\d{1,3}(?:,\d{3})*(?:\.\d{1,2})?|\d+(?:\.\d{1,2})?)""")
@@ -497,10 +511,46 @@ object OndwaveIntelligenceSuite {
 
         val oldList = chunks(oldText)
         val newList = chunks(newText)
-        val oldSet = oldList.toHashSet()
-        val newSet = newList.toHashSet()
-        val added = newList.filter { it !in oldSet }.take(4)
-        val removed = oldList.filter { it !in newSet }.take(4)
+        val added = mutableListOf<String>()
+        val removed = mutableListOf<String>()
+        val wordChanges = mutableListOf<String>()
+        val patch = runCatching { DiffUtils.diff(oldList, newList) }.getOrNull()
+        if (patch != null) {
+            for (delta in patch.deltas) {
+                when (delta.type) {
+                    DeltaType.INSERT -> added.addAll(delta.target.lines)
+                    DeltaType.DELETE -> removed.addAll(delta.source.lines)
+                    DeltaType.CHANGE -> {
+                        val sLine = delta.source.lines.firstOrNull().orEmpty()
+                        val tLine = delta.target.lines.firstOrNull().orEmpty()
+                        if (sLine.isNotBlank()) removed.addAll(delta.source.lines)
+                        if (tLine.isNotBlank()) added.addAll(delta.target.lines)
+                        // Word-level Myers diff on changed sentence pair
+                        if (sLine.isNotBlank() && tLine.isNotBlank() && wordChanges.size < 4) {
+                            val wsRx = Regex("\\s+")
+                            val sWords = sLine.split(wsRx).filter { it.isNotBlank() }
+                            val tWords = tLine.split(wsRx).filter { it.isNotBlank() }
+                            val wPatch = runCatching { DiffUtils.diff(sWords, tWords) }.getOrNull()
+                            wPatch?.deltas?.take(2)?.forEach { wd ->
+                                val oldSeg = wd.source.lines.joinToString(" ").trim()
+                                val newSeg = wd.target.lines.joinToString(" ").trim()
+                                if (oldSeg.isNotBlank() && newSeg.isNotBlank()) {
+                                    wordChanges.add("“$oldSeg” → “$newSeg”")
+                                }
+                            }
+                        }
+                    }
+                    else -> {}
+                }
+            }
+        } else {
+            val oldSet = oldList.toHashSet()
+            val newSet = newList.toHashSet()
+            added.addAll(newList.filter { it !in oldSet })
+            removed.addAll(oldList.filter { it !in newSet })
+        }
+        val finalAdded = added.distinct().take(4)
+        val finalRemoved = removed.distinct().take(4)
 
         val headChanged = oldTitle.isNotBlank() && newTitle.isNotBlank() &&
             !oldTitle.trim().equals(newTitle.trim(), ignoreCase = true)
@@ -521,24 +571,25 @@ object OndwaveIntelligenceSuite {
             }
         }
 
-        if (!headChanged && priceDelta.isEmpty() && added.isEmpty() && removed.isEmpty()) {
+        if (!headChanged && priceDelta.isEmpty() && finalAdded.isEmpty() && finalRemoved.isEmpty()) {
             return null
         }
 
         val parts = mutableListOf<String>()
         if (priceDelta.isNotEmpty()) parts.add(priceDelta)
         if (headChanged) parts.add("Headline updated")
-        if (added.isNotEmpty()) parts.add("${added.size} new")
-        if (removed.isNotEmpty()) parts.add("${removed.size} removed")
+        if (finalAdded.isNotEmpty()) parts.add("${finalAdded.size} new")
+        if (finalRemoved.isNotEmpty()) parts.add("${finalRemoved.size} removed")
 
         return PageDiffReport(
             headlineChanged = headChanged,
             oldTitle = oldTitle.trim(),
             newTitle = newTitle.trim(),
             priceDeltaLabel = priceDelta,
-            addedLines = added,
-            removedLines = removed,
-            changeSummary = parts.joinToString(" · ")
+            addedLines = finalAdded,
+            removedLines = finalRemoved,
+            changeSummary = parts.joinToString(" · "),
+            wordChanges = wordChanges.take(4)
         )
     }
 

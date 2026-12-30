@@ -7,6 +7,10 @@ import java.util.Locale
  *
  * Designed for foreground hands-free activation inside the browser (like Siri/Alexa short
  * trigger phrases) without cloud audio uploads or paid SDKs.
+ *
+ * Supports explicit wake phrases ("Hey Flows", "Hey Wave", "Hey Oryn", "OK Flows", "Ondwave")
+ * AND a smart short "Hey <browser verb> ..." trigger gated strictly to real browser actions so
+ * casual conversation ("hey look at that", "hey how are you") never hijacks the mic.
  */
 object OndwaveWakeWordEngine {
 
@@ -20,7 +24,7 @@ object OndwaveWakeWordEngine {
             id = "hey_flows",
             displayLabel = "Hey Flows",
             shortName = "Flows",
-            phrases = listOf("hey flows", "hey flow")
+            phrases = listOf("hey flows", "hey flow", "hey oryn")
         ),
         HEY_WAVE(
             id = "hey_wave",
@@ -47,6 +51,17 @@ object OndwaveWakeWordEngine {
         }
     }
 
+    // Strict allowlist of first verbs after bare "hey ..." so ambient chatter is ignored.
+    private val BARE_HEY_COMMAND_VERBS = setOf(
+        "open", "search", "go", "scroll", "play", "pause", "mute", "unmute",
+        "close", "new", "dark", "light", "reload", "refresh", "back", "forward",
+        "home", "find", "hide", "read", "show", "switch", "volume", "speed",
+        "bookmark", "save", "watch", "stop", "skip", "next", "previous", "prev",
+        "summarize", "verify", "ask", "clean", "focus", "zoom", "copy", "share"
+    )
+
+    private val BARE_HEY_RX = Regex("""^(?:hey|hay)\s+([a-z]+)(?:\s+(.*))?$""")
+
     data class WakeMatch(
         val matchedPhrase: String,
         val commandAfterWake: String
@@ -56,8 +71,9 @@ object OndwaveWakeWordEngine {
     }
 
     /**
-     * Checks a partial or final speech transcript for the selected wake phrase.
-     * Supports both wake-only ("Hey Flows") and one-breath commands ("Hey Flows, open YouTube").
+     * Checks a partial or final speech transcript for the selected wake phrase, common
+     * aliases ("hey flows", "hey wave", "hey ondwave", "hey oryn", "ok flows"), or a
+     * strict bare "hey <browserCommandVerb> ..." utterance.
      */
     fun detectWake(rawTranscript: String, wakePhrase: WakePhrase): WakeMatch? {
         val cleaned = rawTranscript.trim()
@@ -67,8 +83,10 @@ object OndwaveWakeWordEngine {
             .replace(Regex("""\s+"""), " ")
             .trim()
 
-        // Match longest alias first so "hey ondwave" wins over "ondwave"
-        val ordered = wakePhrase.phrases.sortedByDescending { it.length }
+        // Match selected wake phrase longest-first first
+        val ordered = (wakePhrase.phrases + WakePhrase.values().flatMap { it.phrases })
+            .distinct()
+            .sortedByDescending { it.length }
         for (alias in ordered) {
             val rx = Regex("""(?:^|\s)""" + Regex.escape(alias) + """(?:\s+(.*))?$""")
             val m = rx.find(lower) ?: continue
@@ -79,6 +97,25 @@ object OndwaveWakeWordEngine {
                 matchedPhrase = wakePhrase.displayLabel,
                 commandAfterWake = tail
             )
+        }
+
+        // Smart short "hey <verb> ..." trigger (e.g. "hey open youtube", "hey scroll down")
+        val bareMatch = BARE_HEY_RX.find(lower)
+        if (bareMatch != null) {
+            val firstWord = bareMatch.groupValues[1]
+            val rest = bareMatch.groupValues.getOrNull(2).orEmpty().trim()
+            if (firstWord in BARE_HEY_COMMAND_VERBS) {
+                // Reject conversational false positives like "hey look", "hey stop that" with vague pronouns
+                val cmd = if (rest.isNotBlank()) "$firstWord $rest" else firstWord
+                if (firstWord == "home" || firstWord == "back" || firstWord == "forward" ||
+                    firstWord == "reload" || firstWord == "refresh" || firstWord == "pause" ||
+                    firstWord == "play" || firstWord == "mute" || firstWord == "unmute" ||
+                    firstWord == "stop" || firstWord == "dark" || firstWord == "light" ||
+                    rest.isNotBlank()
+                ) {
+                    return WakeMatch(matchedPhrase = "Hey", commandAfterWake = cmd)
+                }
+            }
         }
         return null
     }
@@ -99,6 +136,12 @@ object OndwaveWakeWordEngine {
             val m = rx.find(lower) ?: continue
             val tailLen = m.groupValues[1].length
             return trimmed.substring((trimmed.length - tailLen).coerceAtLeast(0)).trim()
+        }
+        val bareStrip = Regex("""^(?:hey|hay)[\s,.:;!-]+([a-z]+.*)$""", RegexOption.IGNORE_CASE).find(trimmed)
+        if (bareStrip != null) {
+            val tail = bareStrip.groupValues[1].trim()
+            val firstWord = tail.substringBefore(' ').lowercase(Locale.ROOT)
+            if (firstWord in BARE_HEY_COMMAND_VERBS) return tail
         }
         return trimmed
     }

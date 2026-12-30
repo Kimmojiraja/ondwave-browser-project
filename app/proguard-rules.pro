@@ -33,3 +33,8 @@
 -dontwarn io.noties.markwon.**
 -dontwarn org.commonmark.**
 -dontwarn com.github.difflib.**
+
+# ML Kit GenAI (AICore / Gemini Nano)
+-keep class com.google.mlkit.genai.** { *; }
+-dontwarn com.google.mlkit.genai.**
+-keepattributes Signature, RuntimeVisibleAnnotations, AnnotationDefault

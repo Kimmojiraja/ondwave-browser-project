@@ -284,7 +284,7 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:tag="opt_title"
-                android:text="AI Engine &amp; API Key"
+                android:text="Oryn AI Engine"
                 android:textColor="#F1F5F9"
                 android:textSize="14sp" />
 
@@ -296,7 +296,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:tag="opt_sub"
-                android:text="Connect personal API key"
+                android:text="On-device Gemini Nano (AICore)"
                 android:textColor="#94A3B8"
                 android:textSize="11.8sp" />
         </LinearLayout>

@@ -43885,7 +43885,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     .setPositiveButton("Close", null)
                     .apply {
                         val u = wikiHits.firstOrNull()?.url
-                        if (!u.isNullOrBlank()) setNeutralButton("Open Wikipedia") { _, _ -> openUrlInNewTab(u) }
+                        if (!u.isNullOrBlank()) setNeutralButton("Open Wikipedia") { _, _ -> addNewTab(u, isPrivate = activeTab?.isPrivate == true) }
                     }.show()
             }
         }
@@ -43957,7 +43957,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     setOnClickListener {
                         dlg.dismiss()
                         if (cl.latestJson.isNotBlank()) showAiSummarySheet(cl.latestJson, initialTab = 0)
-                        else openUrlInNewTab(cl.latestUrl)
+                        else addNewTab(cl.latestUrl, isPrivate = activeTab?.isPrivate == true)
                     }
                 }
                 row.addView(TextView(this).apply {

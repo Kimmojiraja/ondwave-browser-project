@@ -5234,6 +5234,86 @@ object FokkAiEngine {
     }
 
     /**
+     * Ultra-safe, low-token inline follow-up answerer grounded ONLY in the current page text
+     * and already-fetched corroborated source snippets. Avoids extra web pulls and hallucination.
+     */
+    suspend fun answerSimplePageFollowUp(
+        context: Context,
+        question: String,
+        pageTitle: String,
+        pageHost: String,
+        pageContext: String,
+        cachedSources: List<CorroboratedSource>
+    ): String = withContext(Dispatchers.IO) {
+        val cleanQ = question.trim().take(240)
+        val cleanCtx = cleanDropCaps(pageContext).take(3800)
+        val sourceSnippets = cachedSources.take(5).joinToString("\n") { s ->
+            val cleanSnippet = s.snippet.replace(Regex("""\s+"""), " ").trim().take(170)
+            "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(90)} — $cleanSnippet"
+        }
+        val combinedEvidence = buildString {
+            append("Page: $pageTitle (${FokkSearchAggregator.cleanPublisherName(pageHost)})\n")
+            if (cleanCtx.isNotBlank()) append("Text:\n$cleanCtx\n")
+            if (sourceSnippets.isNotBlank()) append("\nCached source snippets:\n$sourceSnippets")
+        }.trim()
+
+        // Local zero-token extractive fallback (honest, never hallucinates)
+        fun extractiveFallback(): String {
+            val qTokens = cleanQ.lowercase(Locale.ROOT)
+                .split(Regex("""[^a-z0-9]+"""))
+                .filter { it.length >= 3 && it !in setOf("the", "and", "for", "that", "this", "with", "from", "what", "when", "where", "who", "how", "why", "has", "have", "was", "were", "are", "does", "did", "many", "much") }
+                .distinct()
+            val candidateLines = (cleanCtx.split(Regex("""(?<=[.!?])\s+|\n+""")) +
+                cachedSources.flatMap { listOf(it.title, it.snippet) })
+                .map { it.replace(Regex("""\s+"""), " ").trim() }
+                .filter { it.length in 24..260 }
+                .distinct()
+            val best = candidateLines
+                .map { line ->
+                    val low = line.lowercase(Locale.ROOT)
+                    val score = qTokens.count { tok -> low.contains(tok) }
+                    line to score
+                }
+                .filter { it.second > 0 }
+                .sortedByDescending { it.second }
+                .take(2)
+                .map { it.first }
+            return if (best.isNotEmpty()) {
+                best.joinToString(" ")
+            } else {
+                "This page doesn't mention that directly."
+            }
+        }
+
+        val apiKey = resolveApiKey(context)
+        val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
+        val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        if (apiKey.isBlank() && userCustomKey.isBlank()) {
+            return@withContext extractiveFallback()
+        }
+
+        val systemPrompt = """
+            You are Oryn AI. Answer the user's follow-up question strictly in 1 to 3 crisp, plain sentences.
+            - Use ONLY the provided page text and cached source snippets.
+            - If the provided text does NOT contain the answer, reply plainly: "This page doesn't mention that directly."
+            - NEVER invent numbers, dates, views, directors, or facts that are not in the provided text.
+            - Zero emojis, zero markdown headings, zero filler openers.
+        """.trimIndent()
+        val raw = runCatching {
+            queryInferencePipeline(
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                userQuery = "$combinedEvidence\n\nQuestion: $cleanQ",
+                isCustomKey = hasCustomOrBuildKey(context),
+                explicitCustomKey = userCustomKey,
+                maxTokensOverride = 220,
+                temperatureOverride = 0.05
+            )
+        }.getOrDefault("")
+        if (raw.isNotBlank()) sanitizeLlmOutput(raw) else extractiveFallback()
+    }
+
+    /**
      * Synthesizes a clean on-device analysis when cloud LLMs are unavailable.
      */
     fun synthesizeOfflineAnalysis(

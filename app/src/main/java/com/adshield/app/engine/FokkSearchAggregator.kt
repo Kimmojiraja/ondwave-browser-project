@@ -51,7 +51,34 @@ data class RecommendedTrackItem(
     val durationStr: String,
     val artworkUrl: String,
     val previewUrl: String,
+    val openUrl: String,
+    val isAlbum: Boolean = false
+)
+
+/**
+ * Movie / Series poster card with zero-token ratings, year, runtime & genre metadata
+ * sourced from free TVMaze + Apple iTunes Search APIs.
+ */
+data class MediaBannerItem(
+    val title: String,
+    val year: String,
+    val genre: String,
+    val rating: String,
+    val runtime: String,
+    val kind: String,
+    val posterUrl: String,
     val openUrl: String
+)
+
+/**
+ * Zero-token 1v1 comparison side fetched from free Wikipedia REST summaries.
+ */
+data class ComparisonSideItem(
+    val title: String,
+    val summary: String,
+    val imageUrl: String,
+    val sourceUrl: String,
+    val highlights: List<String>
 )
 
 /**
@@ -5581,6 +5608,309 @@ object FokkSearchAggregator {
             }
         }
         results.take(max)
+    }
+
+    /**
+     * Zero-token expandable music discovery: finds the song's genre via iTunes Search, then pulls
+     * similar-vibe tracks STRICTLY from OTHER artists plus related albums for the expanded "More" row.
+     */
+    suspend fun fetchSimilarVibeDiscovery(
+        songTitle: String,
+        artistName: String,
+        excludeTitles: Set<String> = emptySet(),
+        maxTracks: Int = 6,
+        maxAlbums: Int = 4
+    ): Pair<String, List<RecommendedTrackItem>> = withContext(Dispatchers.IO) {
+        val cleanArtist = artistName.replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ").trim()
+        val cleanSong = songTitle
+            .replace(Regex("""\([^)]*\)|\[[^\]]*]"""), " ")
+            .replace(Regex("""\b(?:official\s+video|music\s+video|lyrics?|audio|hd|4k)\b""", RegexOption.IGNORE_CASE), " ")
+            .trim()
+        val artistNorm = cleanArtist.lowercase(Locale.ROOT)
+        val excluded = excludeTitles.map { it.lowercase(Locale.ROOT).trim() }.toSet()
+
+        fun httpGet(url: String): String {
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                } else ""
+            } catch (_: Exception) {
+                ""
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        val seedQuery = listOf(cleanArtist, cleanSong).filter { it.isNotBlank() }.joinToString(" ").trim()
+        if (seedQuery.isBlank()) return@withContext "" to emptyList()
+
+        val seedBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(seedQuery)}&entity=song&country=US&limit=6")
+        var genre = ""
+        var seedYear = 0
+        if (seedBody.isNotBlank()) {
+            val arr = runCatching { JSONObject(seedBody).optJSONArray("results") }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val g = o.optString("primaryGenreName").trim()
+                    val y = o.optString("releaseDate").take(4).toIntOrNull() ?: 0
+                    if (genre.isBlank() && g.isNotBlank()) genre = g
+                    if (seedYear == 0 && y in 1950..2030) seedYear = y
+                    if (genre.isNotBlank() && seedYear > 0) break
+                }
+            }
+        }
+
+        val vibeGenre = genre.ifBlank { "Pop" }
+        val decade = when (seedYear) {
+            in 1980..1989 -> "80s"
+            in 1990..1999 -> "90s"
+            in 2000..2009 -> "2000s"
+            in 2010..2019 -> "2010s"
+            in 2020..2030 -> "hits"
+            else -> "hits"
+        }
+
+        val peerItems = mutableListOf<RecommendedTrackItem>()
+        val seenPeer = mutableSetOf<String>()
+        val peerBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode("$vibeGenre $decade")}&entity=song&country=US&limit=25")
+        if (peerBody.isNotBlank()) {
+            val arr = runCatching { JSONObject(peerBody).optJSONArray("results") }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    if (peerItems.size >= maxTracks) break
+                    val o = arr.optJSONObject(i) ?: continue
+                    val tr = o.optString("trackName").trim()
+                    val ar = o.optString("artistName").trim()
+                    val al = o.optString("collectionName").trim()
+                    if (tr.isBlank() || ar.isBlank() || isDerivativeRecording(tr, ar, al)) continue
+                    if (artistNorm.length >= 2 && (ar.lowercase(Locale.ROOT).contains(artistNorm) || isSameMusicArtist(cleanArtist, ar))) continue
+                    val lowT = tr.lowercase(Locale.ROOT)
+                    if (lowT in excluded || !seenPeer.add("$lowT|${ar.lowercase(Locale.ROOT)}")) continue
+                    val art = o.optString("artworkUrl100").trim().replace("100x100bb", "500x500bb")
+                    if (!art.startsWith("http")) continue
+                    val year = o.optString("releaseDate").take(4)
+                    val preview = o.optString("previewUrl").trim()
+                    val open = "https://m.youtube.com/results?search_query=${Uri.encode("$ar - $tr")}"
+                    peerItems.add(RecommendedTrackItem(tr, ar, al, year, "", art, preview, open, isAlbum = false))
+                }
+            }
+        }
+
+        // Also pull related albums from the artist & genre for richer discovery
+        val albumTerm = cleanArtist.ifBlank { "$vibeGenre album" }
+        val albumBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(albumTerm)}&entity=album&country=US&limit=8")
+        var albumsAdded = 0
+        if (albumBody.isNotBlank()) {
+            val arr = runCatching { JSONObject(albumBody).optJSONArray("results") }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    if (albumsAdded >= maxAlbums) break
+                    val o = arr.optJSONObject(i) ?: continue
+                    val alTitle = o.optString("collectionName").trim()
+                    val alArtist = o.optString("artistName").trim()
+                    if (alTitle.isBlank() || alArtist.isBlank() || isDerivativeRecording(alTitle, alArtist)) continue
+                    if (alTitle.lowercase(Locale.ROOT).contains("single")) continue
+                    if (!seenPeer.add("alb|${alTitle.lowercase(Locale.ROOT)}")) continue
+                    val art = o.optString("artworkUrl100").trim().replace("100x100bb", "500x500bb")
+                    if (!art.startsWith("http")) continue
+                    val year = o.optString("releaseDate").take(4)
+                    val sub = if (year.isNotBlank()) "Album · $year" else "Album"
+                    val open = o.optString("collectionViewUrl").ifBlank {
+                        "https://m.youtube.com/results?search_query=${Uri.encode("$alArtist $alTitle album")}"
+                    }
+                    peerItems.add(RecommendedTrackItem(alTitle, sub, alArtist, year, "", art, "", open, isAlbum = true))
+                    albumsAdded++
+                }
+            }
+        }
+        vibeGenre to peerItems
+    }
+
+    /**
+     * Zero-token Movie & Series discovery with ratings, year, runtime, and genre using
+     * free TVMaze + Apple iTunes Search APIs. Returns (primaryRow, expandedSimilarRow).
+     */
+    suspend fun fetchRelatedMediaWithRatings(
+        query: String,
+        maxPrimary: Int = 5,
+        maxMore: Int = 6
+    ): Pair<List<MediaBannerItem>, List<MediaBannerItem>> = withContext(Dispatchers.IO) {
+        val cleanQ = query.trim()
+        if (cleanQ.isBlank()) return@withContext emptyList<MediaBannerItem>() to emptyList()
+
+        fun httpGet(url: String): String {
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                    connectTimeout = 3200
+                    readTimeout = 3200
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                } else ""
+            } catch (_: Exception) {
+                ""
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        val all = mutableListOf<MediaBannerItem>()
+        val seen = mutableSetOf<String>()
+        var detectedGenre = ""
+
+        // 1. Free TVMaze search (real critic/user ratings, premiere year, genres, runtime, portrait art)
+        val tvmBody = httpGet("https://api.tvmaze.com/search/shows?q=${Uri.encode(cleanQ)}")
+        if (tvmBody.isNotBlank()) {
+            val arr = runCatching { org.json.JSONArray(tvmBody) }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    if (all.size >= maxPrimary + 2) break
+                    val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
+                    val name = show.optString("name").trim()
+                    val img = show.optJSONObject("image")?.optString("medium").orEmpty()
+                        .ifBlank { show.optJSONObject("image")?.optString("original").orEmpty() }
+                    if (name.isBlank() || !img.startsWith("http") || !seen.add(name.lowercase(Locale.ROOT))) continue
+                    val year = show.optString("premiered").take(4)
+                    val avgRating = show.optJSONObject("rating")?.optDouble("average", Double.NaN) ?: Double.NaN
+                    val ratingStr = if (!avgRating.isNaN() && avgRating > 0.0) String.format(Locale.US, "★ %.1f", avgRating) else ""
+                    val genresArr = show.optJSONArray("genres")
+                    val genreStr = if (genresArr != null && genresArr.length() > 0) genresArr.optString(0) else ""
+                    if (detectedGenre.isBlank() && genreStr.isNotBlank()) detectedGenre = genreStr
+                    val rt = show.optInt("averageRuntime", show.optInt("runtime", 0))
+                    val rtStr = if (rt > 0) "${rt}m" else ""
+                    val open = show.optString("url").ifBlank { "https://www.imdb.com/find?q=${Uri.encode(name)}" }
+                    all.add(MediaBannerItem(name, year, genreStr, ratingStr, rtStr, "Series", img, open))
+                }
+            }
+        }
+
+        // 2. Free Apple iTunes Movie & TV Season search (high-res portrait posters, release year, genre)
+        listOf("movie" to "Film", "tvSeason" to "Series").forEach { (ent, kindLbl) ->
+            if (all.size >= maxPrimary + maxMore) return@forEach
+            val body = httpGet("https://itunes.apple.com/search?term=${Uri.encode(cleanQ)}&entity=$ent&limit=6")
+            if (body.isBlank()) return@forEach
+            val arr = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return@forEach
+            for (i in 0 until arr.length()) {
+                if (all.size >= maxPrimary + maxMore) break
+                val o = arr.optJSONObject(i) ?: continue
+                val t = o.optString("trackName").ifBlank { o.optString("collectionName") }.trim()
+                val art = o.optString("artworkUrl100").replace("100x100", "400x600")
+                if (t.isBlank() || !art.startsWith("http") || !seen.add(t.lowercase(Locale.ROOT))) continue
+                val year = o.optString("releaseDate").take(4)
+                val g = o.optString("primaryGenreName").trim()
+                if (detectedGenre.isBlank() && g.isNotBlank()) detectedGenre = g
+                val durMs = o.optLong("trackTimeMillis", 0L)
+                val rtStr = if (durMs > 600_000L) "${(durMs / 60_000L)}m" else ""
+                val open = o.optString("trackViewUrl").ifBlank { o.optString("collectionViewUrl") }
+                all.add(MediaBannerItem(t, year, g, "", rtStr, kindLbl, art, open))
+            }
+        }
+
+        val primary = all.take(maxPrimary)
+        val morePool = all.drop(maxPrimary).toMutableList()
+
+        // 3. Genre peer titles for expanded "More similar" row if sparse
+        if (morePool.size < maxMore && detectedGenre.isNotBlank()) {
+            val gBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(detectedGenre)}&entity=movie&limit=10")
+            if (gBody.isNotBlank()) {
+                val arr = runCatching { JSONObject(gBody).optJSONArray("results") }.getOrNull()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        if (morePool.size >= maxMore) break
+                        val o = arr.optJSONObject(i) ?: continue
+                        val t = o.optString("trackName").trim()
+                        val art = o.optString("artworkUrl100").replace("100x100", "400x600")
+                        if (t.isBlank() || !art.startsWith("http") || !seen.add(t.lowercase(Locale.ROOT))) continue
+                        val year = o.optString("releaseDate").take(4)
+                        val g = o.optString("primaryGenreName").trim()
+                        val open = o.optString("trackViewUrl")
+                        morePool.add(MediaBannerItem(t, year, g, "", "", "Film", art, open))
+                    }
+                }
+            }
+        }
+        primary to morePool.take(maxMore)
+    }
+
+    /**
+     * Zero-token 1v1 Head-to-Head factual comparison profiles via free Wikipedia REST summaries.
+     */
+    suspend fun fetchComparisonProfiles(
+        sideA: String,
+        sideB: String
+    ): Pair<ComparisonSideItem, ComparisonSideItem>? = withContext(Dispatchers.IO) {
+        fun fetchOne(term: String): ComparisonSideItem? {
+            return try {
+                val searchUrl = "https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encode(term.replace(' ', '_'))}"
+                val c1 = (URL(searchUrl).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (contact@ondwave.app)")
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                }
+                val resolvedBody = (try {
+                    if (c1.responseCode == HttpURLConnection.HTTP_OK) {
+                        c1.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    } else ""
+                } finally {
+                    c1.disconnect()
+                }).ifBlank {
+                    val qConn = (URL("https://en.wikipedia.org/w/api.php?action=opensearch&limit=1&namespace=0&format=json&search=${Uri.encode(term)}").openConnection() as HttpURLConnection).apply {
+                        setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                        connectTimeout = 2800
+                        readTimeout = 2800
+                    }
+                    val opBody = try {
+                        qConn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    } catch (_: Exception) {
+                        ""
+                    } finally {
+                        qConn.disconnect()
+                    }
+                    val hitTitle = runCatching { org.json.JSONArray(opBody).optJSONArray(1)?.optString(0).orEmpty() }.getOrDefault("")
+                    if (hitTitle.isBlank()) return null
+                    val c2 = (URL("https://en.wikipedia.org/api/rest_v1/page/summary/${Uri.encode(hitTitle.replace(' ', '_'))}").openConnection() as HttpURLConnection).apply {
+                        setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
+                        connectTimeout = 3000
+                        readTimeout = 3000
+                    }
+                    try {
+                        if (c2.responseCode != HttpURLConnection.HTTP_OK) return null
+                        c2.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                    } finally {
+                        c2.disconnect()
+                    }
+                }
+                val o = JSONObject(resolvedBody)
+                val t = o.optString("title").ifBlank { term }.trim()
+                val extract = o.optString("extract").replace(Regex("""\s+"""), " ").trim()
+                if (extract.length < 25) return null
+                val desc = o.optString("description").trim()
+                val img = o.optJSONObject("thumbnail")?.optString("source").orEmpty()
+                val pageUrl = o.optJSONObject("content_urls")?.optJSONObject("mobile")?.optString("page").orEmpty()
+                    .ifBlank { "https://en.wikipedia.org/wiki/${Uri.encode(t.replace(' ', '_'))}" }
+                val nums = Regex("""(?:\$\d[\d,.]*|\b\d{4}\b|\b\d+(?:\.\d+)?\s*(?:inch|mm|GB|TB|mAh|Hz|MP|km|million|billion|%)\b)""", RegexOption.IGNORE_CASE)
+                    .findAll(extract).map { it.value.trim() }.distinct().take(3).toList()
+                val chips = buildList {
+                    if (desc.isNotBlank()) add(desc.take(34))
+                    addAll(nums)
+                }.take(3)
+                ComparisonSideItem(t, extract.take(150), img, pageUrl, chips)
+            } catch (_: Exception) {
+                null
+            }
+        }
+        val a = fetchOne(sideA) ?: return@withContext null
+        val b = fetchOne(sideB) ?: return@withContext null
+        a to b
     }
 
 }

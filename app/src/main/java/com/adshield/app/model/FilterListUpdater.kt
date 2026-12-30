@@ -23,7 +23,7 @@ object FilterListUpdater {
     private const val KEY_LAST_STATUS = "last_status"
     private const val KEY_AUTO_UPDATE = "auto_update"
     private const val UPDATE_INTERVAL_MS = 7L * 24L * 60L * 60L * 1000L
-    private const val MAX_LIST_BYTES = 12 * 1024 * 1024
+    private const val MAX_LIST_BYTES = 18 * 1024 * 1024
     private const val MIN_VALID_TOTAL_BYTES = 1_500_000
     private const val ADMIRAL_SOURCE_NAME = "Admiral domains"
     const val UPDATED_RULES_FILE = "adblock_rules_updated.txt"
@@ -49,6 +49,8 @@ object FilterListUpdater {
         Source("Brave First-Party CNAME", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-cname.txt"),
         Source("Brave Social", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-social.txt"),
         Source("Brave SugarCoat", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-sugarcoat.txt"),
+        Source("HaGeZi Pop-Up Ads", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/popupads.txt"),
+        Source("HaGeZi Multi Light", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt"),
         Source(ADMIRAL_SOURCE_NAME, "https://raw.githubusercontent.com/jkrejcha/AdmiraList/master/AdmiraList.txt", 2 * 1024 * 1024)
     )
 

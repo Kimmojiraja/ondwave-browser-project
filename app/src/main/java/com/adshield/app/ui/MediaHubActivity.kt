@@ -15241,14 +15241,12 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun applyThemeToBrowserMenu(b: SheetBrowserMenuBinding, isLight: Boolean) {
-        val defMode = com.adshield.app.engine.OndwaveAiPanelEngine.loadDefaultMode(this)
-        if (defMode == com.adshield.app.engine.OndwaveAiPanelEngine.DefaultAssistantMode.AI) {
-            val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
-            loadAiProviderLogoInto(b.imgMenuAskAi, prov)
-        } else {
-            b.imgMenuAskAi.setImageResource(R.drawable.ic_flows_neutral_mark)
-            b.imgMenuAskAi.imageTintList = null
-        }
+        val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
+        // Ask Oryn AI hero card stays dark obsidian-emerald in both themes -> use dark-surface crisp logo/watermark.
+        loadAiProviderLogoInto(b.imgMenuAskAi, prov, useLightSurface = false)
+        b.imgMenuAskAi.alpha = 0.56f
+        // Settings row sits on a light surface in Light mode -> switch Oryn wave mark for crisp contrast.
+        loadAiProviderLogoInto(b.imgRowNavOrynAi, prov, useLightSurface = isLight)
         val meshLogoRes = if (isLight) R.drawable.ic_fokk_veil_logo_light else R.drawable.ic_fokk_veil_logo
         b.imgMenuMeshIcon.setImageResource(meshLogoRes)
         b.imgMenuMeshIcon.imageTintList = null
@@ -15876,9 +15874,9 @@ open class MediaHubActivity : AppCompatActivity() {
             } else {
                 "Opens with live page context"
             }
-            loadAiProviderLogoInto(sheetBinding.imgMenuAskAi, curAiProv)
+            loadAiProviderLogoInto(sheetBinding.imgMenuAskAi, curAiProv, useLightSurface = false)
             sheetBinding.imgMenuAskAi.alpha = 0.56f
-            loadAiProviderLogoInto(sheetBinding.imgRowNavOrynAi, curAiProv)
+            loadAiProviderLogoInto(sheetBinding.imgRowNavOrynAi, curAiProv, useLightSurface = isAppInLightMode())
             sheetBinding.textRowNavOrynAi.text = if (curAiProv == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) "Oryn AI" else "Oryn AI · ${curAiProv.displayName}"
             sheetBinding.rowNavOrynAi.setOnClickListener {
                 dialog.dismiss()
@@ -21786,7 +21784,10 @@ open class MediaHubActivity : AppCompatActivity() {
         dlg.show()
     }
 
-    private fun aiProviderLogoRes(provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider): Int = when (provider) {
+    private fun aiProviderLogoRes(
+        provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider,
+        useLightSurface: Boolean = false
+    ): Int = when (provider) {
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.CHATGPT -> R.drawable.ic_ai_chatgpt
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.CLAUDE -> R.drawable.ic_ai_claude
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.GEMINI -> R.drawable.ic_ai_gemini
@@ -21794,14 +21795,16 @@ open class MediaHubActivity : AppCompatActivity() {
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.DEEPSEEK -> R.drawable.ic_ai_deepseek
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.COPILOT -> R.drawable.ic_ai_copilot
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.MISTRAL -> R.drawable.ic_ai_mistral
-        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN -> R.drawable.ic_nav_ai_wave
+        com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN ->
+            if (useLightSurface) R.drawable.ic_nav_ai_wave_light else R.drawable.ic_nav_ai_wave
     }
 
     private fun loadAiProviderLogoInto(
         target: ImageView,
-        provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider
+        provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider,
+        useLightSurface: Boolean = false
     ) {
-        target.setImageResource(aiProviderLogoRes(provider))
+        target.setImageResource(aiProviderLogoRes(provider, useLightSurface))
         target.imageTintList = null
         val url = provider.officialLogoUrl()
         if (url.isBlank()) return
@@ -25655,9 +25658,9 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         fabAi.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_fokk_ai_logo)
+            setImageResource(R.drawable.ic_nav_ai_wave)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = android.widget.FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER)
+            layoutParams = android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
         })
         dialogRootFrame.addView(fabAi)
 
@@ -27552,7 +27555,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
-            val aiLogoRes = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
+            val aiLogoRes = if (isLight) R.drawable.ic_nav_ai_wave_light else R.drawable.ic_nav_ai_wave
             sheetBinding.imgAiHeaderLogo.setImageResource(aiLogoRes)
             sheetBinding.imgAiHeaderLogo.imageTintList = null
             sheetBinding.imgAiResumeLogo.setImageResource(aiLogoRes)

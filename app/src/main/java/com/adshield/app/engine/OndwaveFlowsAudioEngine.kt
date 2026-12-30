@@ -50,11 +50,11 @@ object OndwaveFlowsAudioEngine {
         val pitch: Float,
         val rateMult: Float
     ) {
-        DEFAULT("default", "System Default", "Device voice", "any", 1.0f, 1.0f),
-        FEMALE_NATURAL("female_natural", "Aria · Female", "Natural & calm", "female", 1.04f, 0.98f),
-        FEMALE_BRIGHT("female_bright", "Nova · Female", "Crisp & upbeat", "female", 1.14f, 1.06f),
-        MALE_WARM("male_warm", "Orion · Male", "Warm & steady", "male", 0.88f, 0.98f),
-        MALE_DEEP("male_deep", "Atlas · Male", "Deep & calm", "male", 0.78f, 0.93f);
+        DEFAULT("default", "Default", "Device voice", "any", 1.0f, 1.0f),
+        FEMALE_NATURAL("female_natural", "Female", "Natural voice", "female", 1.0f, 1.0f),
+        FEMALE_BRIGHT("female_bright", "Female", "Natural voice", "female", 1.0f, 1.0f),
+        MALE_WARM("male_warm", "Male", "Natural voice", "male", 0.94f, 1.0f),
+        MALE_DEEP("male_deep", "Male", "Natural voice", "male", 0.94f, 1.0f);
 
         companion object {
             fun fromId(id: String?): VoicePreset =
@@ -93,7 +93,8 @@ object OndwaveFlowsAudioEngine {
             silenceSystemBeep = p.getBoolean(KEY_SILENCE_SYS_BEEP, true),
             saveFlowsHistory = p.getBoolean(KEY_SAVE_HISTORY, true),
             autoListenOverlay = p.getBoolean(KEY_AUTO_LISTEN, true),
-            wakeWordEnabled = p.getBoolean(KEY_WAKE_WORD_ENABLED, false),
+            // Always-on SpeechRecognizer wake-word loop removed (causes OS earcon beep loops).
+            wakeWordEnabled = false,
             wakeWordPhrase = OndwaveWakeWordEngine.WakePhrase.fromId(
                 p.getString(KEY_WAKE_WORD_PHRASE, OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS.id)
             ),

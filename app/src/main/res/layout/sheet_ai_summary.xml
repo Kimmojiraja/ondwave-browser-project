@@ -189,7 +189,7 @@
                 android:contentDescription="Close" />
         </LinearLayout>
 
-        <!-- Clean Sleek Editorial Category Tabs (Decent Minimalist Design, No Bulky Button Enclosures) -->
+        <!-- Legacy 3-tab strip hidden — Oryn AI is a clean single-page Summary with bottom Verify/Deeper actions -->
         <LinearLayout
             android:id="@+id/layoutAiTabsContainer"
             android:layout_width="match_parent"
@@ -197,7 +197,8 @@
             android:layout_marginTop="10dp"
             android:background="@android:color/transparent"
             android:orientation="horizontal"
-            android:paddingHorizontal="4dp">
+            android:paddingHorizontal="4dp"
+            android:visibility="gone">
 
             <!-- Summary Tab -->
             <LinearLayout
@@ -403,14 +404,15 @@
                         android:contentDescription="Article Lead Image" />
                 </androidx.cardview.widget.CardView>
 
-                <!-- Compact Trust Pill + Reading Time Row -->
+                <!-- Legacy trust badge & reading-time row hidden on Summary (single clean AI answer flow) -->
                 <LinearLayout
                     android:id="@+id/layoutSummaryTrustBadge"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="10dp"
                     android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:orientation="horizontal"
+                    android:visibility="gone">
 
                     <LinearLayout
                         android:id="@+id/btnSummaryTrustPill"
@@ -724,7 +726,7 @@
                         android:orientation="horizontal" />
                 </HorizontalScrollView>
 
-                <!-- Flat Divider + Minimal Unboxed Read Aloud Controls -->
+                <!-- Clean Bottom Divider + Audio Metadata (compact, shown quietly) -->
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
@@ -735,19 +737,20 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:paddingTop="14dp"
-                    android:paddingBottom="6dp">
+                    android:paddingTop="12dp"
+                    android:paddingBottom="8dp">
 
                     <ProgressBar
                         android:id="@+id/progressAudioBrief"
                         style="@android:style/Widget.ProgressBar.Horizontal"
                         android:layout_width="match_parent"
                         android:layout_height="2dp"
-                        android:layout_marginBottom="12dp"
+                        android:layout_marginBottom="10dp"
                         android:max="100"
                         android:progress="0"
                         android:progressBackgroundTint="#1F242D"
-                        android:progressTint="#F4F5F7" />
+                        android:progressTint="#F4F5F7"
+                        android:visibility="gone" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -757,34 +760,20 @@
 
                         <ImageView
                             android:id="@+id/imgAudioBriefWave"
-                            android:layout_width="18dp"
-                            android:layout_height="18dp"
+                            android:layout_width="16dp"
+                            android:layout_height="16dp"
                             android:src="@drawable/ic_audio_wave"
                             android:contentDescription="Audio Brief" />
 
-                        <LinearLayout
+                        <TextView
+                            android:id="@+id/textTtsStatus"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:layout_marginStart="9dp"
-                            android:orientation="vertical">
-
-                            <TextView
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Read aloud"
-                                android:textColor="#F4F5F7"
-                                android:textSize="13sp"
-                                android:textStyle="bold" />
-
-                            <TextView
-                                android:id="@+id/textTtsStatus"
-                                android:layout_width="wrap_content"
-                                android:layout_height="wrap_content"
-                                android:text="Ready"
-                                android:textColor="#8A92A2"
-                                android:textSize="11sp" />
-                        </LinearLayout>
+                            android:layout_marginStart="8dp"
+                            android:text="Read aloud"
+                            android:textColor="#8A92A2"
+                            android:textSize="11.5sp" />
 
                         <TextView
                             android:id="@+id/btnTtsSpeedToggle"
@@ -793,10 +782,10 @@
                             android:layout_marginEnd="6dp"
                             android:clickable="true"
                             android:focusable="true"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="4dp"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="3dp"
                             android:text="1.0x"
-                            android:textColor="#9CA3AF"
+                            android:textColor="#8A92A2"
                             android:textSize="11.5sp"
                             android:textStyle="bold" />
 
@@ -806,28 +795,29 @@
                             android:layout_height="wrap_content"
                             android:clickable="true"
                             android:focusable="true"
-                            android:paddingHorizontal="8dp"
-                            android:paddingVertical="4dp"
+                            android:paddingHorizontal="6dp"
+                            android:paddingVertical="3dp"
                             android:text="Male"
-                            android:textColor="#9CA3AF"
+                            android:textColor="#8A92A2"
                             android:textSize="11.5sp"
                             android:textStyle="bold" />
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/layoutSummaryActionBar"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="12dp"
+                        android:layout_marginTop="10dp"
                         android:gravity="center_vertical"
                         android:orientation="horizontal">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnListenSummary"
-                            android:layout_width="0dp"
-                            android:layout_height="38dp"
-                            android:layout_weight="1.2"
+                            style="@style/Widget.MaterialComponents.Button.TextButton"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
                             android:minWidth="0dp"
-                            android:paddingStart="10dp"
+                            android:paddingStart="6dp"
                             android:paddingEnd="10dp"
                             android:insetLeft="0dp"
                             android:insetRight="0dp"
@@ -837,23 +827,21 @@
                             android:singleLine="true"
                             android:text="Listen"
                             android:textAllCaps="false"
-                            android:textColor="#0A0B0E"
+                            android:textColor="#E5E7EB"
                             android:textSize="12sp"
                             android:textStyle="bold"
                             app:icon="@drawable/ic_play_fill"
                             app:iconGravity="textStart"
                             app:iconPadding="5dp"
                             app:iconSize="14dp"
-                            app:iconTint="#0A0B0E"
-                            app:backgroundTint="#F4F5F7"
-                            app:elevation="0dp"
-                            app:cornerRadius="999dp" />
+                            app:iconTint="#E5E7EB"
+                            app:backgroundTint="@android:color/transparent"
+                            app:strokeWidth="0dp" />
 
                         <ImageButton
                             android:id="@+id/btnStopSummary"
-                            android:layout_width="38dp"
-                            android:layout_height="38dp"
-                            android:layout_marginStart="8dp"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
                             android:background="?attr/selectableItemBackgroundBorderless"
                             android:src="@drawable/ic_stop_fill"
                             android:scaleType="centerInside"
@@ -870,13 +858,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnCopySummary"
                             style="@style/Widget.MaterialComponents.Button.TextButton"
-                            android:layout_width="0dp"
-                            android:layout_height="38dp"
-                            android:layout_weight="1"
-                            android:layout_marginStart="6dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
                             android:minWidth="0dp"
-                            android:paddingStart="6dp"
-                            android:paddingEnd="6dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
                             android:insetLeft="0dp"
                             android:insetRight="0dp"
                             android:insetTop="0dp"
@@ -890,7 +876,7 @@
                             android:textStyle="bold"
                             app:icon="@drawable/ic_copy"
                             app:iconGravity="textStart"
-                            app:iconPadding="5dp"
+                            app:iconPadding="4dp"
                             app:iconSize="14dp"
                             app:iconTint="#9CA3AF"
                             app:backgroundTint="@android:color/transparent"
@@ -899,13 +885,11 @@
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/btnShareSummary"
                             style="@style/Widget.MaterialComponents.Button.TextButton"
-                            android:layout_width="0dp"
-                            android:layout_height="38dp"
-                            android:layout_weight="1"
-                            android:layout_marginStart="4dp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="36dp"
                             android:minWidth="0dp"
-                            android:paddingStart="6dp"
-                            android:paddingEnd="6dp"
+                            android:paddingStart="8dp"
+                            android:paddingEnd="8dp"
                             android:insetLeft="0dp"
                             android:insetRight="0dp"
                             android:insetTop="0dp"
@@ -919,7 +903,7 @@
                             android:textStyle="bold"
                             app:icon="@drawable/ic_share"
                             app:iconGravity="textStart"
-                            app:iconPadding="5dp"
+                            app:iconPadding="4dp"
                             app:iconSize="14dp"
                             app:iconTint="#9CA3AF"
                             app:backgroundTint="@android:color/transparent"

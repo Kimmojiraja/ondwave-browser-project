@@ -22356,17 +22356,23 @@ open class MediaHubActivity : AppCompatActivity() {
                           if(window.__ondwaveScrollHooked) return;
                           window.__ondwaveScrollHooked = true;
                           var lastMap = new WeakMap();
-                          var accDown = 0, accUp = 0;
+                          var accDown = 0, accUp = 0, lastTouchAt = 0;
+                          function markTouch(){ lastTouchAt = Date.now(); }
+                          document.addEventListener('touchstart', markTouch, {capture:true, passive:true});
+                          document.addEventListener('touchmove', markTouch, {capture:true, passive:true});
+                          document.addEventListener('touchend', markTouch, {capture:true, passive:true});
                           document.addEventListener('scroll', function(e){
+                            // Ignore phantom auto-scrolls from streaming AI replies or SPA height reflows.
+                            if(Date.now() - lastTouchAt > 1400) return;
                             var el = e.target;
                             var target = (el === document || el === window) ? (document.scrollingElement || document.documentElement) : el;
                             if(!target) return;
-                            if(target.scrollHeight !== undefined && target.clientHeight !== undefined && target.scrollHeight <= target.clientHeight + 60) return;
+                            if(target.scrollHeight !== undefined && target.clientHeight !== undefined && target.scrollHeight <= target.clientHeight + 72) return;
                             var cur = target.scrollTop || window.scrollY || 0;
                             var prev = lastMap.has(target) ? lastMap.get(target) : cur;
                             lastMap.set(target, cur);
                             var dy = cur - prev;
-                            if(Math.abs(dy) < 4) return;
+                            if(Math.abs(dy) < 6) return;
                             if(cur <= 8){
                               accDown = 0; accUp = 0;
                               try { if(window.OndwaveScrollBridge) window.OndwaveScrollBridge.onScrollDirection('top'); } catch(_e){}
@@ -22374,13 +22380,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             if(dy > 0){
                               accDown += dy; accUp = 0;
-                              if(accDown >= 42 && cur > 36){
+                              if(accDown >= 48 && cur > 40){
                                 accDown = 0;
                                 try { if(window.OndwaveScrollBridge) window.OndwaveScrollBridge.onScrollDirection('down'); } catch(_e){}
                               }
                             } else {
                               accUp += (-dy); accDown = 0;
-                              if(accUp >= 30){
+                              if(accUp >= 32){
                                 accUp = 0;
                                 try { if(window.OndwaveScrollBridge) window.OndwaveScrollBridge.onScrollDirection('up'); } catch(_e){}
                               }
@@ -27578,8 +27584,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
                 updateComposerSendButton()
                 sheetBinding.btnRefreshAiSummary.imageTintList = ColorStateList.valueOf(Color.parseColor("#475569"))
-                sheetBinding.btnListenSummary.strokeColor = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
-                sheetBinding.btnListenSummary.strokeWidth = (1 * density).toInt()
+                sheetBinding.btnListenSummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                sheetBinding.btnListenSummary.strokeWidth = 0
+                sheetBinding.btnListenSummary.setTextColor(Color.parseColor("#0F172A"))
+                sheetBinding.btnListenSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0F172A"))
                 sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
                 sheetBinding.btnCopySummary.strokeWidth = 0
                 sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#475569"))
@@ -27590,9 +27598,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#475569"))
                 sheetBinding.progressAudioBrief.progressTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
                 sheetBinding.progressAudioBrief.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#E4E7EC"))
-                sheetBinding.btnListenSummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#0F172A"))
-                sheetBinding.btnListenSummary.setTextColor(Color.WHITE)
-                sheetBinding.btnListenSummary.iconTint = ColorStateList.valueOf(Color.WHITE)
                 val divColor = Color.parseColor("#E6EBF2")
                 sheetBinding.dividerAuditHero.setBackgroundColor(divColor)
                 sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
@@ -27624,6 +27629,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnAiVoiceInput.background = makeMutedCircleBg("#141C2B", "#222E44")
                 sheetBinding.btnAiVoiceInput.imageTintList = ColorStateList.valueOf(Color.parseColor("#CBD5E1"))
                 updateComposerSendButton()
+                sheetBinding.btnListenSummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                sheetBinding.btnListenSummary.strokeWidth = 0
+                sheetBinding.btnListenSummary.setTextColor(Color.parseColor("#F4F5F7"))
+                sheetBinding.btnListenSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#F4F5F7"))
                 sheetBinding.btnCopySummary.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
                 sheetBinding.btnCopySummary.strokeWidth = 0
                 sheetBinding.btnCopySummary.setTextColor(Color.parseColor("#9CA3AF"))
@@ -27634,9 +27643,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.btnShareSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#9CA3AF"))
                 sheetBinding.progressAudioBrief.progressTintList = ColorStateList.valueOf(Color.parseColor("#F4F5F7"))
                 sheetBinding.progressAudioBrief.progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#1F242D"))
-                sheetBinding.btnListenSummary.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#F4F5F7"))
-                sheetBinding.btnListenSummary.setTextColor(Color.parseColor("#0A0B0E"))
-                sheetBinding.btnListenSummary.iconTint = ColorStateList.valueOf(Color.parseColor("#0A0B0E"))
                 val divColor = Color.parseColor("#1A2333")
                 sheetBinding.dividerAuditHero.setBackgroundColor(divColor)
                 sheetBinding.dividerBiasSpectrum.setBackgroundColor(divColor)
@@ -27892,11 +27898,11 @@ open class MediaHubActivity : AppCompatActivity() {
             var explicitLeadImageFailed = false
             var hasAuthoritativeVerifyReport = false
 
-            // Resilient Lead Image Loader with Browser CDN Headers, Referer, and Redirect Handling
+            // Resilient Lead Image Loader (kept silent — pure horizontal strip renders images cleanly without top card box!)
             fun loadLeadImage(url: String, isExplicitPageImage: Boolean = false) {
                 val cleanUrl = url.trim()
                 if (cleanUrl.isBlank() || (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://"))) return
-                sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
+                sheetBinding.layoutLeadImageCard.visibility = View.GONE
                 Thread {
                     fun fetchBitmap(withHeaders: Boolean): Bitmap? {
                         var target = cleanUrl
@@ -27954,27 +27960,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (bitmap != null && sheetDialog.isShowing) {
                             sheetBinding.imgAiSummaryLead.setImageBitmap(bitmap)
-                            sheetBinding.layoutLeadImageCard.visibility = View.VISIBLE
-                            sheetBinding.layoutLeadImageCard.setOnClickListener {
-                                showAiImagePreviewDialog(
-                                    bitmap = bitmap,
-                                    title = title.ifBlank { "Article Image" },
-                                    sourceUrl = activeUrl.takeIf { it.startsWith("http") },
-                                    sourceDomain = sourceHost.ifBlank { "Source" },
-                                    onOpenSource = { urlToOpen ->
-                                        pendingAiReturnState = AiSourceReturnState(
-                                            originalTabIndex = activeTabIndex,
-                                            openedNewTab = true,
-                                            summaryJson = persistedSummaryJson,
-                                            activeAiTab = 0,
-                                            sessionKey = sessionKey
-                                        )
-                                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                                        sheetDialog.dismiss()
-                                        addNewTab(urlToOpen, isPrivate = activeTab?.isPrivate == true)
-                                    }
-                                )
-                            }
+                            // Keep top boxed card hidden; inline horizontal pure-image strip renders page images cleanly.
+                            sheetBinding.layoutLeadImageCard.visibility = View.GONE
                         } else if (sheetBinding.imgAiSummaryLead.drawable == null) {
                             if (isExplicitPageImage) explicitLeadImageFailed = true
                             sheetBinding.layoutLeadImageCard.visibility = View.GONE
@@ -27985,15 +27972,35 @@ open class MediaHubActivity : AppCompatActivity() {
 
             if (hasExplicitPageLeadImage) {
                 loadLeadImage(leadImage, isExplicitPageImage = true)
-            } else {
-                sheetBinding.layoutLeadImageCard.visibility = View.GONE
             }
+            // Single clean Summary page — hide heavy top portrait box in favor of the inline horizontal pure-image strip
+            sheetBinding.layoutLeadImageCard.visibility = View.GONE
 
-            sheetBinding.textSummaryTitle.text = title
-            val metaParts = mutableListOf<String>()
-            if (readingTime.isNotBlank()) metaParts.add(readingTime)
-            if (wordCount > 0) metaParts.add("%,d words".format(Locale.US, wordCount))
-            sheetBinding.textSummaryMeta.text = metaParts.joinToString(" · ")
+            // Strip social/notification noise like "(3) DailyAFC on X: \"...\"" so headlines feel editorial & clean
+            val isSocialPostHost = sourceHost.contains("x.com", ignoreCase = true) ||
+                sourceHost.contains("twitter.com", ignoreCase = true) ||
+                sourceHost.contains("threads.net", ignoreCase = true) ||
+                sourceHost.contains("bsky.app", ignoreCase = true) ||
+                sourceHost.contains("instagram.com", ignoreCase = true)
+            val displayHeadline = stripEmojis(
+                title.replace(Regex("""^\(\d+\)\s*"""), "")
+                    .replace(Regex("""^[^:]{2,45}\s+on\s+(?:X|Twitter|Reddit|Threads|Instagram|Facebook|YouTube)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""[\"'“”‘’]"""), "")
+                    .replace(Regex("""\s*[-|•]\s*(?:X|Twitter|Reddit|YouTube)$""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\s+"""), " ")
+                    .trim()
+            )
+            if (isSocialPostHost && currentExecutiveSummary.isNotBlank()) {
+                sheetBinding.textSummaryTitle.visibility = View.GONE
+            } else if (displayHeadline.isNotBlank()) {
+                sheetBinding.textSummaryTitle.visibility = View.VISIBLE
+                sheetBinding.textSummaryTitle.text = displayHeadline
+            } else {
+                sheetBinding.textSummaryTitle.visibility = View.GONE
+            }
+            // Hide legacy reading-time / word-count metadata on single clean Summary page
+            sheetBinding.layoutSummaryTrustBadge.visibility = View.GONE
+            sheetBinding.textSummaryMeta.text = ""
 
             val publisherName = when {
                 sourceHost.isNotBlank() && !sourceHost.equals("fokk.ai", ignoreCase = true) ->
@@ -28139,21 +28146,24 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnListenSummary.text = "Pause"
                     sheetBinding.btnListenSummary.setIconResource(R.drawable.ic_pause_fill)
                     sheetBinding.btnStopSummary.visibility = View.VISIBLE
+                    sheetBinding.progressAudioBrief.visibility = View.VISIBLE
                     sheetBinding.textTtsStatus.text = if (total > 1) "Playing · ${idx + 1}/$total" else "Playing"
-                    sheetBinding.textTtsStatus.setTextColor(Color.parseColor(if (isAppInLightMode()) "#0369A1" else "#38BDF8"))
+                    sheetBinding.textTtsStatus.setTextColor(Color.parseColor(if (isAppInLightMode()) "#0F172A" else "#F4F5F7"))
                     sheetBinding.progressAudioBrief.progress = if (total > 0) ((idx + 1) * 100 / total).coerceIn(8, 100) else 25
                 } else if (isSummarySource && state == 2) {
                     sheetBinding.btnListenSummary.text = "Resume"
                     sheetBinding.btnListenSummary.setIconResource(R.drawable.ic_play_fill)
                     sheetBinding.btnStopSummary.visibility = View.VISIBLE
+                    sheetBinding.progressAudioBrief.visibility = View.VISIBLE
                     sheetBinding.textTtsStatus.text = if (total > 1) "Paused · ${idx + 1}/$total" else "Paused"
                     sheetBinding.textTtsStatus.setTextColor(Color.parseColor(if (isAppInLightMode()) "#B45309" else "#FBBF24"))
                 } else {
                     sheetBinding.btnListenSummary.text = "Listen"
                     sheetBinding.btnListenSummary.setIconResource(R.drawable.ic_play_fill)
                     sheetBinding.btnStopSummary.visibility = View.GONE
-                    sheetBinding.textTtsStatus.text = "Ready to listen"
-                    sheetBinding.textTtsStatus.setTextColor(Color.parseColor("#64748B"))
+                    sheetBinding.progressAudioBrief.visibility = View.GONE
+                    sheetBinding.textTtsStatus.text = "Read aloud"
+                    sheetBinding.textTtsStatus.setTextColor(Color.parseColor(if (isLight) "#64748B" else "#8A92A2"))
                     sheetBinding.progressAudioBrief.progress = 0
                 }
                 // Sync Ask AI per-answer Listen/Stop chips & buttons cleanly
@@ -28804,11 +28814,64 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnDepthDeep.setOnClickListener { switchSummaryDepth("DEEP") }
             styleDepthButtons("BRIEF")
 
-            // Initial immediate render from on-device extraction
+            // Initial immediate render from on-device extraction (no Brief/ELI5/Deep switcher bar!)
+            sheetBinding.layoutOverviewHeaderRow.visibility = View.GONE
             if (currentExecutiveSummary.isNotBlank()) {
-                sheetBinding.layoutOverviewHeaderRow.visibility = View.VISIBLE
                 sheetBinding.textAiExecutiveSummary.visibility = View.VISIBLE
                 sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(currentExecutiveSummary)
+            }
+
+            // Append sleek unboxed Verify & Deeper actions right beside Listen · Copy · Share in the bottom row
+            val deeperBtnRef = TextView(this@MediaHubActivity).apply {
+                text = "Deeper"
+                textSize = 12f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+                setPadding((10 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                isClickable = true
+                isFocusable = true
+                maxLines = 1
+                setOnClickListener {
+                    if (activeDepthMode == "DEEP") {
+                        switchSummaryDepth("BRIEF")
+                        text = "Deeper"
+                    } else {
+                        text = "Deeper…"
+                        switchSummaryDepth("DEEP")
+                        postDelayed({ if (sheetDialog.isShowing && activeDepthMode == "DEEP") text = "Brief" }, 1200L)
+                    }
+                }
+            }
+            val verifyBtnRef = TextView(this@MediaHubActivity).apply {
+                text = "Verify"
+                textSize = 12f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+                setPadding((10 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                isClickable = true
+                isFocusable = true
+                maxLines = 1
+                setOnClickListener { switchAiMode(2) }
+            }
+            sheetBinding.layoutSummaryActionBar.addView(View(this@MediaHubActivity).apply {
+                layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+            })
+            sheetBinding.layoutSummaryActionBar.addView(verifyBtnRef)
+            sheetBinding.layoutSummaryActionBar.addView(deeperBtnRef)
+
+            // Subtle "← Summary" back link on Ask page (no tab bar needed!)
+            if (sheetBinding.layoutAiChatContainer.findViewWithTag<View>("ondwave_ask_back_summary") == null) {
+                sheetBinding.layoutAiChatContainer.addView(TextView(this@MediaHubActivity).apply {
+                    tag = "ondwave_ask_back_summary"
+                    text = "← Summary"
+                    textSize = 12.2f
+                    typeface = orynTypeface(semibold = true)
+                    setTextColor(Color.parseColor(if (isLight) "#64748B" else "#8A92A2"))
+                    setPadding((2 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener { switchAiMode(0) }
+                }, 0)
             }
 
             sheetBinding.layoutSummaryBullets.removeAllViews()
@@ -28962,16 +29025,167 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnTabAiAudit.setOnClickListener { switchAiMode(2) }
             sheetBinding.tabAiAuditContainer.setOnClickListener { switchAiMode(2) }
 
-            // Oryn AI dedicated editorial tabs: Summary | Ask | Verify (never shown on external AIs)
-            sheetBinding.layoutAiTabsContainer.visibility = View.VISIBLE
+            // Single-page Summary default (Verify & Deeper sit in bottom bar; Ask opens via Explore Further or ⋮ menu)
+            sheetBinding.layoutAiTabsContainer.visibility = View.GONE
             val autoOpenChat = lastChatSessionLeftForSource?.sessionKey == sessionKey && chatSession.turns.isNotEmpty()
             if (autoOpenChat) {
                 lastChatSessionLeftForSource = null
             }
             switchAiMode(initialTab.coerceIn(0, 2))
 
-            // Render Visual Context & Entities photo gallery in Truth & Bias
+            // Fast downsampled image fetcher (3-5x faster, ~8x less memory than raw decodeStream)
+            fun fetchFastBitmap(url: String, maxDim: Int = 480): Bitmap? {
+                if (!url.startsWith("http://") && !url.startsWith("https://")) return null
+                var target = url.trim()
+                var hops = 0
+                while (hops < 4) {
+                    var conn: java.net.HttpURLConnection? = null
+                    try {
+                        conn = (java.net.URL(target).openConnection() as java.net.HttpURLConnection).apply {
+                            connectTimeout = 3500
+                            readTimeout = 3500
+                            instanceFollowRedirects = true
+                            doInput = true
+                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
+                            if (activeUrl.startsWith("http")) setRequestProperty("Referer", activeUrl)
+                        }
+                        val code = conn.responseCode
+                        if (code in 300..399) {
+                            val loc = conn.getHeaderField("Location")
+                            if (!loc.isNullOrBlank()) {
+                                target = java.net.URL(java.net.URL(target), loc).toString()
+                                hops++
+                                continue
+                            }
+                        }
+                        if (code !in 200..299) return null
+                        val bytes = conn.inputStream.use { it.readBytes() }
+                        if (bytes.size < 200) return null
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        var sample = 1
+                        while (maxOf(bounds.outWidth, bounds.outHeight) / sample > maxDim * 2) sample *= 2
+                        val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+                    } catch (_: Exception) {
+                        return null
+                    } finally {
+                        conn?.disconnect()
+                    }
+                }
+                return null
+            }
+
+            // Face-safe top-biased Matrix crop so portraits never slice off foreheads/eyes
+            fun applyFaceSafeCrop(iv: ImageView, bmp: Bitmap, biasY: Float = 0.16f) {
+                iv.setImageBitmap(bmp)
+                iv.scaleType = ImageView.ScaleType.MATRIX
+                fun applyMatrix() {
+                    val vw = iv.width.toFloat()
+                    val vh = iv.height.toFloat()
+                    val bw = bmp.width.toFloat()
+                    val bh = bmp.height.toFloat()
+                    if (vw <= 0f || vh <= 0f || bw <= 0f || bh <= 0f) return
+                    val scale = maxOf(vw / bw, vh / bh)
+                    val dx = (vw - bw * scale) * 0.5f
+                    val dy = ((vh - bh * scale) * biasY).coerceAtLeast(vh - bh * scale).coerceAtMost(0f)
+                    iv.imageMatrix = android.graphics.Matrix().apply {
+                        setScale(scale, scale)
+                        postTranslate(dx, dy)
+                    }
+                }
+                if (iv.width > 0 && iv.height > 0) applyMatrix() else iv.post { applyMatrix() }
+            }
+
+            // Clean inline horizontal pure-image strip (ZERO cards, ZERO captions, ZERO black side bars) woven into Summary!
+            fun renderSummaryInlineImageStrip(visuals: List<VisualEvidenceItem>) {
+                val stripUrls = buildList {
+                    if (hasExplicitPageLeadImage) add(Triple(leadImage, displayHeadline.ifBlank { title }, activeUrl))
+                    visuals.forEach { v ->
+                        if (v.imageUrl.startsWith("http") && none { it.first == v.imageUrl }) {
+                            add(Triple(v.imageUrl, v.title, v.sourceUrl))
+                        }
+                    }
+                }.take(5)
+                if (stripUrls.isEmpty()) return
+                val sumRoot = sheetBinding.layoutSummaryInnerContent
+                val existing = sumRoot.findViewWithTag<android.widget.HorizontalScrollView>("ondwave_summary_image_strip")
+                val hScroll = existing ?: android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                    tag = "ondwave_summary_image_strip"
+                    isHorizontalScrollBarEnabled = false
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        topMargin = (14 * density).toInt()
+                        bottomMargin = (4 * density).toInt()
+                    }
+                }.also { view ->
+                    // Mix placement naturally: after prose paragraph (middle of summary) instead of pinned on top!
+                    val execIdx = sumRoot.indexOfChild(sheetBinding.textAiExecutiveSummary)
+                    val insertIdx = if (execIdx >= 0 && currentExecutiveSummary.length >= 120) execIdx + 1 else {
+                        (sumRoot.indexOfChild(sheetBinding.textSummaryTitle) + 1).coerceAtLeast(0)
+                    }
+                    sumRoot.addView(view, insertIdx.coerceAtMost(sumRoot.childCount))
+                }
+                hScroll.removeAllViews()
+                val row = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                hScroll.addView(row)
+                stripUrls.forEachIndexed { idx, (imgUrl, imgTitle, imgSrcUrl) ->
+                    val frame = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                        radius = 10f * density
+                        cardElevation = 0f
+                        setCardBackgroundColor(Color.parseColor(if (isLight) "#EAECEF" else "#161922"))
+                        layoutParams = LinearLayout.LayoutParams(
+                            (138 * density).toInt(),
+                            (96 * density).toInt()
+                        ).apply { if (idx < stripUrls.lastIndex) marginEnd = (8 * density).toInt() }
+                        visibility = View.INVISIBLE
+                    }
+                    val iv = ImageView(this@MediaHubActivity).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                    frame.addView(iv)
+                    row.addView(frame)
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val bmp = fetchFastBitmap(imgUrl, maxDim = 480)
+                        withContext(Dispatchers.Main) {
+                            if (!sheetDialog.isShowing) return@withContext
+                            if (bmp != null) {
+                                applyFaceSafeCrop(iv, bmp, biasY = 0.16f)
+                                frame.visibility = View.VISIBLE
+                                frame.setOnClickListener {
+                                    showAiImagePreviewDialog(
+                                        bitmap = bmp,
+                                        title = imgTitle,
+                                        sourceUrl = imgSrcUrl.takeIf { it.startsWith("http") },
+                                        sourceDomain = sourceHost.ifBlank { "Web" },
+                                        onOpenSource = { u ->
+                                            sheetDialog.dismiss()
+                                            addNewTab(u, isPrivate = activeTab?.isPrivate == true)
+                                        }
+                                    )
+                                }
+                            } else {
+                                (frame.parent as? ViewGroup)?.removeView(frame)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Show explicit page image immediately inside the clean inline strip (no waiting for Wikipedia)
+            if (hasExplicitPageLeadImage) {
+                renderSummaryInlineImageStrip(emptyList())
+            }
+
+            // Render Visual Context & Entities photo gallery in Verify (fast parallel downsampled + face-safe crop)
             fun renderVisualEvidenceGallery(items: List<VisualEvidenceItem>) {
+                renderSummaryInlineImageStrip(items)
                 sheetBinding.layoutAuditVisualList.removeAllViews()
                 if (items.isEmpty()) {
                     sheetBinding.layoutAuditVisualSection.visibility = View.GONE
@@ -28991,14 +29205,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     val imgCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
                         radius = 12 * density
                         cardElevation = 0f
-                        setCardBackgroundColor(Color.parseColor("#111827"))
+                        setCardBackgroundColor(Color.parseColor(if (isLight) "#EAECEF" else "#111827"))
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
-                            (96 * density).toInt()
+                            (104 * density).toInt()
                         )
                     }
                     val iv = ImageView(this@MediaHubActivity).apply {
-                        scaleType = ImageView.ScaleType.CENTER_CROP
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
@@ -29008,25 +29221,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     card.addView(imgCard)
 
                     var loadedEvidenceBmp: Bitmap? = null
-                    Thread {
-                        try {
-                            val conn = java.net.URL(item.imageUrl).openConnection() as java.net.HttpURLConnection
-                            val bmp = try {
-                                conn.connectTimeout = 4000
-                                conn.readTimeout = 4000
-                                conn.setRequestProperty("User-Agent", "FokkBrowser/2.8 (Android; Mobile)")
-                                conn.inputStream.use { BitmapFactory.decodeStream(it) }
-                            } finally {
-                                conn.disconnect()
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val bmp = fetchFastBitmap(item.imageUrl, maxDim = 480)
+                        if (bmp != null) {
+                            loadedEvidenceBmp = bmp
+                            withContext(Dispatchers.Main) {
+                                if (sheetDialog.isShowing) applyFaceSafeCrop(iv, bmp, biasY = 0.14f)
                             }
-                            if (bmp != null) {
-                                loadedEvidenceBmp = bmp
-                                runOnUiThread {
-                                    if (sheetDialog.isShowing) iv.setImageBitmap(bmp)
-                                }
-                            }
-                        } catch (_: Exception) {}
-                    }.start()
+                        }
+                    }
 
                     val openSourceAction = {
                         pendingAiReturnState = AiSourceReturnState(
@@ -37893,22 +38096,26 @@ open class MediaHubActivity : AppCompatActivity() {
                         sheetBinding.layoutCounterPerspectiveCard.visibility = View.GONE
                         sheetBinding.layoutGhostAiCard.visibility = View.GONE
 
-                        // Verdict Header
+                        // Clean back link + dotless bold Verdict Header
+                        hostBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = "← Summary"
+                            textSize = 12.2f
+                            typeface = orynTypeface(semibold = true)
+                            setTextColor(vSubCol)
+                            setPadding(0, 0, vDp(12), vDp(12))
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener { switchAiMode(0) }
+                        })
                         val vHead = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
                         }
-                        vHead.addView(View(this@MediaHubActivity).apply {
-                            layoutParams = LinearLayout.LayoutParams(vDp(9), vDp(9)).apply { marginEnd = vDp(8) }
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                shape = android.graphics.drawable.GradientDrawable.OVAL
-                                setColor(vColor)
-                            }
-                        })
                         vHead.addView(TextView(this@MediaHubActivity).apply {
                             text = vReport.verdict
-                            textSize = 19f
+                            textSize = 20f
                             typeface = orynTypeface(bold = true)
+                            letterSpacing = -0.02f
                             setTextColor(vTitleCol)
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         })
@@ -38138,8 +38345,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         if (analysis.executiveBrief.isNotBlank()) {
                             currentExecutiveSummary = stripEmojis(analysis.executiveBrief)
-                            sheetBinding.layoutOverviewHeaderRow.visibility = View.VISIBLE
+                            sheetBinding.layoutOverviewHeaderRow.visibility = View.GONE
                             sheetBinding.textAiExecutiveSummary.visibility = View.VISIBLE
+                            if (isSocialPostHost) sheetBinding.textSummaryTitle.visibility = View.GONE
                             if (activeDepthMode == "BRIEF") {
                                 sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(currentExecutiveSummary)
                             }

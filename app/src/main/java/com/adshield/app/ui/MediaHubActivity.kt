@@ -1152,14 +1152,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private var pendingFlowsVoiceStart: (() -> Unit)? = null
     private var activeFlowsGlassOverlay: View? = null
     private var activeAssistantDialog: android.app.Dialog? = null
-    private var activeWakeWordRecognizer: android.speech.SpeechRecognizer? = null
-    private var isWakeWordLoopActive: Boolean = false
     private val orynMarkwon by lazy { io.noties.markwon.Markwon.create(this) }
-    private var wakeWordCooldownUntilMs: Long = 0L
-    private var wakeWordConsecutiveHardErrors: Int = 0
-    private var wakeWordAutoPaused: Boolean = false
-    private var pendingWakeRestartRunnable: Runnable? = null
-    private var wakeWordRestartDelayMs: Long = 900L
     private var pendingFlowsOverlayDismissRunnable: Runnable? = null
     private val FLOWS_GLASS_OVERLAY_TAG = "ondwave_flows_glass_overlay"
     private var autoScrollRunnable: Runnable? = null
@@ -19952,169 +19945,11 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun stopWakeWordListener() {
-        isWakeWordLoopActive = false
-        pendingWakeRestartRunnable?.let { mainHandler.removeCallbacks(it) }
-        pendingWakeRestartRunnable = null
-        com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
-        runCatching {
-            activeWakeWordRecognizer?.stopListening()
-            activeWakeWordRecognizer?.cancel()
-            activeWakeWordRecognizer?.destroy()
-        }
-        activeWakeWordRecognizer = null
+        // Always-on SpeechRecognizer wake-word loop removed to prevent OS earcon beep loops.
+        // Flows uses tap-to-speak on the command bar orb and inside the Flows Hub.
     }
 
-    private fun scheduleWakeWordRestart(delayMs: Long) {
-        pendingWakeRestartRunnable?.let { mainHandler.removeCallbacks(it) }
-        val r = Runnable {
-            pendingWakeRestartRunnable = null
-            if (!isFinishing && !isDestroyed && isActivityResumed && !wakeWordAutoPaused) {
-                syncWakeWordListenerState()
-            }
-        }
-        pendingWakeRestartRunnable = r
-        mainHandler.postDelayed(r, delayMs)
-    }
-
-    private fun syncWakeWordListenerState() {
-        val cfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
-        val hasMic = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        val canListen = cfg.wakeWordEnabled &&
-            !wakeWordAutoPaused &&
-            isActivityResumed &&
-            !isFinishing &&
-            !isDestroyed &&
-            hasMic &&
-            activeFlowsSpeechRecognizer == null &&
-            activeFlowsGlassOverlay == null &&
-            ttsPlaybackState == 0 &&
-            android.speech.SpeechRecognizer.isRecognitionAvailable(this)
-        if (!canListen) {
-            stopWakeWordListener()
-            return
-        }
-        if (isWakeWordLoopActive && activeWakeWordRecognizer != null) return
-        startWakeWordListener(allowOfflineFirst = true)
-    }
-
-    private fun startWakeWordListener(allowOfflineFirst: Boolean = true) {
-        stopWakeWordListener()
-        val cfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
-        if (!cfg.wakeWordEnabled || wakeWordAutoPaused || !isActivityResumed || isFinishing || isDestroyed) return
-        if (activeFlowsSpeechRecognizer != null || activeFlowsGlassOverlay != null || ttsPlaybackState != 0) return
-        val hasMic = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
-            android.content.pm.PackageManager.PERMISSION_GRANTED
-        if (!hasMic || !android.speech.SpeechRecognizer.isRecognitionAvailable(this)) return
-
-        isWakeWordLoopActive = true
-        val handleWakeTranscript: (String) -> Boolean = { raw ->
-            val nowMs = android.os.SystemClock.uptimeMillis()
-            if (nowMs < wakeWordCooldownUntilMs) {
-                false
-            } else {
-                val match = com.adshield.app.engine.OndwaveWakeWordEngine.detectWake(raw, cfg.wakeWordPhrase)
-                if (match != null) {
-                    wakeWordCooldownUntilMs = nowMs + 2200L
-                    wakeWordConsecutiveHardErrors = 0
-                    wakeWordRestartDelayMs = 1200L
-                    stopWakeWordListener()
-                    com.adshield.app.engine.OndwaveFlowsAudioEngine.playListenStartChime(this@MediaHubActivity)
-                    if (match.hasInlineCommand) {
-                        showFlowsGlassOverlay(forceAutoListen = false, initialCommand = match.commandAfterWake)
-                    } else {
-                        showFlowsGlassOverlay(forceAutoListen = true)
-                    }
-                    true
-                } else {
-                    false
-                }
-            }
-        }
-
-        runCatching {
-            val rec = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
-            activeWakeWordRecognizer = rec
-            rec.setRecognitionListener(object : android.speech.RecognitionListener {
-                override fun onReadyForSpeech(params: android.os.Bundle?) {
-                    com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this@MediaHubActivity)
-                }
-                override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
-                override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
-                override fun onError(error: Int) {
-                    com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this@MediaHubActivity)
-                    if (!isWakeWordLoopActive) return
-                    runCatching { rec.destroy() }
-                    if (activeWakeWordRecognizer === rec) activeWakeWordRecognizer = null
-                    isWakeWordLoopActive = false
-                    if (error == android.speech.SpeechRecognizer.ERROR_NO_MATCH ||
-                        error == android.speech.SpeechRecognizer.ERROR_SPEECH_TIMEOUT
-                    ) {
-                        wakeWordConsecutiveHardErrors = 0
-                        wakeWordRestartDelayMs = 1200L
-                        scheduleWakeWordRestart(1200L)
-                        return
-                    }
-                    if (error == android.speech.SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
-                        wakeWordAutoPaused = true
-                        return
-                    }
-                    wakeWordConsecutiveHardErrors++
-                    if (wakeWordConsecutiveHardErrors >= 4) {
-                        wakeWordAutoPaused = true
-                        return
-                    }
-                    val backoff = when (wakeWordConsecutiveHardErrors) {
-                        1 -> 2000L
-                        2 -> 4000L
-                        else -> 8000L
-                    }
-                    wakeWordRestartDelayMs = backoff
-                    scheduleWakeWordRestart(backoff)
-                }
-                override fun onResults(results: android.os.Bundle?) {
-                    com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this@MediaHubActivity)
-                    if (!isWakeWordLoopActive) return
-                    val spoken = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.trim().orEmpty()
-                    if (handleWakeTranscript(spoken)) return
-                    runCatching { rec.destroy() }
-                    if (activeWakeWordRecognizer === rec) activeWakeWordRecognizer = null
-                    isWakeWordLoopActive = false
-                    wakeWordConsecutiveHardErrors = 0
-                    scheduleWakeWordRestart(1200L)
-                }
-                override fun onPartialResults(partialResults: android.os.Bundle?) {
-                    if (!isWakeWordLoopActive) return
-                    val partial = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                        ?.firstOrNull()?.trim().orEmpty()
-                    if (partial.isNotBlank()) handleWakeTranscript(partial)
-                }
-                override fun onEvent(eventType: Int, params: android.os.Bundle?) {}
-            })
-            val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, Locale.getDefault())
-                putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                putExtra(android.speech.RecognizerIntent.EXTRA_PREFER_OFFLINE, allowOfflineFirst)
-                putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-            }
-            com.adshield.app.engine.OndwaveFlowsAudioEngine.muteSystemBeepBriefly(this)
-            rec.startListening(intent)
-        }.onFailure {
-            com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
-            isWakeWordLoopActive = false
-            activeWakeWordRecognizer = null
-            wakeWordConsecutiveHardErrors++
-            if (wakeWordConsecutiveHardErrors < 4) {
-                scheduleWakeWordRestart(if (wakeWordConsecutiveHardErrors == 1) 2000L else 4000L)
-            } else {
-                wakeWordAutoPaused = true
-            }
-        }
-    }
+    private fun syncWakeWordListenerState() = stopWakeWordListener()
 
     private fun startFlowsSpeechCapture(
         onState: (String, String, OndwaveFlowsOrbView.OrbState) -> Unit,
@@ -21070,16 +20905,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SetWakeWordEnabled -> {
                     val curCfg = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
-                    com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, curCfg.copy(wakeWordEnabled = intent.enabled))
-                    wakeWordAutoPaused = false
-                    wakeWordConsecutiveHardErrors = 0
-                    syncWakeWordListenerState()
-                    val msg = if (intent.enabled) {
-                        "Wake word on (${curCfg.wakeWordPhrase.displayLabel} / Hey …)"
-                    } else {
-                        "Wake word off"
-                    }
-                    trail.add(msg)
+                    com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, curCfg.copy(wakeWordEnabled = false))
+                    trail.add("Tap the Flows orb to speak")
                 }
                 is com.adshield.app.engine.OndwaveVoiceCommandEngine.VoiceIntent.SwitchSearchEngine -> {
                     val eng = SearchEngine.values().firstOrNull { it.name.equals(intent.engineKey, ignoreCase = true) }
@@ -23411,8 +23238,6 @@ open class MediaHubActivity : AppCompatActivity() {
         renderSettings = {
             body.removeAllViews()
             val cur = com.adshield.app.engine.OndwaveFlowsAudioEngine.loadSettings(this)
-            val hasMic = ContextCompat.checkSelfPermission(this, android.Manifest.permission.RECORD_AUDIO) ==
-                android.content.pm.PackageManager.PERMISSION_GRANTED
 
             body.addView(makeSwitchRow("Voice replies", "Speak confirmations after running tasks", cur.voiceReplyEnabled) {
                 com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, cur.copy(voiceReplyEnabled = it))
@@ -23437,23 +23262,6 @@ open class MediaHubActivity : AppCompatActivity() {
             addHairline()
             body.addView(makeSwitchRow("Auto-listen on overlay", "Start mic immediately over webpages", cur.autoListenOverlay) {
                 com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, cur.copy(autoListenOverlay = it))
-            })
-            addHairline()
-            val wakeSub = if (cur.wakeWordEnabled && !hasMic) {
-                "Mic permission required — tap to allow"
-            } else {
-                "Say \"${cur.wakeWordPhrase.displayLabel}\" or \"Hey open…\" while in browser"
-            }
-            body.addView(makeSwitchRow("Hands-free wake word", wakeSub, cur.wakeWordEnabled) { enabled ->
-                wakeWordAutoPaused = false
-                wakeWordConsecutiveHardErrors = 0
-                com.adshield.app.engine.OndwaveFlowsAudioEngine.saveSettings(this, cur.copy(wakeWordEnabled = enabled))
-                if (enabled && !hasMic) {
-                    flowsMicPermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                } else {
-                    syncWakeWordListenerState()
-                }
-                renderSettings()
             })
 
             addSectionLabel("SPEAKING SPEED", topDp = 22)
@@ -23672,15 +23480,6 @@ open class MediaHubActivity : AppCompatActivity() {
             letterSpacing = -0.01f
             setTextColor(titleCol)
         })
-        if (audioCfgNow.wakeWordEnabled) {
-            brandWrap.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(6), dp(6)).apply { marginStart = dp(6) }
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(statusDotCol)
-                }
-            })
-        }
         topBar.addView(brandWrap)
         fun microPill(label: String, fg: Int = titleCol, bg: Int = chipBg, onClick: () -> Unit): TextView {
             return TextView(this).apply {
@@ -46264,10 +46063,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         haloSampleInFlight = false
         haloSampleStartedAtMs = 0L
-        wakeWordAutoPaused = false
-        wakeWordConsecutiveHardErrors = 0
         syncHaloAmbientUi()
-        syncWakeWordListenerState()
         val routeFingerprint = getVpnRouteFingerprint()
         if (lastVpnRouteFingerprint != null && lastVpnRouteFingerprint != routeFingerprint) {
             activeWebView?.reload()

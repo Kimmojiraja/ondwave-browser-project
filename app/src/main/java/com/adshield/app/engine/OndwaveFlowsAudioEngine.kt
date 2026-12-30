@@ -93,7 +93,8 @@ object OndwaveFlowsAudioEngine {
             silenceSystemBeep = p.getBoolean(KEY_SILENCE_SYS_BEEP, true),
             saveFlowsHistory = p.getBoolean(KEY_SAVE_HISTORY, true),
             autoListenOverlay = p.getBoolean(KEY_AUTO_LISTEN, true),
-            wakeWordEnabled = p.getBoolean(KEY_WAKE_WORD_ENABLED, false),
+            // Always-on SpeechRecognizer wake-word loop removed (causes OS earcon beep loops).
+            wakeWordEnabled = false,
             wakeWordPhrase = OndwaveWakeWordEngine.WakePhrase.fromId(
                 p.getString(KEY_WAKE_WORD_PHRASE, OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS.id)
             ),

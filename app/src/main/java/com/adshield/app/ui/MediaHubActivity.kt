@@ -619,6 +619,12 @@ open class MediaHubActivity : AppCompatActivity() {
     var isDualDeckMode = false
     private var secondaryTabIndex = -1
     private val prewarmedHosts = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private data class BriefingQueueEntry(val title: String, val url: String, val text: String, val summaryJson: String)
+    private val preWarmedSummaryByUrl = LinkedHashMap<String, Pair<String, Long>>()
+    private val briefingQueue = mutableListOf<BriefingQueueEntry>()
+    private var briefingQueueIndex: Int = -1
+    private var briefingQueueActive: Boolean = false
+    private var pendingHighlightAction: String = ""
 
     private val tabs = mutableListOf<BrowserTab>()
     private val pageUrlsByWebView = Collections.synchronizedMap(WeakHashMap<WebView, String>())
@@ -8942,6 +8948,30 @@ open class MediaHubActivity : AppCompatActivity() {
                     runCatching { Uri.parse(pageUrl).host }.getOrNull()?.let { pageHostsByWebView[view] = it }
                     syncDocumentStartScripts(view, pageUrl)
                     scheduleEpochSnapshotCapture(view, pageUrl)
+                    if (!isHomePageUrl(pageUrl) && activeTab?.isPrivate != true && !isAuthOrChallengeUrl(pageUrl) &&
+                        (pageUrl.startsWith("https://", true) || pageUrl.startsWith("http://", true))
+                    ) {
+                        val warmUrl = pageUrl
+                        mainHandler.postDelayed({
+                            if (isFinishing || isDestroyed || view.url != warmUrl) return@postDelayed
+                            val warmJs = "$summarizerScript; (typeof window.getFokkPreWarmJson === 'function' ? window.getFokkPreWarmJson() : '');"
+                            runCatching {
+                                view.evaluateJavascript(warmJs) { raw ->
+                                    if (raw.isNullOrBlank() || raw == "null") return@evaluateJavascript
+                                    val decoded = runCatching { org.json.JSONArray("[$raw]").optString(0, "") }.getOrDefault("")
+                                    if (decoded.length > 60 && decoded.startsWith("{")) {
+                                        synchronized(preWarmedSummaryByUrl) {
+                                            if (preWarmedSummaryByUrl.size >= 12) {
+                                                val oldest = preWarmedSummaryByUrl.keys.firstOrNull()
+                                                if (oldest != null) preWarmedSummaryByUrl.remove(oldest)
+                                            }
+                                            preWarmedSummaryByUrl[warmUrl] = decoded to System.currentTimeMillis()
+                                        }
+                                    }
+                                }
+                            }
+                        }, 480L)
+                    }
                     if (!isHomePageUrl(pageUrl)) {
                         view.evaluateJavascript(com.adshield.app.engine.FokkEpochPulse.getPulseHookJs(), null)
                         runMatchingPageLoadFlows(view, pageUrl)
@@ -27153,6 +27183,27 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
             }
+            val sectionHeadingsFromJs = mutableListOf<String>().apply {
+                val arr = json.optJSONArray("sectionHeadings")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val h = arr.optString(i, "").trim()
+                        if (h.length >= 4) add(h)
+                    }
+                }
+            }
+            val codeBlocksFromJs = mutableListOf<Pair<String, String>>().apply {
+                val arr = json.optJSONArray("codeBlocks")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val co = arr.optJSONObject(i) ?: continue
+                        val code = co.optString("code", "").trim()
+                        if (code.length >= 24) add(co.optString("lang", "code") to code)
+                    }
+                }
+            }
+            val pageDoiFromJs = json.optString("doi", "").trim()
+            val pageArxivFromJs = json.optString("arxivId", "").trim()
             val sessionKey = postUrl.ifBlank { activeUrl }.ifBlank { title }
 
             lastGeneratedSummaryJson = summaryJson
@@ -28867,10 +28918,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 val popup = android.widget.PopupMenu(this@MediaHubActivity, anchor)
                 popup.menu.add(0, 6, 0, "Summary")
                 popup.menu.add(0, 7, 1, "Verify Page")
-                popup.menu.add(0, 1, 2, "Clean Page Nuisances")
-                popup.menu.add(0, 2, 3, "Save Summary")
-                popup.menu.add(0, 3, 4, "Refresh Analysis")
-                popup.menu.add(0, 4, 5, "AI History")
+                popup.menu.add(0, 10, 2, "Compare Open Tabs")
+                popup.menu.add(0, 11, 3, "Add to Listen Queue")
+                if (briefingQueueActive) {
+                    popup.menu.add(0, 12, 4, "Stop Listen Queue")
+                } else if (briefingQueue.isNotEmpty()) {
+                    popup.menu.add(0, 12, 4, "Play Queue (${briefingQueue.size})")
+                }
+                popup.menu.add(0, 13, 5, "Web Brain & Digest")
+                popup.menu.add(0, 1, 6, "Clean Page Nuisances")
+                popup.menu.add(0, 2, 7, "Save Summary")
+                popup.menu.add(0, 3, 8, "Refresh Analysis")
+                popup.menu.add(0, 4, 9, "AI History")
                 popup.setOnMenuItemClickListener { item ->
                     when (item.itemId) {
                         1 -> sheetBinding.btnCleanPageNuisances.performClick()
@@ -28879,6 +28938,35 @@ open class MediaHubActivity : AppCompatActivity() {
                         4 -> sheetBinding.btnAiHistory.performClick()
                         6 -> switchAiMode(0)
                         7 -> switchAiMode(2)
+                        10 -> {
+                            sheetDialog.dismiss()
+                            showCompareOpenTabsSheet()
+                        }
+                        11 -> {
+                            val briefText = buildReadableBriefText()
+                            if (briefText.isBlank()) {
+                                Toast.makeText(this@MediaHubActivity, "No briefing text to queue", Toast.LENGTH_SHORT).show()
+                            } else {
+                                if (briefingQueue.size >= 15) briefingQueue.removeAt(0)
+                                if (briefingQueue.none { it.url == activeUrl && it.url.isNotBlank() }) {
+                                    briefingQueue.add(BriefingQueueEntry(title.take(60), activeUrl, briefText.take(2600), persistedSummaryJson))
+                                }
+                                Toast.makeText(this@MediaHubActivity, "Added to Listen Queue (${briefingQueue.size})", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        12 -> {
+                            if (briefingQueueActive) {
+                                briefingQueueActive = false
+                                stopTextToSpeech()
+                                Toast.makeText(this@MediaHubActivity, "Listen Queue stopped", Toast.LENGTH_SHORT).show()
+                            } else {
+                                playBriefingQueue(0)
+                            }
+                        }
+                        13 -> {
+                            sheetDialog.dismiss()
+                            showWebBrainSheet()
+                        }
                     }
                     true
                 }
@@ -38328,6 +38416,29 @@ open class MediaHubActivity : AppCompatActivity() {
                         })
                         hostBox.addView(vHead)
 
+                        // Source Tier pill (Primary / Official · Newsroom · Opinion / Blog · Social / Aggregator)
+                        val tierCol = Color.parseColor(when (vReport.sourceTier) {
+                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.PRIMARY_OFFICIAL -> if (isLight) "#059669" else "#10B981"
+                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.NEWSROOM -> if (isLight) "#0284C7" else "#38BDF8"
+                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.OPINION_BLOG -> if (isLight) "#B45309" else "#F59E0B"
+                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.SOCIAL_AGGREGATOR -> if (isLight) "#7C3AED" else "#A78BFA"
+                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.UNKNOWN_WEB -> if (isLight) "#64748B" else "#94A3B8"
+                        })
+                        hostBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = vReport.sourceTier.label
+                            textSize = 11f
+                            typeface = orynTypeface(semibold = true)
+                            setTextColor(tierCol)
+                            setPadding(vDp(9), vDp(3), vDp(9), vDp(3))
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 999f
+                                setColor(Color.parseColor(if (isLight) "#EEF2F6" else "#161C27"))
+                            }
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                topMargin = vDp(8)
+                            }
+                        })
+
                         // Modern 8dp rounded gradient meter track (replaces dated skinny ProgressBar)
                         val meterTrack = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
@@ -38448,6 +38559,44 @@ open class MediaHubActivity : AppCompatActivity() {
                             hostBox.addView(legendRow)
                         }
 
+                        // Citation Chain flow ("Post → @cited → Earliest match")
+                        if (vReport.citationChain.size >= 2) {
+                            val chainWrap = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                    topMargin = vDp(12)
+                                }
+                            }
+                            val chainScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                isHorizontalScrollBarEnabled = false
+                                overScrollMode = View.OVER_SCROLL_NEVER
+                            }
+                            vReport.citationChain.forEachIndexed { idx, step ->
+                                chainWrap.addView(TextView(this@MediaHubActivity).apply {
+                                    text = step.label
+                                    textSize = 11.4f
+                                    typeface = orynTypeface(semibold = true)
+                                    setTextColor(if (step.url.startsWith("http")) Color.parseColor(if (isLight) "#0284C7" else "#38BDF8") else vTitleCol)
+                                    setPadding(vDp(8), vDp(4), vDp(8), vDp(4))
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        cornerRadius = 999f; setColor(vSoftBg)
+                                    }
+                                    if (step.url.startsWith("http") && idx > 0) {
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener { openFromAiTab(step.url, 2) }
+                                    }
+                                })
+                                if (idx < vReport.citationChain.lastIndex) {
+                                    chainWrap.addView(TextView(this@MediaHubActivity).apply {
+                                        text = " → "; textSize = 12f; setTextColor(vSubCol)
+                                    })
+                                }
+                            }
+                            chainScroll.addView(chainWrap)
+                            hostBox.addView(chainScroll)
+                        }
+
                         fun addSectionLabel(lbl: String) {
                             hostBox.addView(View(this@MediaHubActivity).apply {
                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
@@ -38548,9 +38697,14 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 val sHead = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
                                 sHead.addView(createEpochSourceLogoView(src.domain, sizeDp = 15, marginEndDp = 7))
+                                val srcTier = com.adshield.app.engine.OndwaveIntelligenceSuite.classifySourceTier(src.domain, src.snippet)
                                 sHead.addView(TextView(this@MediaHubActivity).apply {
                                     text = FokkSearchAggregator.cleanPublisherName(src.domain)
                                     textSize = 11.8f; typeface = orynTypeface(semibold = true); setTextColor(vSubCol)
+                                })
+                                sHead.addView(TextView(this@MediaHubActivity).apply {
+                                    text = " · ${srcTier.shortLabel}"
+                                    textSize = 10.6f; setTextColor(vSubCol)
                                 })
                                 sRow.addView(sHead)
                                 sRow.addView(TextView(this@MediaHubActivity).apply {
@@ -39321,6 +39475,44 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             })
                             lensHost.addView(pRow)
+                            val shopSig = com.adshield.app.engine.OndwaveIntelligenceSuite.analyzeShoppingSignals(prod, pageCtx)
+                            if (shopSig.flags.isNotEmpty() || (shopSig.suggestedWatchPrice.isNotBlank() && !isIsolatedPrivateProfile)) {
+                                shopSig.flags.forEach { fl ->
+                                    lensHost.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "· $fl"
+                                        textSize = 11.6f
+                                        setTextColor(Color.parseColor(if (isLight) "#B45309" else "#F59E0B"))
+                                        setPadding(vDp(2), vDp(6), 0, 0)
+                                    })
+                                }
+                                if (shopSig.suggestedWatchPrice.isNotBlank() && !isIsolatedPrivateProfile) {
+                                    lensHost.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "Watch below ${shopSig.suggestedWatchPrice}"
+                                        textSize = 11.8f
+                                        typeface = orynTypeface(semibold = true)
+                                        setTextColor(vTitleCol)
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 999f; setColor(vSoftBg)
+                                        }
+                                        setPadding(vDp(12), vDp(6), vDp(12), vDp(6))
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                            topMargin = vDp(8)
+                                        }
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener {
+                                            val st = com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
+                                            val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
+                                            if (!st.canAddMonitor(isPro)) {
+                                                Toast.makeText(this@MediaHubActivity, "Epoch watcher limit reached", Toast.LENGTH_SHORT).show()
+                                            } else {
+                                                st.addMonitor(activeUrl, title, "h1", "Target ${shopSig.suggestedWatchPrice}", prod.price.ifBlank { title })
+                                                com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this@MediaHubActivity)
+                                                Toast.makeText(this@MediaHubActivity, "Watching for ${shopSig.suggestedWatchPrice}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    })
+                                }
+                            }
                         }
 
                         // 8. Zero-token Schema.org Recipe Lens (checkable ingredients!)
@@ -39484,6 +39676,257 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
 
+                        // 12.5. Zero-token Action Lenses: Page Diff ("What Changed?"), YouTube Transcript Search, Paper BibTeX/Outline, Code Snippets
+                        if (!isIsolatedPrivateProfile && activeUrl.startsWith("http")) {
+                            runCatching {
+                                val eStore = com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
+                                val prevSnap = eStore.getSnapshotByUrl(activeUrl)
+                                val revs = eStore.getSnapshotRevisions(activeUrl, limit = 1)
+                                val oldTitle = revs.firstOrNull()?.title ?: prevSnap?.title.orEmpty()
+                                val oldText = revs.firstOrNull()?.cleanText ?: prevSnap?.cleanText.orEmpty()
+                                if (oldText.length >= 120 && pageCtx.length >= 120) {
+                                    val diff = com.adshield.app.engine.OndwaveIntelligenceSuite.computeStructuredDiff(
+                                        oldTitle = oldTitle,
+                                        newTitle = title,
+                                        oldText = oldText,
+                                        newText = pageCtx
+                                    )
+                                    if (diff != null) {
+                                        addLensHeader("What changed since last visit", topGapDp = 12)
+                                        val dBox = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.VERTICAL
+                                            background = android.graphics.drawable.GradientDrawable().apply {
+                                                cornerRadius = 12f * density; setColor(vSoftBg)
+                                            }
+                                            setPadding(vDp(12), vDp(10), vDp(12), vDp(10))
+                                        }
+                                        dBox.addView(TextView(this@MediaHubActivity).apply {
+                                            text = diff.changeSummary
+                                            textSize = 12.2f; typeface = orynTypeface(semibold = true); setTextColor(vTitleCol)
+                                        })
+                                        diff.addedLines.take(2).forEach { ln ->
+                                            dBox.addView(TextView(this@MediaHubActivity).apply {
+                                                text = "+ ${ln.take(150)}"
+                                                textSize = 11.6f; setTextColor(Color.parseColor(if (isLight) "#059669" else "#34D399"))
+                                                setPadding(0, vDp(4), 0, 0)
+                                            })
+                                        }
+                                        diff.removedLines.take(2).forEach { ln ->
+                                            dBox.addView(TextView(this@MediaHubActivity).apply {
+                                                text = "− ${ln.take(150)}"
+                                                textSize = 11.6f; setTextColor(Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
+                                                setPadding(0, vDp(4), 0, 0)
+                                            })
+                                        }
+                                        lensHost.addView(dBox)
+                                    }
+                                }
+                            }
+                        }
+
+                        if (lensProfile.kind == com.adshield.app.engine.OndwavePageLensEngine.PageKind.YOUTUBE_VIDEO &&
+                            (lastAiYouTubeCaptionUrl.isNotBlank() || lensProfile.timestamps.isNotEmpty())
+                        ) {
+                            addLensHeader("Search inside video", topGapDp = 12)
+                            val cachedCues = mutableListOf<com.adshield.app.engine.OndwaveIntelligenceSuite.TranscriptCue>()
+                            var cuesLoaded = false
+                            val trInputRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 999f; setColor(vSoftBg)
+                                }
+                                setPadding(vDp(14), vDp(6), vDp(10), vDp(6))
+                            }
+                            val trEdit = android.widget.EditText(this@MediaHubActivity).apply {
+                                hint = "Find a word or topic in this video…"
+                                textSize = 12.6f
+                                setTextColor(vTitleCol)
+                                setHintTextColor(vSubCol)
+                                background = null
+                                maxLines = 1
+                                imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            }
+                            val trResultsBox = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                setPadding(0, vDp(6), 0, 0)
+                            }
+                            fun renderCueHits(q: String) {
+                                val hits = com.adshield.app.engine.OndwaveIntelligenceSuite.searchTranscriptCues(cachedCues, q, max = 5)
+                                trResultsBox.removeAllViews()
+                                if (hits.isEmpty()) {
+                                    trResultsBox.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "No matching moments found for \"$q\""
+                                        textSize = 11.8f; setTextColor(vSubCol); setPadding(0, vDp(4), 0, 0)
+                                    })
+                                    return
+                                }
+                                hits.forEach { cue ->
+                                    trResultsBox.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "${cue.timeLabel}  ${cue.text}"
+                                        textSize = 12.2f; setTextColor(vTitleCol)
+                                        setPadding(0, vDp(6), 0, vDp(6))
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener {
+                                            sheetDialog.dismiss()
+                                            activeWebView?.evaluateJavascript(
+                                                "var v=document.querySelector('video');if(v){v.currentTime=${cue.seconds};v.play&&v.play();}",
+                                                null
+                                            )
+                                            Toast.makeText(this@MediaHubActivity, "Jumped to ${cue.timeLabel}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    })
+                                }
+                            }
+                            val trGoBtn = TextView(this@MediaHubActivity).apply {
+                                text = "Find"
+                                textSize = 11.8f; typeface = orynTypeface(semibold = true)
+                                setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                setPadding(vDp(10), vDp(4), vDp(6), vDp(4))
+                                isClickable = true; isFocusable = true
+                            }
+                            fun runTranscriptSearch() {
+                                val q = trEdit.text?.toString()?.trim().orEmpty()
+                                if (q.length < 2) return
+                                if (cuesLoaded) { renderCueHits(q); return }
+                                trResultsBox.removeAllViews()
+                                trResultsBox.addView(TextView(this@MediaHubActivity).apply {
+                                    text = "Searching captions…"; textSize = 11.8f; setTextColor(vSubCol)
+                                })
+                                val capUrl = lastAiYouTubeCaptionUrl
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    val fetched = if (capUrl.startsWith("http")) {
+                                        runCatching {
+                                            val conn = java.net.URL(capUrl).openConnection() as java.net.HttpURLConnection
+                                            try {
+                                                conn.connectTimeout = 4500; conn.readTimeout = 4500
+                                                conn.inputStream.bufferedReader().use { it.readText() }
+                                            } finally { conn.disconnect() }
+                                        }.getOrDefault("")
+                                    } else ""
+                                    val parsed = com.adshield.app.engine.OndwaveIntelligenceSuite.parseTranscriptPayload(fetched)
+                                        .ifEmpty {
+                                            lensProfile.timestamps.map {
+                                                com.adshield.app.engine.OndwaveIntelligenceSuite.TranscriptCue(it.seconds, it.timeLabel, it.label)
+                                            }
+                                        }
+                                    withContext(Dispatchers.Main) {
+                                        if (!sheetDialog.isShowing) return@withContext
+                                        cachedCues.clear(); cachedCues.addAll(parsed); cuesLoaded = true
+                                        renderCueHits(q)
+                                    }
+                                }
+                            }
+                            trGoBtn.setOnClickListener { runTranscriptSearch() }
+                            trEdit.setOnEditorActionListener { _, _, _ -> runTranscriptSearch(); true }
+                            trInputRow.addView(trEdit)
+                            trInputRow.addView(trGoBtn)
+                            lensHost.addView(trInputRow)
+                            lensHost.addView(trResultsBox)
+                        }
+
+                        val paperMeta = com.adshield.app.engine.OndwaveIntelligenceSuite.buildPaperCitationMeta(
+                            title = title, author = pageAuthor, publishedDate = pagePublished,
+                            url = activeUrl, doi = pageDoiFromJs, arxivId = pageArxivFromJs
+                        )
+                        if (paperMeta != null || sectionHeadingsFromJs.size >= 3) {
+                            addLensHeader(if (paperMeta != null) "Paper tools & outline" else "Outline", topGapDp = 12)
+                            if (paperMeta != null) {
+                                val citeRow = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.HORIZONTAL
+                                    setPadding(0, 0, 0, vDp(8))
+                                }
+                                listOf("Copy BibTeX" to paperMeta.bibTex, "Copy APA" to paperMeta.apa).forEach { (lbl, payload) ->
+                                    citeRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = lbl; textSize = 11.6f; typeface = orynTypeface(semibold = true); setTextColor(vTitleCol)
+                                        background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(vSoftBg) }
+                                        setPadding(vDp(12), vDp(6), vDp(12), vDp(6))
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginEnd = vDp(8) }
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener {
+                                            (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                                .setPrimaryClip(ClipData.newPlainText(lbl, payload))
+                                            Toast.makeText(this@MediaHubActivity, "$lbl copied", Toast.LENGTH_SHORT).show()
+                                        }
+                                    })
+                                }
+                                lensHost.addView(citeRow)
+                            }
+                            if (sectionHeadingsFromJs.size >= 3) {
+                                var outOpen = false
+                                val outBox = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+                                sectionHeadingsFromJs.forEach { hd ->
+                                    outBox.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "· $hd"; textSize = 12.2f; setTextColor(vSubCol); setPadding(0, vDp(4), 0, vDp(4))
+                                    })
+                                }
+                                val outToggle = TextView(this@MediaHubActivity).apply {
+                                    text = "Show outline (${sectionHeadingsFromJs.size}) ▾"
+                                    textSize = 12f; typeface = orynTypeface(semibold = true); setTextColor(vSubCol)
+                                    setPadding(0, vDp(4), 0, vDp(4)); isClickable = true; isFocusable = true
+                                }
+                                outToggle.setOnClickListener {
+                                    outOpen = !outOpen
+                                    outBox.visibility = if (outOpen) View.VISIBLE else View.GONE
+                                    outToggle.text = if (outOpen) "Hide outline ▴" else "Show outline (${sectionHeadingsFromJs.size}) ▾"
+                                }
+                                lensHost.addView(outToggle)
+                                lensHost.addView(outBox)
+                            }
+                        }
+
+                        if (codeBlocksFromJs.isNotEmpty()) {
+                            var codeOpen = false
+                            val codeBox = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
+                            codeBlocksFromJs.forEach { (lang, snippet) ->
+                                val cCard = LinearLayout(this@MediaHubActivity).apply {
+                                    orientation = LinearLayout.VERTICAL
+                                    background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 10f * density; setColor(vSoftBg) }
+                                    setPadding(vDp(10), vDp(8), vDp(10), vDp(8))
+                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = vDp(8) }
+                                }
+                                val cHead = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                                cHead.addView(TextView(this@MediaHubActivity).apply {
+                                    text = lang; textSize = 10.8f; typeface = orynTypeface(semibold = true); setTextColor(vSubCol)
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                })
+                                cHead.addView(TextView(this@MediaHubActivity).apply {
+                                    text = "Copy"; textSize = 11f; typeface = orynTypeface(semibold = true)
+                                    setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                    isClickable = true; isFocusable = true
+                                    setOnClickListener {
+                                        (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                                            .setPrimaryClip(ClipData.newPlainText("Code snippet", snippet))
+                                        Toast.makeText(this@MediaHubActivity, "Code copied", Toast.LENGTH_SHORT).show()
+                                    }
+                                })
+                                cCard.addView(cHead)
+                                cCard.addView(TextView(this@MediaHubActivity).apply {
+                                    text = snippet.take(420)
+                                    textSize = 11f
+                                    typeface = Typeface.MONOSPACE
+                                    setTextColor(vTitleCol)
+                                    maxLines = 8
+                                    setPadding(0, vDp(4), 0, 0)
+                                })
+                                codeBox.addView(cCard)
+                            }
+                            addLensHeader("Code snippets", topGapDp = 12)
+                            val cToggle = TextView(this@MediaHubActivity).apply {
+                                text = "Show ${codeBlocksFromJs.size} snippet${if (codeBlocksFromJs.size == 1) "" else "s"} ▾"
+                                textSize = 12f; typeface = orynTypeface(semibold = true); setTextColor(vSubCol)
+                                setPadding(0, 0, 0, vDp(6)); isClickable = true; isFocusable = true
+                            }
+                            cToggle.setOnClickListener {
+                                codeOpen = !codeOpen
+                                codeBox.visibility = if (codeOpen) View.VISIBLE else View.GONE
+                                cToggle.text = if (codeOpen) "Hide snippets ▴" else "Show ${codeBlocksFromJs.size} snippet${if (codeBlocksFromJs.size == 1) "" else "s"} ▾"
+                            }
+                            lensHost.addView(cToggle)
+                            lensHost.addView(codeBox)
+                        }
+
                         // 13. Oryn AI × Epoch One-Tap Contextual Action + "Read before" Local Memory Hint
                         val ctxAction = com.adshield.app.engine.OndwaveSchemaLensEngine.pickContextualAction(activeUrl, lensProfile.kind, structuredMeta)
                         if (ctxAction != null && !isIsolatedPrivateProfile) {
@@ -39527,38 +39970,39 @@ open class MediaHubActivity : AppCompatActivity() {
                         runCatching {
                             val histRaw = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
                             val histArr = JSONArray(histRaw)
-                            val entries = mutableListOf<Triple<String, String, Long>>()
-                            val fullMap = HashMap<String, String>()
+                            val brainItems = mutableListOf<com.adshield.app.engine.OndwaveIntelligenceSuite.BrainHistoryItem>()
                             for (hi in 0 until histArr.length()) {
                                 val ho = histArr.optJSONObject(hi) ?: continue
                                 val hu = ho.optString("url")
                                 val ht = ho.optString("title")
+                                val hv = ho.optString("verdict")
                                 val ts = ho.optLong("timestamp", 0L)
                                 val fj = ho.optString("fullJson")
-                                if (hu.isNotBlank() && ht.isNotBlank() && fj.isNotBlank()) {
-                                    entries.add(Triple(hu, ht, ts))
-                                    fullMap[hu] = fj
+                                if (hu.isNotBlank() && ht.isNotBlank()) {
+                                    brainItems.add(com.adshield.app.engine.OndwaveIntelligenceSuite.BrainHistoryItem(hu, ht, hv, ts, fj))
                                 }
                             }
-                            val prev = com.adshield.app.engine.OndwaveSchemaLensEngine.findPreviousRelatedRead(activeUrl, title, entries)
-                            if (prev != null) {
-                                val prevJson = fullMap[prev.first]
-                                if (!prevJson.isNullOrBlank()) {
-                                    val cleanPrevTitle = prev.second.replace(Regex("""\s+"""), " ").trim().take(34)
-                                    lensHost.addView(TextView(this@MediaHubActivity).apply {
-                                        text = "Read before: $cleanPrevTitle · Open"
-                                        textSize = 11.6f
-                                        maxLines = 1
-                                        ellipsize = TextUtils.TruncateAt.END
-                                        setTextColor(vSubCol)
-                                        setPadding(0, vDp(12), 0, vDp(2))
-                                        isClickable = true; isFocusable = true
-                                        setOnClickListener {
-                                            sheetDialog.dismiss()
-                                            showAiSummarySheet(prevJson, initialTab = 0)
-                                        }
-                                    })
+                            val bMatch = com.adshield.app.engine.OndwaveIntelligenceSuite.findWebBrainMatch(activeUrl, title, brainItems)
+                            if (bMatch != null && bMatch.latestJson.isNotBlank()) {
+                                val cleanLatestTitle = bMatch.latestTitle.replace(Regex("\\s+"), " ").trim().take(34)
+                                val label = if (bMatch.count >= 2) {
+                                    "Web Brain: ${bMatch.count} pages on ${bMatch.topic} · ${bMatch.latestVerdict} · Open"
+                                } else {
+                                    "Read before: $cleanLatestTitle · Open"
                                 }
+                                lensHost.addView(TextView(this@MediaHubActivity).apply {
+                                    text = label
+                                    textSize = 11.6f
+                                    maxLines = 1
+                                    ellipsize = TextUtils.TruncateAt.END
+                                    setTextColor(vSubCol)
+                                    setPadding(0, vDp(12), 0, vDp(2))
+                                    isClickable = true; isFocusable = true
+                                    setOnClickListener {
+                                        sheetDialog.dismiss()
+                                        showAiSummarySheet(bMatch.latestJson, initialTab = 0)
+                                    }
+                                })
                             }
                         }
                     }
@@ -43319,9 +43763,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val wv = activeWebView ?: return
         val url = wv.url.orEmpty()
         if (url.isBlank() || isHomePageUrl(url)) return
-        val aiItem = mode?.menu?.add(0, 99101, 0, "Ask Oryn AI")
-        aiItem?.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
-        aiItem?.setOnMenuItemClickListener {
+        fun grabSelection(onText: (String) -> Unit) {
             wv.evaluateJavascript("(window.getSelection ? window.getSelection().toString() : '').trim();") { raw ->
                 val selected = runCatching {
                     val trimmed = raw?.trim().orEmpty()
@@ -43329,16 +43771,400 @@ open class MediaHubActivity : AppCompatActivity() {
                         org.json.JSONTokener(trimmed).nextValue()?.toString().orEmpty()
                     } else trimmed
                 }.getOrDefault("").trim()
-                if (selected.isNotBlank()) {
-                    pendingAiHighlightedText = selected
-                    showSmartPageSummaryDialog(initialTab = 0)
-                } else {
-                    Toast.makeText(this, "Select some text first", Toast.LENGTH_SHORT).show()
-                }
+                if (selected.isNotBlank()) onText(selected)
+                else Toast.makeText(this, "Select some text first", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val aiItem = mode?.menu?.add(0, 99101, 0, "Ask Oryn")
+        aiItem?.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        aiItem?.setOnMenuItemClickListener {
+            grabSelection { selected ->
+                pendingAiHighlightedText = selected
+                pendingHighlightAction = ""
+                showSmartPageSummaryDialog(initialTab = 0)
             }
             mode.finish()
             true
         }
+        val verItem = mode?.menu?.add(0, 99102, 1, "Verify Claim")
+        verItem?.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+        verItem?.setOnMenuItemClickListener {
+            grabSelection { selected ->
+                pendingAiHighlightedText = selected
+                pendingHighlightAction = "verify"
+                showSmartPageSummaryDialog(initialTab = 2)
+            }
+            mode.finish()
+            true
+        }
+        val defItem = mode?.menu?.add(0, 99103, 2, "Define")
+        defItem?.setOnMenuItemClickListener {
+            grabSelection { selected -> showInstantDefinitionPopup(selected) }
+            mode.finish()
+            true
+        }
+        val cardItem = mode?.menu?.add(0, 99104, 3, "Quote Card")
+        cardItem?.setOnMenuItemClickListener {
+            grabSelection { selected ->
+                val host = runCatching { Uri.parse(url).host.orEmpty() }.getOrDefault("")
+                shareStandaloneQuoteCardPng(wv.title.orEmpty(), selected, host, url)
+            }
+            mode.finish()
+            true
+        }
+    }
+
+    private fun shareStandaloneQuoteCardPng(headline: String, quoteBody: String, sourceHost: String, pageUrl: String) {
+        val isLight = isAppInLightMode()
+        lifecycleScope.launch(Dispatchers.IO) {
+            val savedFile = runCatching {
+                val w = 1080
+                val h = 1350
+                val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val canvas = android.graphics.Canvas(bmp)
+                canvas.drawColor(Color.parseColor(if (isLight) "#F6F7F9" else "#0C1018"))
+                val accent = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(if (isLight) "#111827" else "#F8FAFC"); strokeWidth = 6f
+                }
+                canvas.drawLine(96f, 130f, 196f, 130f, accent)
+                val headPaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"); textSize = 52f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                val hText = headline.ifBlank { "Excerpt" }.take(110)
+                val hLayout = android.text.StaticLayout.Builder.obtain(hText, 0, hText.length, headPaint, w - 192).setMaxLines(3).build()
+                canvas.save(); canvas.translate(96f, 185f); hLayout.draw(canvas); canvas.restore()
+                val qPaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(if (isLight) "#334155" else "#CBD5E1"); textSize = 42f
+                }
+                val qText = "“${quoteBody.take(360)}”"
+                val qLayout = android.text.StaticLayout.Builder.obtain(qText, 0, qText.length, qPaint, w - 192).setLineSpacing(14f, 1.12f).setMaxLines(11).build()
+                canvas.save(); canvas.translate(96f, 185f + hLayout.height + 64f); qLayout.draw(canvas); canvas.restore()
+                val divP = android.graphics.Paint().apply { color = Color.parseColor(if (isLight) "#DCE3EE" else "#1E2636"); strokeWidth = 2f }
+                canvas.drawLine(96f, h - 180f, (w - 96).toFloat(), h - 180f, divP)
+                val pubP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"); textSize = 32f
+                    typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                }
+                canvas.drawText(FokkSearchAggregator.cleanPublisherName(sourceHost).ifBlank { "Web" }, 96f, h - 110f, pubP)
+                val brP = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor(if (isLight) "#64748B" else "#94A3B8"); textSize = 28f; textAlign = android.graphics.Paint.Align.RIGHT
+                }
+                canvas.drawText("Oryn AI · ondwave", (w - 96).toFloat(), h - 110f, brP)
+                val dir = java.io.File(cacheDir, "shared_cards").apply { mkdirs() }
+                val outFile = java.io.File(dir, "oryn_highlight_${System.currentTimeMillis()}.png")
+                java.io.FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 95, it) }
+                bmp.recycle(); outFile
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (savedFile == null) {
+                    Toast.makeText(this@MediaHubActivity, "Could not create quote card", Toast.LENGTH_SHORT).show()
+                    return@withContext
+                }
+                val uri = androidx.core.content.FileProvider.getUriForFile(this@MediaHubActivity, "${packageName}.provider", savedFile)
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
+                    type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); putExtra(Intent.EXTRA_TEXT, "$headline\n$pageUrl")
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }, "Share Quote Card"))
+            }
+        }
+    }
+
+    private fun showInstantDefinitionPopup(rawQuery: String) {
+        val term = rawQuery.replace(Regex("""\s+"""), " ").trim().take(48)
+        if (term.isBlank()) return
+        lifecycleScope.launch(Dispatchers.IO) {
+            val wikiHits = runCatching { FokkSearchAggregator.fetchWikipedia(term, max = 1) }.getOrDefault(emptyList())
+            val defBody = wikiHits.firstOrNull()?.snippet?.takeIf { it.isNotBlank() }
+                ?: "No instant reference found for \"$term\"."
+            withContext(Dispatchers.Main) {
+                if (isFinishing || isDestroyed) return@withContext
+                androidx.appcompat.app.AlertDialog.Builder(this@MediaHubActivity)
+                    .setTitle(term)
+                    .setMessage(defBody)
+                    .setPositiveButton("Close", null)
+                    .apply {
+                        val u = wikiHits.firstOrNull()?.url
+                        if (!u.isNullOrBlank()) setNeutralButton("Open Wikipedia") { _, _ -> addNewTab(u, isPrivate = activeTab?.isPrivate == true) }
+                    }.show()
+            }
+        }
+    }
+
+    private fun playBriefingQueue(fromIndex: Int) {
+        if (briefingQueue.isEmpty() || fromIndex !in briefingQueue.indices) {
+            briefingQueueActive = false
+            return
+        }
+        briefingQueueActive = true
+        briefingQueueIndex = fromIndex
+        val entry = briefingQueue[fromIndex]
+        val spoken = "Briefing ${fromIndex + 1} of ${briefingQueue.size}: ${entry.title}. ${entry.text}"
+        startTextToSpeech(spoken, sourceTag = "briefing_queue")
+        Toast.makeText(this, "Playing ${fromIndex + 1}/${briefingQueue.size}: ${entry.title}", Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showWebBrainSheet() {
+        val isLight = isAppInLightMode()
+        val density = resources.displayMetrics.density
+        fun wDp(v: Int) = (v * density).toInt()
+        val dlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(wDp(20), wDp(20), wDp(20), wDp(28))
+            setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#0A0C12"))
+        }
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A92A2")
+        val divCol = Color.parseColor(if (isLight) "#E4E7EC" else "#1F242D")
+        val softBg = Color.parseColor(if (isLight) "#ECEFF3" else "#151820")
+
+        root.addView(TextView(this).apply {
+            text = "Web Brain"; textSize = 20f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(titleCol)
+        })
+        root.addView(TextView(this).apply {
+            text = "Topics & pages you've read recently — all stored privately on device."
+            textSize = 12.6f; setTextColor(subCol); setPadding(0, wDp(4), 0, wDp(14))
+        })
+
+        val histRaw = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
+        val arr = runCatching { JSONArray(histRaw) }.getOrDefault(JSONArray())
+        val items = mutableListOf<com.adshield.app.engine.OndwaveIntelligenceSuite.BrainHistoryItem>()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val u = o.optString("url"); val t = o.optString("title")
+            if (u.isNotBlank() && t.isNotBlank()) {
+                items.add(com.adshield.app.engine.OndwaveIntelligenceSuite.BrainHistoryItem(
+                    url = u, title = t, verdict = o.optString("verdict"), timestamp = o.optLong("timestamp", 0L), fullJson = o.optString("fullJson")
+                ))
+            }
+        }
+        val clusters = com.adshield.app.engine.OndwaveIntelligenceSuite.buildWebBrainClusters(items, maxClusters = 8)
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.48f).toInt())
+        }
+        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        if (clusters.isEmpty()) {
+            listBox.addView(TextView(this).apply {
+                text = "Summarize a few pages to build your topic memory automatically."
+                textSize = 13f; setTextColor(subCol); setPadding(0, wDp(8), 0, wDp(8))
+            })
+        } else {
+            clusters.forEachIndexed { idx, cl ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(0, wDp(10), 0, wDp(10))
+                    isClickable = true; isFocusable = true
+                    setOnClickListener {
+                        dlg.dismiss()
+                        if (cl.latestJson.isNotBlank()) showAiSummarySheet(cl.latestJson, initialTab = 0)
+                        else addNewTab(cl.latestUrl, isPrivate = activeTab?.isPrivate == true)
+                    }
+                }
+                row.addView(TextView(this).apply {
+                    text = "${cl.topic}  ·  ${cl.count} pages"
+                    textSize = 14.5f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(titleCol)
+                })
+                row.addView(TextView(this).apply {
+                    text = "${cl.latestVerdict} — ${cl.latestTitle}"
+                    textSize = 12f; setTextColor(subCol); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, wDp(2), 0, 0)
+                })
+                listBox.addView(row)
+                if (idx < clusters.lastIndex) listBox.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(divCol) })
+            }
+        }
+        scroll.addView(listBox)
+        root.addView(scroll)
+
+        if (items.isNotEmpty()) {
+            root.addView(TextView(this).apply {
+                text = "Listen to recent 5 briefings"
+                textSize = 12.6f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                setTextColor(titleCol); gravity = Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(softBg) }
+                setPadding(wDp(16), wDp(11), wDp(16), wDp(11))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = wDp(14) }
+                isClickable = true; isFocusable = true
+                setOnClickListener {
+                    briefingQueue.clear()
+                    items.sortedByDescending { it.timestamp }.take(5).forEach { itx ->
+                        val body = runCatching { JSONObject(itx.fullJson).optString("executiveSummary") }.getOrDefault(itx.title)
+                        briefingQueue.add(BriefingQueueEntry(itx.title.take(60), itx.url, body.ifBlank { itx.title }.take(1200), itx.fullJson))
+                    }
+                    dlg.dismiss()
+                    playBriefingQueue(0)
+                }
+            })
+        }
+        dlg.setContentView(root)
+        dlg.show()
+    }
+
+    private fun showCompareOpenTabsSheet() {
+        val isLight = isAppInLightMode()
+        val density = resources.displayMetrics.density
+        fun cDp(v: Int) = (v * density).toInt()
+        val openWebTabs = tabs.filter { !isHomePageUrl(it.url) && it.url.startsWith("http") }
+        if (openWebTabs.size < 2) {
+            Toast.makeText(this, "Open at least 2 web tabs to compare", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val dlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(cDp(20), cDp(20), cDp(20), cDp(28))
+            setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#0A0C12"))
+        }
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A92A2")
+        val divCol = Color.parseColor(if (isLight) "#E4E7EC" else "#1F242D")
+        val softBg = Color.parseColor(if (isLight) "#ECEFF3" else "#151820")
+
+        val headTv = TextView(this).apply {
+            text = "Compare Open Tabs"; textSize = 20f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(titleCol)
+        }
+        val subTv = TextView(this).apply {
+            text = "Select 2 to 5 tabs to build a side-by-side matrix."
+            textSize = 12.6f; setTextColor(subCol); setPadding(0, cDp(4), 0, cDp(14))
+        }
+        root.addView(headTv)
+        root.addView(subTv)
+
+        val bodyBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = android.widget.ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.50f).toInt())
+        }
+        scroll.addView(bodyBox)
+        root.addView(scroll)
+
+        val selected = mutableSetOf<String>()
+        openWebTabs.take(3).forEach { selected.add(it.id) }
+        val goBtn = TextView(this).apply {
+            text = "Compare ${selected.size} tabs"
+            textSize = 13f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0A0B0E"))
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+            }
+            setPadding(cDp(16), cDp(12), cDp(16), cDp(12))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = cDp(14) }
+            isClickable = true; isFocusable = true
+        }
+        openWebTabs.forEach { tab ->
+            val cb = android.widget.CheckBox(this).apply {
+                text = "${tab.title.take(44)}\n${runCatching { Uri.parse(tab.url).host?.removePrefix("www.") }.getOrDefault("")}"
+                textSize = 13f; setTextColor(titleCol)
+                isChecked = tab.id in selected
+                setPadding(cDp(6), cDp(8), cDp(6), cDp(8))
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) {
+                        if (selected.size >= 5) { isChecked = false; Toast.makeText(this@MediaHubActivity, "Max 5 tabs", Toast.LENGTH_SHORT).show() }
+                        else selected.add(tab.id)
+                    } else selected.remove(tab.id)
+                    goBtn.text = "Compare ${selected.size} tabs"
+                }
+            }
+            bodyBox.addView(cb)
+        }
+        root.addView(goBtn)
+
+        goBtn.setOnClickListener {
+            val chosen = openWebTabs.filter { it.id in selected }.take(5)
+            if (chosen.size < 2) { Toast.makeText(this, "Select at least 2 tabs", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+            goBtn.text = "Synthesizing…"
+            goBtn.isEnabled = false
+            lifecycleScope.launch(Dispatchers.IO) {
+                val eStore = com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
+                val inputs = chosen.map { tab ->
+                    val cachedRaw = synchronized(preWarmedSummaryByUrl) { preWarmedSummaryByUrl[tab.url]?.first }.orEmpty()
+                    val snap = runCatching { eStore.getSnapshotByUrl(tab.url) }.getOrNull()
+                    val jo = runCatching { if (cachedRaw.isNotBlank()) JSONObject(cachedRaw) else null }.getOrNull()
+                    val sd = jo?.optJSONObject("schemaData")
+                    val host = runCatching { Uri.parse(tab.url).host.orEmpty() }.getOrDefault("")
+                    val body = jo?.optString("extractedContext").orEmpty().ifBlank { snap?.cleanText.orEmpty() }
+                    com.adshield.app.engine.OndwaveIntelligenceSuite.TabSnapshotInput(
+                        tabId = tab.id,
+                        title = jo?.optString("title").orEmpty().ifBlank { tab.title },
+                        url = tab.url,
+                        domain = host,
+                        text = body,
+                        price = sd?.optString("price").orEmpty(),
+                        currency = sd?.optString("currency").orEmpty(),
+                        rating = sd?.optString("ratingValue").orEmpty(),
+                        reviewCount = sd?.optString("reviewCount").orEmpty(),
+                        brand = sd?.optString("brand").orEmpty(),
+                        availability = sd?.optString("availability").orEmpty(),
+                        runtime = sd?.optString("duration").orEmpty(),
+                        director = sd?.optString("director").orEmpty(),
+                        genre = sd?.optString("genre").orEmpty(),
+                        releaseDate = sd?.optString("publishedDate").orEmpty(),
+                        prepTime = sd?.optString("prepTime").orEmpty(),
+                        cookTime = sd?.optString("cookTime").orEmpty(),
+                        servings = sd?.optString("recipeYield").orEmpty(),
+                        ingredientCount = sd?.optJSONArray("ingredients")?.length() ?: 0
+                    )
+                }
+                val result = com.adshield.app.engine.OndwaveIntelligenceSuite.buildTabComparison(inputs)
+                withContext(Dispatchers.Main) {
+                    if (!dlg.isShowing) return@withContext
+                    headTv.text = result.mode.label
+                    subTv.text = result.tabDomains.joinToString("  vs  ")
+                    goBtn.visibility = View.GONE
+                    bodyBox.removeAllViews()
+                    result.rows.forEach { r ->
+                        val card = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 10f * density; setColor(softBg) }
+                            setPadding(cDp(12), cDp(10), cDp(12), cDp(10))
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = cDp(8) }
+                        }
+                        card.addView(TextView(this@MediaHubActivity).apply {
+                            text = r.label.uppercase(Locale.ROOT); textSize = 10.6f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(subCol)
+                        })
+                        r.values.forEachIndexed { idx, v ->
+                            val isWinner = idx == r.winnerIndex
+                            card.addView(TextView(this@MediaHubActivity).apply {
+                                text = "${result.tabDomains.getOrElse(idx) { "Tab ${idx + 1}" }}:  $v${if (isWinner) "  • Best" else ""}"
+                                textSize = 13f
+                                typeface = Typeface.create(Typeface.DEFAULT, if (isWinner) Typeface.BOLD else Typeface.NORMAL)
+                                setTextColor(if (isWinner) Color.parseColor(if (isLight) "#059669" else "#34D399") else titleCol)
+                                setPadding(0, cDp(3), 0, 0)
+                            })
+                        }
+                        bodyBox.addView(card)
+                    }
+                    if (result.consensusPoints.isNotEmpty()) {
+                        bodyBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = "WHERE SOURCES AGREE"; textSize = 11f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(subCol)
+                            setPadding(0, cDp(10), 0, cDp(6))
+                        })
+                        result.consensusPoints.forEach { cp ->
+                            bodyBox.addView(TextView(this@MediaHubActivity).apply {
+                                text = "· $cp"; textSize = 12.6f; setTextColor(titleCol); setPadding(0, cDp(4), 0, cDp(4))
+                            })
+                        }
+                    }
+                    if (result.uniqueHighlights.isNotEmpty()) {
+                        bodyBox.addView(View(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { topMargin = cDp(10); bottomMargin = cDp(10) }
+                            setBackgroundColor(divCol)
+                        })
+                        bodyBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = "UNIQUE PERSPECTIVES"; textSize = 11f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(subCol)
+                            setPadding(0, 0, 0, cDp(6))
+                        })
+                        result.uniqueHighlights.forEach { (dom, pt) ->
+                            bodyBox.addView(TextView(this@MediaHubActivity).apply {
+                                text = "$dom: $pt"; textSize = 12.4f; setTextColor(titleCol); setPadding(0, cDp(4), 0, cDp(4))
+                            })
+                        }
+                    }
+                }
+            }
+        }
+        dlg.setContentView(root)
+        dlg.show()
     }
 
     private var pendingAiHighlightedText: String? = null
@@ -43744,7 +44570,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (ttsChunkIndex + 1 < ttsChunks.size) {
                                     ttsChunkIndex++
                                     speakCurrentChunk()
+                                } else if (ttsCurrentSourceTag == "briefing_queue" && briefingQueueActive && briefingQueueIndex + 1 < briefingQueue.size) {
+                                    playBriefingQueue(briefingQueueIndex + 1)
                                 } else {
+                                    if (ttsCurrentSourceTag == "briefing_queue") briefingQueueActive = false
                                     ttsPlaybackState = 0
                                     ttsChunkIndex = 0
                                     ttsProgressCallback?.invoke(0, 0, ttsChunks.size, ttsCurrentSourceTag)
@@ -44511,7 +45340,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Instant re-opening ONLY for static articles/pages already summarized for this exact URL
         if (!isDynamicSocialFeed && url == cachedAiSummaryUrl && !cachedAiSummaryJson.isNullOrBlank()) {
-            showAiSummarySheet(cachedAiSummaryJson!!, initialTab)
+            val targetTab = if (pendingHighlightAction == "verify") 2 else initialTab
+            pendingHighlightAction = ""
+            showAiSummarySheet(cachedAiSummaryJson!!, targetTab)
             return
         }
 
@@ -44583,8 +45414,26 @@ open class MediaHubActivity : AppCompatActivity() {
         aiSummaryWatchdog = watchdog
         mainHandler.postDelayed(watchdog, 1200L)
 
+        // Speculative <100ms local pre-warm cache hit (static non-YouTube pages only, <5 min old)
+        val isYouTubeUrl = lowerUrl.contains("youtube.com") || lowerUrl.contains("youtu.be")
+        if (!isDynamicSocialFeed && !isYouTubeUrl) {
+            val warmHit = synchronized(preWarmedSummaryByUrl) {
+                val entry = preWarmedSummaryByUrl[url]
+                if (entry != null && System.currentTimeMillis() - entry.second < 300_000L) entry.first else null
+            }
+            if (!warmHit.isNullOrBlank()) {
+                val targetTab = if (pendingHighlightAction == "verify") 2 else initialTab
+                pendingHighlightAction = ""
+                showAiSummarySheet(warmHit, targetTab)
+                return
+            }
+        }
+        val effectiveInitialTab = if (pendingHighlightAction == "verify") 2 else initialTab
+        pendingHighlightAction = ""
+
         val js = "$summarizerScript; if (typeof triggerFokkSummarizer === 'function') { triggerFokkSummarizer(); }"
         webView.evaluateJavascript(js, null)
+        pendingAiSummaryInitialTab = effectiveInitialTab
     }
 
     private fun reportBrokenSite() {

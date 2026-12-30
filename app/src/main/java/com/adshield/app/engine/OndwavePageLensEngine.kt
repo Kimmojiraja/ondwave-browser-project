@@ -262,7 +262,17 @@ object OndwavePageLensEngine {
         }
     }
 
-    fun extractRelatedTopics(title: String, bodyText: String, entities: List<String>, max: Int = 6): List<String> {
+    fun extractRelatedTopics(title: String, bodyText: String, entities: List<String>, max: Int = 6, pageUrl: String = ""): List<String> {
+        val selfHandle = Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{2,20})(?:/|$|\?)""", RegexOption.IGNORE_CASE)
+            .find(pageUrl)?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT).orEmpty()
+        val selfDisplayPrefix = Regex("""^([^:(@]{2,32}?)\s*(?:\(@[A-Za-z0-9_]+\))?\s+on\s+(?:X|Twitter)\s*:""", RegexOption.IGNORE_CASE)
+            .find(title)?.groupValues?.getOrNull(1)?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        val selfSkip = setOf(selfHandle, selfDisplayPrefix).filter { it.length >= 2 }.toSet()
+        fun isSelfAuthor(candidateLow: String): Boolean {
+            val clean = candidateLow.removePrefix("@").trim()
+            return selfSkip.any { s -> clean == s || (s.length >= 4 && clean.contains(s)) || (clean.length >= 4 && s.contains(clean)) }
+        }
+
         val replyCutMatch = Regex(
             """(?:##\s*(?:conversation|comments|replies)|\n\s*(?:conversation|top comments|replies)\s*\n|\bview\s+quotes\b|\brelevant\s*\n)""",
             RegexOption.IGNORE_CASE
@@ -278,7 +288,7 @@ object OndwavePageLensEngine {
             val low = t.lowercase(Locale.ROOT)
             val words = low.split(' ')
             val onlyInReplies = replyTailLow.isNotBlank() && replyTailLow.contains(low) && !mainLow.contains(low)
-            if (!onlyInReplies && t.length in 3..32 && low !in TOPIC_STOP_WORDS &&
+            if (!onlyInReplies && !isSelfAuthor(low) && t.length in 3..32 && low !in TOPIC_STOP_WORDS &&
                 !NOISE_UI_PHRASES.matches(t) && words.none { it in TOPIC_STOP_WORDS }
             ) {
                 out.putIfAbsent(low, t)
@@ -290,7 +300,7 @@ object OndwavePageLensEngine {
             val phrase = m.groupValues[1].replace(Regex("""\s+"""), " ").trim()
             val low = phrase.lowercase(Locale.ROOT)
             val isLongAllCapsShout = phrase.length >= 6 && phrase == phrase.uppercase(Locale.ROOT) && !phrase.contains(' ')
-            if (!isLongAllCapsShout && phrase.length in 4..28 && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
+            if (!isLongAllCapsShout && !isSelfAuthor(low) && phrase.length in 4..28 && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
                 val words = low.split(' ')
                 if (words.none { it in TOPIC_STOP_WORDS }) {
                     out.putIfAbsent(low, phrase)
@@ -329,7 +339,7 @@ object OndwavePageLensEngine {
             (kind == PageKind.YOUTUBE_VIDEO && MOVIE_TEXT_HINT.containsMatchIn(title))
         val mediaHint = if (isMovie) extractMediaSearchHint(title) else ""
 
-        val topics = extractRelatedTopics(title, bodyText, entities)
+        val topics = extractRelatedTopics(title, bodyText, entities, pageUrl = url)
         val comparison = detectComparison(title)
         return PageLensProfile(
             kind = kind,

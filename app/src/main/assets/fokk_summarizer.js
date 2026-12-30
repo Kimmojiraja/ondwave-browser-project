@@ -999,6 +999,38 @@
             if (hasUseful) schemaData = out;
         } catch (_) {}
 
+        // Zero-token section outline, fenced code blocks & academic DOI/arXiv detection
+        const sectionHeadings = [];
+        const codeBlocks = [];
+        let pageDoi = '';
+        let pageArxivId = '';
+        try {
+            const hNodes = Array.from(document.querySelectorAll('article h2, article h3, main h2, main h3, .mw-headline, h2'));
+            for (const hn of hNodes) {
+                const ht = (hn.innerText || '').replace(/\s+/g, ' ').trim();
+                if (ht.length >= 4 && ht.length <= 72 && !/^(?:comments|replies|related|share|subscribe|sign in|navigation|menu)$/i.test(ht)) {
+                    if (!sectionHeadings.includes(ht)) sectionHeadings.push(ht);
+                    if (sectionHeadings.length >= 8) break;
+                }
+            }
+            const cNodes = Array.from(document.querySelectorAll('pre code, pre'));
+            for (const cn of cNodes) {
+                if (cn.tagName === 'PRE' && cn.querySelector('code')) continue;
+                const ct = (cn.innerText || '').replace(/\r\n/g, '\n').trim();
+                if (ct.length >= 24 && ct.length <= 2400) {
+                    const cls = (cn.className || '') + ' ' + ((cn.parentElement && cn.parentElement.className) || '');
+                    const lm = cls.match(/language-([a-z0-9_+#-]+)/i);
+                    codeBlocks.push({ lang: lm ? lm[1] : 'code', code: ct });
+                    if (codeBlocks.length >= 4) break;
+                }
+            }
+            const metaDoi = document.querySelector('meta[name="citation_doi"], meta[name="dc.identifier"], meta[name="DC.Identifier"]')?.content || '';
+            const doiMatch = (metaDoi + ' ' + window.location.href + ' ' + fullArticleText.slice(0, 1200)).match(/\b(10\.\d{4,9}\/[^\s"<>]+)\b/);
+            if (doiMatch) pageDoi = doiMatch[1].replace(/[.,;)]+$/, '');
+            const arxMatch = (window.location.href + ' ' + (document.querySelector('meta[name="citation_arxiv_id"]')?.content || '')).match(/(?:arxiv\.org\/(?:abs|pdf)\/|^)(\d{4}\.\d{4,5}(?:v\d+)?)/i);
+            if (arxMatch) pageArxivId = arxMatch[1];
+        } catch (_) {}
+
         return {
             url: window.location.href,
             title: title,
@@ -1020,8 +1052,21 @@
             author: provenance.author || (schemaData && schemaData.author) || '',
             published: provenance.published || (schemaData && schemaData.publishedDate) || '',
             provenance: provenance,
-            schemaData: schemaData
+            schemaData: schemaData,
+            sectionHeadings: sectionHeadings,
+            codeBlocks: codeBlocks,
+            doi: pageDoi,
+            arxivId: pageArxivId
         };
+    };
+
+    // Speculative <100ms local pre-warm helper (read-only, zero UI/network)
+    window.getFokkPreWarmJson = function() {
+        try {
+            return JSON.stringify(generatePageSummary());
+        } catch (_) {
+            return '';
+        }
     };
 
     // In-page sentence locator and high-precision neon pulse highlighter

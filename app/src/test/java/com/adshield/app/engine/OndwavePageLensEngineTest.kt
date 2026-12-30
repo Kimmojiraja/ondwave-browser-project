@@ -125,5 +125,14 @@ class OndwavePageLensEngineTest {
         )
         assertFalse(xCaps.any { it.equals("CONSIDERING", true) || it.equals("ENQUIRIES", true) })
         assertTrue(xCaps.contains("Arsenal"))
+
+        val selfAuthorTopics = OndwavePageLensEngine.extractRelatedTopics(
+            title = "MatchdayHQ (@TheMatchdayHQ) on X: \"BREAKING: Arsenal move for Karim Adeyemi\"",
+            bodyText = "Arsenal are considering Karim Adeyemi in January.",
+            entities = listOf("MatchdayHQ", "TheMatchdayHQ", "Arsenal", "Karim Adeyemi"),
+            pageUrl = "https://x.com/TheMatchdayHQ/status/123456"
+        )
+        assertFalse(selfAuthorTopics.any { it.contains("MatchdayHQ", true) })
+        assertTrue(selfAuthorTopics.contains("Arsenal"))
     }
 }

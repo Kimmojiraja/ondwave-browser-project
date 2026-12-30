@@ -93,8 +93,7 @@ object OndwaveFlowsAudioEngine {
             silenceSystemBeep = p.getBoolean(KEY_SILENCE_SYS_BEEP, true),
             saveFlowsHistory = p.getBoolean(KEY_SAVE_HISTORY, true),
             autoListenOverlay = p.getBoolean(KEY_AUTO_LISTEN, true),
-            // Force false until dedicated offline KWS engine (sherpa-onnx) ships; avoids SpeechRecognizer restart loops.
-            wakeWordEnabled = false,
+            wakeWordEnabled = p.getBoolean(KEY_WAKE_WORD_ENABLED, false),
             wakeWordPhrase = OndwaveWakeWordEngine.WakePhrase.fromId(
                 p.getString(KEY_WAKE_WORD_PHRASE, OndwaveWakeWordEngine.WakePhrase.HEY_FLOWS.id)
             ),

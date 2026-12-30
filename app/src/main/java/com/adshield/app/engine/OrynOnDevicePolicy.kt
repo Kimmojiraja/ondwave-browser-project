@@ -371,7 +371,13 @@ object OrynOnDevicePolicy {
      */
     fun cleanNanoOutput(raw: String): String {
         return raw.trim()
-            .replace(Regex("""^(?:Sure[,!.]?|Certainly[,!.]?|Here(?:'s| is)\s+(?:a|the)\s+(?:concise\s+)?(?:summary|explanation|answer)[^:\n]*:)\s*""", RegexOption.IGNORE_CASE), "")
+            .replace(
+                Regex(
+                    """^(?:(?:Sure|Certainly)[,!.]?\s*|Here(?:'s|\s+is)\s+(?:a|the)\s+(?:concise\s+|brief\s+|short\s+)?(?:summary|explanation|answer)[^:\n]*:\s*)+""",
+                    RegexOption.IGNORE_CASE
+                ),
+                ""
+            )
             .trim()
     }
 }

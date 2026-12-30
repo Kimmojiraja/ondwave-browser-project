@@ -66,7 +66,7 @@ object OndwavePageLensEngine {
     )
 
     private val MOVIE_TEXT_HINT = Regex(
-        """\b(?:official\s+trailer|teaser\s+trailer|box[\s-]office|directed\s+by|starring|rotten\s+tomatoes|imdb(?:\s+rating)?|metacritic|tmdb|season\s+\d+|episode\s+\d+|release\s+date|in\s+theaters|in\s+cinemas|now\s+streaming|web\s+series|tv\s+series|mini[\s-]series|netflix\s+series|feature\s+film|theatrical\s+runtime|director'?s\s+cut|academy\s+awards?|screenplay|movie\s+scene(?:s)?|film\s+scene(?:s)?|movie\s+clip(?:s)?|climax\s+scene|comedy\s+scene|action\s+scene|fight\s+scene|ending\s+explained|full\s+movie|telugu\s+movie|hindi\s+movie|tamil\s+movie|\(film\)|\(movie\)|\(\d{4}\s+film\)|(?:19|20)\d{2}\s+(?:epic|drama|thriller|sci-fi|action|horror|biopic)\b)\b""",
+        """\b(?:official\s+trailer|teaser\s+trailer|box[\s-]office|directed\s+by|starring|rotten\s+tomatoes|imdb(?:\s+rating)?|metacritic|tmdb|season\s+\d+|episode\s+\d+|s\d{1,2}\s*e\d{1,2}|release\s+date|in\s+theaters|in\s+cinemas|now\s+streaming|web\s+series|tv\s+series|mini[\s-]series|netflix\s+series|feature\s+film|theatrical\s+runtime|director'?s\s+cut|academy\s+awards?|screenplay|movie\s+scene(?:s)?|film\s+scene(?:s)?|movie\s+clip(?:s)?|climax\s+scene|comedy\s+scene|action\s+scene|fight\s+scene|ending\s+explained|full\s+movie|telugu\s+movie|hindi\s+movie|tamil\s+movie|\(film\)|\(movie\)|\(\d{4}\s+film\)|(?:19|20)\d{2}\s+(?:epic|drama|thriller|sci-fi|action|horror|biopic)\b)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -316,7 +316,24 @@ object OndwavePageLensEngine {
                 }
             }
         }
-        return out.values.take(max)
+        val titleFragmentVerbs = Regex(
+            """\b(?:finds|gets|says|makes|goes|gives|takes|tells|shows|reveals|watches|meets|kills|dies|wins|loses|reacts|explains|breaks|learns|learnt|knows)\b$""",
+            RegexOption.IGNORE_CASE
+        )
+        // Drop verb-fragment title snippets (e.g. "Walt Finds") and single words already contained in a fuller phrase (e.g. "White" when "Walter White" exists).
+        val cleanCandidates = out.values.filterNot { phrase ->
+            val words = phrase.split(' ')
+            words.size in 1..2 && titleFragmentVerbs.containsMatchIn(phrase)
+        }
+        val multiWordLows = cleanCandidates
+            .filter { it.contains(' ') }
+            .map { it.lowercase(Locale.ROOT) }
+        val deduped = cleanCandidates.filter { cand ->
+            val low = cand.lowercase(Locale.ROOT)
+            if (cand.contains(' ')) true
+            else multiWordLows.none { mw -> Regex("""\b${Regex.escape(low)}\b""").containsMatchIn(mw) }
+        }
+        return deduped.ifEmpty { cleanCandidates }.take(max)
     }
 
     fun extractMediaSearchHint(title: String): String {
@@ -332,19 +349,25 @@ object OndwavePageLensEngine {
             """^(?:official\s+trailer|teaser\s+trailer|trailer|teaser|full\s+movie|movie\s+clips?|clip|clips|hd|4k|scene|scenes|ending\s+explained|review)$""",
             RegexOption.IGNORE_CASE
         )
+        val sceneVerbRx = Regex("""\b(?:finds?|meets?|kills?|tells?|asks?|gets?|goes?|reacts?|confronts?|escapes?|watches?|destroys?|explains?)\b""", RegexOption.IGNORE_CASE)
+        fun stripParens(s: String) = s.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), " ").replace(Regex("""\s+"""), " ").trim()
         val chosenSeg = if (segments.size >= 2) {
             val withCue = segments.filter { cueRx.containsMatchIn(it) && !noiseOnlyRx.matches(it) }
-            if (withCue.isNotEmpty()) {
-                withCue.minByOrNull { seg ->
-                    val stripped = seg.replace(cueRx, " ").replace(Regex("""\s+"""), " ").trim()
+            val nonScene = segments.filter { seg ->
+                val bare = stripParens(seg)
+                bare.length in 2..40 && !noiseOnlyRx.matches(bare) && !bare.endsWith("?") && !sceneVerbRx.containsMatchIn(bare)
+            }
+            when {
+                withCue.isNotEmpty() -> withCue.minByOrNull { seg ->
+                    val stripped = stripParens(seg).replace(cueRx, " ").replace(Regex("""\s+"""), " ").trim()
                     if (stripped.length >= 2) stripped.length else 999
                 } ?: segments.first()
-            } else {
-                segments.firstOrNull { !noiseOnlyRx.matches(it) && !it.endsWith("?") } ?: segments.first()
+                nonScene.isNotEmpty() -> nonScene.minByOrNull { stripParens(it).length } ?: segments.last()
+                else -> segments.firstOrNull { !noiseOnlyRx.matches(it) && !it.endsWith("?") } ?: segments.first()
             }
         } else rawClean
 
-        val cleaned = chosenSeg
+        val cleaned = stripParens(chosenSeg)
             .replace(Regex("""\b(?:official|teaser|trailer|review|ending\s+explained|full\s+movie|watch\s+online|season\s+\d+|episode\s+\d+|s\d{1,2}\s*e\d{1,2}|imdb|rotten\s+tomatoes|wikipedia|netflix|prime\s+video|box[\s-]office|movie\s+scenes?|film\s+scenes?|movie\s+clips?|clips?|scenes?|film|movie|series|cast|plot)\b""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
             .replace(Regex("""[\(\)\[\]\|:\-–—]+"""), " ")

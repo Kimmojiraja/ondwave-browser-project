@@ -27830,25 +27830,19 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Proper keyboard & system navigation bar insets (prevents bottom clipping and double IME padding above keyboard)
             var lastAppliedBottomPad = -1
-            var lastAppliedNavBottom = -1
+            var lastAppliedScrollBottomPad = -1
+            var statusTopScrimRef: View? = null
             fun syncAiSheetBottomInsets(insets: WindowInsetsCompat?) {
                 val navBottom = insets?.getInsets(WindowInsetsCompat.Type.navigationBars())?.bottom ?: 0
                 val rawImeBottom = insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0
-                val effectiveImeOverlap = if (rawImeBottom > 0) {
-                    val visRect = android.graphics.Rect()
-                    sheetBinding.root.getWindowVisibleDisplayFrame(visRect)
-                    val rootLoc = IntArray(2)
-                    sheetBinding.root.getLocationOnScreen(rootLoc)
-                    val rootBottomOnScreen = rootLoc[1] + sheetBinding.root.height
-                    if (sheetBinding.root.height > 0 && visRect.bottom > 0) {
-                        (rootBottomOnScreen - visRect.bottom).coerceIn(0, rawImeBottom)
-                    } else {
-                        0
+                val sysTop = insets?.getInsets(WindowInsetsCompat.Type.systemBars())?.top ?: 0
+                statusTopScrimRef?.let { scrim ->
+                    val targetH = maxOf(sysTop, systemTopInsetPx)
+                    if (scrim.layoutParams.height != targetH) {
+                        scrim.layoutParams = scrim.layoutParams.apply { height = targetH }
                     }
-                } else {
-                    0
                 }
-                val bottomPad = if (rawImeBottom > 0) effectiveImeOverlap else navBottom
+                val bottomPad = if (rawImeBottom > 0) rawImeBottom else navBottom
                 if (bottomPad != lastAppliedBottomPad) {
                     lastAppliedBottomPad = bottomPad
                     sheetBinding.layoutAiComposerDock.setPadding(
@@ -27858,20 +27852,30 @@ open class MediaHubActivity : AppCompatActivity() {
                         (10 * density).toInt() + bottomPad
                     )
                 }
-                if (navBottom != lastAppliedNavBottom) {
-                    lastAppliedNavBottom = navBottom
+                val scrollBottomPad = maxOf(navBottom, rawImeBottom)
+                if (scrollBottomPad != lastAppliedScrollBottomPad) {
+                    val wasImeClosed = lastAppliedScrollBottomPad <= navBottom
+                    lastAppliedScrollBottomPad = scrollBottomPad
                     sheetBinding.layoutSummaryInnerContent.setPadding(
                         (18 * density).toInt(),
                         (14 * density).toInt(),
                         (18 * density).toInt(),
-                        (32 * density).toInt() + navBottom
+                        (38 * density).toInt() + scrollBottomPad
                     )
                     sheetBinding.layoutAuditInnerContent.setPadding(
                         (18 * density).toInt(),
                         (14 * density).toInt(),
                         (18 * density).toInt(),
-                        (32 * density).toInt() + navBottom
+                        (38 * density).toInt() + scrollBottomPad
                     )
+                    if (rawImeBottom > 0 && wasImeClosed && sheetBinding.editInlineFollowUp.hasFocus()) {
+                        sheetBinding.layoutAiSummarySection.post {
+                            if (sheetDialog.isShowing) {
+                                val targetY = (sheetBinding.layoutInlineAskBar.bottom - sheetBinding.layoutAiSummarySection.height + scrollBottomPad + (36 * density).toInt()).coerceAtLeast(0)
+                                sheetBinding.layoutAiSummarySection.smoothScrollTo(0, targetY)
+                            }
+                        }
+                    }
                 }
             }
             ViewCompat.setOnApplyWindowInsetsListener(sheetBinding.root) { _, insets ->
@@ -28358,6 +28362,7 @@ open class MediaHubActivity : AppCompatActivity() {
             // Forward references for inline follow-ups, tab opener & cached corroborated sources (standalone Ask chat page removed)
             var askAiQuestionFunc: ((String) -> Unit)? = null
             var askInlineFollowUpFunc: ((String) -> Unit)? = null
+            var buildVisualCardFunc: ((String, String, String, String, Int, Int, Int, Boolean) -> androidx.cardview.widget.CardView)? = null
             var openFromAiTabFunc: ((String, Int) -> Unit)? = null
             val currentCachedSources = mutableListOf<CorroboratedSource>()
             var currentAiMode = if (initialTab == 2) 2 else 0
@@ -28465,6 +28470,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     .start()
             }
             // Re-parent Oryn header into the content FrameLayout as a GPU overlay so scrolling NEVER resizes NestedScrollView.
+            // Also pin a solid status-bar scrim at y=0 so scrolled text NEVER bleeds behind the clock, icons, or battery.
             (sheetBinding.layoutAiSummarySection.parent as? FrameLayout)?.let { orynFrame ->
                 val hdr = sheetBinding.layoutAiTopFixedArea
                 (hdr.parent as? ViewGroup)?.removeView(hdr)
@@ -28475,6 +28481,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     Gravity.TOP
                 )
                 orynFrame.addView(hdr)
+                val statusScrim = View(this@MediaHubActivity).apply {
+                    setBackgroundColor(aiSurfaceCol)
+                    elevation = 10f * density
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        systemTopInsetPx.coerceAtLeast(1),
+                        Gravity.TOP
+                    )
+                }
+                statusTopScrimRef = statusScrim
+                orynFrame.addView(statusScrim)
                 hdr.post {
                     if (!sheetDialog.isShowing) return@post
                     val hh = hdr.height.coerceAtLeast((52 * density).toInt())
@@ -28886,6 +28903,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
                 }
                 qaBlock.addView(ansTv)
+                // Clever inline poster shelf holder (automatically populated for recommended movies/series!)
+                val inlineMediaHolder = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    visibility = View.GONE
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = (10 * density).toInt() }
+                }
+                qaBlock.addView(inlineMediaHolder)
                 // Inline sources row attached directly beneath THIS answer (never detached at bottom!)
                 val inlineSourcesScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
                     isHorizontalScrollBarEnabled = false
@@ -28933,6 +28960,136 @@ open class MediaHubActivity : AppCompatActivity() {
                         ansTv.setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E5E7EB"))
                         runCatching { orynMarkwon.setMarkdown(ansTv, cleanAns) }
                             .onFailure { ansTv.text = formatMarkdownToSpanned(cleanAns) }
+                        // Universal zero-token visual cards for entities mentioned in ANY follow-up answer
+                        // (films/series via IMDb/TVMaze, music via iTunes, and everything else via Wikipedia summary — zero hardcoded title lists).
+                        val qaCombined = "$cleanQ $cleanAns"
+                        val isMediaIntent = Regex(
+                            """\b(?:series|shows?|movies?|films?|watch|similar\s+to|drama|thriller|sitcom|prequel|sequel|anime|documentar(?:y|ies)|season|episode)\b""",
+                            RegexOption.IGNORE_CASE
+                        ).containsMatchIn(qaCombined)
+                        val isMusicIntent = !isMediaIntent && Regex(
+                            """\b(?:songs?|tracks?|albums?|artists?|singers?|bands?|listen|playlist|music|soundtrack|discography)\b""",
+                            RegexOption.IGNORE_CASE
+                        ).containsMatchIn(qaCombined)
+                        run {
+                            val genericEntityStops = setOf(
+                                "The", "This", "That", "These", "Those", "If", "For", "All", "Beyond",
+                                "While", "When", "Where", "With", "From", "Into", "Also", "Both", "Each",
+                                "Some", "Many", "More", "Most", "Other", "Another", "Such", "Still",
+                                "Season", "Episode", "Series", "Film", "Movie", "Oryn", "January", "February",
+                                "March", "April", "May", "June", "July", "August", "September", "October",
+                                "November", "December", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+                                "Saturday", "Sunday", "United States", "Prime Time", "Primetime Emmy", "Emmy Awards"
+                            )
+                            val mentionedEntities = LinkedHashSet<String>()
+                            fun acceptEntity(raw: String) {
+                                val t = raw.trim().trimEnd('.', ',', ';', ':', ')', ']').trimStart('(', '[')
+                                val low = t.lowercase(Locale.ROOT)
+                                if (t.length !in 3..36) return
+                                if (genericEntityStops.any { t.equals(it, ignoreCase = true) }) return
+                                if (title.contains(t, ignoreCase = true) && t.split(' ').size <= 2) return
+                                if (mentionedEntities.none { it.equals(t, ignoreCase = true) || (it.contains(t, true) && low.length < 6) }) {
+                                    mentionedEntities.add(t)
+                                }
+                            }
+                            // 1. Explicit markdown emphasis (*Title*, **Name**) works universally across every domain.
+                            Regex("""[*_]{1,2}([A-Z][A-Za-z0-9'&: -]{2,34}?)[*_]{1,2}""").findAll(reply.answer).forEach { m ->
+                                acceptEntity(m.groupValues[1])
+                            }
+                            // 2. Mid-sentence capitalized proper-noun phrases (preceded by non-sentence-break word/punctuation, never start-of-sentence noise).
+                            Regex("""(?<=[a-z0-9,;] |\b(?:try|like|including|watch|called|named|such as|versus|vs\.?|and|or) )([A-Z][a-zA-Z0-9']+(?:\s+(?:[A-Z][a-zA-Z0-9']+|of|the|and|in)){0,3})""")
+                                .findAll(cleanAns).forEach { m ->
+                                    val phrase = m.groupValues[1].trim().replace(Regex("""\s+(?:of|the|and|in)$""", RegexOption.IGNORE_CASE), "")
+                                    if (phrase.split(' ').size <= 4) acceptEntity(phrase)
+                                }
+                            val entityList = mentionedEntities.take(5)
+                            if (entityList.isNotEmpty() && (isMediaIntent || isMusicIntent || entityList.any { it.contains(' ') })) {
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    suspend fun fetchUniversalCard(entityName: String): Triple<String, String, Pair<String, String>>? {
+                                        // Returns (title, subtitle, imageUrl to openUrl)
+                                        if (isMediaIntent) {
+                                            runCatching {
+                                                FokkSearchAggregator.fetchRelatedMediaWithRatings(entityName, maxPrimary = 1, maxMore = 0).first.firstOrNull()
+                                            }.getOrNull()?.let { mb ->
+                                                if (mb.posterUrl.startsWith("http") && mb.title.lowercase(Locale.ROOT).let { it.contains(entityName.lowercase(Locale.ROOT).take(5)) || entityName.lowercase(Locale.ROOT).contains(it.take(5)) }) {
+                                                    val sub = listOf(mb.rating, mb.year, mb.kind).filter { it.isNotBlank() }.take(2).joinToString(" · ")
+                                                    return Triple(mb.title, sub, mb.posterUrl to mb.openUrl)
+                                                }
+                                            }
+                                        }
+                                        if (isMusicIntent) {
+                                            runCatching {
+                                                FokkSearchAggregator.fetchSimilarMusicRecommendations(entityName, "", max = 1).firstOrNull()
+                                            }.getOrNull()?.let { tr ->
+                                                if (tr.artworkUrl.startsWith("http")) {
+                                                    return Triple(tr.title, tr.artist, tr.artworkUrl to tr.openUrl)
+                                                }
+                                            }
+                                        }
+                                        // Universal Wikipedia REST summary thumbnail (works for people, shows, books, teams, places, science, tech, history!)
+                                        return runCatching {
+                                            val slug = Uri.encode(entityName.replace(' ', '_'))
+                                            val conn = (java.net.URL("https://en.wikipedia.org/api/rest_v1/page/summary/$slug").openConnection() as java.net.HttpURLConnection).apply {
+                                                setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
+                                                connectTimeout = 2800
+                                                readTimeout = 2800
+                                            }
+                                            val body = if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                                            conn.disconnect()
+                                            if (body.isBlank()) return@runCatching null
+                                            val obj = org.json.JSONObject(body)
+                                            if (obj.optString("type").equals("disambiguation", ignoreCase = true)) return@runCatching null
+                                            val thumb = obj.optJSONObject("thumbnail")?.optString("source").orEmpty()
+                                            val wTitle = obj.optString("title").trim()
+                                            val desc = obj.optString("description").trim()
+                                            val pageUrl = obj.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page").orEmpty()
+                                            if (thumb.startsWith("http") && wTitle.isNotBlank()) {
+                                                Triple(wTitle, desc.take(36), thumb to pageUrl)
+                                            } else null
+                                        }.getOrNull()
+                                    }
+
+                                    val fetched = coroutineScope {
+                                        entityList.map { ent -> async { fetchUniversalCard(ent) } }.awaitAll()
+                                    }.filterNotNull().distinctBy { it.first.lowercase(Locale.ROOT) }
+                                    if (fetched.isNotEmpty()) {
+                                        withContext(Dispatchers.Main) {
+                                            if (!sheetDialog.isShowing) return@withContext
+                                            inlineMediaHolder.removeAllViews()
+                                            val hScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                                isHorizontalScrollBarEnabled = false
+                                                overScrollMode = View.OVER_SCROLL_NEVER
+                                            }
+                                            val pRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                                            hScroll.addView(pRow)
+                                            val cardW = if (isMediaIntent) 104 else 132
+                                            val cardH = if (isMediaIntent) 150 else 104
+                                            fetched.forEachIndexed { mIdx, (cTitle, cSub, imgPair) ->
+                                                val (imgUrl, openUrl) = imgPair
+                                                val dest = if (openUrl.startsWith("http")) openUrl else currentSearchEngine.searchUrl + Uri.encode(cTitle)
+                                                val cardWrap = buildVisualCardFunc?.invoke(
+                                                    imgUrl,
+                                                    cTitle,
+                                                    cSub,
+                                                    dest,
+                                                    cardW,
+                                                    cardH - 18,
+                                                    0,
+                                                    true
+                                                ) ?: return@forEachIndexed
+                                                (cardWrap.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                                                    lp.marginEnd = if (mIdx < fetched.lastIndex) (10 * density).toInt() else 0
+                                                    cardWrap.layoutParams = lp
+                                                }
+                                                pRow.addView(cardWrap)
+                                            }
+                                            inlineMediaHolder.addView(hScroll)
+                                            inlineMediaHolder.visibility = View.VISIBLE
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         if (reply.sources.isNotEmpty()) {
                             inlineSourcesRow.removeAllViews()
                             reply.sources.take(4).forEachIndexed { sIdx, src ->
@@ -28985,6 +29142,12 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnSendInlineFollowUp.background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                sheetBinding.editInlineFollowUp.textCursorDrawable = android.graphics.drawable.GradientDrawable().apply {
+                    setSize((2 * density).toInt().coerceAtLeast(2), (18 * density).toInt())
+                    setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+                }
             }
             sheetBinding.btnSendInlineFollowUp.imageTintList = ColorStateList.valueOf(
                 Color.parseColor(if (isLight) "#FFFFFF" else "#08090C")
@@ -29255,7 +29418,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 !activeUrl.startsWith("epoch://")
             val quickStarters: List<Pair<String, String>> = if (isHomeEmptyNow) {
                 listOf(
-                    "Today's top headlines" to "What are today's top breaking news headlines worldwide and in India? Give concise key takeaways with sources.",
+                    "Today's top headlines" to "What are today's top breaking news headlines worldwide and in India? Give concise numbered takeaways from verified newsrooms.",
                     "Latest sports scores & updates" to "Give me today's latest major sports news, scores, and upcoming headline matches across football and cricket.",
                     "Trending tech & AI today" to "What are the biggest technology and AI developments in the news today? Summarize concisely with sources.",
                     "Recall my saved Epoch pages" to "Summarize key themes and useful highlights from my saved Epoch pages."
@@ -29670,63 +29833,80 @@ open class MediaHubActivity : AppCompatActivity() {
                 fromTabMode: Int,
                 hideUntilLoaded: Boolean = false
             ): androidx.cardview.widget.CardView {
-                val footerBg = Color.parseColor(if (isLight) "#11161F" else "#19202D")
+                val frameH = (imgHeightDp + 18)
                 val cardWrap = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                    radius = 13f * density
+                    radius = 14f * density
                     cardElevation = 0f
-                    setCardBackgroundColor(footerBg)
+                    setCardBackgroundColor(Color.TRANSPARENT)
                     layoutParams = LinearLayout.LayoutParams(
                         (widthDp * density).toInt(),
-                        ViewGroup.LayoutParams.WRAP_CONTENT
+                        (frameH * density).toInt()
                     ).apply { marginEnd = (10 * density).toInt() }
                     if (hideUntilLoaded) visibility = View.INVISIBLE
                 }
-                val col = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.VERTICAL
+                val frame = FrameLayout(this@MediaHubActivity).apply {
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
+                        ViewGroup.LayoutParams.MATCH_PARENT
                     )
                 }
                 val iv = ImageView(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(
+                    layoutParams = FrameLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
-                        (imgHeightDp * density).toInt()
+                        ViewGroup.LayoutParams.MATCH_PARENT
                     )
-                    setBackgroundColor(Color.parseColor(if (isLight) "#1C2331" else "#101622"))
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(Color.parseColor(if (isLight) "#E5E7EB" else "#14171D"))
                 }
-                col.addView(iv)
+                frame.addView(iv)
+                // Clean borderless photography with a subtle bottom gradient scrim for whisper-clean 1-line title overlay
+                val scrim = View(this@MediaHubActivity).apply {
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        (58 * density).toInt(),
+                        Gravity.BOTTOM
+                    )
+                    background = android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(Color.TRANSPARENT, Color.parseColor("#CC06070A"))
+                    )
+                }
+                frame.addView(scrim)
                 val textWrap = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.VERTICAL
-                    setBackgroundColor(footerBg)
-                    setPadding((10 * density).toInt(), (8 * density).toInt(), (10 * density).toInt(), (10 * density).toInt())
+                    layoutParams = FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM
+                    )
+                    setPadding((10 * density).toInt(), 0, (10 * density).toInt(), (9 * density).toInt())
                     isClickable = true
                     isFocusable = true
                     setOnClickListener { openFromAiTab(sourceUrl, fromTabMode) }
                 }
                 textWrap.addView(TextView(this@MediaHubActivity).apply {
                     text = cardTitle.replace(Regex("""\s*\((?:singer|actor|actress|film|movie|song|band|musician|tv series|television series|american|british|indian)[^)]*\)\s*$""", RegexOption.IGNORE_CASE), "").trim()
-                    setTextColor(Color.parseColor("#F8FAFC"))
-                    textSize = 12.2f
-                    typeface = orynTypeface(bold = true)
+                    setTextColor(Color.WHITE)
+                    textSize = 11.8f
+                    typeface = orynTypeface(semibold = true)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                 })
-                textWrap.addView(TextView(this@MediaHubActivity).apply {
-                    text = cardCaption.ifBlank { "Tap to view source" }
-                    setTextColor(Color.parseColor("#A3AEC2"))
-                    textSize = 10.6f
-                    minLines = 2
-                    maxLines = 2
-                    ellipsize = TextUtils.TruncateAt.END
-                    setLineSpacing(1.5f * density, 1f)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { topMargin = (2 * density).toInt() }
-                })
-                col.addView(textWrap)
-                cardWrap.addView(col)
+                if (cardCaption.isNotBlank()) {
+                    textWrap.addView(TextView(this@MediaHubActivity).apply {
+                        text = cardCaption
+                        setTextColor(Color.parseColor("#CBD5E1"))
+                        textSize = 9.8f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = (1 * density).toInt() }
+                    })
+                }
+                frame.addView(textWrap)
+                cardWrap.addView(frame)
 
                 var loadedBmp: Bitmap? = null
                 iv.isClickable = true
@@ -29763,6 +29943,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 return cardWrap
+            }
+            buildVisualCardFunc = { imgUrl, cardTitle, cardCaption, sourceUrl, widthDp, imgHeightDp, fromTabMode, hideUntilLoaded ->
+                buildDarkFooterVisualCard(imgUrl, cardTitle, cardCaption, sourceUrl, widthDp, imgHeightDp, fromTabMode, hideUntilLoaded)
             }
 
             // Summary horizontal visual strip with dark obsidian footer panel & relevant info below every image
@@ -35561,9 +35744,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         clipToOutline = true
                         setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
                         background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 12 * density
-                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121722"))
-                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            cornerRadius = 14 * density
+                            setColor(Color.parseColor(if (isLight) "#F1F3F6" else "#121419"))
                         }
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -38573,10 +38755,28 @@ open class MediaHubActivity : AppCompatActivity() {
                         query = anchoredQuery,
                         pageTitle = cleanSearchTitle,
                         pageHost = sourceHost,
-                        maxResults = 8
+                        maxResults = 10
                     )
+                    // Require anchor proper-noun / entity overlap so generic word hits (e.g. "missing plate" -> Silver Alert)
+                    // never pollute Worth reading or follow-up citation chips.
+                    val anchorEntities = buildList {
+                        val preLens = com.adshield.app.engine.OndwavePageLensEngine.analyze(
+                            host = sourceHost, url = activeUrl, title = title, bodyText = pageCtx
+                        )
+                        if (preLens.mediaSearchHint.length >= 3) add(preLens.mediaSearchHint.lowercase(Locale.ROOT))
+                        preLens.relatedTopics.take(4).forEach { t ->
+                            val lt = t.lowercase(Locale.ROOT).trim()
+                            if (lt.length >= 4 && lt.contains(' ')) add(lt)
+                        }
+                    }.distinct()
+                    val filteredSources = if (anchorEntities.isNotEmpty()) {
+                        rawSources.filter { src ->
+                            val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
+                            anchorEntities.any { hay.contains(it) }
+                        }.ifEmpty { rawSources }
+                    } else rawSources
                     // Deduplicate by normalized host so pill chips, stats, and Sources Compared counts always match
-                    val sources = rawSources.distinctBy {
+                    val sources = filteredSources.distinctBy {
                         it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.").ifBlank { it.url }
                     }.take(6)
 
@@ -43943,48 +44143,38 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (guideItems.size >= 2) {
                         val guideCard = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 14 * density
-                                setColor(Color.parseColor(if (isLight) "#F0FDF4" else "#0B1D19"))
-                                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BBF7D0" else "#1C4338"))
-                            }
-                            setPadding((13 * density).toInt(), (11 * density).toInt(), (13 * density).toInt(), (11 * density).toInt())
+                            setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = (4 * density).toInt()
+                                topMargin = (2 * density).toInt()
                                 bottomMargin = (12 * density).toInt()
                             }
                         }
-                        val checkBg = Color.parseColor(if (isLight) "#059669" else "#34D399")
+                        val checkBg = Color.parseColor(if (isLight) "#0F172A" else "#E5E7EB")
                         guideItems.forEachIndexed { gIdx, gText ->
                             if (gIdx > 0) {
                                 guideCard.addView(View(this@MediaHubActivity).apply {
                                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                                        topMargin = (7 * density).toInt()
-                                        bottomMargin = (7 * density).toInt()
+                                        topMargin = (9 * density).toInt()
+                                        bottomMargin = (9 * density).toInt()
                                     }
-                                    setBackgroundColor(Color.parseColor(if (isLight) "#DCFCE7" else "#17342B"))
+                                    setBackgroundColor(Color.parseColor(if (isLight) "#E4E7EC" else "#1E222B"))
                                 })
                             }
                             val gRow = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.TOP
                             }
-                            gRow.addView(TextView(this@MediaHubActivity).apply {
-                                text = "✓"
-                                textSize = 10.5f
-                                typeface = orynTypeface(semibold = true)
-                                setTextColor(Color.WHITE)
-                                gravity = Gravity.CENTER
+                            gRow.addView(View(this@MediaHubActivity).apply {
                                 background = android.graphics.drawable.GradientDrawable().apply {
                                     shape = android.graphics.drawable.GradientDrawable.OVAL
                                     setColor(checkBg)
                                 }
-                                layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
-                                    topMargin = (2 * density).toInt()
-                                    marginEnd = (10 * density).toInt()
+                                layoutParams = LinearLayout.LayoutParams((5 * density).toInt(), (5 * density).toInt()).apply {
+                                    topMargin = (8 * density).toInt()
+                                    marginEnd = (11 * density).toInt()
                                 }
                             })
                             gRow.addView(makeStyledTv(renderSpanned(gText), 13.7f).apply {

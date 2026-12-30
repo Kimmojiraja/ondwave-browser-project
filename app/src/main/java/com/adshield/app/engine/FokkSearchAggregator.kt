@@ -2756,12 +2756,32 @@ object FokkSearchAggregator {
                 }
             }
 
+            // Universal low-signal filter for news/briefing queries: keep real newsrooms & primary sources,
+            // never replace headlines with random Facebook/Instagram posts or SEO "School Assembly" stub pages.
+            val userAskedSocial = Regex("""\b(?:facebook|fb|instagram|ig|tiktok|pinterest|reddit|tweet|twitter|x\.com|social\s+media)\b""").containsMatchIn(qLower)
+            val seoFillerTitleRx = Regex(
+                """\b(?:school\s+assembly|morning\s+assembly|assembly\s+news|news\s+(?:headlines?\s+)?for\s+students|gk\s+quiz|current\s+affairs\s+quiz|thought\s+of\s+the\s+day|thought\s+for\s+the\s+day|wordle\s+hint|daily\s+horoscope|lottery\s+result)\b""",
+                RegexOption.IGNORE_CASE
+            )
+            val socialSpamHosts = setOf("facebook.com", "m.facebook.com", "fb.com", "instagram.com", "tiktok.com", "pinterest.com", "linkedin.com")
+            val qualityFilteredCandidates = if (isNewsIntent && !userAskedSocial) {
+                val cleaned = candidates.filter { (src, _, _) ->
+                    val dom = src.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                    val isSocialSpam = socialSpamHosts.any { dom == it || dom.endsWith(".$it") }
+                    val isSeoFiller = seoFillerTitleRx.containsMatchIn("${src.title} ${src.snippet.take(180)}")
+                    !isSocialSpam && !isSeoFiller
+                }
+                cleaned.ifEmpty { candidates }
+            } else {
+                candidates
+            }
+
             // Layer 2 Relevance Gate: never pass off-topic articles (e.g. Temu or crime news on a song query)
             // when the query specifies concrete topic entities that have zero match in the candidate.
             // Uses accent-folding and light prefix/edit tolerance so minor user typos (e.g. magalahais/magalhaes) still match.
             val relevantCandidates = if (coreKeywords.size >= 2 || subjectEntityKeywords.isNotEmpty()) {
                 val minCoreMatches = minOf(2, coreKeywords.size)
-                candidates.filter { (src, _, _) ->
+                qualityFilteredCandidates.filter { (src, _, _) ->
                     if (src.sourceType == "FACT_DB") return@filter true
                     val hayFolded = foldAccents("${src.title} ${src.snippet}".lowercase(Locale.ROOT))
                     val hayWords = hayFolded.split(Regex("""[^\p{L}\p{N}]+""")).filter { it.length >= 4 }
@@ -2773,7 +2793,7 @@ object FokkSearchAggregator {
                     subjectMatch && hitCount >= minCoreMatches
                 }
             } else {
-                candidates
+                qualityFilteredCandidates
             }
             // Universal recency boost for time-sensitive / news / live / ranking queries across ALL feeds
             val nowMsForSort = System.currentTimeMillis()

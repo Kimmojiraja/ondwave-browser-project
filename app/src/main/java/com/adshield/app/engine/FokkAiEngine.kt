@@ -5377,11 +5377,29 @@ object FokkAiEngine {
             }
         }.trim()
 
+        // Only keep source chips that genuinely relate to THIS follow-up question or its answer (never recycle stale page links).
+        fun filterRelevantSourcesForReply(candidates: List<CorroboratedSource>, answerText: String): List<CorroboratedSource> {
+            val matchTokens = "$qLower ${answerText.lowercase(Locale.ROOT)}"
+                .split(Regex("""[^a-z0-9]+"""))
+                .filter { it.length >= 4 && it !in stopWords }
+                .distinct()
+            if (matchTokens.isEmpty()) return emptyList()
+            val scored = candidates.mapNotNull { s ->
+                val hay = "${s.title} ${s.snippet}".lowercase(Locale.ROOT)
+                val hits = matchTokens.count { tok -> hay.contains(tok) }
+                if (hits >= 2 || (hits == 1 && s.title.lowercase(Locale.ROOT).let { t -> matchTokens.any { t.contains(it) } })) {
+                    s to hits
+                } else null
+            }.sortedByDescending { it.second }.map { it.first }
+            return scored.take(4)
+        }
+
         val systemPrompt = """
             You are Oryn AI, a fast, grounded Perplexity-style browser assistant.
             Answer the user's question directly in 2 to 5 clear, natural, factual sentences.
             - Prioritize the active page excerpt and live web results, attributing publishers naturally when helpful.
             - For background, conceptual, or follow-up questions not fully answered by the excerpt, draw cleanly on well-established general knowledge alongside the sources so the answer is genuinely helpful.
+            - When recommending or comparing multiple shows, movies, books, or products, keep each title's own real-world premise strictly accurate — never blend the current page's plot, character occupation, or specs onto a different title.
             - Never invent fake live scores, breaking events, exact quotes, or unverified numbers; if a specific live confirmation truly has no public update yet, say that plainly in one sentence and share the verified context you do have.
             - NEVER mention "snippets", "provided text", "reference facts", or "context" in your answer. Zero emojis, zero markdown headings.
             - Reply with exactly __NEED_WEB__ only if the question strictly requires fresh current facts that are missing from your input.
@@ -5407,7 +5425,7 @@ object FokkAiEngine {
                 !cleaned.contains("__MISSING__", ignoreCase = true) &&
                 !cleaned.contains("No confirmed details found", ignoreCase = true)
             ) {
-                return@withContext FollowUpReply(cleaned, combinedSources.take(4))
+                return@withContext FollowUpReply(cleaned, filterRelevantSourcesForReply(combinedSources, cleaned))
             }
         }
 
@@ -5425,6 +5443,7 @@ object FokkAiEngine {
                 You are Oryn AI, a concise Perplexity-style answer engine.
                 Answer clearly in 2 to 5 natural, factual sentences using the web findings and established knowledge.
                 - Attribute publishers naturally where relevant.
+                - When recommending or comparing multiple works, keep each title's own premise/occupation/specs strictly accurate — never blend attributes from the active page onto another title.
                 - Do not fabricate unverified breaking claims, dates, or quotes; if no official update exists yet, state the current reported status plainly and usefully.
                 - Never say "snippets" or "provided text". Zero emojis, zero markdown headings.
             """.trimIndent()
@@ -5444,7 +5463,7 @@ object FokkAiEngine {
             }.getOrDefault("")
             val webClean = sanitizeLlmOutput(webRaw).trim()
             if (webClean.isNotBlank() && !webClean.contains("__NEED_WEB__", ignoreCase = true) && !webClean.contains("__MISSING__", ignoreCase = true)) {
-                return@withContext FollowUpReply(webClean, finalSources.take(4))
+                return@withContext FollowUpReply(webClean, filterRelevantSourcesForReply(finalSources, webClean))
             }
         }
 

@@ -41,7 +41,8 @@ object OndwavePageLensEngine {
         val musicArtistHint: String,
         val isMovieOrShow: Boolean,
         val mediaSearchHint: String,
-        val relatedTopics: List<String>
+        val relatedTopics: List<String>,
+        val comparisonSides: Pair<String, String>? = null
     )
 
     private val SOCIAL_HOSTS = setOf(
@@ -77,7 +78,29 @@ object OndwavePageLensEngine {
         "some", "than", "then", "them", "only", "said", "says", "just", "like", "very",
         "video", "official", "watch", "post", "twitter", "youtube", "reddit", "breaking",
         "live", "news", "update", "today", "latest", "report", "reports", "says", "after",
-        "over", "under", "amid", "through", "enough", "without", "believe", "know", "full"
+        "over", "under", "amid", "through", "enough", "without", "believe", "know", "full",
+        "playback", "position", "seek", "slider", "elapsed", "duration", "subscribe",
+        "subscribed", "transcript", "description", "captions", "caption", "settings",
+        "fullscreen", "autoplay", "comments", "comment", "share", "save", "download",
+        "mute", "unmute", "quality", "speed", "chapter", "chapters", "skip", "pause",
+        "play", "loading", "player", "volume", "screen", "next", "prev", "previous",
+        "menu", "home", "search", "sign", "login", "account", "channel", "playlist",
+        "remix", "shorts", "clips", "clip", "like", "likes", "dislike", "views", "view"
+    )
+
+    private val NOISE_UI_PHRASES = Regex(
+        """^(?:playback\s+position|seek\s+slider|elapsed\s+time|watch\s+later|up\s+next|show\s+more|show\s+less|skip\s+to(?:\s+main)?|auto\s*-?\s*play|sign\s+in|log\s+in|open\s+app|turn\s+on\s+captions|hide\s+chat|live\s+chat|top\s+comments|add\s+a\s+comment)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val TIMESTAMP_NOISE_REGEX = Regex(
+        """^(?:description|transcript|subscribe|playback(?:\s+position)?|skip\s+to.*|mute|unmute|settings|captions?|full\s*screen|auto\s*-?\s*play|elapsed(?:\s+time)?|seek(?:\s+slider)?|comments?|share|save|download|more|less|chapters?|intro|outro|video\s+player|loading.*|audio|quality|speed|volume|up\s+next|watch\s+later)$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val COMPARISON_TITLE_REGEX = Regex(
+        """^(.{2,38}?)\s+(?:vs\.?|versus)\s+(.{2,38}?)(?:\s*[:|\-–—(].*)?$""",
+        RegexOption.IGNORE_CASE
     )
 
     private val TIMESTAMP_LINE_REGEX = Regex(
@@ -140,7 +163,7 @@ object OndwavePageLensEngine {
             val tLbl = m.groupValues[1]
             val sec = parseTimeToSeconds(tLbl)
             val label = m.groupValues[2].trim().trimEnd('-', '–', ':', '|', ' ')
-            if (sec >= 0 && label.length >= 3 && !found.containsKey(sec)) {
+            if (sec >= 0 && label.length >= 3 && !isNoiseTimestampLabel(label) && !found.containsKey(sec)) {
                 found[sec] = VideoTimestamp(tLbl, sec, label)
             }
         }
@@ -149,12 +172,36 @@ object OndwavePageLensEngine {
                 val tLbl = m.groupValues[1]
                 val sec = parseTimeToSeconds(tLbl)
                 val label = m.groupValues[2].trim().trimEnd('-', '–', ':', '|', '.', ' ')
-                if (sec >= 0 && label.length >= 3 && !found.containsKey(sec) && found.size < max) {
+                if (sec >= 0 && label.length >= 3 && !isNoiseTimestampLabel(label) && !found.containsKey(sec) && found.size < max) {
                     found[sec] = VideoTimestamp(tLbl, sec, label)
                 }
             }
         }
         return found.values.sortedBy { it.seconds }.take(max)
+    }
+
+    private fun isNoiseTimestampLabel(label: String): Boolean {
+        val cleaned = label.replace(Regex("""\s+"""), " ").trim()
+        if (cleaned.length < 3) return true
+        if (TIMESTAMP_NOISE_REGEX.matches(cleaned)) return true
+        if (NOISE_UI_PHRASES.matches(cleaned)) return true
+        val low = cleaned.lowercase(Locale.ROOT)
+        if (low.startsWith("playback ") || low.startsWith("seek ") || low.startsWith("elapsed ")) return true
+        return false
+    }
+
+    fun detectComparison(rawTitle: String): Pair<String, String>? {
+        val cleaned = cleanHeadline(rawTitle)
+            .replace(Regex("""\b(?:review|comparison|compared|which\s+is\s+better|difference\s+between|full\s+specs|specs|head\s+to\s+head)\b""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val m = COMPARISON_TITLE_REGEX.find(cleaned) ?: return null
+        val left = m.groupValues[1].trim().trimEnd('-', ':', '|', ',')
+        val right = m.groupValues[2].trim().trimEnd('-', ':', '|', ',', '?')
+        if (left.length < 2 || right.length < 2) return null
+        if (left.equals(right, ignoreCase = true)) return null
+        if (left.split(' ').size > 5 || right.split(' ').size > 5) return null
+        return left to right
     }
 
     fun extractCitedSources(text: String, host: String): List<CitedSourceHint> {
@@ -213,8 +260,12 @@ object OndwavePageLensEngine {
         val out = LinkedHashMap<String, String>()
         entities.forEach { raw ->
             val t = raw.trim().replace(Regex("""\s+"""), " ")
-            if (t.length in 3..32 && t.lowercase(Locale.ROOT) !in TOPIC_STOP_WORDS) {
-                out.putIfAbsent(t.lowercase(Locale.ROOT), t)
+            val low = t.lowercase(Locale.ROOT)
+            val words = low.split(' ')
+            if (t.length in 3..32 && low !in TOPIC_STOP_WORDS &&
+                !NOISE_UI_PHRASES.matches(t) && words.none { it in TOPIC_STOP_WORDS }
+            ) {
+                out.putIfAbsent(low, t)
             }
         }
         // Extract capitalized proper-noun phrases (1–3 words) from clean title & opening body
@@ -222,7 +273,7 @@ object OndwavePageLensEngine {
         Regex("""\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){0,2})\b""").findAll(sample).forEach { m ->
             val phrase = m.groupValues[1].trim()
             val low = phrase.lowercase(Locale.ROOT)
-            if (phrase.length in 4..28 && low !in TOPIC_STOP_WORDS && out.size < max * 2) {
+            if (phrase.length in 4..28 && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
                 val words = low.split(' ')
                 if (words.none { it in TOPIC_STOP_WORDS }) {
                     out.putIfAbsent(low, phrase)
@@ -262,6 +313,7 @@ object OndwavePageLensEngine {
         val mediaHint = if (isMovie) extractMediaSearchHint(title) else ""
 
         val topics = extractRelatedTopics(title, bodyText, entities)
+        val comparison = detectComparison(title)
         return PageLensProfile(
             kind = kind,
             timestamps = timestamps,
@@ -271,7 +323,8 @@ object OndwavePageLensEngine {
             musicArtistHint = artist,
             isMovieOrShow = isMovie,
             mediaSearchHint = mediaHint,
-            relatedTopics = topics
+            relatedTopics = topics,
+            comparisonSides = comparison
         )
     }
 }

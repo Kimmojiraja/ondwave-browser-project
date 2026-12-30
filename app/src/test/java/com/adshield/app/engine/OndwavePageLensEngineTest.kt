@@ -57,4 +57,36 @@ class OndwavePageLensEngineTest {
         assertTrue(movie.isMovieOrShow)
         assertTrue(movie.mediaSearchHint.contains("Dune"))
     }
+
+    @Test
+    fun `filters YouTube player UI noise from timestamps and topics`() {
+        val ytNoise = OndwavePageLensEngine.analyze(
+            host = "m.youtube.com",
+            url = "https://m.youtube.com/watch?v=xyz",
+            title = "Glass Animals - Heat Waves (Official Video)",
+            bodyText = """
+                00:08 Description
+                00:25 Transcript
+                01:12 First chorus
+                02:40 Bridge breakdown
+                Playback Position
+                Seek Slider
+            """.trimIndent(),
+            entities = listOf("Glass Animals", "Playback Position", "Heat Waves", "Subscribe")
+        )
+        assertFalse(ytNoise.timestamps.any { it.label.equals("Description", ignoreCase = true) })
+        assertFalse(ytNoise.timestamps.any { it.label.equals("Transcript", ignoreCase = true) })
+        assertTrue(ytNoise.timestamps.any { it.label.equals("First chorus", ignoreCase = true) })
+        assertFalse(ytNoise.relatedTopics.any { it.contains("Playback", ignoreCase = true) })
+        assertFalse(ytNoise.relatedTopics.any { it.equals("Subscribe", ignoreCase = true) })
+        assertTrue(ytNoise.relatedTopics.contains("Glass Animals"))
+    }
+
+    @Test
+    fun `detects 1v1 comparison pages cleanly`() {
+        val vs = OndwavePageLensEngine.detectComparison("iPhone 16 Pro vs Galaxy S25 Ultra: Full Specs Comparison")
+        assertEquals("iPhone 16 Pro" to "Galaxy S25 Ultra", vs)
+        val nonVs = OndwavePageLensEngine.detectComparison("Glass Animals - Heat Waves (Official Video)")
+        assertEquals(null, nonVs)
+    }
 }

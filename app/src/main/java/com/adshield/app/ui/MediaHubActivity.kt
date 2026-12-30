@@ -28569,6 +28569,41 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             askInlineFollowUpFunc = { q -> askInlineFollowUp(q) }
 
+            // Wire sleek inline custom follow-up input bar right under Explore Further
+            sheetBinding.layoutInlineAskBar.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#121824"))
+                setStroke(
+                    (1 * density).toInt().coerceAtLeast(1),
+                    Color.parseColor(if (isLight) "#DCE3EE" else "#232D3F")
+                )
+            }
+            sheetBinding.editInlineFollowUp.setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+            sheetBinding.editInlineFollowUp.setHintTextColor(Color.parseColor(if (isLight) "#64748B" else "#8A92A2"))
+            sheetBinding.btnSendInlineFollowUp.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+            }
+            sheetBinding.btnSendInlineFollowUp.imageTintList = ColorStateList.valueOf(
+                Color.parseColor(if (isLight) "#FFFFFF" else "#0A0B0E")
+            )
+            fun submitInlineFollowUpInput() {
+                val customQ = sheetBinding.editInlineFollowUp.text?.toString()?.trim().orEmpty()
+                if (customQ.isBlank()) return
+                sheetBinding.editInlineFollowUp.text?.clear()
+                (getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager)
+                    ?.hideSoftInputFromWindow(sheetBinding.editInlineFollowUp.windowToken, 0)
+                inlineAnsweredSet.remove(customQ.lowercase(Locale.ROOT))
+                askInlineFollowUp(customQ)
+            }
+            sheetBinding.btnSendInlineFollowUp.setOnClickListener { submitInlineFollowUpInput() }
+            sheetBinding.editInlineFollowUp.setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                    submitInlineFollowUpInput()
+                    true
+                } else false
+            }
+
             fun renderFollowUpSection(questions: List<String>) {
                 sheetBinding.layoutFollowUpQuestions.removeAllViews()
                 val validQuestions = questions

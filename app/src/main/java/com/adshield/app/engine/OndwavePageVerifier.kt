@@ -100,10 +100,20 @@ object OndwavePageVerifier {
             .map { it.value.replace(",", "") }
             .toSet()
 
-    private val UI_NOISE_CLAIM_REGEX = Regex(
-        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+for\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\ball\s+rights\s+reserved\b|\bcookie\s+policy\b|\[\d{1,2}:\d{2}\]|##\s*conversation|\bt\.co/\w+|\bview\s+quotes\b|\brelevant\s+view\b|\bad\s+from\s+|\bremove\s+ai\s+slop\b|\bwatch\s+as\s+much\s+as\s+they\s+want\b|\bany\s+internet[- ]connected\s+screen\b|\b\d+(?:\.\d+)?[kKmMbB]?\s+views\b|@\w+\s+\d+[hmdw]\b|\balt\s+\d{1,2}:\d{2})""",
+    private val SECTION_CUTOFF_REGEX = Regex(
+        """(?:##\s*(?:conversation|comments|replies)|\n\s*(?:conversation|top comments|replies)\s*\n|\bview\s+quotes\b|\brelevant\s+view\b|\bshow\s+replies\b|\bread\s+more\s+comments\b|\bterms\s+of\s+service\b|\bprivacy\s+policy\b|\bcookie\s+policy\b|\ball\s+rights\s+reserved\b)""",
         RegexOption.IGNORE_CASE
     )
+
+    private val UI_NOISE_CLAIM_REGEX = Regex(
+        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+for\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\[\d{1,2}:\d{2}\]|\bt\.co/\w+|\bad\s+from\s+|\bsponsored\s+by\b|\bpromoted\s+by\b|\b\d+(?:\.\d+)?[kKmMbB]?\s+views\b|@\w+\s+\d+[hmdw]\b|\balt\s+\d{1,2}:\d{2})""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun stripPeripheralSections(text: String): String {
+        val m = SECTION_CUTOFF_REGEX.find(text)
+        return if (m != null && m.range.first > 40) text.substring(0, m.range.first) else text
+    }
 
     private fun isNoisyClaimSentence(s: String): Boolean {
         if (UI_NOISE_CLAIM_REGEX.containsMatchIn(s)) return true
@@ -115,7 +125,8 @@ object OndwavePageVerifier {
     }
 
     private fun extractSentences(text: String): List<String> =
-        text.replace(Regex("""\s+"""), " ")
+        stripPeripheralSections(text)
+            .replace(Regex("""\s+"""), " ")
             .split(Regex("""(?<=[.!?])\s+"""))
             .map { it.trim() }
             .filter { it.length in 45..260 && !isNoisyClaimSentence(it) }

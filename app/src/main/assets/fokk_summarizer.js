@@ -900,6 +900,105 @@
 
         const followUpQuestions = generateCuriosityQuestions(title, fullArticleText, topEntities);
 
+        // Zero-token universal Schema.org / JSON-LD extractor for Products, Movies/TV, Recipes, Events, Videos & Articles
+        let schemaData = null;
+        try {
+            const out = {
+                type: '',
+                author: '',
+                publishedDate: '',
+                ratingValue: '',
+                reviewCount: '',
+                price: '',
+                currency: '',
+                availability: '',
+                brand: '',
+                duration: '',
+                uploadDate: '',
+                director: '',
+                genre: '',
+                cast: [],
+                prepTime: '',
+                cookTime: '',
+                recipeYield: '',
+                ingredients: [],
+                eventStart: '',
+                eventVenue: ''
+            };
+            const pickName = (v) => {
+                if (!v) return '';
+                if (typeof v === 'string') return v.trim();
+                if (Array.isArray(v)) return pickName(v[0]);
+                if (typeof v === 'object') return String(v.name || v.title || '').trim();
+                return '';
+            };
+            const collectNodes = (node, acc) => {
+                if (!node || typeof node !== 'object') return;
+                if (Array.isArray(node)) { node.forEach(x => collectNodes(x, acc)); return; }
+                acc.push(node);
+                if (Array.isArray(node['@graph'])) node['@graph'].forEach(x => collectNodes(x, acc));
+            };
+            const ldNodes = [];
+            document.querySelectorAll('script[type="application/ld+json"]').forEach(s => {
+                try {
+                    const txt = (s.textContent || '').trim();
+                    if (txt) collectNodes(JSON.parse(txt), ldNodes);
+                } catch (_) {}
+            });
+            for (const item of ldNodes) {
+                const rawType = item['@type'];
+                const tStr = Array.isArray(rawType) ? rawType.join(',') : String(rawType || '');
+                const tLow = tStr.toLowerCase();
+                if (!out.type && /(product|movie|tvseries|tvseason|tvepisode|recipe|event|newsarticle|article|blogposting|videoobject)/i.test(tStr)) {
+                    out.type = Array.isArray(rawType) ? String(rawType[0] || '') : tStr;
+                }
+                if (!out.author && item.author) out.author = pickName(item.author);
+                if (!out.publishedDate && (item.datePublished || item.uploadDate || item.dateCreated)) {
+                    out.publishedDate = String(item.datePublished || item.uploadDate || item.dateCreated).trim();
+                }
+                if (!out.uploadDate && item.uploadDate) out.uploadDate = String(item.uploadDate).trim();
+                if (!out.duration && item.duration) out.duration = String(item.duration).trim();
+                if (!out.genre && item.genre) out.genre = Array.isArray(item.genre) ? String(item.genre[0] || '') : String(item.genre);
+                if (!out.director && item.director) out.director = pickName(item.director);
+                if (out.cast.length === 0 && Array.isArray(item.actor)) {
+                    out.cast = item.actor.map(pickName).filter(Boolean).slice(0, 6);
+                }
+                const agg = item.aggregateRating;
+                if (agg && typeof agg === 'object') {
+                    if (!out.ratingValue && agg.ratingValue != null) out.ratingValue = String(agg.ratingValue).trim();
+                    if (!out.reviewCount && (agg.ratingCount != null || agg.reviewCount != null)) {
+                        out.reviewCount = String(agg.ratingCount != null ? agg.ratingCount : agg.reviewCount).trim();
+                    }
+                }
+                if (tLow.includes('product') || item.offers) {
+                    const offer = Array.isArray(item.offers) ? item.offers[0] : item.offers;
+                    if (offer && typeof offer === 'object') {
+                        if (!out.price && offer.price != null) out.price = String(offer.price).trim();
+                        if (!out.price && offer.lowPrice != null) out.price = String(offer.lowPrice).trim();
+                        if (!out.currency && offer.priceCurrency) out.currency = String(offer.priceCurrency).trim();
+                        if (!out.availability && offer.availability) {
+                            out.availability = String(offer.availability).split('/').pop().replace(/([a-z])([A-Z])/g, '$1 $2').trim();
+                        }
+                    }
+                    if (!out.brand && item.brand) out.brand = pickName(item.brand);
+                }
+                if (tLow.includes('recipe')) {
+                    if (!out.prepTime && item.prepTime) out.prepTime = String(item.prepTime).trim();
+                    if (!out.cookTime && item.cookTime) out.cookTime = String(item.cookTime).trim();
+                    if (!out.recipeYield && item.recipeYield) out.recipeYield = pickName(item.recipeYield);
+                    if (out.ingredients.length === 0 && Array.isArray(item.recipeIngredient)) {
+                        out.ingredients = item.recipeIngredient.map(x => String(x || '').trim()).filter(Boolean).slice(0, 10);
+                    }
+                }
+                if (tLow.includes('event')) {
+                    if (!out.eventStart && item.startDate) out.eventStart = String(item.startDate).trim();
+                    if (!out.eventVenue && item.location) out.eventVenue = pickName(item.location);
+                }
+            }
+            const hasUseful = out.type || out.author || out.publishedDate || out.price || out.ratingValue || out.ingredients.length > 0 || out.eventStart || out.cast.length > 0;
+            if (hasUseful) schemaData = out;
+        } catch (_) {}
+
         return {
             url: window.location.href,
             title: title,
@@ -918,9 +1017,10 @@
             leadImage: leadImage,
             readingTime: readingTime,
             wordCount: totalWords,
-            author: provenance.author || '',
-            published: provenance.published || '',
-            provenance: provenance
+            author: provenance.author || (schemaData && schemaData.author) || '',
+            published: provenance.published || (schemaData && schemaData.publishedDate) || '',
+            provenance: provenance,
+            schemaData: schemaData
         };
     };
 

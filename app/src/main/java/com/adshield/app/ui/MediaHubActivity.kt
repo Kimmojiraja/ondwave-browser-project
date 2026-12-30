@@ -27113,14 +27113,18 @@ open class MediaHubActivity : AppCompatActivity() {
             val readingTime = json.optString("readingTime", "3 min read")
             val wordCount = json.optInt("wordCount", 0)
             val provenanceObj = json.optJSONObject("provenance")
+            val schemaDataObj = json.optJSONObject("schemaData")
+            val activeUrl = json.optString("url", activeWebView?.url.orEmpty())
+            val structuredMeta = com.adshield.app.engine.OndwaveSchemaLensEngine.parseStructuredMeta(schemaDataObj, activeUrl)
             val pageAuthor = json.optString("author", provenanceObj?.optString("author", "").orEmpty()).trim()
+                .ifBlank { structuredMeta.author }
             val pagePublished = json.optString("published", provenanceObj?.optString("published", "").orEmpty()).trim()
+                .ifBlank { structuredMeta.publishedDate }
             val bulletsArray = json.optJSONArray("bullets") ?: JSONArray()
             val metricsArray = json.optJSONArray("metrics") ?: JSONArray()
             val questionsArray = json.optJSONArray("followUpQuestions") ?: json.optJSONArray("questions") ?: JSONArray()
             val rawLeadImage = json.optString("leadImage", "").trim()
             val explicitSummary = json.optString("executiveSummary", json.optString("summary", "")).trim()
-            val activeUrl = json.optString("url", activeWebView?.url.orEmpty())
             // On YouTube, ALWAYS derive canonical thumbnail from the active video ID (never stale SPA og:image or Up-Next thumb like Ed Sheeran!)
             val activeYtId = if (activeUrl.contains("youtube.com", ignoreCase = true) || activeUrl.contains("youtu.be", ignoreCase = true)) {
                 Regex("""(?:[?&]v=|/shorts/|youtu\.be/)([A-Za-z0-9_-]{11})""").find(activeUrl)?.groupValues?.getOrNull(1).orEmpty()
@@ -28940,14 +28944,125 @@ open class MediaHubActivity : AppCompatActivity() {
                 }, 1500L)
             }
 
-            sheetBinding.btnShareSummary.setOnClickListener {
-                val shareText = buildReadableBriefText()
-                val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_SUBJECT, "Oryn AI: $title")
-                    putExtra(Intent.EXTRA_TEXT, shareText)
+            fun shareQuoteCardPng() {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val savedFile = runCatching {
+                        val w = 1080
+                        val h = 1350
+                        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                        val canvas = android.graphics.Canvas(bmp)
+                        val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(if (isLight) "#F6F7F9" else "#0C1018")
+                        }
+                        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), bgPaint)
+                        val accentPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(if (isLight) "#111827" else "#F8FAFC")
+                            strokeWidth = 6f
+                        }
+                        canvas.drawLine(96f, 130f, 196f, 130f, accentPaint)
+
+                        val headPaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+                            textSize = 54f
+                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                        }
+                        val cardHeadline = displayHeadline.ifBlank { title }.take(110)
+                        val headLayout = android.text.StaticLayout.Builder
+                            .obtain(cardHeadline, 0, cardHeadline.length, headPaint, w - 192)
+                            .setLineSpacing(10f, 1.05f)
+                            .setMaxLines(3)
+                            .build()
+                        canvas.save()
+                        canvas.translate(96f, 185f)
+                        headLayout.draw(canvas)
+                        canvas.restore()
+
+                        val quotePaint = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
+                            textSize = 40f
+                        }
+                        val quoteBody = currentExecutiveSummary.ifBlank { currentBullets.firstOrNull().orEmpty() }.take(340)
+                        val quoteTop = 185f + headLayout.height + 64f
+                        val quoteLayout = android.text.StaticLayout.Builder
+                            .obtain(quoteBody, 0, quoteBody.length, quotePaint, w - 192)
+                            .setLineSpacing(14f, 1.12f)
+                            .setMaxLines(10)
+                            .build()
+                        canvas.save()
+                        canvas.translate(96f, quoteTop)
+                        quoteLayout.draw(canvas)
+                        canvas.restore()
+
+                        val divPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(if (isLight) "#DCE3EE" else "#1E2636")
+                            strokeWidth = 2f
+                        }
+                        canvas.drawLine(96f, h - 180f, (w - 96).toFloat(), h - 180f, divPaint)
+
+                        val pubPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+                            textSize = 32f
+                            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                        }
+                        val pubName = FokkSearchAggregator.cleanPublisherName(sourceHost).ifBlank { "Web" }
+                        canvas.drawText(pubName, 96f, h - 110f, pubPaint)
+
+                        val brandPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                            color = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+                            textSize = 28f
+                            textAlign = android.graphics.Paint.Align.RIGHT
+                        }
+                        canvas.drawText("Oryn AI · ondwave", (w - 96).toFloat(), h - 110f, brandPaint)
+
+                        val dir = java.io.File(cacheDir, "shared_cards").apply { mkdirs() }
+                        val outFile = java.io.File(dir, "oryn_quote_${System.currentTimeMillis()}.png")
+                        java.io.FileOutputStream(outFile).use { fos ->
+                            bmp.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                        }
+                        bmp.recycle()
+                        outFile
+                    }.getOrNull()
+
+                    withContext(Dispatchers.Main) {
+                        if (savedFile == null) {
+                            Toast.makeText(this@MediaHubActivity, "Could not create quote card", Toast.LENGTH_SHORT).show()
+                            return@withContext
+                        }
+                        val uri = androidx.core.content.FileProvider.getUriForFile(
+                            this@MediaHubActivity,
+                            "${packageName}.provider",
+                            savedFile
+                        )
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "image/png"
+                            putExtra(Intent.EXTRA_STREAM, uri)
+                            putExtra(Intent.EXTRA_TEXT, "$title\n$activeUrl")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "Share Quote Card"))
+                    }
                 }
-                startActivity(Intent.createChooser(sendIntent, "Share Intelligence Briefing"))
+            }
+
+            sheetBinding.btnShareSummary.setOnClickListener {
+                val popup = android.widget.PopupMenu(this@MediaHubActivity, sheetBinding.btnShareSummary)
+                popup.menu.add(0, 1, 0, "Share text")
+                popup.menu.add(0, 2, 1, "Share quote card")
+                popup.setOnMenuItemClickListener { item ->
+                    if (item.itemId == 1) {
+                        val shareText = buildReadableBriefText()
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Oryn AI: $title")
+                            putExtra(Intent.EXTRA_TEXT, shareText)
+                        }
+                        startActivity(Intent.createChooser(sendIntent, "Share Intelligence Briefing"))
+                    } else if (item.itemId == 2) {
+                        shareQuoteCardPng()
+                    }
+                    true
+                }
+                popup.show()
             }
 
             // Play / Pause / Resume Audio Brief (true sentence-chunked pause & resume!)
@@ -37932,6 +38047,52 @@ open class MediaHubActivity : AppCompatActivity() {
 
             if (anchoredQuery.isNotBlank()) {
                 sheetBinding.layoutSummaryAiLoading.visibility = View.VISIBLE
+                // Subtle breathing shimmer skeleton while zero-token lenses & sources load (zero pop-in!)
+                run {
+                    val sRoot = sheetBinding.layoutSummaryInnerContent
+                    val skHost = sRoot.findViewWithTag<LinearLayout>("ondwave_page_lens_host")
+                        ?: LinearLayout(this@MediaHubActivity).apply {
+                            tag = "ondwave_page_lens_host"
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = (10 * density).toInt() }
+                        }.also { lh ->
+                            val actionDivIdx = sRoot.indexOfChild(sheetBinding.dividerSummaryBottomActions)
+                            val insertAt = if (actionDivIdx >= 0) actionDivIdx else (sRoot.childCount - 1).coerceAtLeast(0)
+                            sRoot.addView(lh, insertAt.coerceAtMost(sRoot.childCount))
+                        }
+                    if (skHost.childCount == 0) {
+                        val skCol = Color.parseColor(if (isLight) "#E5EAF1" else "#1A2230")
+                        listOf(0.55f to 11, 0.96f to 42, 0.84f to 42).forEach { (wFrac, hDp) ->
+                            val bar = View(this@MediaHubActivity).apply {
+                                tag = "ondwave_shimmer_bar"
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 8f * density
+                                    setColor(skCol)
+                                }
+                                layoutParams = LinearLayout.LayoutParams(
+                                    (resources.displayMetrics.widthPixels * wFrac * 0.85f).toInt(),
+                                    (hDp * density).toInt()
+                                ).apply { bottomMargin = (8 * density).toInt() }
+                            }
+                            skHost.addView(bar)
+                        }
+                        android.animation.ObjectAnimator.ofFloat(skHost, "alpha", 0.45f, 0.95f).apply {
+                            duration = 720L
+                            repeatMode = android.animation.ValueAnimator.REVERSE
+                            repeatCount = android.animation.ValueAnimator.INFINITE
+                            addUpdateListener { va ->
+                                if (!sheetDialog.isShowing || skHost.findViewWithTag<View>("ondwave_shimmer_bar") == null) {
+                                    va.cancel()
+                                    skHost.alpha = 1f
+                                }
+                            }
+                            start()
+                        }
+                    }
+                }
                 lifecycleScope.launch(Dispatchers.IO) {
                     val rawSources = FokkSearchAggregator.aggregate(
                         query = anchoredQuery,
@@ -38205,6 +38366,58 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         hostBox.addView(statRow)
 
+                        // Coverage Balance Bar (Primary / Wire · News · Opinion · Social — 0 LLM tokens)
+                        val cov = com.adshield.app.engine.OndwaveSchemaLensEngine.classifyCoverageBalance(sources, sourceHost)
+                        if (cov.total >= 2) {
+                            val covBar = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, vDp(6)).apply {
+                                    topMargin = vDp(14)
+                                }
+                                clipToOutline = true
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 999f; setColor(vDivCol)
+                                }
+                            }
+                            val covParts = listOf(
+                                Triple("Primary", cov.primaryWire, Color.parseColor(if (isLight) "#059669" else "#10B981")),
+                                Triple("News", cov.news, Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")),
+                                Triple("Opinion", cov.opinion, Color.parseColor(if (isLight) "#D97706" else "#F59E0B")),
+                                Triple("Social", cov.social, Color.parseColor(if (isLight) "#7C3AED" else "#A78BFA"))
+                            ).filter { it.second > 0 }
+                            covParts.forEachIndexed { cIdx, (_, count, col) ->
+                                covBar.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, count.toFloat()).apply {
+                                        if (cIdx < covParts.lastIndex) marginEnd = vDp(2)
+                                    }
+                                    setBackgroundColor(col)
+                                })
+                            }
+                            hostBox.addView(covBar)
+                            val legendRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                    topMargin = vDp(6)
+                                }
+                            }
+                            covParts.forEach { (lbl, count, col) ->
+                                legendRow.addView(View(this@MediaHubActivity).apply {
+                                    layoutParams = LinearLayout.LayoutParams(vDp(6), vDp(6)).apply { marginEnd = vDp(4) }
+                                    background = android.graphics.drawable.GradientDrawable().apply {
+                                        shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(col)
+                                    }
+                                })
+                                legendRow.addView(TextView(this@MediaHubActivity).apply {
+                                    text = "$lbl $count"
+                                    textSize = 10.6f
+                                    setTextColor(vSubCol)
+                                    setPadding(0, 0, vDp(12), 0)
+                                })
+                            }
+                            hostBox.addView(legendRow)
+                        }
+
                         fun addSectionLabel(lbl: String) {
                             hostBox.addView(View(this@MediaHubActivity).apply {
                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
@@ -38271,7 +38484,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                                 cRow.addView(TextView(this@MediaHubActivity).apply {
-                                    text = cLbl; textSize = 11f; typeface = orynTypeface(bold = true); setTextColor(Color.parseColor(cHex))
+                                    text = if (chk.matchedPublisher.isNotBlank()) "$cLbl · ${chk.matchedPublisher} ↗" else cLbl
+                                    textSize = 11f
+                                    typeface = orynTypeface(bold = true)
+                                    setTextColor(Color.parseColor(cHex))
                                 })
                                 cRow.addView(TextView(this@MediaHubActivity).apply {
                                     text = chk.claimText; textSize = 13.4f; setTextColor(vTitleCol); setLineSpacing(2.5f * density, 1.05f); setPadding(0, vDp(3), 0, vDp(3))
@@ -38890,6 +39106,89 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     lensHost.addView(toggleRow)
                                     lensHost.addView(expandedWrap)
+
+                                    // Free LRCLIB Lyrics Preview toggle (0 API key, 0 LLM tokens)
+                                    var lyrLoaded = false
+                                    var lyrExpanded = false
+                                    val lyrBox = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        visibility = View.GONE
+                                        setPadding(vDp(12), vDp(10), vDp(12), vDp(10))
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 10f * density
+                                            setColor(vSoftBg)
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT
+                                        ).apply { topMargin = vDp(8) }
+                                    }
+                                    val lyrToggle = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                        setPadding(0, vDp(10), 0, vDp(2))
+                                        isClickable = true
+                                        isFocusable = true
+                                    }
+                                    val lyrLabel = TextView(this@MediaHubActivity).apply {
+                                        text = "Lyrics preview"
+                                        textSize = 12.2f
+                                        typeface = orynTypeface(semibold = true)
+                                        setTextColor(vSubCol)
+                                    }
+                                    val lyrChevron = ImageView(this@MediaHubActivity).apply {
+                                        setImageResource(R.drawable.ic_expand)
+                                        rotation = 180f
+                                        imageTintList = ColorStateList.valueOf(vSubCol)
+                                        layoutParams = LinearLayout.LayoutParams(vDp(15), vDp(15)).apply { marginStart = vDp(5) }
+                                    }
+                                    lyrToggle.addView(lyrLabel)
+                                    lyrToggle.addView(lyrChevron)
+                                    lyrToggle.setOnClickListener {
+                                        lyrExpanded = !lyrExpanded
+                                        lyrChevron.animate().rotation(if (lyrExpanded) 0f else 180f).setDuration(160L).start()
+                                        if (!lyrExpanded) { lyrBox.visibility = View.GONE; return@setOnClickListener }
+                                        lyrBox.visibility = View.VISIBLE
+                                        if (!lyrLoaded) {
+                                            lyrLoaded = true
+                                            lyrLabel.text = "Loading lyrics…"
+                                            lifecycleScope.launch(Dispatchers.IO) {
+                                                val lyr = FokkSearchAggregator.fetchLyricsSnippet(
+                                                    songTitle = lensProfile.musicSongHint,
+                                                    artistName = lensProfile.musicArtistHint
+                                                )
+                                                withContext(Dispatchers.Main) {
+                                                    if (!sheetDialog.isShowing) return@withContext
+                                                    lyrLabel.text = "Lyrics preview"
+                                                    lyrBox.removeAllViews()
+                                                    if (lyr != null) {
+                                                        lyrBox.addView(TextView(this@MediaHubActivity).apply {
+                                                            text = lyr.lines.joinToString("\n")
+                                                            textSize = 12.8f
+                                                            setLineSpacing(5f * density, 1.08f)
+                                                            setTextColor(vTitleCol)
+                                                        })
+                                                        if (lyr.albumName.isNotBlank()) {
+                                                            lyrBox.addView(TextView(this@MediaHubActivity).apply {
+                                                                text = "From ${lyr.albumName}"
+                                                                textSize = 10.6f
+                                                                setTextColor(vSubCol)
+                                                                setPadding(0, vDp(6), 0, 0)
+                                                            })
+                                                        }
+                                                    } else {
+                                                        lyrBox.addView(TextView(this@MediaHubActivity).apply {
+                                                            text = "Lyrics preview unavailable for this track."
+                                                            textSize = 12f
+                                                            setTextColor(vSubCol)
+                                                        })
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    lensHost.addView(lyrToggle)
+                                    lensHost.addView(lyrBox)
                                 }
                             }
                         }
@@ -38941,6 +39240,288 @@ open class MediaHubActivity : AppCompatActivity() {
                                         lensHost.addView(mToggle)
                                         lensHost.addView(moreWrap)
                                     }
+                                }
+                            }
+                        }
+
+                        // 7. Zero-token Schema.org Product Lens (price, stock, rating, Compare prices)
+                        structuredMeta.product?.let { prod ->
+                            addLensHeader("Price & details", topGapDp = 12)
+                            val pRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 12f * density; setColor(vSoftBg)
+                                }
+                                setPadding(vDp(12), vDp(11), vDp(12), vDp(11))
+                            }
+                            val pMetaCol = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            }
+                            val priceDisplay = listOf(prod.currency, prod.price).filter { it.isNotBlank() }.joinToString(" ")
+                            if (priceDisplay.isNotBlank()) {
+                                pMetaCol.addView(TextView(this@MediaHubActivity).apply {
+                                    text = priceDisplay; textSize = 18f; typeface = orynTypeface(bold = true); setTextColor(vTitleCol)
+                                })
+                            }
+                            val subBits = listOf(
+                                if (prod.rating.isNotBlank()) "★ ${prod.rating}" + (if (prod.reviewCount.isNotBlank()) " (${prod.reviewCount})" else "") else "",
+                                prod.availability,
+                                prod.brand
+                            ).filter { it.isNotBlank() }
+                            if (subBits.isNotEmpty()) {
+                                pMetaCol.addView(TextView(this@MediaHubActivity).apply {
+                                    text = subBits.joinToString(" · "); textSize = 11.8f; setTextColor(vSubCol)
+                                })
+                            }
+                            pRow.addView(pMetaCol)
+                            pRow.addView(TextView(this@MediaHubActivity).apply {
+                                text = "Compare ↗"
+                                textSize = 12f
+                                typeface = orynTypeface(semibold = true)
+                                setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                isClickable = true
+                                isFocusable = true
+                                setOnClickListener {
+                                    openFromAiTab("https://www.google.com/search?tbm=shop&q=${Uri.encode(title.take(80))}", 0)
+                                }
+                            })
+                            lensHost.addView(pRow)
+                        }
+
+                        // 8. Zero-token Schema.org Recipe Lens (checkable ingredients!)
+                        structuredMeta.recipe?.let { rec ->
+                            addLensHeader("Recipe & ingredients", topGapDp = 12)
+                            val metaBits = listOf(
+                                if (rec.prepTime.isNotBlank()) "Prep ${rec.prepTime}" else "",
+                                if (rec.cookTime.isNotBlank()) "Cook ${rec.cookTime}" else "",
+                                rec.servings
+                            ).filter { it.isNotBlank() }
+                            if (metaBits.isNotEmpty()) {
+                                lensHost.addView(TextView(this@MediaHubActivity).apply {
+                                    text = metaBits.joinToString(" · "); textSize = 12f; typeface = orynTypeface(semibold = true)
+                                    setTextColor(vSubCol); setPadding(0, 0, 0, vDp(8))
+                                })
+                            }
+                            rec.ingredients.forEach { ing ->
+                                var checked = false
+                                val iTv = TextView(this@MediaHubActivity).apply {
+                                    text = "○  $ing"
+                                    textSize = 13f
+                                    setTextColor(vTitleCol)
+                                    setPadding(0, vDp(6), 0, vDp(6))
+                                    isClickable = true
+                                    isFocusable = true
+                                }
+                                iTv.setOnClickListener {
+                                    checked = !checked
+                                    iTv.text = if (checked) "✓  $ing" else "○  $ing"
+                                    iTv.alpha = if (checked) 0.55f else 1f
+                                    iTv.paintFlags = if (checked) {
+                                        iTv.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+                                    } else {
+                                        iTv.paintFlags and android.graphics.Paint.STRIKE_THRU_TEXT_FLAG.inv()
+                                    }
+                                }
+                                lensHost.addView(iTv)
+                            }
+                        }
+
+                        // 9. Zero-token Schema.org Event Lens
+                        structuredMeta.event?.let { ev ->
+                            addLensHeader("Event details", topGapDp = 12)
+                            val evLine = listOf(ev.startDate, ev.venue).filter { it.isNotBlank() }.joinToString(" · ")
+                            if (evLine.isNotBlank()) {
+                                lensHost.addView(TextView(this@MediaHubActivity).apply {
+                                    text = evLine; textSize = 13.2f; typeface = orynTypeface(medium = true); setTextColor(vTitleCol)
+                                })
+                            }
+                        }
+
+                        // 10. Zero-token Movie/Show Cast Portrait Strip (dark-footer face-safe cards from JSON-LD cast)
+                        val castList = structuredMeta.media?.cast.orEmpty()
+                        if (castList.isNotEmpty()) {
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val castVisuals = FokkSearchAggregator.fetchVisualEvidence(castList, max = 5)
+                                withContext(Dispatchers.Main) {
+                                    if (!sheetDialog.isShowing || castVisuals.isEmpty()) return@withContext
+                                    addLensHeader("Cast & creators")
+                                    val cScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                        isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
+                                    }
+                                    val cRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                                    castVisuals.forEach { cv ->
+                                        cRow.addView(buildDarkFooterVisualCard(cv.imageUrl, cv.title, cv.caption, cv.sourceUrl, widthDp = 136, imgHeightDp = 118, fromTabMode = 0, hideUntilLoaded = true))
+                                    }
+                                    cScroll.addView(cRow)
+                                    lensHost.addView(cScroll)
+                                }
+                            }
+                        }
+
+                        // 11. Zero-token GitHub Repository Quick-Reference Card (free public GitHub REST API)
+                        structuredMeta.githubRepo?.let { (owner, repo) ->
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val gh = FokkSearchAggregator.fetchGitHubRepoMeta(owner, repo)
+                                withContext(Dispatchers.Main) {
+                                    if (!sheetDialog.isShowing || gh == null) return@withContext
+                                    addLensHeader("Repository", topGapDp = 12)
+                                    val gCard = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 12f * density; setColor(vSoftBg)
+                                        }
+                                        setPadding(vDp(13), vDp(11), vDp(13), vDp(11))
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener { openFromAiTab(gh.htmlUrl, 0) }
+                                    }
+                                    gCard.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "${gh.fullName} ↗"; textSize = 13.4f; typeface = orynTypeface(bold = true); setTextColor(vTitleCol)
+                                    })
+                                    if (gh.description.isNotBlank()) {
+                                        gCard.addView(TextView(this@MediaHubActivity).apply {
+                                            text = gh.description; textSize = 12.2f; setTextColor(vSubCol); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                                            setPadding(0, vDp(3), 0, vDp(6))
+                                        })
+                                    }
+                                    val ghMeta = listOf(
+                                        "★ ${gh.stars}",
+                                        "Forks ${gh.forks}",
+                                        gh.language,
+                                        gh.license,
+                                        gh.updatedDate
+                                    ).filter { it.isNotBlank() }.joinToString(" · ")
+                                    gCard.addView(TextView(this@MediaHubActivity).apply {
+                                        text = ghMeta; textSize = 11.2f; typeface = orynTypeface(semibold = true); setTextColor(vTitleCol)
+                                    })
+                                    lensHost.addView(gCard)
+                                }
+                            }
+                        }
+
+                        // 12. Zero-token Story Timeline ("How this unfolded") for News & X posts
+                        if (lensProfile.kind == com.adshield.app.engine.OndwavePageLensEngine.PageKind.NEWS_ARTICLE ||
+                            lensProfile.kind == com.adshield.app.engine.OndwavePageLensEngine.PageKind.X_POST
+                        ) {
+                            val timeline = com.adshield.app.engine.OndwaveSchemaLensEngine.buildStoryTimeline(sources, sourceHost, max = 4)
+                            if (timeline.size >= 2) {
+                                addLensHeader("Timeline")
+                                timeline.forEachIndexed { tIdx, ev ->
+                                    val row = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.TOP
+                                        setPadding(0, vDp(5), 0, vDp(8))
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener { openFromAiTab(ev.url, 0) }
+                                    }
+                                    val rail = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        gravity = Gravity.CENTER_HORIZONTAL
+                                        layoutParams = LinearLayout.LayoutParams(vDp(16), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                            marginEnd = vDp(8); topMargin = vDp(5)
+                                        }
+                                    }
+                                    rail.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(vDp(7), vDp(7))
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(vTitleCol)
+                                        }
+                                    })
+                                    if (tIdx < timeline.lastIndex) {
+                                        rail.addView(View(this@MediaHubActivity).apply {
+                                            layoutParams = LinearLayout.LayoutParams(1, vDp(34)).apply { topMargin = vDp(4) }
+                                            setBackgroundColor(vDivCol)
+                                        })
+                                    }
+                                    val txtCol = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                    }
+                                    txtCol.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "${ev.dateLabel} · ${ev.publisher}"; textSize = 11f; typeface = orynTypeface(semibold = true); setTextColor(vSubCol)
+                                    })
+                                    txtCol.addView(TextView(this@MediaHubActivity).apply {
+                                        text = ev.title; textSize = 13f; typeface = orynTypeface(medium = true); setTextColor(vTitleCol); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                                    })
+                                    row.addView(rail)
+                                    row.addView(txtCol)
+                                    lensHost.addView(row)
+                                }
+                            }
+                        }
+
+                        // 13. Oryn AI × Epoch One-Tap Contextual Action + "Read before" Local Memory Hint
+                        val ctxAction = com.adshield.app.engine.OndwaveSchemaLensEngine.pickContextualAction(activeUrl, lensProfile.kind, structuredMeta)
+                        if (ctxAction != null && !isIsolatedPrivateProfile) {
+                            val actionPill = TextView(this@MediaHubActivity).apply {
+                                text = ctxAction.label
+                                textSize = 12.2f
+                                typeface = orynTypeface(semibold = true)
+                                setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0A0B0E"))
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 999f
+                                    setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+                                }
+                                setPadding(vDp(14), vDp(7), vDp(14), vDp(7))
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                    topMargin = vDp(14)
+                                }
+                                isClickable = true; isFocusable = true
+                            }
+                            actionPill.setOnClickListener {
+                                val store = com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
+                                val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this@MediaHubActivity)
+                                if (ctxAction.actionType == "SAVE_DIGEST") {
+                                    val saved = store.saveSnapshot(activeUrl, title, pageCtx.ifBlank { currentExecutiveSummary }, false, isPro, leadImage)
+                                    Toast.makeText(this@MediaHubActivity, if (saved) ctxAction.confirmMessage else "Could not save this page", Toast.LENGTH_SHORT).show()
+                                    if (saved) actionPill.text = "Saved in Epoch ✓"
+                                } else {
+                                    if (!store.canAddMonitor(isPro)) {
+                                        Toast.makeText(this@MediaHubActivity, "Epoch watcher limit reached", Toast.LENGTH_SHORT).show()
+                                    } else {
+                                        val baseline = structuredMeta.product?.price?.ifBlank { title } ?: title
+                                        store.addMonitor(activeUrl, title, "h1", ctxAction.label, baseline)
+                                        com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this@MediaHubActivity)
+                                        actionPill.text = "Watching in Epoch ✓"
+                                        Toast.makeText(this@MediaHubActivity, ctxAction.confirmMessage, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
+                            lensHost.addView(actionPill)
+                        }
+
+                        runCatching {
+                            val histRaw = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
+                            val histArr = JSONArray(histRaw)
+                            val entries = mutableListOf<Triple<String, String, Long>>()
+                            val fullMap = HashMap<String, String>()
+                            for (hi in 0 until histArr.length()) {
+                                val ho = histArr.optJSONObject(hi) ?: continue
+                                val hu = ho.optString("url")
+                                val ht = ho.optString("title")
+                                val ts = ho.optLong("timestamp", 0L)
+                                val fj = ho.optString("fullJson")
+                                if (hu.isNotBlank() && ht.isNotBlank() && fj.isNotBlank()) {
+                                    entries.add(Triple(hu, ht, ts))
+                                    fullMap[hu] = fj
+                                }
+                            }
+                            val prev = com.adshield.app.engine.OndwaveSchemaLensEngine.findPreviousRelatedRead(activeUrl, title, entries)
+                            if (prev != null) {
+                                val prevJson = fullMap[prev.first]
+                                if (!prevJson.isNullOrBlank()) {
+                                    lensHost.addView(TextView(this@MediaHubActivity).apply {
+                                        text = "Read before: ${prev.second.take(44)} · Open"
+                                        textSize = 11.6f
+                                        setTextColor(vSubCol)
+                                        setPadding(0, vDp(12), 0, vDp(2))
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener {
+                                            sheetDialog.dismiss()
+                                            showAiSummarySheet(prevJson, initialTab = 0)
+                                        }
+                                    })
                                 }
                             }
                         }

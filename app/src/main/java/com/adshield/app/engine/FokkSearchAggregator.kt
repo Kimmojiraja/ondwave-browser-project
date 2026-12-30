@@ -2759,8 +2759,13 @@ object FokkSearchAggregator {
             // Universal low-signal filter for news/briefing queries: keep real newsrooms & primary sources,
             // never replace headlines with random Facebook/Instagram posts or SEO "School Assembly" stub pages.
             val userAskedSocial = Regex("""\b(?:facebook|fb|instagram|ig|tiktok|pinterest|reddit|tweet|twitter|x\.com|social\s+media)\b""").containsMatchIn(qLower)
+            val userAskedWiki = Regex("""\b(?:wikipedia|wiki|history\s+of|what\s+is|who\s+is|founded|about\s+the\s+newspaper)\b""").containsMatchIn(qLower)
             val seoFillerTitleRx = Regex(
                 """\b(?:school\s+assembly|morning\s+assembly|assembly\s+news|news\s+(?:headlines?\s+)?for\s+students|gk\s+quiz|current\s+affairs\s+quiz|thought\s+of\s+the\s+day|thought\s+for\s+the\s+day|wordle\s+hint|daily\s+horoscope|lottery\s+result)\b""",
+                RegexOption.IGNORE_CASE
+            )
+            val genericNewsHomepageTitleRx = Regex(
+                """^(?:latest|breaking|today'?s)\s+news\b.*(?:headlines|top\s+stories|current\s+affairs)|^(?:[a-z]+\s+)?news\s*\|\s*today'?s\s+top\s+stories$""",
                 RegexOption.IGNORE_CASE
             )
             val socialSpamHosts = setOf("facebook.com", "m.facebook.com", "fb.com", "instagram.com", "tiktok.com", "pinterest.com", "linkedin.com")
@@ -2769,9 +2774,20 @@ object FokkSearchAggregator {
                     val dom = src.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
                     val isSocialSpam = socialSpamHosts.any { dom == it || dom.endsWith(".$it") }
                     val isSeoFiller = seoFillerTitleRx.containsMatchIn("${src.title} ${src.snippet.take(180)}")
-                    !isSocialSpam && !isSeoFiller
+                    val isPublisherWiki = src.sourceType == "ENCYCLOPEDIA" && !userAskedWiki
+                    val pathPart = runCatching { java.net.URI(src.url).path.orEmpty().trim('/') }.getOrDefault("")
+                    val isGenericHome = genericNewsHomepageTitleRx.containsMatchIn(src.title.trim()) ||
+                        (pathPart.isEmpty() && !Regex("""\d""").containsMatchIn(src.title))
+                    !isSocialSpam && !isSeoFiller && !isPublisherWiki && !isGenericHome
                 }
-                cleaned.ifEmpty { candidates }
+                cleaned.ifEmpty {
+                    candidates.filter { (src, _, _) ->
+                        val dom = src.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                        !socialSpamHosts.any { dom == it || dom.endsWith(".$it") } &&
+                            !seoFillerTitleRx.containsMatchIn("${src.title} ${src.snippet.take(180)}") &&
+                            (src.sourceType != "ENCYCLOPEDIA" || userAskedWiki)
+                    }
+                }.ifEmpty { candidates }
             } else {
                 candidates
             }
@@ -5246,6 +5262,8 @@ object FokkSearchAggregator {
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace(Regex("<.*?>", RegexOption.DOT_MATCHES_ALL), " ")
+            // Repair words glued across stripped HTML tags (e.g. "PetersIs He" -> "Peters Is He")
+            .replace(Regex("""([a-z]{3,})((?:Is|Are|Was|Were|Has|Have|Had|Will|Can|May|How|Why|What|When|Where|Who)\b)"""), "$1 $2")
             .replace(Regex("\\s+"), " ")
             .trim()
     }

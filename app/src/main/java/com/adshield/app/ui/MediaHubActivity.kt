@@ -28979,7 +28979,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 "Season", "Episode", "Series", "Film", "Movie", "Oryn", "January", "February",
                                 "March", "April", "May", "June", "July", "August", "September", "October",
                                 "November", "December", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
-                                "Saturday", "Sunday", "United States", "Prime Time", "Primetime Emmy", "Emmy Awards"
+                                "Saturday", "Sunday", "United States", "Prime Time", "Primetime Emmy", "Emmy Awards",
+                                "Superhero", "Super Hero", "Popular", "Subscribe", "Clips", "Channel", "Video", "Videos",
+                                "Action", "Comedy", "Drama", "Thriller", "Horror", "Romance", "Crime", "Mystery",
+                                "Fantasy", "Adventure", "Documentary", "Animation", "Anime", "Marvel", "Hollywood", "Bollywood"
                             )
                             val mentionedEntities = LinkedHashSet<String>()
                             fun acceptEntity(raw: String) {
@@ -29002,7 +29005,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     val phrase = m.groupValues[1].trim().replace(Regex("""\s+(?:of|the|and|in)$""", RegexOption.IGNORE_CASE), "")
                                     if (phrase.split(' ').size <= 4) acceptEntity(phrase)
                                 }
-                            val entityList = mentionedEntities.take(5)
+                            val entityList = if (FokkAiEngine.isPromoOrNavNoiseLine(cleanAns)) emptyList() else mentionedEntities.take(5)
                             if (entityList.isNotEmpty() && (isMediaIntent || isMusicIntent || entityList.any { it.contains(' ') })) {
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     suspend fun fetchUniversalCard(entityName: String): Triple<String, String, Pair<String, String>>? {
@@ -29011,7 +29014,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                             runCatching {
                                                 FokkSearchAggregator.fetchRelatedMediaWithRatings(entityName, maxPrimary = 1, maxMore = 0).first.firstOrNull()
                                             }.getOrNull()?.let { mb ->
-                                                if (mb.posterUrl.startsWith("http") && mb.title.lowercase(Locale.ROOT).let { it.contains(entityName.lowercase(Locale.ROOT).take(5)) || entityName.lowercase(Locale.ROOT).contains(it.take(5)) }) {
+                                                val mbNorm = mb.title.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                                                val entNorm = entityName.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                                                val exactOrPhraseMatch = entNorm.length >= 4 && mbNorm.isNotEmpty() && (
+                                                    mbNorm == entNorm ||
+                                                        mbNorm.startsWith("$entNorm ") ||
+                                                        mbNorm.endsWith(" $entNorm") ||
+                                                        (mbNorm.length >= 5 && entNorm == mbNorm)
+                                                    )
+                                                if (mb.posterUrl.startsWith("http") && exactOrPhraseMatch) {
                                                     val sub = listOf(mb.rating, mb.year, mb.kind).filter { it.isNotBlank() }.take(2).joinToString(" · ")
                                                     return Triple(mb.title, sub, mb.posterUrl to mb.openUrl)
                                                 }

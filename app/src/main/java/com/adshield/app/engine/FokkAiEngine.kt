@@ -766,6 +766,51 @@ object FokkAiEngine {
      * collapses emoji/symbol spam, and strips social/web UI boilerplate lines while
      * preserving genuine article/post prose, numbers, quotes, and paragraph breaks.
      */
+    internal fun isPromoOrNavNoiseLine(line: String): Boolean {
+        val trimmed = line.trim()
+        if (trimmed.isEmpty()) return false
+        val promoRx = Regex(
+            """(?:set\s+(?:this\s+)?(?:song\s+|track\s+)?as\s+(?:your\s+)?(?:caller\s*tune|hello\s*tune|ringback\s*tone|dialer\s*tone)|(?:hello\s*tune|caller\s*tune|crbt|dialer\s*tone)\s*(?:code|sms|dial)|sms\s+[A-Z0-9]{2,14}\s+to\s+\d{4,6}|\bdial\s+\d{5,}(?:\s+to\s+set)?|\bfor\s+caller\s*tunes?\b|\bsubscribe\s+(?:for|to|now|here)\b|\blike\s+(?:and|&)\s+subscribe\b|\bhit\s+the\s+bell\b|\bbuy\s+the\s+(?:film|movie|book|album|song|soundtrack|tickets?)\s+here\b|\bclick\s+the\s+link\b|\blink\s+in\s+(?:bio|description)\b|\bfor\s+more\s+[a-z0-9\s]{0,24}\bvideos?\b|\bwatch\s+more\s+(?:clips|videos|here)\b|\bfollow\s+us\s+on\b|\bcheck\s+out\s+our\b|\bdon'?t\s+forget\s+to\s+(?:like|subscribe|follow|share)\b|\bsupport\s+us\s+on\s+patreon\b|\bjoin\s+our\s+(?:discord|telegram)\b|\bpopular\s+[a-z0-9\s]{0,24}\bclips?\s*[-–—]{1,2})""",
+            RegexOption.IGNORE_CASE
+        )
+        if (promoRx.containsMatchIn(trimmed)) return true
+        // Navigation-menu soup (e.g. "Download App Sign In News TOI Select Videos India World Travel City...")
+        if (Regex("""^(?:download\s+app|sign\s+in|log\s+in|skip\s+to\s+(?:main\s+)?content|toggle\s+navigation|open\s+menu)\b""", RegexOption.IGNORE_CASE).containsMatchIn(trimmed)) {
+            return true
+        }
+        val navTokenMatches = Regex("""\b(?:Videos|Travel|City|Gadgets|Auto|Lifestyle|Astro|Business|Tech|Games|Cricket|Sports|Entertainment|Newsletter|Sign In|Log In|Download App|Select|Home|World|Menu)\b""").findAll(trimmed).count()
+        val hasSentencePunct = trimmed.contains('.') && !trimmed.endsWith("...")
+        if (navTokenMatches >= 6 && !hasSentencePunct) return true
+        // Hashtag-dominated promo line
+        val hashCount = Regex("""#[A-Za-z0-9_]+""").findAll(trimmed).count()
+        val wordCount = trimmed.split(Regex("""\s+""")).count { it.isNotBlank() && !it.startsWith("#") }
+        if (hashCount >= 2 && wordCount <= 12) return true
+        return false
+    }
+
+    internal fun stripRawMetaPrefixes(text: String): String {
+        if (text.isBlank()) return ""
+        return text.lines()
+            .map { rawLine ->
+                var line = rawLine.trim()
+                if (Regex("""^(?:video\s+title|clip\s+title|original\s+title)\s*:""", RegexOption.IGNORE_CASE).containsMatchIn(line)) {
+                    return@map ""
+                }
+                line = line
+                    .replace(Regex("""^(?:notes|description|synopsis|about)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""\bPLOT\s*:\s*"""), "")
+                    .replace(Regex("""\bCAST\s*:\s*"""), "Cast: ")
+                    .replace(Regex("""\bBuy\s+the\s+(?:film|movie|book|album|song|tickets?)\s+here!?""", RegexOption.IGNORE_CASE), "")
+                    .replace(Regex("""(?:\s+#[A-Za-z0-9_]+){2,}\s*$"""), "")
+                    .replace(Regex("""\s{2,}"""), " ")
+                    .trim()
+                if (isPromoOrNavNoiseLine(line)) "" else line
+            }
+            .filter { it.isNotBlank() }
+            .joinToString("\n")
+            .trim()
+    }
+
     fun sanitizeWebpageNoise(raw: String): String {
         if (raw.isBlank()) return ""
         val normalized = java.text.Normalizer.normalize(raw, java.text.Normalizer.Form.NFKC)
@@ -775,14 +820,10 @@ object FokkAiEngine {
             """^(?:follow|following|followers|subscribe|subscribed|repost|reposts|like|likes|liked by.*|bookmark|bookmarks|views|reply|replies|share|home|explore|notifications|messages|search|log in|sign up|sign in|post|conversation|quote|quotes|translate post|see translation|see more|show more|read more|relevant|view quotes|discover more|suggested for you|sponsored|promoted|advertisement|accept all cookies|cookie settings|privacy policy|terms of service|all rights reserved|view all \d+ comments|add a comment|\d+(?:\.\d+)?[kmb]?\s*(?:likes|views|comments|reposts|retweets|shares)?)$""",
             RegexOption.IGNORE_CASE
         )
-        val promoSpamLine = Regex(
-            """(?:set\s+(?:this\s+)?(?:song\s+|track\s+)?as\s+(?:your\s+)?(?:caller\s*tune|hello\s*tune|ringback\s*tone|dialer\s*tone)|(?:hello\s*tune|caller\s*tune|crbt|dialer\s*tone)\s*(?:code|sms|dial)|sms\s+[A-Z0-9]{2,14}\s+to\s+\d{4,6}|\bdial\s+\d{5,}(?:\s+to\s+set)?|\bfor\s+caller\s*tunes?\b)""",
-            RegexOption.IGNORE_CASE
-        )
         val cleanedLines = normalized.lines()
             .map { it.replace(Regex("""[ \t]{2,}"""), " ").trim() }
             .filter { line ->
-                line.isBlank() || (!uiJunkLine.matches(line) && !promoSpamLine.containsMatchIn(line) && !line.matches(Regex("""^[^\p{L}\p{N}]{2,}$""")))
+                line.isBlank() || (!uiJunkLine.matches(line) && !isPromoOrNavNoiseLine(line) && !line.matches(Regex("""^[^\p{L}\p{N}]{2,}$""")))
             }
         return cleanDropCaps(cleanedLines.joinToString("\n").replace(Regex("""\n{3,}"""), "\n\n").trim())
     }
@@ -2199,12 +2240,13 @@ object FokkAiEngine {
 
         if (ON_DEVICE_ONLY_MODE) {
             val publisher = FokkSearchAggregator.cleanPublisherName(pageHost)
-            val looksLikeConversation = cleanContext.lines().count {
+            val cleanForLocal = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanContext)).ifBlank { cleanContext }
+            val looksLikeConversation = cleanForLocal.lines().count {
                 Regex("""^[A-Za-z0-9_@ ]{2,24}:\s+.+""").containsMatchIn(it.trim())
             } >= 4
             val nanoBullets = OrynOnDeviceAiEngine.summarizeToBullets(
                 context = context,
-                rawText = cleanContext,
+                rawText = cleanForLocal,
                 isConversation = looksLikeConversation
             )
             val nanoLeadRaw = if (nanoBullets.isNotEmpty()) {
@@ -4021,6 +4063,25 @@ object FokkAiEngine {
             list.add("What are the top rated comedy or family picks?")
             return list
         }
+        if (Regex("""\b(?:headlines?|breaking\s+news|top\s+news|top\s+stories|news\s+brief|today'?s\s+news)\b""").containsMatchIn(qLower)) {
+            list.add("Which of these stories is developing fastest right now?")
+            list.add("What are the biggest global headlines today?")
+            return list
+        }
+        val cleanSubject = pageTitle
+            .replace(Regex("""\[[^\]]*]|\([^)]*\)|\|.*$"""), " ")
+            .replace(Regex("""\s+(?:HD|4K|Official\s+Clip|Movie\s+Clip|Trailer|Full\s+Scene)\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+            .split(" ")
+            .filter { it.isNotBlank() }
+            .take(5)
+            .joinToString(" ")
+        if (cleanSubject.length >= 4 && !cleanSubject.equals("Oryn AI", true) && !cleanSubject.equals("New Tab", true)) {
+            list.add("What are the latest updates on $cleanSubject?")
+            list.add("What is the background behind $cleanSubject?")
+            return list
+        }
         if (!qLower.contains("takeaway") && !qLower.contains("summary")) {
             list.add("What are the key takeaways?")
         }
@@ -5420,17 +5481,30 @@ object FokkAiEngine {
             "much", "about", "into", "more", "some", "tell", "give", "show", "explain", "would",
             "could", "should", "there", "their", "them", "they", "which", "your", "page", "article"
         )
-        fun extractBestExcerpt(sources: List<CorroboratedSource>): FollowUpReply {
+        fun extractBestExcerpt(sources: List<CorroboratedSource>, preferWeb: Boolean): FollowUpReply {
             val qTokens = qLower
                 .split(Regex("""[^a-z0-9]+"""))
                 .filter { it.length >= 3 && it !in stopWords }
                 .distinct()
-            val candidateLines = (cleanCtx.split(Regex("""(?<=[.!?])\s+|\n+""")) +
-                sources.flatMap { listOf(it.snippet, it.title) })
+            val cleanedPageCtx = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanCtx))
+            val pageLines = if (cleanedPageCtx.isNotBlank()) {
+                cleanedPageCtx.split(Regex("""(?<=[.!?])\s+|\n+"""))
+                    .map { it.replace(Regex("""\s+"""), " ").trim() }
+                    .filter { it.length in 24..320 && !isPromoOrNavNoiseLine(it) }
+                    .distinct()
+            } else emptyList()
+            val webLines = sources.flatMap { s ->
+                val cleanSn = FokkSearchAggregator.cleanHtmlText(s.snippet)
+                val cleanT = FokkSearchAggregator.cleanHtmlText(s.title)
+                listOfNotNull(
+                    cleanSn.takeIf { it.isNotBlank() && !isPromoOrNavNoiseLine(it) },
+                    cleanT.takeIf { it.isNotBlank() && !isPromoOrNavNoiseLine(it) }
+                )
+            }
                 .map { it.replace(Regex("""\s+"""), " ").trim() }
                 .filter { it.length in 24..320 }
                 .distinct()
-            val best = candidateLines
+            val webBest = webLines
                 .map { line ->
                     val low = line.lowercase(Locale.ROOT)
                     line to qTokens.count { tok -> low.contains(tok) }
@@ -5439,19 +5513,35 @@ object FokkAiEngine {
                 .sortedByDescending { it.second }
                 .take(3)
                 .map { it.first }
+            val pageBest = pageLines
+                .map { line ->
+                    val low = line.lowercase(Locale.ROOT)
+                    line to qTokens.count { tok -> low.contains(tok) }
+                }
+                .filter { it.second > 0 }
+                .sortedByDescending { it.second }
+                .take(3)
+                .map { it.first }
+            val chosenLines = when {
+                preferWeb && webBest.isNotEmpty() -> webBest
+                pageBest.isNotEmpty() && webBest.isEmpty() -> pageBest
+                webBest.isNotEmpty() && webBest.size >= pageBest.size -> webBest
+                pageBest.isNotEmpty() -> pageBest
+                else -> emptyList()
+            }
             val matchedSrcs = sources.filter { s ->
                 val low = "${s.title} ${s.snippet}".lowercase(Locale.ROOT)
                 qTokens.any { low.contains(it) }
             }.take(4)
             return when {
-                best.isNotEmpty() -> FollowUpReply(best.joinToString(" "), matchedSrcs.ifEmpty { sources.take(3) })
+                chosenLines.isNotEmpty() -> FollowUpReply(chosenLines.joinToString(" "), matchedSrcs.ifEmpty { sources.take(3) })
                 sources.isNotEmpty() -> {
-                    val top = sources.first()
+                    val top = sources.firstOrNull { !isPromoOrNavNoiseLine(it.snippet) } ?: sources.first()
                     val pub = FokkSearchAggregator.cleanPublisherName(top.domain)
                     val sn = top.snippet.replace(Regex("""\s+"""), " ").trim().take(260)
-                    FollowUpReply(if (sn.isNotBlank()) "Per $pub: $sn" else "Per $pub: ${top.title}", sources.take(3))
+                    FollowUpReply(if (sn.isNotBlank() && !isPromoOrNavNoiseLine(sn)) "Per $pub: $sn" else "Per $pub: ${top.title}", sources.take(3))
                 }
-                cleanCtx.isNotBlank() -> FollowUpReply(cleanCtx.take(320).trim(), usedCached.take(2))
+                cleanedPageCtx.isNotBlank() -> FollowUpReply(cleanedPageCtx.take(320).trim(), usedCached.take(2))
                 else -> FollowUpReply("I couldn't reach live web results for that just now. Try rephrasing or ask in a moment.", emptyList())
             }
         }
@@ -5480,7 +5570,7 @@ object FokkAiEngine {
         }
 
         val needsProactiveSearch = cleanCtx.length < 400 ||
-            Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|rating|review|compare|versus|vs\.?|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is)\b""").containsMatchIn(qLower)
+            Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|new\s+(?:movie|film|season|episode|song|album|book|game|version|model)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is)\b""").containsMatchIn(qLower)
 
         suspend fun fetchWebHits(): List<CorroboratedSource> = runCatching {
             FokkSearchAggregator.aggregate(
@@ -5586,7 +5676,7 @@ object FokkAiEngine {
                     return@withContext FollowUpReply(secondClean, filterRelevantSourcesForReply(finalSources, secondClean))
                 }
             }
-            return@withContext extractBestExcerpt(finalSources)
+            return@withContext extractBestExcerpt(finalSources, preferWeb = needsProactiveSearch)
         }
 
         if (hasAnyKey) {
@@ -5651,7 +5741,7 @@ object FokkAiEngine {
             }
         }
 
-        extractBestExcerpt(finalSources)
+        extractBestExcerpt(finalSources, preferWeb = needsProactiveSearch)
     }
 
     /**
@@ -5665,27 +5755,34 @@ object FokkAiEngine {
         pageAuthor: String = "",
         pagePublished: String = ""
     ): FokkAiAnalysis {
-        val cleanContext = cleanDropCaps(pageContext)
-        val sentences = cleanContext.split(Regex("(?<=[.!?])\\s+"))
-            .map { it.trim() }
-            .filter { it.length in 35..340 }
+        val cleanContext = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanDropCaps(pageContext)))
+        val sentences = cleanContext.split(Regex("(?<=[.!?])\\s+|\\n+"))
+            .map { it.replace(Regex("""\s+"""), " ").trim() }
+            .filter { it.length in 30..340 && !isPromoOrNavNoiseLine(it) }
             .distinct()
 
         val lead = sentences.take(2).joinToString(" ").ifBlank {
-            "Content extracted directly from ${FokkSearchAggregator.cleanPublisherName(host)}."
+            "Summary from ${FokkSearchAggregator.cleanPublisherName(host)}."
         }
 
-        val bodySentences = sentences.drop(1)
+        val bodySentences = sentences.drop(1).filter { !it.startsWith("Cast:", ignoreCase = true) }
         val dataSentences = bodySentences.filter { s ->
             Regex("""[£$€]\d+|\d+%|\b(?:million|billion|research|study|found|report|confirmed)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s)
         }.take(3)
 
         val bullets = (if (dataSentences.size >= 2) dataSentences else bodySentences.take(3))
-            .ifEmpty { sentences.take(3) }
+            .ifEmpty { sentences.filter { !it.equals(lead, ignoreCase = true) }.take(3) }
+            .ifEmpty { sentences.take(2) }
         val tagged = bullets.map { TaggedEvidencePoint(it, classifyBullet(it)) }
         val metrics = extractContextualMetrics(cleanContext, max = 4)
         val assessment = evaluateCredibility(host, title, cleanContext, sources)
         val (aiProb, aiVerdict, aiExplanation) = evaluateAiProvenance(cleanContext, host)
+        val smartFollowUps = buildContextualFollowUps(title, title).ifEmpty {
+            listOf(
+                "What are the key takeaways?",
+                "What is the background or context here?"
+            )
+        }
 
         return FokkAiAnalysis(
             executiveBrief = lead,
@@ -5697,11 +5794,7 @@ object FokkAiEngine {
             biasTone = "Informational",
             corroboratedSources = sources,
             verifiedClaims = bullets.take(3),
-            followUpQuestions = listOf(
-                "What are the main findings in this article?",
-                "Who published this and what sources do they cite?",
-                "What counterarguments or missing context should I know?"
-            ),
+            followUpQuestions = smartFollowUps,
             layer1DomainIdentity = assessment.layer1,
             layer2RhetoricalStance = assessment.layer2,
             layer3EvidenceDensity = assessment.layer3,
@@ -5869,7 +5962,9 @@ object FokkAiEngine {
         val sb = StringBuilder()
         val isCompareOrExplainQuery = Regex("""\b(compare|comparison|difference|diff[eé]rence|explique|explain|vs\.?|versus|why|how|pourquoi|comment|warum|compara)\b|どうやって|왜|차이""")
             .containsMatchIn(qLower)
-        val isRecommendationQuery = !isCompareOrExplainQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|apps?|tools?|places?)\b""")
+        val isNewsBriefQuery = Regex("""\b(?:headlines?|news|breaking|stories|brief(?:ing)?|current\s+affairs|top\s+updates?|today'?s\s+top)\b""")
+            .containsMatchIn(qLower)
+        val isRecommendationQuery = !isCompareOrExplainQuery && !isNewsBriefQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|apps?|tools?|places?)\b""")
             .containsMatchIn(qLower)
 
         fun truncateCleanly(text: String, maxLen: Int): String {
@@ -5897,15 +5992,26 @@ object FokkAiEngine {
                 .replace(Regex("""\s*\(\d{4}-\d{2}-\d{2}\)"""), "")
                 .trim()
 
-            // Remove duplicated title prefix inside snippet
+            // Remove duplicated title prefix inside snippet or nav-menu boilerplate
             val normT = cleanTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
             val normS = snippet.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
             if (normT.length >= 12 && normS.startsWith(normT)) {
                 snippet = ""
-            } else if (snippet.equals(pub, ignoreCase = true) || snippet.startsWith("http")) {
+            } else if (snippet.equals(pub, ignoreCase = true) || snippet.startsWith("http") || isPromoOrNavNoiseLine(snippet)) {
                 snippet = ""
             }
             return Triple(cleanTitle, snippet, pub)
+        }
+
+        fun isGenericNewsHomepage(src: CorroboratedSource, cleanTitle: String): Boolean {
+            if (src.sourceType == "ENCYCLOPEDIA") return true
+            val titleLooksGeneric = Regex("""^(?:latest|breaking|today'?s)\s+news\b.*(?:headlines|top\s+stories|current\s+affairs)""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(cleanTitle) ||
+                Regex("""^(?:[a-z]+\s+)?news\s*\|\s*today'?s\s+top\s+stories$""", RegexOption.IGNORE_CASE)
+                    .containsMatchIn(cleanTitle)
+            val pathPart = runCatching { java.net.URI(src.url).path.orEmpty().trim('/') }.getOrDefault("")
+            val isRootOrSection = pathPart.isEmpty() || !pathPart.contains('/') && pathPart.length <= 14 && !pathPart.contains('-')
+            return titleLooksGeneric || (isRootOrSection && !Regex("""\d""").containsMatchIn(cleanTitle))
         }
 
         val extractedPicks = linkedMapOf<String, String>() // Title -> optional short note
@@ -5975,6 +6081,22 @@ object FokkAiEngine {
                 if (cleanSnippet.isNotBlank() && !cleanSnippet.contains("|") && src.sourceType != "ENCYCLOPEDIA") {
                     sb.append(" — ${truncateCleanly(cleanSnippet, 180)}")
                 }
+                sb.append("\n")
+            }
+        } else if (isNewsBriefQuery) {
+            val specificNews = orderedSources.filter { src -> !isGenericNewsHomepage(src, cleanSourceFields(src).first) }
+            val chosen = specificNews.ifEmpty { orderedSources.filter { it.sourceType != "ENCYCLOPEDIA" } }.ifEmpty { orderedSources }.take(5)
+            sb.append("### Top Headlines\n")
+            chosen.forEachIndexed { idx, src ->
+                val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
+                val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
+                val summaryLine = if (cleanSnippet.contains("|")) {
+                    cleanSnippet.split("|").firstOrNull { it.length > 40 && !isPromoOrNavNoiseLine(it) }?.trim().orEmpty()
+                } else {
+                    truncateCleanly(cleanSnippet, 180)
+                }
+                sb.append("${idx + 1}. **$cleanTitle** ($pub) [$citeNum]")
+                if (summaryLine.isNotBlank()) sb.append(" — $summaryLine")
                 sb.append("\n")
             }
         } else {

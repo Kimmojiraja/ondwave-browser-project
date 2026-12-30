@@ -101,7 +101,7 @@ object OndwavePageVerifier {
             .toSet()
 
     private val UI_NOISE_CLAIM_REGEX = Regex(
-        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+for\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\ball\s+rights\s+reserved\b|\bcookie\s+policy\b|\[\d{1,2}:\d{2}\])""",
+        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+for\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\ball\s+rights\s+reserved\b|\bcookie\s+policy\b|\[\d{1,2}:\d{2}\]|##\s*conversation|\bt\.co/\w+|\bview\s+quotes\b|\brelevant\s+view\b|\bad\s+from\s+|\bremove\s+ai\s+slop\b|\bwatch\s+as\s+much\s+as\s+they\s+want\b|\bany\s+internet[- ]connected\s+screen\b|\b\d+(?:\.\d+)?[kKmMbB]?\s+views\b|@\w+\s+\d+[hmdw]\b|\balt\s+\d{1,2}:\d{2})""",
         RegexOption.IGNORE_CASE
     )
 

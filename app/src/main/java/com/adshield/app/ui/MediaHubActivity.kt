@@ -28376,6 +28376,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         val labelTv = TextView(this@MediaHubActivity).apply {
                             text = metric.label
+                                .replace("**", "")
+                                .replace("__", "")
+                                .replace("`", "")
+                                .replace("*", "")
+                                .trim()
                             setTextColor(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
                             textSize = 12f
                             maxLines = 2
@@ -28762,10 +28767,36 @@ open class MediaHubActivity : AppCompatActivity() {
                 }, 0)
             }
 
-            sheetBinding.layoutSummaryBullets.removeAllViews()
-            currentBullets.forEachIndexed { idx, bullet ->
-                renderBulletRow(bullet, sheetBinding.layoutSummaryBullets, showDivider = idx < currentBullets.size - 1)
+            fun renderFilteredBullets(rawBullets: List<String>) {
+                val sumNorm = currentExecutiveSummary.lowercase(Locale.ROOT)
+                    .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+                val unique = rawBullets.filter { raw ->
+                    val clean = raw.replace("**", "").replace("*", "").replace("__", "").trim()
+                    if (clean.isBlank()) return@filter false
+                    if (sumNorm.size >= 8) {
+                        val bTokens = clean.lowercase(Locale.ROOT)
+                            .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+                        if (bTokens.size >= 6) {
+                            val overlap = bTokens.intersect(sumNorm).size.toFloat() / bTokens.size.toFloat()
+                            if (overlap >= 0.78f) return@filter false
+                        }
+                    }
+                    true
+                }
+                sheetBinding.layoutSummaryBullets.removeAllViews()
+                if (unique.isEmpty()) {
+                    sheetBinding.textAiKeyInsightsHeader.visibility = View.GONE
+                    sheetBinding.layoutSummaryBullets.visibility = View.GONE
+                } else {
+                    sheetBinding.textAiKeyInsightsHeader.visibility = View.VISIBLE
+                    sheetBinding.layoutSummaryBullets.visibility = View.VISIBLE
+                    unique.forEachIndexed { idx, bullet ->
+                        renderBulletRow(bullet, sheetBinding.layoutSummaryBullets, showDivider = idx < unique.size - 1)
+                    }
+                }
             }
+
+            renderFilteredBullets(currentBullets)
 
             renderKeyMetrics(currentMetrics)
             renderFollowUpSection(currentQuestions)
@@ -28953,12 +28984,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     var conn: java.net.HttpURLConnection? = null
                     try {
                         val httpConn = (java.net.URL(target).openConnection() as java.net.HttpURLConnection).apply {
-                            connectTimeout = 3500
-                            readTimeout = 3500
+                            connectTimeout = 4000
+                            readTimeout = 4000
                             instanceFollowRedirects = true
                             doInput = true
-                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
-                            if (activeUrl.startsWith("http")) setRequestProperty("Referer", activeUrl)
+                            val isWikimedia = target.contains("wikimedia.org", ignoreCase = true) || target.contains("wikipedia.org", ignoreCase = true)
+                            if (isWikimedia) {
+                                // Wikimedia returns 403 for fake browser UAs / cross-site Referers; use proper app UA and omit Referer
+                                setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app; contact@ondwave.app)")
+                            } else {
+                                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
+                                if (activeUrl.startsWith("http")) setRequestProperty("Referer", activeUrl)
+                            }
                         }
                         conn = httpConn
                         val code = httpConn.responseCode
@@ -29122,8 +29159,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             loadedBmp = bmp
                             applyFaceSafeCrop(iv, bmp, biasY = 0.22f)
                             cardWrap.visibility = View.VISIBLE
-                        } else if (hideUntilLoaded) {
+                        } else {
+                            // Never leave blank gray squares in Summary or Verify galleries if an image fails to decode/fetch
                             (cardWrap.parent as? ViewGroup)?.removeView(cardWrap)
+                            if (sheetBinding.layoutAuditVisualList.childCount == 0) {
+                                sheetBinding.layoutAuditVisualSection.visibility = View.GONE
+                            }
                         }
                     }
                 }
@@ -38952,10 +38993,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         if (analysis.keyEvidencePoints.isNotEmpty()) {
                             currentBullets = analysis.keyEvidencePoints.map { stripEmojis(it) }.toMutableList()
-                            sheetBinding.layoutSummaryBullets.removeAllViews()
-                            currentBullets.forEachIndexed { idx, point ->
-                                renderBulletRow(point, sheetBinding.layoutSummaryBullets, showDivider = idx < currentBullets.size - 1)
-                            }
+                            renderFilteredBullets(currentBullets)
                         }
 
                         if (analysis.keyMetrics.isNotEmpty()) {

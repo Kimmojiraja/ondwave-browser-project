@@ -102,4 +102,19 @@ class OndwavePageVerifierTest {
         assertTrue(report.checks.none { it.claimText.contains("Subscribe for", ignoreCase = true) })
         assertTrue(report.checks.any { it.claimText.contains("Voicenotes", ignoreCase = true) })
     }
+
+    @Test
+    fun `filters X reply ads and Netflix boilerplate from claims checked`() {
+        val report = OndwavePageVerifier.verify(
+            title = "NASA spacewalk restores cooling loops",
+            url = "https://x.com/NASA/status/123",
+            host = "x.com",
+            bodyText = "Remove AI slop with Bouncer Ad from imbue.com 3K 11K 95K. Members can watch as much as they want, anytime, anywhere, on any internet-connected screen. Astronauts completed their third spacewalk to restore both external cooling loops on the station.",
+            sources = emptyList(),
+            aiGeneratedProb = 10
+        )
+        assertTrue(report.checks.none { it.claimText.contains("Bouncer Ad", ignoreCase = true) })
+        assertTrue(report.checks.none { it.claimText.contains("watch as much as they want", ignoreCase = true) })
+        assertTrue(report.checks.any { it.claimText.contains("cooling loops", ignoreCase = true) })
+    }
 }

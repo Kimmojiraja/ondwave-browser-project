@@ -89,4 +89,25 @@ class OndwavePageLensEngineTest {
         val nonVs = OndwavePageLensEngine.detectComparison("Glass Animals - Heat Waves (Official Video)")
         assertEquals(null, nonVs)
     }
+
+    @Test
+    fun `strips X conversation replies and detects movie scene clips`() {
+        val xClean = OndwavePageLensEngine.analyze(
+            host = "x.com",
+            url = "https://x.com/NASA/status/999",
+            title = "NASA on X: \"Astronauts completed spacewalk\"",
+            bodyText = "NASA restored cooling loops on the International Space Station.\n## Conversation\nHardricch @Hardricch2 12h Three trips outside.",
+            entities = listOf("NASA", "Details", "Conversation", "Hardricch")
+        )
+        assertFalse(xClean.relatedTopics.any { it.equals("Details", true) || it.equals("Conversation", true) || it.contains("Hardricch", true) })
+        assertTrue(xClean.relatedTopics.contains("NASA"))
+
+        val clip = OndwavePageLensEngine.analyze(
+            host = "m.youtube.com",
+            url = "https://m.youtube.com/watch?v=josh123",
+            title = "Student Stands Against Principal | Josh Telugu Movie Scenes | Naga Chaitanya",
+            bodyText = "A classic Telugu movie scene from Josh (2009)."
+        )
+        assertTrue(clip.isMovieOrShow)
+    }
 }

@@ -141,4 +141,19 @@ class OndwaveVoiceCommandEngineTest {
             OndwaveVoiceCommandEngine.parseCommand("stop scrolling")
         )
     }
+
+    @Test
+    fun `fuses open site and search into one atomic site search step`() {
+        val igPlan = OndwaveVoiceCommandEngine.planCommands("open instagram and search for music reels")
+        assertEquals(1, igPlan.steps.size)
+        val igSearch = igPlan.steps[0] as OndwaveVoiceCommandEngine.VoiceIntent.SearchWeb
+        assertEquals("Instagram", igSearch.site)
+        assertTrue(igSearch.url.contains("instagram.com/explore/search/keyword/?q=music+reels"))
+
+        val ytPlan = OndwaveVoiceCommandEngine.planCommands("open youtube and search for breaking bad")
+        assertEquals(1, ytPlan.steps.size)
+        val ytSearch = ytPlan.steps[0] as OndwaveVoiceCommandEngine.VoiceIntent.SearchWeb
+        assertEquals("YouTube", ytSearch.site)
+        assertTrue(ytSearch.url.contains("search_query=breaking+bad"))
+    }
 }

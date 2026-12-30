@@ -4639,7 +4639,9 @@ object FokkAiEngine {
                                     val c0 = choices.getJSONObject(0)
                                     val delta = c0.optJSONObject("delta") ?: c0.optJSONObject("message") ?: continue
                                     val piece = delta.optString("content", "")
-                                    if (piece.isNotEmpty() && piece != "null") {
+                                        .takeIf { it.isNotEmpty() && it != "null" }
+                                        ?: ""
+                                    if (piece.isNotEmpty()) {
                                         acc.append(piece)
                                         if (hasDegenerateRepetitionLoop(acc)) {
                                             val cleaned = stripDegenerateRepetitionLoop(acc.toString())
@@ -4668,8 +4670,11 @@ object FokkAiEngine {
                         val choices = json.optJSONArray("choices") ?: return Triple("", code, "")
                         if (choices.length() == 0) return Triple("", code, "")
                         val message = choices.getJSONObject(0).optJSONObject("message") ?: return Triple("", code, "")
-                        val rawContent = message.optString("content", "").trim()
-                        if (rawContent.isNotBlank() && rawContent != "null") rawContent else ""
+                        val rawContent = message.optString("content", "").trim().takeIf { it.isNotBlank() && it != "null" }
+                            ?: message.optString("reasoning_content", "").trim().takeIf { it.isNotBlank() && it != "null" && it.length in 12..1400 && !it.startsWith("Wait", ignoreCase = true) }
+                            ?: message.optString("reasoning", "").trim().takeIf { it.isNotBlank() && it != "null" && it.length in 12..1400 && !it.startsWith("Wait", ignoreCase = true) }
+                            ?: ""
+                        rawContent
                     }
                     if (text.isBlank() || text == "null") {
                         Triple("", code, "")
@@ -5312,6 +5317,7 @@ object FokkAiEngine {
         }
 
         val apiKey = resolveApiKey(context)
+        val hasAnyKey = hasCustomOrBuildKey(context)
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         val systemPrompt = """
@@ -5322,7 +5328,7 @@ object FokkAiEngine {
             - NEVER invent dates, views, or facts outside the text.
             - NEVER mention "snippets", "provided text", or "context". Zero emojis, zero markdown headings.
         """.trimIndent()
-        val raw = if (apiKey.isBlank() && userCustomKey.isBlank()) {
+        val raw = if (!hasAnyKey) {
             ""
         } else {
             runCatching {
@@ -5330,10 +5336,12 @@ object FokkAiEngine {
                     apiKey = apiKey,
                     systemPrompt = systemPrompt,
                     userQuery = "$combinedEvidence\n\nQuestion: $cleanQ",
-                    isCustomKey = hasCustomOrBuildKey(context),
+                    isCustomKey = hasAnyKey,
                     explicitCustomKey = userCustomKey,
                     maxTokensOverride = 1200,
-                    temperatureOverride = 0.1
+                    temperatureOverride = 0.1,
+                    maxAttemptsOverride = 5,
+                    isContinuationOverride = false
                 )
             }.getOrDefault("")
         }
@@ -5370,7 +5378,7 @@ object FokkAiEngine {
             val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(240)
             "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(96)} — $sn"
         }
-        if (apiKey.isNotBlank() || userCustomKey.isNotBlank()) {
+        if (hasAnyKey) {
             val webPrompt = """
                 You are Oryn AI. Answer the question clearly in 2 to 3 crisp, factual sentences using the reference facts.
                 - Attribute the source naturally when helpful.
@@ -5383,10 +5391,12 @@ object FokkAiEngine {
                     apiKey = apiKey,
                     systemPrompt = webPrompt,
                     userQuery = "Question: $cleanQ\n\nReference facts:\n$webEvidence",
-                    isCustomKey = hasCustomOrBuildKey(context),
+                    isCustomKey = hasAnyKey,
                     explicitCustomKey = userCustomKey,
                     maxTokensOverride = 1200,
-                    temperatureOverride = 0.1
+                    temperatureOverride = 0.1,
+                    maxAttemptsOverride = 5,
+                    isContinuationOverride = false
                 )
             }.getOrDefault("")
             val webClean = sanitizeLlmOutput(webRaw).trim()

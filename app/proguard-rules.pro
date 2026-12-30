@@ -24,3 +24,12 @@
 -dontwarn androidx.biometric.**
 -dontwarn org.slf4j.**
 -dontwarn javax.annotation.**
+
+# OkHttp, Coil, Markwon & DiffUtils
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn coil.**
+-keep class io.noties.markwon.** { *; }
+-dontwarn io.noties.markwon.**
+-dontwarn org.commonmark.**
+-dontwarn com.github.difflib.**

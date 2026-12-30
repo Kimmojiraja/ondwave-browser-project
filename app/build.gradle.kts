@@ -205,6 +205,11 @@ dependencies {
     // On-device Mozilla Readability article extractor + Jsoup DOM parser (zero API cost)
     implementation("net.dankito.readability4j:readability4j:1.0.8")
     implementation("org.jsoup:jsoup:1.17.2")
+    // Lightweight open-source media, HTTP/2, Markdown & Myers diff utilities
+    implementation("io.coil-kt:coil:2.6.0")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("io.noties.markwon:core:4.6.2")
+    implementation("io.github.java-diff-utils:java-diff-utils:4.12")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

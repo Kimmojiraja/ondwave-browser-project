@@ -295,7 +295,7 @@ object OndwaveVoiceCommandEngine {
             "github", "git" -> "GitHub" to "https://github.com/search?q=$q"
             "stackoverflow", "stack overflow" -> "Stack Overflow" to "https://stackoverflow.com/search?q=$q"
             "x", "twitter" -> "X" to "https://x.com/search?q=$q"
-            "instagram", "insta" -> "Instagram" to "https://www.instagram.com/explore/tags/${enc(query.replace(" ", ""))}/"
+            "instagram", "insta", "ig" -> "Instagram" to "https://www.instagram.com/explore/search/keyword/?q=$q"
             "spotify" -> "Spotify" to "https://open.spotify.com/search/$q"
             "maps", "google maps" -> "Google Maps" to "https://www.google.com/maps/search/$q"
             "news", "google news" -> "Google News" to "https://news.google.com/search?q=$q"
@@ -627,7 +627,7 @@ object OndwaveVoiceCommandEngine {
             }
         }
         if (parsedSteps.isNotEmpty()) {
-            return PlannedExecution(parsedSteps)
+            return PlannedExecution(fuseNavigationAndSearchSteps(parsedSteps))
         }
 
         // Layer 3: Conversational bag-of-concepts & fuzzy matching (works for casual styles, typos & multilingual synonyms)
@@ -645,6 +645,46 @@ object OndwaveVoiceCommandEngine {
     fun parseCommand(rawInput: String): VoiceIntent {
         val plan = planCommands(rawInput)
         return plan.steps.firstOrNull() ?: VoiceIntent.Unmatched(rawInput.trim(), emptyList())
+    }
+
+    private fun matchSiteAliasForUrl(url: String): String? {
+        val targetHost = OndwaveFlowEngine.extractHostAndPath(url)?.first?.lowercase(Locale.ROOT)?.removePrefix("www.")?.removePrefix("m.") ?: return null
+        return KNOWN_SITE_ALIASES.entries.firstOrNull { (_, aliasUrl) ->
+            val aHost = OndwaveFlowEngine.extractHostAndPath(aliasUrl)?.first?.lowercase(Locale.ROOT)?.removePrefix("www.")?.removePrefix("m.")
+            aHost != null && (targetHost == aHost || targetHost.endsWith(".$aHost") || aHost.endsWith(".$targetHost"))
+        }?.key
+    }
+
+    /**
+     * Fuses adjacent [OpenUrl(site), SearchCurrentSite(q)] or [OpenUrl(site), SearchWeb(Google, q)]
+     * into one atomic SearchWeb(site, q, directSearchUrl) step so commands like
+     * "open instagram and search for music reels" navigate straight to results without racing DOM load.
+     */
+    private fun fuseNavigationAndSearchSteps(steps: List<VoiceIntent>): List<VoiceIntent> {
+        if (steps.size < 2) return steps
+        val out = mutableListOf<VoiceIntent>()
+        var i = 0
+        while (i < steps.size) {
+            val cur = steps[i]
+            val next = steps.getOrNull(i + 1)
+            if (cur is VoiceIntent.OpenUrl && next != null) {
+                val siteKey = matchSiteAliasForUrl(cur.url)
+                val fusedQuery = when (next) {
+                    is VoiceIntent.SearchCurrentSite -> next.query
+                    is VoiceIntent.SearchWeb -> if (next.site.equals("Google", ignoreCase = true) || next.site.equals("Web", ignoreCase = true)) next.query else null
+                    else -> null
+                }
+                if (!siteKey.isNullOrBlank() && !fusedQuery.isNullOrBlank()) {
+                    val (label, targetUrl) = buildSearchUrl(siteKey, fusedQuery.trim())
+                    out.add(VoiceIntent.SearchWeb(label, fusedQuery.trim(), targetUrl))
+                    i += 2
+                    continue
+                }
+            }
+            out.add(cur)
+            i++
+        }
+        return out
     }
 
     private fun splitMultiStep(raw: String): List<String> {

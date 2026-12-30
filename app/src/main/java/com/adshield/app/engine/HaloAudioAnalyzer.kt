@@ -41,6 +41,12 @@ class HaloAudioAnalyzer {
     @Volatile
     private var zeroFrameStreak = 0
 
+    @Volatile
+    private var lastCallbackAtMs = 0L
+
+    @Volatile
+    private var startedAtMs = 0L
+
     private var bassPeak = 18f
     private var midPeak = 14f
     private var highPeak = 10f
@@ -50,9 +56,23 @@ class HaloAudioAnalyzer {
     val isRunning: Boolean get() = running.get()
     val hasLiveSignal: Boolean get() = running.get() && signalActive
     val isPlaybackMixBlocked: Boolean get() = running.get() && !signalActive && zeroFrameStreak > 24
+    val isStale: Boolean
+        get() {
+            if (!running.get()) return false
+            val ref = if (lastCallbackAtMs > 0L) lastCallbackAtMs else startedAtMs
+            return ref > 0L && (SystemClock.uptimeMillis() - ref) > 1500L
+        }
+
+    fun forceRestart(audioSessionId: Int = 0): Boolean {
+        stop()
+        return start(audioSessionId)
+    }
 
     fun start(audioSessionId: Int = 0): Boolean {
-        if (running.get()) return true
+        if (running.get()) {
+            if (!isStale) return true
+            stop()
+        }
         return try {
             val vis = Visualizer(audioSessionId)
             val range = Visualizer.getCaptureSizeRange()
@@ -70,6 +90,8 @@ class HaloAudioAnalyzer {
             lastOnsetMs = 0L
             zeroFrameStreak = 0
             signalActive = false
+            startedAtMs = SystemClock.uptimeMillis()
+            lastCallbackAtMs = 0L
 
             val capSize = vis.captureSize.coerceAtLeast(128)
             val sampleRateHz = (vis.samplingRate.takeIf { it > 0 } ?: 44_100_000) / 1000f
@@ -114,6 +136,7 @@ class HaloAudioAnalyzer {
     }
 
     private fun processFftFrame(fft: ByteArray, hzPerBin: Float) {
+        lastCallbackAtMs = SystemClock.uptimeMillis()
         val maxBin = (fft.size / 2) - 1
         if (maxBin < 4) return
 

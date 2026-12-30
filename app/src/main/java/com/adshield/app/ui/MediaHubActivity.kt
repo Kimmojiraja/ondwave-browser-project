@@ -27990,7 +27990,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     .replace(Regex("""\s+"""), " ")
                     .trim()
             )
-            if (isSocialPostHost && currentExecutiveSummary.isNotBlank()) {
+            if (isSocialPostHost && explicitSummary.isNotBlank()) {
                 sheetBinding.textSummaryTitle.visibility = View.GONE
             } else if (displayHeadline.isNotBlank()) {
                 sheetBinding.textSummaryTitle.visibility = View.VISIBLE
@@ -29041,7 +29041,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 while (hops < 4) {
                     var conn: java.net.HttpURLConnection? = null
                     try {
-                        conn = (java.net.URL(target).openConnection() as java.net.HttpURLConnection).apply {
+                        val httpConn = (java.net.URL(target).openConnection() as java.net.HttpURLConnection).apply {
                             connectTimeout = 3500
                             readTimeout = 3500
                             instanceFollowRedirects = true
@@ -29049,9 +29049,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 12; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36")
                             if (activeUrl.startsWith("http")) setRequestProperty("Referer", activeUrl)
                         }
-                        val code = conn.responseCode
+                        conn = httpConn
+                        val code = httpConn.responseCode
                         if (code in 300..399) {
-                            val loc = conn.getHeaderField("Location")
+                            val loc = httpConn.getHeaderField("Location")
                             if (!loc.isNullOrBlank()) {
                                 target = java.net.URL(java.net.URL(target), loc).toString()
                                 hops++
@@ -29059,7 +29060,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
                         if (code !in 200..299) return null
-                        val bytes = conn.inputStream.use { it.readBytes() }
+                        val bytes = httpConn.inputStream.use { it.readBytes() }
                         if (bytes.size < 200) return null
                         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -29099,14 +29100,16 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Clean inline horizontal pure-image strip (ZERO cards, ZERO captions, ZERO black side bars) woven into Summary!
             fun renderSummaryInlineImageStrip(visuals: List<VisualEvidenceItem>) {
-                val stripUrls = buildList {
-                    if (hasExplicitPageLeadImage) add(Triple(leadImage, displayHeadline.ifBlank { title }, activeUrl))
-                    visuals.forEach { v ->
-                        if (v.imageUrl.startsWith("http") && none { it.first == v.imageUrl }) {
-                            add(Triple(v.imageUrl, v.title, v.sourceUrl))
-                        }
+                val collected = mutableListOf<Triple<String, String, String>>()
+                if (hasExplicitPageLeadImage) {
+                    collected.add(Triple(leadImage, displayHeadline.ifBlank { title }, activeUrl))
+                }
+                visuals.forEach { v ->
+                    if (v.imageUrl.startsWith("http") && collected.none { entry -> entry.first == v.imageUrl }) {
+                        collected.add(Triple(v.imageUrl, v.title, v.sourceUrl))
                     }
-                }.take(5)
+                }
+                val stripUrls = collected.take(5)
                 if (stripUrls.isEmpty()) return
                 val sumRoot = sheetBinding.layoutSummaryInnerContent
                 val existing = sumRoot.findViewWithTag<android.widget.HorizontalScrollView>("ondwave_summary_image_strip")

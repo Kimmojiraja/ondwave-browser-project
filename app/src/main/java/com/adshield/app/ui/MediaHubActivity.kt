@@ -22231,8 +22231,9 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        // Shared-cookie, OAuth-safe WebView (strips "; wv" so Google Sign-In works cleanly)
-        aiWebView = WebView(this).apply {
+        // Shared-cookie, OAuth-safe WebView synced natively to browser Light/Dark via WebLight/WebDark + prefers-color-scheme
+        val aiWebThemeRes = if (isLight) R.style.Theme_AdShield_WebLight else R.style.Theme_AdShield_WebDark
+        aiWebView = WebView(android.view.ContextThemeWrapper(this, aiWebThemeRes)).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
             setBackgroundColor(bgCol)
             overScrollMode = View.OVER_SCROLL_NEVER
@@ -22247,6 +22248,50 @@ open class MediaHubActivity : AppCompatActivity() {
                 userAgentString = com.adshield.app.engine.OndwaveAiPanelEngine.sanitizeUserAgentForOAuth(userAgentString.orEmpty())
             }
             val wvSelf = this
+            runCatching {
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                    WebSettingsCompat.setAlgorithmicDarkeningAllowed(wvSelf.settings, false)
+                }
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                    @Suppress("DEPRECATION")
+                    WebSettingsCompat.setForceDark(wvSelf.settings, WebSettingsCompat.FORCE_DARK_OFF)
+                }
+                if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                    val wantDarkJs = if (isLight) "false" else "true"
+                    val schemeStr = if (isLight) "light" else "dark"
+                    val schemeShim = """
+                        (function(){
+                          try {
+                            var wantDark = $wantDarkJs;
+                            var root = document.documentElement;
+                            if (root) root.style.colorScheme = '$schemeStr';
+                            var origMM = window.matchMedia;
+                            if (typeof origMM === 'function') {
+                              window.matchMedia = function(q) {
+                                var s = String(q || '').toLowerCase();
+                                if (s.indexOf('prefers-color-scheme') !== -1) {
+                                  var isDarkQ = s.indexOf('dark') !== -1;
+                                  var mql = origMM.call(window, q);
+                                  return Object.assign({}, mql, {
+                                    matches: isDarkQ ? wantDark : !wantDark,
+                                    media: q,
+                                    onchange: null,
+                                    addListener: function(){},
+                                    removeListener: function(){},
+                                    addEventListener: function(){},
+                                    removeEventListener: function(){},
+                                    dispatchEvent: function(){ return false; }
+                                  });
+                                }
+                                return origMM.call(window, q);
+                              };
+                            }
+                          } catch(_) {}
+                        })();
+                    """.trimIndent()
+                    WebViewCompat.addDocumentStartJavaScript(wvSelf, schemeShim, setOf("*"))
+                }
+            }
             CookieManager.getInstance().apply {
                 setAcceptCookie(true)
                 setAcceptThirdPartyCookies(wvSelf, true)

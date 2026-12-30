@@ -5305,7 +5305,7 @@ object FokkAiEngine {
                     userQuery = "$combinedEvidence\n\nQuestion: $cleanQ",
                     isCustomKey = hasCustomOrBuildKey(context),
                     explicitCustomKey = userCustomKey,
-                    maxTokensOverride = 190,
+                    maxTokensOverride = 1024,
                     temperatureOverride = 0.05
                 )
             }.getOrDefault("")
@@ -5354,7 +5354,7 @@ object FokkAiEngine {
                     userQuery = "Question: $cleanQ\n\nWeb snippets:\n$webEvidence",
                     isCustomKey = hasCustomOrBuildKey(context),
                     explicitCustomKey = userCustomKey,
-                    maxTokensOverride = 180,
+                    maxTokensOverride = 1024,
                     temperatureOverride = 0.05
                 )
             }.getOrDefault("")

@@ -5704,7 +5704,11 @@ object FokkSearchAggregator {
 
         val peerItems = mutableListOf<RecommendedTrackItem>()
         val seenPeer = mutableSetOf<String>()
-        val peerBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode("$vibeGenre $decade")}&entity=song&country=US&limit=25")
+        val peerQueryTerm = when {
+            vibeGenre.equals("Dance", ignoreCase = true) -> "electronic pop"
+            else -> "$vibeGenre $decade"
+        }
+        val peerBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(peerQueryTerm)}&entity=song&country=US&limit=30")
         if (peerBody.isNotBlank()) {
             val arr = runCatching { JSONObject(peerBody).optJSONArray("results") }.getOrNull()
             if (arr != null) {
@@ -5714,10 +5718,11 @@ object FokkSearchAggregator {
                     val tr = o.optString("trackName").trim()
                     val ar = o.optString("artistName").trim()
                     val al = o.optString("collectionName").trim()
+                    val trLow = tr.lowercase(Locale.ROOT)
                     if (tr.isBlank() || ar.isBlank() || isDerivativeRecording(tr, ar, al)) continue
+                    if (trLow == vibeGenre.lowercase(Locale.ROOT) || trLow.startsWith("${vibeGenre.lowercase(Locale.ROOT)} ")) continue
                     if (artistNorm.length >= 2 && (ar.lowercase(Locale.ROOT).contains(artistNorm) || isSameMusicArtist(cleanArtist, ar))) continue
-                    val lowT = tr.lowercase(Locale.ROOT)
-                    if (lowT in excluded || !seenPeer.add("$lowT|${ar.lowercase(Locale.ROOT)}")) continue
+                    if (trLow in excluded || !seenPeer.add("$trLow|${ar.lowercase(Locale.ROOT)}")) continue
                     val art = o.optString("artworkUrl100").trim().replace("100x100bb", "500x500bb")
                     if (!art.startsWith("http")) continue
                     val year = o.optString("releaseDate").take(4)

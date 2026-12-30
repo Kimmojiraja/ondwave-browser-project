@@ -109,5 +109,13 @@ class OndwavePageLensEngineTest {
             bodyText = "A classic Telugu movie scene from Josh (2009)."
         )
         assertTrue(clip.isMovieOrShow)
+
+        val musicNoise = OndwavePageLensEngine.extractRelatedTopics(
+            title = "The Chainsmokers - Closer",
+            bodyText = "Halsey\nNotes Follow on Facebook and Instagram",
+            entities = listOf("Closer", "Halsey", "Facebook", "Instagram")
+        )
+        assertFalse(musicNoise.any { it.contains("\n") || it.equals("Facebook", true) || it.equals("Instagram", true) })
+        assertTrue(musicNoise.contains("Halsey"))
     }
 }

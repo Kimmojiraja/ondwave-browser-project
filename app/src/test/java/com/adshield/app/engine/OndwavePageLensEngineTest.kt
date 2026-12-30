@@ -134,5 +134,14 @@ class OndwavePageLensEngineTest {
         )
         assertFalse(selfAuthorTopics.any { it.contains("MatchdayHQ", true) })
         assertTrue(selfAuthorTopics.contains("Arsenal"))
+
+        val serpMovie = OndwavePageLensEngine.analyze(
+            host = "google.com",
+            url = "https://www.google.com/search?q=Troy+2004",
+            title = "Troy 2004",
+            bodyText = "Troy (2004) opened in theatres with a theatrical runtime of 162 minutes and a box-office gross of $497 million."
+        )
+        assertTrue(serpMovie.isMovieOrShow)
+        assertEquals("Troy", serpMovie.mediaSearchHint)
     }
 }

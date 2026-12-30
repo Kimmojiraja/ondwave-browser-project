@@ -5772,7 +5772,10 @@ object FokkSearchAggregator {
         maxPrimary: Int = 5,
         maxMore: Int = 6
     ): Pair<List<MediaBannerItem>, List<MediaBannerItem>> = withContext(Dispatchers.IO) {
-        val cleanQ = query.trim()
+        val cleanQ = query
+            .replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
         if (cleanQ.isBlank()) return@withContext emptyList<MediaBannerItem>() to emptyList()
 
         fun httpGet(url: String): String {
@@ -5793,17 +5796,58 @@ object FokkSearchAggregator {
             }
         }
 
+        fun fetchImdbSuggestions(term: String): Pair<List<MediaBannerItem>, String> {
+            val t = term.trim()
+            if (t.isBlank()) return emptyList<MediaBannerItem>() to ""
+            val firstChar = t.lowercase(Locale.ROOT).firstOrNull { it.isLetterOrDigit() } ?: return emptyList<MediaBannerItem>() to ""
+            val body = httpGet("https://v3.sg.media-imdb.com/suggestion/$firstChar/${Uri.encode(t)}.json")
+            if (body.isBlank()) return emptyList<MediaBannerItem>() to ""
+            val arr = runCatching { JSONObject(body).optJSONArray("d") }.getOrNull() ?: return emptyList<MediaBannerItem>() to ""
+            val out = mutableListOf<MediaBannerItem>()
+            var leadCast = ""
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id").trim()
+                if (!id.startsWith("tt")) continue
+                val name = o.optString("l").trim()
+                val rawImg = o.optJSONObject("i")?.optString("imageUrl").orEmpty().trim()
+                if (name.isBlank() || !rawImg.startsWith("http")) continue
+                val fastImg = rawImg.replace(Regex("""\._V1_[^.]*\.jpg$""", RegexOption.IGNORE_CASE), "._V1_UX380_.jpg")
+                val yearInt = o.optInt("y", 0)
+                val yearStr = if (yearInt in 1900..2035) yearInt.toString() else ""
+                val qid = o.optString("qid").lowercase(Locale.ROOT)
+                val kindLbl = when {
+                    qid.contains("series") || qid.contains("tv") && !qid.contains("movie") -> "Series"
+                    else -> "Film"
+                }
+                val stars = o.optString("s").trim()
+                if (leadCast.isBlank() && stars.isNotBlank()) {
+                    leadCast = stars.substringBefore(',').trim()
+                }
+                val open = "https://www.imdb.com/title/$id/"
+                out.add(MediaBannerItem(name, yearStr, stars.take(36), "", "", kindLbl, fastImg, open))
+            }
+            return out to leadCast
+        }
+
         val all = mutableListOf<MediaBannerItem>()
         val seen = mutableSetOf<String>()
         var detectedGenre = ""
 
-        // 1. Free TVMaze search (real critic/user ratings, premiere year, genres, runtime, portrait art)
+        // 1. Free IMDb public suggestion endpoint (primary for Movies & Series — fast CDN posters, exact IMDb links)
+        val (imdbHits, leadActor) = fetchImdbSuggestions(cleanQ)
+        for (item in imdbHits) {
+            if (all.size >= maxPrimary + maxMore) break
+            if (seen.add(item.title.lowercase(Locale.ROOT))) all.add(item)
+        }
+
+        // 2. Free TVMaze search (year-stripped — real critic/user ratings, premiere year, genres, runtime)
         val tvmBody = httpGet("https://api.tvmaze.com/search/shows?q=${Uri.encode(cleanQ)}")
         if (tvmBody.isNotBlank()) {
             val arr = runCatching { org.json.JSONArray(tvmBody) }.getOrNull()
             if (arr != null) {
                 for (i in 0 until arr.length()) {
-                    if (all.size >= maxPrimary + 2) break
+                    if (all.size >= maxPrimary + maxMore) break
                     val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
                     val name = show.optString("name").trim()
                     val img = show.optJSONObject("image")?.optString("medium").orEmpty()
@@ -5823,52 +5867,61 @@ object FokkSearchAggregator {
             }
         }
 
-        // 2. Free Apple iTunes Movie & TV Season search (high-res portrait posters, release year, genre)
-        listOf("movie" to "Film", "tvSeason" to "Series").forEach { (ent, kindLbl) ->
-            if (all.size >= maxPrimary + maxMore) return@forEach
-            val body = httpGet("https://itunes.apple.com/search?term=${Uri.encode(cleanQ)}&entity=$ent&limit=6")
-            if (body.isBlank()) return@forEach
-            val arr = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return@forEach
-            for (i in 0 until arr.length()) {
-                if (all.size >= maxPrimary + maxMore) break
-                val o = arr.optJSONObject(i) ?: continue
-                val t = o.optString("trackName").ifBlank { o.optString("collectionName") }.trim()
-                val art = o.optString("artworkUrl100").replace("100x100", "400x600")
-                if (t.isBlank() || !art.startsWith("http") || !seen.add(t.lowercase(Locale.ROOT))) continue
-                val year = o.optString("releaseDate").take(4)
-                val g = o.optString("primaryGenreName").trim()
-                if (detectedGenre.isBlank() && g.isNotBlank()) detectedGenre = g
-                val durMs = o.optLong("trackTimeMillis", 0L)
-                val rtStr = if (durMs > 600_000L) "${(durMs / 60_000L)}m" else ""
-                val open = o.optString("trackViewUrl").ifBlank { o.optString("collectionViewUrl") }
-                all.add(MediaBannerItem(t, year, g, "", rtStr, kindLbl, art, open))
-            }
-        }
-
-        val primary = all.take(maxPrimary)
-        val morePool = all.drop(maxPrimary).toMutableList()
-
-        // 3. Genre peer titles for expanded "More similar" row if sparse
-        if (morePool.size < maxMore && detectedGenre.isNotBlank()) {
-            val gBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(detectedGenre)}&entity=movie&limit=10")
-            if (gBody.isNotBlank()) {
-                val arr = runCatching { JSONObject(gBody).optJSONArray("results") }.getOrNull()
+        // 3. Free Apple iTunes TV Season search (active globally; Apple retired entity=movie which returns 0)
+        if (all.size < maxPrimary + maxMore) {
+            val body = httpGet("https://itunes.apple.com/search?term=${Uri.encode(cleanQ)}&entity=tvSeason&country=US&limit=6")
+            if (body.isNotBlank()) {
+                val arr = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull()
                 if (arr != null) {
                     for (i in 0 until arr.length()) {
-                        if (morePool.size >= maxMore) break
+                        if (all.size >= maxPrimary + maxMore) break
                         val o = arr.optJSONObject(i) ?: continue
-                        val t = o.optString("trackName").trim()
+                        val t = o.optString("trackName").ifBlank { o.optString("collectionName") }.trim()
                         val art = o.optString("artworkUrl100").replace("100x100", "400x600")
                         if (t.isBlank() || !art.startsWith("http") || !seen.add(t.lowercase(Locale.ROOT))) continue
                         val year = o.optString("releaseDate").take(4)
                         val g = o.optString("primaryGenreName").trim()
-                        val open = o.optString("trackViewUrl")
-                        morePool.add(MediaBannerItem(t, year, g, "", "", "Film", art, open))
+                        if (detectedGenre.isBlank() && g.isNotBlank()) detectedGenre = g
+                        val open = o.optString("trackViewUrl").ifBlank { o.optString("collectionViewUrl") }
+                        all.add(MediaBannerItem(t, year, g, "", "", "Series", art, open))
                     }
                 }
             }
         }
-        primary to morePool.take(maxMore)
+
+        val primary = all.take(maxPrimary).toMutableList()
+        val morePool = all.drop(maxPrimary).toMutableList()
+
+        // 4. Cast-linked peer titles & TVMaze genre fallback so expanded "More similar titles" stays rich
+        if ((primary.size < maxPrimary || morePool.size < maxMore) && leadActor.length >= 3) {
+            val (castMovies, _) = fetchImdbSuggestions(leadActor)
+            for (cm in castMovies) {
+                if (!seen.add(cm.title.lowercase(Locale.ROOT))) continue
+                if (primary.size < maxPrimary) primary.add(cm)
+                else if (morePool.size < maxMore) morePool.add(cm)
+            }
+        }
+        if (morePool.size < maxMore && detectedGenre.isNotBlank()) {
+            val gBody = httpGet("https://api.tvmaze.com/search/shows?q=${Uri.encode(detectedGenre)}")
+            if (gBody.isNotBlank()) {
+                val arr = runCatching { org.json.JSONArray(gBody) }.getOrNull()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        if (morePool.size >= maxMore) break
+                        val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
+                        val name = show.optString("name").trim()
+                        val img = show.optJSONObject("image")?.optString("medium").orEmpty()
+                        if (name.isBlank() || !img.startsWith("http") || !seen.add(name.lowercase(Locale.ROOT))) continue
+                        val year = show.optString("premiered").take(4)
+                        val avgRating = show.optJSONObject("rating")?.optDouble("average", Double.NaN) ?: Double.NaN
+                        val ratingStr = if (!avgRating.isNaN() && avgRating > 0.0) String.format(Locale.US, "★ %.1f", avgRating) else ""
+                        val open = show.optString("url").ifBlank { "https://www.imdb.com/find?q=${Uri.encode(name)}" }
+                        morePool.add(MediaBannerItem(name, year, detectedGenre, ratingStr, "", "Series", img, open))
+                    }
+                }
+            }
+        }
+        primary.toList() to morePool.take(maxMore)
     }
 
     /**

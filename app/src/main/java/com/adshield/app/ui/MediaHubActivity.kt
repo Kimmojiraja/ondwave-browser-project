@@ -28362,6 +28362,7 @@ open class MediaHubActivity : AppCompatActivity() {
             // Forward references for inline follow-ups, tab opener & cached corroborated sources (standalone Ask chat page removed)
             var askAiQuestionFunc: ((String) -> Unit)? = null
             var askInlineFollowUpFunc: ((String) -> Unit)? = null
+            var buildVisualCardFunc: ((String, String, String, String, Int, Int, Int, Boolean) -> androidx.cardview.widget.CardView)? = null
             var openFromAiTabFunc: ((String, Int) -> Unit)? = null
             val currentCachedSources = mutableListOf<CorroboratedSource>()
             var currentAiMode = if (initialTab == 2) 2 else 0
@@ -28959,46 +28960,98 @@ open class MediaHubActivity : AppCompatActivity() {
                         ansTv.setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E5E7EB"))
                         runCatching { orynMarkwon.setMarkdown(ansTv, cleanAns) }
                             .onFailure { ansTv.text = formatMarkdownToSpanned(cleanAns) }
-                        // Smart zero-token poster cards whenever a follow-up recommends specific movies/series!
-                        val asksOrRecommendsMedia = Regex(
-                            """\b(?:series|shows?|movies?|films?|watch|similar\s+to|recommend|drama|thriller|sitcom|prequel|sequel|anime)\b""",
+                        // Universal zero-token visual cards for entities mentioned in ANY follow-up answer
+                        // (films/series via IMDb/TVMaze, music via iTunes, and everything else via Wikipedia summary — zero hardcoded title lists).
+                        val qaCombined = "$cleanQ $cleanAns"
+                        val isMediaIntent = Regex(
+                            """\b(?:series|shows?|movies?|films?|watch|similar\s+to|drama|thriller|sitcom|prequel|sequel|anime|documentar(?:y|ies)|season|episode)\b""",
                             RegexOption.IGNORE_CASE
-                        ).containsMatchIn("$cleanQ $cleanAns")
-                        if (asksOrRecommendsMedia) {
-                            val skipMediaWords = setOf(
-                                "Breaking Bad", "Walter White", "Bryan Cranston", "Krazy", "New Mexico",
-                                "United States", "Prime Time", "Primetime Emmy", "Emmy Awards", "Season",
-                                "Episode", "Series", "Film", "Movie", "Oryn", "If", "For", "The", "All", "Beyond"
+                        ).containsMatchIn(qaCombined)
+                        val isMusicIntent = !isMediaIntent && Regex(
+                            """\b(?:songs?|tracks?|albums?|artists?|singers?|bands?|listen|playlist|music|soundtrack|discography)\b""",
+                            RegexOption.IGNORE_CASE
+                        ).containsMatchIn(qaCombined)
+                        run {
+                            val genericEntityStops = setOf(
+                                "The", "This", "That", "These", "Those", "If", "For", "All", "Beyond",
+                                "While", "When", "Where", "With", "From", "Into", "Also", "Both", "Each",
+                                "Some", "Many", "More", "Most", "Other", "Another", "Such", "Still",
+                                "Season", "Episode", "Series", "Film", "Movie", "Oryn", "January", "February",
+                                "March", "April", "May", "June", "July", "August", "September", "October",
+                                "November", "December", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday",
+                                "Saturday", "Sunday", "United States", "Prime Time", "Primetime Emmy", "Emmy Awards"
                             )
-                            val mentionedTitles = LinkedHashSet<String>()
-                            // Match italicized/bolded titles first (*Better Call Saul*, **Ozark**), then Title-Case multi-word names & iconic standalone series words.
-                            Regex("""[*_]{1,2}([A-Z][A-Za-z0-9'&: -]{2,34}?)[*_]{1,2}""").findAll(reply.answer).forEach { m ->
-                                val t = m.groupValues[1].trim().trimEnd('.', ',', ';', ':')
-                                if (t.length in 3..34 && skipMediaWords.none { t.equals(it, ignoreCase = true) }) {
-                                    mentionedTitles.add(t)
+                            val mentionedEntities = LinkedHashSet<String>()
+                            fun acceptEntity(raw: String) {
+                                val t = raw.trim().trimEnd('.', ',', ';', ':', ')', ']').trimStart('(', '[')
+                                val low = t.lowercase(Locale.ROOT)
+                                if (t.length !in 3..36) return
+                                if (genericEntityStops.any { t.equals(it, ignoreCase = true) }) return
+                                if (title.contains(t, ignoreCase = true) && t.split(' ').size <= 2) return
+                                if (mentionedEntities.none { it.equals(t, ignoreCase = true) || (it.contains(t, true) && low.length < 6) }) {
+                                    mentionedEntities.add(t)
                                 }
                             }
-                            Regex("""\b((?:Better|The|True|Black|Stranger|House|Game|Peaky|Mind|Dark|Twin|Dead|Line|Big|Mad)\s+[A-Z][a-zA-Z0-9']+(?:\s+[A-Z][a-zA-Z0-9']+){0,2}|Ozark|Narcos|Dexter|Fargo|Succession|Severance|Sherlock|Lost|Chernobyl|Vikings|Mindhunter|Boardwalk|Barry|Andor|Silo|Invincible|Dark|Fleabag|Atlanta)\b""")
+                            // 1. Explicit markdown emphasis (*Title*, **Name**) works universally across every domain.
+                            Regex("""[*_]{1,2}([A-Z][A-Za-z0-9'&: -]{2,34}?)[*_]{1,2}""").findAll(reply.answer).forEach { m ->
+                                acceptEntity(m.groupValues[1])
+                            }
+                            // 2. Mid-sentence capitalized proper-noun phrases (preceded by non-sentence-break word/punctuation, never start-of-sentence noise).
+                            Regex("""(?<=[a-z0-9,;] |\b(?:try|like|including|watch|called|named|such as|versus|vs\.?|and|or) )([A-Z][a-zA-Z0-9']+(?:\s+(?:[A-Z][a-zA-Z0-9']+|of|the|and|in)){0,3})""")
                                 .findAll(cleanAns).forEach { m ->
-                                    val t = m.groupValues[1].trim()
-                                    if (t.length in 4..34 && skipMediaWords.none { t.equals(it, ignoreCase = true) }) {
-                                        mentionedTitles.add(t)
-                                    }
+                                    val phrase = m.groupValues[1].trim().replace(Regex("""\s+(?:of|the|and|in)$""", RegexOption.IGNORE_CASE), "")
+                                    if (phrase.split(' ').size <= 4) acceptEntity(phrase)
                                 }
-                            val titleList = mentionedTitles
-                                .filterNot { t -> title.contains(t, ignoreCase = true) }
-                                .take(5)
-                            if (titleList.isNotEmpty()) {
+                            val entityList = mentionedEntities.take(5)
+                            if (entityList.isNotEmpty() && (isMediaIntent || isMusicIntent || entityList.any { it.contains(' ') })) {
                                 lifecycleScope.launch(Dispatchers.IO) {
-                                    val fetched = coroutineScope {
-                                        titleList.map { t ->
-                                            async {
-                                                runCatching {
-                                                    FokkSearchAggregator.fetchRelatedMediaWithRatings(t, maxPrimary = 1, maxMore = 0).first.firstOrNull()
-                                                }.getOrNull()
+                                    suspend fun fetchUniversalCard(entityName: String): Triple<String, String, Pair<String, String>>? {
+                                        // Returns (title, subtitle, imageUrl to openUrl)
+                                        if (isMediaIntent) {
+                                            runCatching {
+                                                FokkSearchAggregator.fetchRelatedMediaWithRatings(entityName, maxPrimary = 1, maxMore = 0).first.firstOrNull()
+                                            }.getOrNull()?.let { mb ->
+                                                if (mb.posterUrl.startsWith("http") && mb.title.lowercase(Locale.ROOT).let { it.contains(entityName.lowercase(Locale.ROOT).take(5)) || entityName.lowercase(Locale.ROOT).contains(it.take(5)) }) {
+                                                    val sub = listOf(mb.rating, mb.year, mb.kind).filter { it.isNotBlank() }.take(2).joinToString(" · ")
+                                                    return Triple(mb.title, sub, mb.posterUrl to mb.openUrl)
+                                                }
                                             }
-                                        }.awaitAll()
-                                    }.filterNotNull().distinctBy { it.title.lowercase(Locale.ROOT) }
+                                        }
+                                        if (isMusicIntent) {
+                                            runCatching {
+                                                FokkSearchAggregator.fetchSimilarMusicRecommendations(entityName, "", max = 1).firstOrNull()
+                                            }.getOrNull()?.let { tr ->
+                                                if (tr.artworkUrl.startsWith("http")) {
+                                                    return Triple(tr.title, tr.artist, tr.artworkUrl to tr.openUrl)
+                                                }
+                                            }
+                                        }
+                                        // Universal Wikipedia REST summary thumbnail (works for people, shows, books, teams, places, science, tech, history!)
+                                        return runCatching {
+                                            val slug = Uri.encode(entityName.replace(' ', '_'))
+                                            val conn = (java.net.URL("https://en.wikipedia.org/api/rest_v1/page/summary/$slug").openConnection() as java.net.HttpURLConnection).apply {
+                                                setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
+                                                connectTimeout = 2800
+                                                readTimeout = 2800
+                                            }
+                                            val body = if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                                            conn.disconnect()
+                                            if (body.isBlank()) return@runCatching null
+                                            val obj = org.json.JSONObject(body)
+                                            if (obj.optString("type").equals("disambiguation", ignoreCase = true)) return@runCatching null
+                                            val thumb = obj.optJSONObject("thumbnail")?.optString("source").orEmpty()
+                                            val wTitle = obj.optString("title").trim()
+                                            val desc = obj.optString("description").trim()
+                                            val pageUrl = obj.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page").orEmpty()
+                                            if (thumb.startsWith("http") && wTitle.isNotBlank()) {
+                                                Triple(wTitle, desc.take(36), thumb to pageUrl)
+                                            } else null
+                                        }.getOrNull()
+                                    }
+
+                                    val fetched = coroutineScope {
+                                        entityList.map { ent -> async { fetchUniversalCard(ent) } }.awaitAll()
+                                    }.filterNotNull().distinctBy { it.first.lowercase(Locale.ROOT) }
                                     if (fetched.isNotEmpty()) {
                                         withContext(Dispatchers.Main) {
                                             if (!sheetDialog.isShowing) return@withContext
@@ -29009,57 +29062,26 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                             val pRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
                                             hScroll.addView(pRow)
-                                            fetched.forEachIndexed { mIdx, mb ->
-                                                val bCol = LinearLayout(this@MediaHubActivity).apply {
-                                                    orientation = LinearLayout.VERTICAL
-                                                    layoutParams = LinearLayout.LayoutParams((104 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                                                        if (mIdx < fetched.lastIndex) marginEnd = (10 * density).toInt()
-                                                    }
-                                                    isClickable = true
-                                                    isFocusable = true
-                                                    setOnClickListener {
-                                                        val dest = if (mb.openUrl.startsWith("http")) mb.openUrl else currentSearchEngine.searchUrl + Uri.encode(mb.title)
-                                                        openFromAiTabFunc?.invoke(dest, 0)
-                                                    }
+                                            val cardW = if (isMediaIntent) 104 else 132
+                                            val cardH = if (isMediaIntent) 150 else 104
+                                            fetched.forEachIndexed { mIdx, (cTitle, cSub, imgPair) ->
+                                                val (imgUrl, openUrl) = imgPair
+                                                val dest = if (openUrl.startsWith("http")) openUrl else currentSearchEngine.searchUrl + Uri.encode(cTitle)
+                                                val cardWrap = buildVisualCardFunc?.invoke(
+                                                    imgUrl,
+                                                    cTitle,
+                                                    cSub,
+                                                    dest,
+                                                    cardW,
+                                                    cardH - 18,
+                                                    0,
+                                                    true
+                                                ) ?: return@forEachIndexed
+                                                (cardWrap.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+                                                    lp.marginEnd = if (mIdx < fetched.lastIndex) (10 * density).toInt() else 0
+                                                    cardWrap.layoutParams = lp
                                                 }
-                                                val pCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                                    radius = 12f * density
-                                                    cardElevation = 0f
-                                                    setCardBackgroundColor(Color.parseColor(if (isLight) "#ECEFF3" else "#15171C"))
-                                                    layoutParams = LinearLayout.LayoutParams((104 * density).toInt(), (152 * density).toInt())
-                                                }
-                                                val pIv = ImageView(this@MediaHubActivity).apply {
-                                                    scaleType = ImageView.ScaleType.CENTER_CROP
-                                                    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                                }
-                                                pCard.addView(pIv)
-                                                bCol.addView(pCard)
-                                                bCol.addView(TextView(this@MediaHubActivity).apply {
-                                                    text = mb.title
-                                                    textSize = 11.6f
-                                                    typeface = orynTypeface(semibold = true)
-                                                    setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
-                                                    maxLines = 1
-                                                    ellipsize = TextUtils.TruncateAt.END
-                                                    setPadding(0, (5 * density).toInt(), 0, 0)
-                                                })
-                                                val meta = listOf(mb.rating, mb.year, mb.kind).filter { it.isNotBlank() }.take(2).joinToString(" · ")
-                                                if (meta.isNotBlank()) {
-                                                    bCol.addView(TextView(this@MediaHubActivity).apply {
-                                                        text = meta
-                                                        textSize = 10.4f
-                                                        setTextColor(if (mb.rating.isNotBlank()) Color.parseColor(if (isLight) "#B45309" else "#FBBF24") else Color.parseColor(if (isLight) "#64748B" else "#8A909B"))
-                                                        maxLines = 1
-                                                        ellipsize = TextUtils.TruncateAt.END
-                                                    })
-                                                }
-                                                pRow.addView(bCol)
-                                                lifecycleScope.launch(Dispatchers.IO) {
-                                                    val bmp = fetchFastBitmap(mb.posterUrl, maxDim = 420)
-                                                    if (bmp != null) withContext(Dispatchers.Main) {
-                                                        if (sheetDialog.isShowing) applyFaceSafeCrop(pIv, bmp, biasY = 0.2f)
-                                                    }
-                                                }
+                                                pRow.addView(cardWrap)
                                             }
                                             inlineMediaHolder.addView(hScroll)
                                             inlineMediaHolder.visibility = View.VISIBLE
@@ -29396,7 +29418,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 !activeUrl.startsWith("epoch://")
             val quickStarters: List<Pair<String, String>> = if (isHomeEmptyNow) {
                 listOf(
-                    "Today's top headlines" to "What are today's top breaking news headlines worldwide and in India? Give concise key takeaways with sources.",
+                    "Today's top headlines" to "What are today's top breaking news headlines worldwide and in India? Give concise numbered takeaways from verified newsrooms.",
                     "Latest sports scores & updates" to "Give me today's latest major sports news, scores, and upcoming headline matches across football and cricket.",
                     "Trending tech & AI today" to "What are the biggest technology and AI developments in the news today? Summarize concisely with sources.",
                     "Recall my saved Epoch pages" to "Summarize key themes and useful highlights from my saved Epoch pages."
@@ -29921,6 +29943,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 return cardWrap
+            }
+            buildVisualCardFunc = { imgUrl, cardTitle, cardCaption, sourceUrl, widthDp, imgHeightDp, fromTabMode, hideUntilLoaded ->
+                buildDarkFooterVisualCard(imgUrl, cardTitle, cardCaption, sourceUrl, widthDp, imgHeightDp, fromTabMode, hideUntilLoaded)
             }
 
             // Summary horizontal visual strip with dark obsidian footer panel & relevant info below every image
@@ -35719,9 +35744,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         clipToOutline = true
                         setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
                         background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 12 * density
-                            setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#121722"))
-                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
+                            cornerRadius = 14 * density
+                            setColor(Color.parseColor(if (isLight) "#F1F3F6" else "#121419"))
                         }
                         layoutParams = LinearLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
@@ -44119,48 +44143,38 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (guideItems.size >= 2) {
                         val guideCard = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 14 * density
-                                setColor(Color.parseColor(if (isLight) "#F0FDF4" else "#0B1D19"))
-                                setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor(if (isLight) "#BBF7D0" else "#1C4338"))
-                            }
-                            setPadding((13 * density).toInt(), (11 * density).toInt(), (13 * density).toInt(), (11 * density).toInt())
+                            setPadding(0, (4 * density).toInt(), 0, (4 * density).toInt())
                             layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
                                 ViewGroup.LayoutParams.WRAP_CONTENT
                             ).apply {
-                                topMargin = (4 * density).toInt()
+                                topMargin = (2 * density).toInt()
                                 bottomMargin = (12 * density).toInt()
                             }
                         }
-                        val checkBg = Color.parseColor(if (isLight) "#059669" else "#34D399")
+                        val checkBg = Color.parseColor(if (isLight) "#0F172A" else "#E5E7EB")
                         guideItems.forEachIndexed { gIdx, gText ->
                             if (gIdx > 0) {
                                 guideCard.addView(View(this@MediaHubActivity).apply {
                                     layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                                        topMargin = (7 * density).toInt()
-                                        bottomMargin = (7 * density).toInt()
+                                        topMargin = (9 * density).toInt()
+                                        bottomMargin = (9 * density).toInt()
                                     }
-                                    setBackgroundColor(Color.parseColor(if (isLight) "#DCFCE7" else "#17342B"))
+                                    setBackgroundColor(Color.parseColor(if (isLight) "#E4E7EC" else "#1E222B"))
                                 })
                             }
                             val gRow = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 gravity = Gravity.TOP
                             }
-                            gRow.addView(TextView(this@MediaHubActivity).apply {
-                                text = "✓"
-                                textSize = 10.5f
-                                typeface = orynTypeface(semibold = true)
-                                setTextColor(Color.WHITE)
-                                gravity = Gravity.CENTER
+                            gRow.addView(View(this@MediaHubActivity).apply {
                                 background = android.graphics.drawable.GradientDrawable().apply {
                                     shape = android.graphics.drawable.GradientDrawable.OVAL
                                     setColor(checkBg)
                                 }
-                                layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
-                                    topMargin = (2 * density).toInt()
-                                    marginEnd = (10 * density).toInt()
+                                layoutParams = LinearLayout.LayoutParams((5 * density).toInt(), (5 * density).toInt()).apply {
+                                    topMargin = (8 * density).toInt()
+                                    marginEnd = (11 * density).toInt()
                                 }
                             })
                             gRow.addView(makeStyledTv(renderSpanned(gText), 13.7f).apply {

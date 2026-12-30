@@ -306,10 +306,16 @@ object OndwavePageLensEngine {
         // Extract capitalized proper-noun phrases (1–3 words) from clean title & opening body only
         val sample = "${cleanHeadline(title)}. $mainBodyOnly"
         Regex("""\b([A-Z][a-zA-Z0-9]+(?:[ \t]+[A-Z][a-zA-Z0-9]+){0,2})\b""").findAll(sample).forEach { m ->
-            val phrase = m.groupValues[1].replace(Regex("""\s+"""), " ").trim()
+            // Strip shouted ALL-CAPS words (e.g. "CONSIDERING", "ENQUIRIES") even inside multi-word matches so
+            // "Arsenal CONSIDERING" cleanly normalizes to "Arsenal" instead of dropping the real entity.
+            val cleanWords = m.groupValues[1]
+                .replace(Regex("""\s+"""), " ")
+                .trim()
+                .split(' ')
+                .filterNot { w -> w.length >= 6 && w == w.uppercase(Locale.ROOT) }
+            val phrase = cleanWords.joinToString(" ").trim()
             val low = phrase.lowercase(Locale.ROOT)
-            val isLongAllCapsShout = phrase.length >= 6 && phrase == phrase.uppercase(Locale.ROOT) && !phrase.contains(' ')
-            if (!isLongAllCapsShout && !isSelfAuthorChrome(low) && phrase.length in 4..28 && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
+            if (phrase.length in 4..28 && !isSelfAuthorChrome(low) && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
                 val words = low.split(' ')
                 if (words.none { it in TOPIC_STOP_WORDS }) {
                     out.putIfAbsent(low, phrase)

@@ -22205,7 +22205,18 @@ open class MediaHubActivity : AppCompatActivity() {
                 layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
             })
         })
-        outer.addView(header)
+        // Overlay header in FrameLayout so aiWebView height NEVER changes (smooth GPU collapse, zero composer glitch!)
+        val contentFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            setBackgroundColor(bgCol)
+        }
+        val headerWrap = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            elevation = dp(4).toFloat()
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+        }
+        headerWrap.addView(header)
 
         // Slim loading indicator
         val progressBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -22214,14 +22225,52 @@ open class MediaHubActivity : AppCompatActivity() {
             progressTintList = ColorStateList.valueOf(accentCol)
             visibility = View.GONE
         }
-        outer.addView(progressBar)
+        headerWrap.addView(progressBar)
+        headerWrap.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+            setBackgroundColor(strokeCol)
+        })
 
-        // Keep header stationary so aiWebView NEVER resizes during scroll (fixes 1ms composer glitch on ChatGPT/Claude/Gemini).
+        var isPanelHeaderCollapsed = false
+        var lastPanelScrollToggleAt = 0L
+        fun animatePanelHeader(collapse: Boolean) {
+            if (collapse == isPanelHeaderCollapsed) return
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastPanelScrollToggleAt < 220L) return
+            val h = headerWrap.height
+            if (h <= 0) return
+            isPanelHeaderCollapsed = collapse
+            lastPanelScrollToggleAt = now
+            headerWrap.animate().cancel()
+            headerWrap.animate()
+                .translationY(if (collapse) -h.toFloat() else 0f)
+                .alpha(if (collapse) 0f else 1f)
+                .setDuration(200L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        }
+
         val aiWebThemeRes = if (isLight) R.style.Theme_AdShield_WebLight else R.style.Theme_AdShield_WebDark
         aiWebView = WebView(android.view.ContextThemeWrapper(this, aiWebThemeRes)).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundColor(bgCol)
             overScrollMode = View.OVER_SCROLL_NEVER
+            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                val dy = scrollY - oldScrollY
+                when {
+                    scrollY <= 12 -> animatePanelHeader(false)
+                    dy > 18 && scrollY > 60 -> animatePanelHeader(true)
+                    dy < -14 -> animatePanelHeader(false)
+                }
+            }
+            addJavascriptInterface(object {
+                @android.webkit.JavascriptInterface
+                fun onDir(dir: Int) {
+                    runOnUiThread {
+                        if (dialog.isShowing) animatePanelHeader(dir > 0)
+                    }
+                }
+            }, "OndwaveAiScroll")
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
@@ -22305,6 +22354,26 @@ open class MediaHubActivity : AppCompatActivity() {
                               s.textContent = 'html, body { overscroll-behavior-y: none !important; }';
                               (document.head || document.documentElement).appendChild(s);
                             }
+                            if (!window.__ondwave_hdr_scroll && window.OndwaveAiScroll) {
+                              window.__ondwave_hdr_scroll = true;
+                              var lastMap = new WeakMap();
+                              var lastSent = 0;
+                              var acc = 0;
+                              document.addEventListener('scroll', function(ev) {
+                                var tgt = ev.target === document ? (document.scrollingElement || document.documentElement) : ev.target;
+                                if (!tgt || typeof tgt.scrollTop !== 'number') return;
+                                var cur = tgt.scrollTop;
+                                var prev = lastMap.has(tgt) ? lastMap.get(tgt) : cur;
+                                lastMap.set(tgt, cur);
+                                if (cur <= 8) { if (lastSent !== -1) { lastSent = -1; window.OndwaveAiScroll.onDir(-1); } acc = 0; return; }
+                                var d = cur - prev;
+                                if (Math.abs(d) > 260) return;
+                                if ((d > 0 && acc < 0) || (d < 0 && acc > 0)) acc = 0;
+                                acc += d;
+                                if (acc > 34 && cur > 56 && lastSent !== 1) { lastSent = 1; acc = 0; window.OndwaveAiScroll.onDir(1); }
+                                else if (acc < -24 && lastSent !== -1) { lastSent = -1; acc = 0; window.OndwaveAiScroll.onDir(-1); }
+                              }, { passive: true, capture: true });
+                            }
                           } catch(_e){}
                         })();
                         """.trimIndent(),
@@ -22343,7 +22412,9 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
-        outer.addView(aiWebView)
+        contentFrame.addView(aiWebView)
+        contentFrame.addView(headerWrap)
+        outer.addView(contentFrame)
         syncProviderUi()
 
         if (pendingPromptToFill.isNotBlank()) {
@@ -28142,9 +28213,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 stopTextToSpeech()
             }
 
-            // Forward references for inline follow-ups & cached corroborated sources (standalone Ask chat page removed)
+            // Forward references for inline follow-ups, tab opener & cached corroborated sources (standalone Ask chat page removed)
             var askAiQuestionFunc: ((String) -> Unit)? = null
             var askInlineFollowUpFunc: ((String) -> Unit)? = null
+            var openFromAiTabFunc: ((String, Int) -> Unit)? = null
             val currentCachedSources = mutableListOf<CorroboratedSource>()
             var currentAiMode = if (initialTab == 2) 2 else 0
 
@@ -28232,13 +28304,54 @@ open class MediaHubActivity : AppCompatActivity() {
             var userTouchedScrollDuringTurn = false
 
             var isOrynTopCollapsed = false
+            var lastOrynHdrToggleAt = 0L
             fun animateOrynTopHeader(collapse: Boolean) {
-                // Keep header stationary on Summary/Verify so NestedScrollView height never jumps mid-scroll.
-                isOrynTopCollapsed = false
-                if (!collapse) {
-                    sheetBinding.layoutAiTopFixedArea.visibility = View.VISIBLE
-                    sheetBinding.layoutAiTopFixedArea.alpha = 1f
+                if (collapse == isOrynTopCollapsed) return
+                val now = android.os.SystemClock.uptimeMillis()
+                if (collapse && now - lastOrynHdrToggleAt < 180L) return
+                val hdr = sheetBinding.layoutAiTopFixedArea
+                val h = hdr.height
+                if (h <= 0) return
+                isOrynTopCollapsed = collapse
+                lastOrynHdrToggleAt = now
+                hdr.animate().cancel()
+                hdr.animate()
+                    .translationY(if (collapse) -h.toFloat() else 0f)
+                    .alpha(if (collapse) 0f else 1f)
+                    .setDuration(200L)
+                    .setInterpolator(android.view.animation.DecelerateInterpolator())
+                    .start()
+            }
+            // Re-parent Oryn header into the content FrameLayout as a GPU overlay so scrolling NEVER resizes NestedScrollView.
+            (sheetBinding.layoutAiSummarySection.parent as? FrameLayout)?.let { orynFrame ->
+                val hdr = sheetBinding.layoutAiTopFixedArea
+                (hdr.parent as? ViewGroup)?.removeView(hdr)
+                hdr.elevation = 6f * density
+                hdr.layoutParams = FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    Gravity.TOP
+                )
+                orynFrame.addView(hdr)
+                hdr.post {
+                    if (!sheetDialog.isShowing) return@post
+                    val hh = hdr.height.coerceAtLeast((52 * density).toInt())
+                    listOf(sheetBinding.layoutAiSummarySection, sheetBinding.layoutAiRealityAuditSection).forEach { sv ->
+                        sv.clipToPadding = false
+                        sv.setPadding(sv.paddingLeft, hh, sv.paddingRight, sv.paddingBottom)
+                    }
                 }
+                val scrollCollapseListener = androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                    val dy = scrollY - oldScrollY
+                    val hdrH = hdr.height.coerceAtLeast((48 * density).toInt())
+                    when {
+                        scrollY <= 12 -> animateOrynTopHeader(false)
+                        dy > 16 && scrollY > hdrH -> animateOrynTopHeader(true)
+                        dy < -10 -> animateOrynTopHeader(false)
+                    }
+                }
+                sheetBinding.layoutAiSummarySection.setOnScrollChangeListener(scrollCollapseListener)
+                sheetBinding.layoutAiRealityAuditSection.setOnScrollChangeListener(scrollCollapseListener)
             }
 
             fun switchAiMode(mode: Int) {
@@ -28669,7 +28782,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     ).apply { if (sIdx < reply.sources.lastIndex) marginEnd = (6 * density).toInt() }
                                     isClickable = true
                                     isFocusable = true
-                                    setOnClickListener { openFromAiTab(src.url, 0) }
+                                    setOnClickListener { openFromAiTabFunc?.invoke(src.url, 0) }
                                 }
                                 chip.addView(createEpochSourceLogoView(src.domain, sizeDp = 12, marginEndDp = 5))
                                 chip.addView(TextView(this@MediaHubActivity).apply {
@@ -29278,6 +29391,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetDialog.dismiss()
                 addNewTab(targetUrl, isPrivate = activeTab?.isPrivate == true)
             }
+            openFromAiTabFunc = ::openFromAiTab
 
             // Fast downsampled image fetcher (3-5x faster, ~8x less memory than raw decodeStream)
             fun fetchFastBitmap(url: String, maxDim: Int = 480): Bitmap? {

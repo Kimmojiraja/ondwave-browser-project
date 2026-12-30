@@ -833,29 +833,47 @@ object OndwaveIntelligenceSuite {
         activeTitle: String,
         history: List<BrainHistoryItem>
     ): TopicCluster? {
-        val currentTokens = Regex("""\b[A-Za-z][A-Za-z0-9]{3,20}\b""")
-            .findAll(activeTitle)
-            .map { it.value.lowercase(Locale.ROOT) }
-            .filter { it !in BRAIN_STOP }
-            .toSet()
-        if (currentTokens.isEmpty()) return null
         val other = history.filter { it.url.isNotBlank() && it.url != activeUrl && it.title.isNotBlank() }
             .sortedByDescending { it.timestamp }
-        var bestTok = ""
+        // Prefer 2-word proper-noun bigrams first (e.g. "Breaking Bad" instead of slicing to "Breaking").
+        val bigrams = Regex("""\b([A-Z][a-zA-Z0-9]{2,}\s+[A-Z][a-zA-Z0-9]{2,})\b""")
+            .findAll(activeTitle)
+            .map { it.groupValues[1].trim() }
+            .filter { bg -> bg.split(' ').none { it.lowercase(Locale.ROOT) in BRAIN_STOP } }
+            .distinct()
+            .toList()
+        var bestPhrase = ""
         var bestMatches = emptyList<BrainHistoryItem>()
-        for (tok in currentTokens) {
-            val matches = other.filter { it.title.lowercase(Locale.ROOT).contains(tok) }
+        for (bg in bigrams) {
+            val lowBg = bg.lowercase(Locale.ROOT)
+            val matches = other.filter { it.title.lowercase(Locale.ROOT).contains(lowBg) }
             if (matches.size > bestMatches.size) {
                 bestMatches = matches
-                bestTok = tok
+                bestPhrase = bg
             }
         }
-        if (bestMatches.isEmpty()) return null
+        if (bestMatches.isEmpty()) {
+            val currentTokens = Regex("""\b[A-Za-z][A-Za-z0-9]{3,20}\b""")
+                .findAll(activeTitle)
+                .map { it.value.lowercase(Locale.ROOT) }
+                .filter { it !in BRAIN_STOP }
+                .toSet()
+            if (currentTokens.isEmpty()) return null
+            var bestTok = ""
+            for (tok in currentTokens) {
+                val matches = other.filter { it.title.lowercase(Locale.ROOT).contains(tok) }
+                if (matches.size > bestMatches.size) {
+                    bestMatches = matches
+                    bestTok = tok
+                }
+            }
+            if (bestMatches.isEmpty()) return null
+            bestPhrase = Regex("""\b${Regex.escape(bestTok)}\b""", RegexOption.IGNORE_CASE).find(activeTitle)?.value
+                ?: bestTok.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        }
         val latest = bestMatches.first()
-        val pretty = Regex("""\b${Regex.escape(bestTok)}\b""", RegexOption.IGNORE_CASE).find(activeTitle)?.value
-            ?: bestTok.replaceFirstChar { it.titlecase(Locale.ROOT) }
         return TopicCluster(
-            topic = pretty,
+            topic = bestPhrase,
             count = bestMatches.size,
             latestTitle = latest.title,
             latestVerdict = latest.verdict.ifBlank { "Saved" },

@@ -6400,7 +6400,7 @@ open class MediaHubActivity : AppCompatActivity() {
             ?: Bitmap.createBitmap(sampleW, sampleH, Bitmap.Config.ARGB_8888).also { haloSampleBitmap = it }
 
         return try {
-            haloSampleStartedAtMs = SystemClock.uptimeMillis()
+            haloSampleStartedAtMs = android.os.SystemClock.uptimeMillis()
             PixelCopy.request(window, rect, bmp, { result ->
                 haloSampleInFlight = false
                 haloSampleStartedAtMs = 0L
@@ -51666,14 +51666,15 @@ open class MediaHubActivity : AppCompatActivity() {
         )
 
         private fun isBlockedAdOrPopunderHost(hostLower: String): Boolean {
-            if (hostLower.isBlank()) return false
-            if (hostMatchesAny(hostLower, VAST_AND_ADULT_AD_HOSTS)) return true
-            return hostLower.contains("popunder") || hostLower.contains("onclickalgo") ||
-                hostLower.contains("onclickmax") || hostLower.contains("onclickmega") ||
-                hostLower.contains("onclickperformance") || hostLower.contains("highcpmgate") ||
-                hostLower.contains("highcpmrevenuegate") || hostLower.contains("profitablecpmrate") ||
-                hostLower.contains("revenuecpmgate") || hostLower.contains("effectivegatecpm") ||
-                hostLower.contains("ad-delivery.net") || hostLower.contains("wpadmngr")
+            val clean = hostLower.trim().trimEnd('.')
+            if (clean.isBlank()) return false
+            if (VAST_AND_ADULT_AD_HOSTS.any { clean == it || clean.endsWith(".$it") }) return true
+            return clean.contains("popunder") || clean.contains("onclickalgo") ||
+                clean.contains("onclickmax") || clean.contains("onclickmega") ||
+                clean.contains("onclickperformance") || clean.contains("highcpmgate") ||
+                clean.contains("highcpmrevenuegate") || clean.contains("profitablecpmrate") ||
+                clean.contains("revenuecpmgate") || clean.contains("effectivegatecpm") ||
+                clean.contains("ad-delivery.net") || clean.contains("wpadmngr")
         }
 
         private val VAST_AND_ADULT_AD_HOSTS = setOf(

@@ -499,12 +499,34 @@ class FokkEpochStore private constructor(context: Context) :
     ): Long {
         val now = System.currentTimeMillis()
         val domain = extractDomain(url)
+        val cleanUrl = url.trim()
+        val cleanSelector = selector.trim()
+        val cleanTitle = title.trim().ifBlank { domain }
         val cleanVal = initialValue.replace(Regex("\\s+"), " ").trim().take(280)
+        // Deduplicate: update existing monitor for same (url, selector) instead of creating duplicate rows.
+        val existingId = writableDatabase.rawQuery(
+            "SELECT id FROM epoch_monitors WHERE LOWER(TRIM(url)) = LOWER(?) AND TRIM(selector) = ? LIMIT 1",
+            arrayOf(cleanUrl, cleanSelector)
+        ).use { c -> if (c.moveToFirst()) c.getLong(0) else -1L }
+        if (existingId > 0L) {
+            writableDatabase.update(
+                "epoch_monitors",
+                ContentValues().apply {
+                    put("title", cleanTitle)
+                    put("target_label", targetLabel.trim().ifBlank { "Selected element" })
+                    put("current_value", cleanVal)
+                    put("last_checked_at", now)
+                },
+                "id = ?",
+                arrayOf(existingId.toString())
+            )
+            return existingId
+        }
         val cv = ContentValues().apply {
-            put("url", url)
+            put("url", cleanUrl)
             put("domain", domain)
-            put("title", title.trim().ifBlank { domain })
-            put("selector", selector.trim())
+            put("title", cleanTitle)
+            put("selector", cleanSelector)
             put("target_label", targetLabel.trim().ifBlank { "Selected element" })
             put("baseline_value", cleanVal)
             put("current_value", cleanVal)
@@ -526,13 +548,13 @@ class FokkEpochStore private constructor(context: Context) :
     }
 
     fun listMonitors(): List<EpochMonitor> {
-        val out = mutableListOf<EpochMonitor>()
+        val raw = mutableListOf<EpochMonitor>()
         readableDatabase.rawQuery(
             "SELECT id, url, domain, title, selector, target_label, baseline_value, current_value, previous_value, last_checked_at, last_changed_at, has_unread_change, created_at FROM epoch_monitors ORDER BY has_unread_change DESC, created_at DESC",
             null
         ).use { c ->
             while (c.moveToNext()) {
-                out.add(
+                raw.add(
                     EpochMonitor(
                         id = c.getLong(0),
                         url = c.getString(1),
@@ -549,6 +571,15 @@ class FokkEpochStore private constructor(context: Context) :
                         createdAt = c.getLong(12)
                     )
                 )
+            }
+        }
+        // Collapse any pre-existing duplicate monitors for the same URL + selector (keeps freshest/changed row).
+        val seen = HashSet<String>()
+        val out = mutableListOf<EpochMonitor>()
+        for (m in raw) {
+            val key = "${m.url.trim().lowercase(Locale.ROOT)}|${m.selector.trim()}"
+            if (seen.add(key)) {
+                out.add(m)
             }
         }
         return out

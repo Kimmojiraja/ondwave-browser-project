@@ -1498,26 +1498,26 @@
                     android:paddingTop="10dp"
                     android:paddingBottom="18dp">
 
-                    <!-- Modern Minimalist Empty Welcome State -->
+                    <!-- Minimalist ChatGPT / Claude / Gemini-grade Empty Welcome State -->
                     <LinearLayout
                         android:id="@+id/layoutChatEmptyState"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:gravity="center_horizontal"
                         android:orientation="vertical"
-                        android:paddingTop="40dp"
-                        android:paddingBottom="16dp">
+                        android:paddingTop="104dp"
+                        android:paddingBottom="24dp">
 
                         <FrameLayout
                             android:id="@+id/layoutWelcomeAiHalo"
-                            android:layout_width="70dp"
-                            android:layout_height="70dp"
-                            android:background="@drawable/bg_circle_btn_dark">
+                            android:layout_width="52dp"
+                            android:layout_height="52dp"
+                            android:background="@android:color/transparent">
 
                             <ImageView
                                 android:id="@+id/imgWelcomeAiLogo"
-                                android:layout_width="38dp"
-                                android:layout_height="38dp"
+                                android:layout_width="42dp"
+                                android:layout_height="42dp"
                                 android:layout_gravity="center"
                                 android:src="@drawable/ic_fokk_ai_logo"
                                 android:scaleType="fitCenter"
@@ -1530,21 +1530,21 @@
                             android:layout_height="wrap_content"
                             android:layout_marginTop="16dp"
                             android:letterSpacing="-0.025"
-                            android:text="Ask Oryn AI"
-                            android:textColor="#F8FAFC"
-                            android:textSize="22sp"
+                            android:text="What's on your mind?"
+                            android:textColor="#F4F5F7"
+                            android:textSize="25sp"
                             android:textStyle="bold" />
 
                         <TextView
                             android:id="@+id/textWelcomeAiSubtitle"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="6dp"
-                            android:layout_marginBottom="26dp"
+                            android:layout_marginTop="8dp"
+                            android:layout_marginBottom="28dp"
                             android:gravity="center"
-                            android:paddingHorizontal="20dp"
-                            android:text="Live web context, grounded answers, clean reading."
-                            android:textColor="#94A3B8"
+                            android:paddingHorizontal="28dp"
+                            android:text="Ask anything, verify claims, or recall saved pages."
+                            android:textColor="#8A909B"
                             android:textSize="13.5sp"
                             android:lineSpacingExtra="2dp" />
 
@@ -1586,17 +1586,17 @@
                     android:visibility="gone" />
             </FrameLayout>
 
-            <!-- Anchored Bottom Composer (Compact Single-Row Capsule) -->
+            <!-- Anchored Bottom Composer (Minimal Floating Capsule matching ChatGPT / Gemini) -->
             <LinearLayout
                 android:id="@+id/layoutAiComposerDock"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#070A11"
+                android:background="#08090C"
                 android:orientation="vertical"
-                android:paddingStart="12dp"
-                android:paddingEnd="12dp"
+                android:paddingStart="14dp"
+                android:paddingEnd="14dp"
                 android:paddingTop="8dp"
-                android:paddingBottom="8dp">
+                android:paddingBottom="10dp">
 
                 <!-- Quick Action Context Chips (Horizontal Scroll, Zero Emojis) -->
                 <HorizontalScrollView
@@ -1696,7 +1696,7 @@
                         android:textStyle="bold" />
                 </LinearLayout>
 
-                <!-- Compact Single-Row Input Bar -->
+                <!-- Floating Capsule Input Bar -->
                 <LinearLayout
                     android:id="@+id/layoutAiComposerCard"
                     android:layout_width="match_parent"
@@ -1704,21 +1704,21 @@
                     android:background="@drawable/bg_ai_composer"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="7dp"
-                    android:paddingEnd="7dp"
-                    android:paddingTop="6dp"
-                    android:paddingBottom="6dp">
+                    android:paddingStart="8dp"
+                    android:paddingEnd="8dp"
+                    android:paddingTop="7dp"
+                    android:paddingBottom="7dp">
 
                     <ImageButton
                         android:id="@+id/btnAiInputOptions"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
                         android:layout_marginEnd="4dp"
-                        android:background="@drawable/bg_circle_btn_dark"
+                        android:background="?attr/selectableItemBackgroundBorderless"
                         android:src="@drawable/ic_add"
-                        app:tint="#CBD5E1"
+                        app:tint="#9DA3AF"
                         android:scaleType="centerInside"
-                        android:padding="7dp"
+                        android:padding="8dp"
                         android:contentDescription="Input Options" />
 
                     <EditText
@@ -1727,41 +1727,41 @@
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
                         android:background="@null"
-                        android:hint="Ask Oryn AI anything..."
-                        android:textColor="#F8FAFC"
-                        android:textColorHint="#64748B"
-                        android:textSize="14sp"
+                        android:hint="Ask Oryn AI"
+                        android:textColor="#F4F5F7"
+                        android:textColorHint="#6F7682"
+                        android:textSize="15sp"
                         android:lineSpacingExtra="2dp"
-                        android:maxLines="3"
+                        android:maxLines="4"
                         android:minLines="1"
                         android:paddingHorizontal="6dp"
-                        android:paddingVertical="4dp"
+                        android:paddingVertical="6dp"
                         android:gravity="center_vertical|start"
                         android:imeOptions="actionSend"
                         android:inputType="textCapSentences|textMultiLine" />
 
                     <ImageButton
                         android:id="@+id/btnAiVoiceInput"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="4dp"
-                        android:background="@drawable/bg_circle_btn_dark"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="2dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
                         android:src="@drawable/ic_mic"
-                        app:tint="#CBD5E1"
+                        app:tint="#9DA3AF"
                         android:scaleType="centerInside"
-                        android:padding="7dp"
+                        android:padding="8dp"
                         android:contentDescription="Voice Input" />
 
                     <ImageButton
                         android:id="@+id/btnSendAiQuestion"
-                        android:layout_width="32dp"
-                        android:layout_height="32dp"
-                        android:layout_marginStart="5dp"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_marginStart="4dp"
                         android:background="@drawable/bg_circle_btn_accent"
                         android:src="@drawable/ic_send"
-                        app:tint="#06080D"
+                        app:tint="#08090C"
                         android:scaleType="centerInside"
-                        android:padding="8dp"
+                        android:padding="9dp"
                         android:contentDescription="Send Question" />
                 </LinearLayout>
 

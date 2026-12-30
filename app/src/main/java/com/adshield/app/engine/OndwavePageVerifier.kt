@@ -100,11 +100,25 @@ object OndwavePageVerifier {
             .map { it.value.replace(",", "") }
             .toSet()
 
+    private val UI_NOISE_CLAIM_REGEX = Regex(
+        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+for\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\ball\s+rights\s+reserved\b|\bcookie\s+policy\b|\[\d{1,2}:\d{2}\])""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private fun isNoisyClaimSentence(s: String): Boolean {
+        if (UI_NOISE_CLAIM_REGEX.containsMatchIn(s)) return true
+        val hashtags = Regex("""#\w+""").findAll(s).count()
+        if (hashtags >= 2 && s.length < 140) return true
+        val words = s.split(Regex("""\s+"""))
+        if (words.size >= 4 && words.count { it.startsWith("#") } * 2 >= words.size) return true
+        return false
+    }
+
     private fun extractSentences(text: String): List<String> =
         text.replace(Regex("""\s+"""), " ")
             .split(Regex("""(?<=[.!?])\s+"""))
             .map { it.trim() }
-            .filter { it.length in 45..260 }
+            .filter { it.length in 45..260 && !isNoisyClaimSentence(it) }
             .distinct()
 
     private fun scoreSentenceAsClaim(sentence: String): Int {

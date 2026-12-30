@@ -87,4 +87,19 @@ class OndwavePageVerifierTest {
         assertEquals(OndwavePageVerifier.VerdictTone.NEUTRAL, report.verdictTone)
         assertEquals(0, report.independentSourceCount)
     }
+
+    @Test
+    fun `filters YouTube player UI noise and hashtag spam from claims checked`() {
+        val report = OndwavePageVerifier.verify(
+            title = "Charlie Puth - Attention [Official Video]",
+            url = "https://m.youtube.com/watch?v=nfs8NYg7yQM",
+            host = "m.youtube.com",
+            bodyText = "#CharliePuth #Attention #MusicVideo Playback Position: [0:15]. Subscribe for the latest music videos, performances, and more. Attention is the lead single from Voicenotes released in 2018.",
+            sources = emptyList(),
+            aiGeneratedProb = 10
+        )
+        assertTrue(report.checks.none { it.claimText.contains("Playback Position", ignoreCase = true) })
+        assertTrue(report.checks.none { it.claimText.contains("Subscribe for", ignoreCase = true) })
+        assertTrue(report.checks.any { it.claimText.contains("Voicenotes", ignoreCase = true) })
+    }
 }

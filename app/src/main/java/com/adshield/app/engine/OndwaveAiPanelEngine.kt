@@ -40,6 +40,14 @@ object OndwaveAiPanelEngine {
         val queryParamPrefix: String?,
         val accentHex: String
     ) {
+        ORYN(
+            id = "oryn",
+            displayName = "Oryn AI",
+            baseUrl = "",
+            logoDomain = "",
+            queryParamPrefix = null,
+            accentHex = "#2DD4BF"
+        ),
         CHATGPT(
             id = "chatgpt",
             displayName = "ChatGPT",
@@ -95,14 +103,6 @@ object OndwaveAiPanelEngine {
             logoDomain = "mistral.ai",
             queryParamPrefix = null,
             accentHex = "#FA520F"
-        ),
-        ORYN(
-            id = "oryn",
-            displayName = "Oryn AI",
-            baseUrl = "",
-            logoDomain = "",
-            queryParamPrefix = null,
-            accentHex = "#2DD4BF"
         );
 
         fun officialLogoUrl(): String =

@@ -5271,48 +5271,59 @@ object FokkAiEngine {
         pageContext: String,
         cachedSources: List<CorroboratedSource>
     ): FollowUpReply = withContext(Dispatchers.IO) {
-        val cleanQ = question.trim().take(240)
-        val cleanCtx = cleanDropCaps(pageContext).take(4600)
-        val usedCached = cachedSources.take(4)
+        val cleanQ = question.trim().take(280)
+        val cleanCtx = cleanDropCaps(pageContext).take(5400)
+        val usedCached = cachedSources.take(5)
         val sourceSnippets = usedCached.joinToString("\n") { s ->
-            val cleanSnippet = s.snippet.replace(Regex("""\s+"""), " ").trim().take(200)
-            "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(90)} — $cleanSnippet"
+            val cleanSnippet = s.snippet.replace(Regex("""\s+"""), " ").trim().take(320)
+            "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(100)} — $cleanSnippet"
         }
         val combinedEvidence = buildString {
-            append("Page: $pageTitle (${FokkSearchAggregator.cleanPublisherName(pageHost)})\n")
-            if (cleanCtx.isNotBlank()) append("Text:\n$cleanCtx\n")
+            if (pageTitle.isNotBlank()) append("Page: $pageTitle (${FokkSearchAggregator.cleanPublisherName(pageHost)})\n")
+            if (cleanCtx.isNotBlank()) append("Page excerpt:\n$cleanCtx\n")
             if (sourceSnippets.isNotBlank()) append("\nReference facts:\n$sourceSnippets")
         }.trim()
 
-        // Local zero-token extractive fallback (honest, never hallucinates)
-        fun extractiveFallback(): FollowUpReply {
-            val qTokens = cleanQ.lowercase(Locale.ROOT)
+        val qLower = cleanQ.lowercase(Locale.ROOT)
+        val stopWords = setOf(
+            "the", "and", "for", "that", "this", "with", "from", "what", "when", "where",
+            "who", "how", "why", "has", "have", "was", "were", "are", "does", "did", "many",
+            "much", "about", "into", "more", "some", "tell", "give", "show", "explain", "would",
+            "could", "should", "there", "their", "them", "they", "which", "your", "page", "article"
+        )
+        fun extractBestExcerpt(sources: List<CorroboratedSource>): FollowUpReply {
+            val qTokens = qLower
                 .split(Regex("""[^a-z0-9]+"""))
-                .filter { it.length >= 3 && it !in setOf("the", "and", "for", "that", "this", "with", "from", "what", "when", "where", "who", "how", "why", "has", "have", "was", "were", "are", "does", "did", "many", "much") }
+                .filter { it.length >= 3 && it !in stopWords }
                 .distinct()
             val candidateLines = (cleanCtx.split(Regex("""(?<=[.!?])\s+|\n+""")) +
-                cachedSources.flatMap { listOf(it.title, it.snippet) })
+                sources.flatMap { listOf(it.snippet, it.title) })
                 .map { it.replace(Regex("""\s+"""), " ").trim() }
-                .filter { it.length in 24..280 }
+                .filter { it.length in 24..320 }
                 .distinct()
             val best = candidateLines
                 .map { line ->
                     val low = line.lowercase(Locale.ROOT)
-                    val score = qTokens.count { tok -> low.contains(tok) }
-                    line to score
+                    line to qTokens.count { tok -> low.contains(tok) }
                 }
                 .filter { it.second > 0 }
                 .sortedByDescending { it.second }
-                .take(2)
+                .take(3)
                 .map { it.first }
-            val matchedSrcs = cachedSources.filter { s ->
+            val matchedSrcs = sources.filter { s ->
                 val low = "${s.title} ${s.snippet}".lowercase(Locale.ROOT)
                 qTokens.any { low.contains(it) }
-            }.take(3)
-            return if (best.isNotEmpty()) {
-                FollowUpReply(best.joinToString(" "), matchedSrcs.ifEmpty { usedCached.take(2) })
-            } else {
-                FollowUpReply("This page doesn't mention that directly.", emptyList())
+            }.take(4)
+            return when {
+                best.isNotEmpty() -> FollowUpReply(best.joinToString(" "), matchedSrcs.ifEmpty { sources.take(3) })
+                sources.isNotEmpty() -> {
+                    val top = sources.first()
+                    val pub = FokkSearchAggregator.cleanPublisherName(top.domain)
+                    val sn = top.snippet.replace(Regex("""\s+"""), " ").trim().take(260)
+                    FollowUpReply(if (sn.isNotBlank()) "Per $pub: $sn" else "Per $pub: ${top.title}", sources.take(3))
+                }
+                cleanCtx.isNotBlank() -> FollowUpReply(cleanCtx.take(320).trim(), usedCached.take(2))
+                else -> FollowUpReply("I couldn't reach live web results for that just now. Try rephrasing or ask in a moment.", emptyList())
             }
         }
 
@@ -5320,96 +5331,124 @@ object FokkAiEngine {
         val hasAnyKey = hasCustomOrBuildKey(context)
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val userCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
-        val systemPrompt = """
-            You are Oryn AI. Answer the user's follow-up clearly in 2 to 4 crisp, direct sentences.
-            - Use the page text and reference facts first.
-            - Be natural and specific — name the people, motives, numbers, or causes involved.
-            - If the provided text lacks enough detail to answer well, reply with exactly: __MISSING__
-            - NEVER invent dates, views, or facts outside the text.
-            - NEVER mention "snippets", "provided text", or "context". Zero emojis, zero markdown headings.
-        """.trimIndent()
-        val raw = if (!hasAnyKey) {
-            ""
+        val isByok = userCustomKey.isNotBlank()
+
+        // Proactively run a lean live web search when the question asks for updates, context, comparisons,
+        // or facts unlikely to sit verbatim on the current page (lite Perplexity grounding).
+        val titleAnchor = pageTitle
+            .replace(Regex("""\[[^\]]*]|\([^)]*\)|[|•—–].*$"""), " ")
+            .split(Regex("""\s+"""))
+            .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in stopWords }
+            .take(4)
+            .joinToString(" ")
+        val lookupQ = if (titleAnchor.isNotBlank() &&
+            !qLower.contains(titleAnchor.lowercase(Locale.ROOT).take(12)) &&
+            Regex("""\b(?:this|that|it|its|he|she|they|their|his|her|him|more|else|why|how|when|where|who|update|latest|stance|confirm|price|score|release|cast|rating|review|mean)\b""").containsMatchIn(qLower)
+        ) {
+            "$titleAnchor $cleanQ"
         } else {
-            runCatching {
+            cleanQ
+        }
+
+        val needsProactiveSearch = cleanCtx.length < 400 ||
+            Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|rating|review|compare|versus|vs\.?|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is)\b""").containsMatchIn(qLower)
+
+        suspend fun fetchWebHits(): List<CorroboratedSource> = runCatching {
+            FokkSearchAggregator.aggregate(
+                query = lookupQ.take(120),
+                pageTitle = pageTitle,
+                pageHost = pageHost,
+                maxResults = 6
+            ).take(6)
+        }.getOrDefault(emptyList())
+
+        val initialWebHits = if (needsProactiveSearch) fetchWebHits() else emptyList()
+        val combinedSources = (initialWebHits + usedCached)
+            .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.").ifBlank { it.url } }
+            .take(5)
+        val combinedWithWeb = buildString {
+            append(combinedEvidence)
+            if (initialWebHits.isNotEmpty()) {
+                append("\n\nLive web results:\n")
+                initialWebHits.forEach { s ->
+                    val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(420)
+                    append("- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(110)} — $sn\n")
+                }
+            }
+        }.trim()
+
+        val systemPrompt = """
+            You are Oryn AI, a fast, grounded Perplexity-style browser assistant.
+            Answer the user's question directly in 2 to 5 clear, natural, factual sentences.
+            - Prioritize the active page excerpt and live web results, attributing publishers naturally when helpful.
+            - For background, conceptual, or follow-up questions not fully answered by the excerpt, draw cleanly on well-established general knowledge alongside the sources so the answer is genuinely helpful.
+            - Never invent fake live scores, breaking events, exact quotes, or unverified numbers; if a specific live confirmation truly has no public update yet, say that plainly in one sentence and share the verified context you do have.
+            - NEVER mention "snippets", "provided text", "reference facts", or "context" in your answer. Zero emojis, zero markdown headings.
+            - Reply with exactly __NEED_WEB__ only if the question strictly requires fresh current facts that are missing from your input.
+        """.trimIndent()
+
+        if (hasAnyKey) {
+            val raw = runCatching {
                 queryInferencePipeline(
                     apiKey = apiKey,
                     systemPrompt = systemPrompt,
-                    userQuery = "$combinedEvidence\n\nQuestion: $cleanQ",
-                    isCustomKey = hasAnyKey,
+                    userQuery = if (combinedWithWeb.isNotBlank()) "$combinedWithWeb\n\nQuestion: $cleanQ" else "Question: $cleanQ",
+                    isCustomKey = isByok,
                     explicitCustomKey = userCustomKey,
                     maxTokensOverride = 1200,
-                    temperatureOverride = 0.1,
-                    maxAttemptsOverride = 5,
+                    temperatureOverride = 0.2,
+                    maxAttemptsOverride = 8,
                     isContinuationOverride = false
                 )
             }.getOrDefault("")
-        }
-        val cleaned = sanitizeLlmOutput(raw).trim()
-        val needsWebFallback = cleaned.isBlank() ||
-            cleaned.contains("__MISSING__", ignoreCase = true) ||
-            cleaned.contains("doesn't mention that directly", ignoreCase = true) ||
-            cleaned.contains("does not mention that", ignoreCase = true) ||
-            cleaned.contains("not mentioned in the", ignoreCase = true)
-
-        if (!needsWebFallback) {
-            return@withContext FollowUpReply(cleaned, usedCached.take(3))
+            val cleaned = sanitizeLlmOutput(raw).trim()
+            if (cleaned.isNotBlank() &&
+                !cleaned.contains("__NEED_WEB__", ignoreCase = true) &&
+                !cleaned.contains("__MISSING__", ignoreCase = true) &&
+                !cleaned.contains("No confirmed details found", ignoreCase = true)
+            ) {
+                return@withContext FollowUpReply(cleaned, combinedSources.take(4))
+            }
         }
 
-        // One lightweight free snippet lookup so follow-ups return real, cited answers instead of dead-ends.
-        val webHits = runCatching {
-            val lookupQ = listOf(
-                pageTitle.replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ").trim().take(52),
-                cleanQ.take(96)
-            ).filter { it.isNotBlank() }.joinToString(" ")
-            FokkSearchAggregator.aggregate(
-                query = lookupQ,
-                pageTitle = pageTitle,
-                pageHost = pageHost,
-                maxResults = 4
-            ).take(3)
-        }.getOrDefault(emptyList())
-
-        if (webHits.isEmpty()) {
-            return@withContext extractiveFallback()
-        }
-
-        val webEvidence = webHits.joinToString("\n") { s ->
-            val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(240)
-            "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(96)} — $sn"
-        }
-        if (hasAnyKey) {
+        // Second-pass web lookup if we skipped proactive search and the model asked for fresh web facts.
+        val webHits = if (initialWebHits.isNotEmpty()) initialWebHits else fetchWebHits()
+        val finalSources = (webHits + usedCached)
+            .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.").ifBlank { it.url } }
+            .take(5)
+        if (hasAnyKey && webHits.isNotEmpty()) {
+            val webEvidence = webHits.joinToString("\n") { s ->
+                val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(420)
+                "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(110)} — $sn"
+            }
             val webPrompt = """
-                You are Oryn AI. Answer the question clearly in 2 to 3 crisp, factual sentences using the reference facts.
-                - Attribute the source naturally when helpful.
-                - NEVER say "the provided snippets", "snippets", or "context" in your reply.
-                - If the reference facts do not answer the exact question, reply briefly: "No confirmed details found for that yet."
-                - Do NOT invent any detail outside the facts. Zero emojis, zero headings.
+                You are Oryn AI, a concise Perplexity-style answer engine.
+                Answer clearly in 2 to 5 natural, factual sentences using the web findings and established knowledge.
+                - Attribute publishers naturally where relevant.
+                - Do not fabricate unverified breaking claims, dates, or quotes; if no official update exists yet, state the current reported status plainly and usefully.
+                - Never say "snippets" or "provided text". Zero emojis, zero markdown headings.
             """.trimIndent()
             val webRaw = runCatching {
                 queryInferencePipeline(
                     apiKey = apiKey,
                     systemPrompt = webPrompt,
-                    userQuery = "Question: $cleanQ\n\nReference facts:\n$webEvidence",
-                    isCustomKey = hasAnyKey,
+                    userQuery = "Question: $cleanQ\n\nWeb findings:\n$webEvidence" +
+                        if (cleanCtx.isNotBlank()) "\n\nActive page excerpt:\n${cleanCtx.take(2000)}" else "",
+                    isCustomKey = isByok,
                     explicitCustomKey = userCustomKey,
                     maxTokensOverride = 1200,
-                    temperatureOverride = 0.1,
-                    maxAttemptsOverride = 5,
+                    temperatureOverride = 0.2,
+                    maxAttemptsOverride = 8,
                     isContinuationOverride = false
                 )
             }.getOrDefault("")
             val webClean = sanitizeLlmOutput(webRaw).trim()
-            if (webClean.isNotBlank() && !webClean.contains("__MISSING__", ignoreCase = true)) {
-                return@withContext FollowUpReply(webClean, webHits.take(3))
+            if (webClean.isNotBlank() && !webClean.contains("__NEED_WEB__", ignoreCase = true) && !webClean.contains("__MISSING__", ignoreCase = true)) {
+                return@withContext FollowUpReply(webClean, finalSources.take(4))
             }
         }
-        // Zero-token fallback directly quotes best web snippet with publisher name
-        val top = webHits.first()
-        val pub = FokkSearchAggregator.cleanPublisherName(top.domain)
-        val topSnippet = top.snippet.replace(Regex("""\s+"""), " ").trim().take(220)
-        val ans = if (topSnippet.isNotBlank()) "Per $pub: $topSnippet" else "Per $pub: ${top.title}"
-        FollowUpReply(ans, webHits.take(3))
+
+        extractBestExcerpt(finalSources)
     }
 
     /**

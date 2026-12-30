@@ -414,7 +414,7 @@ open class MediaHubActivity : AppCompatActivity() {
             }.getOrDefault("")
         }
     private var pendingAiSummaryInitialTab: Int = 0
-    private var activeAiSummarySheetDialog: BottomSheetDialog? = null
+    private var activeAiSummarySheetDialog: android.app.Dialog? = null
     private var activeBottomSheetDialog: BottomSheetDialog? = null
     private var activeBottomSheetTag: String? = null
     private var lastBottomSheetOpenTimestamp = 0L
@@ -27496,7 +27496,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 chatSession.pageContext = lastAiPageContext
             }
 
-            val sheetDialog = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+            val sheetDialog = android.app.Dialog(this, android.R.style.Theme_NoTitleBar)
             activeAiSummarySheetDialog = sheetDialog
             val activeStreamHandlers = mutableListOf<Pair<Handler, Runnable>>()
             val activeChatListenChips = mutableMapOf<String, TextView>()
@@ -27509,13 +27509,12 @@ open class MediaHubActivity : AppCompatActivity() {
 
             val sheetBinding = SheetAiSummaryBinding.inflate(layoutInflater)
             sheetDialog.setContentView(sheetBinding.root)
-            sheetDialog.window?.let { w ->
-                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
-                val isLightBar = isAppInLightMode()
-                applySheetSystemBarAppearance(w, isLightBar, if (isLightBar) "#FAF9F6" else "#06080D")
-            }
-
             val isLight = isAppInLightMode()
+            val aiSurfaceHex = if (isLight) "#F9F9F8" else "#08090C"
+            val aiSurfaceCol = Color.parseColor(aiSurfaceHex)
+            sheetDialog.window?.let { w ->
+                configureFullScreenAssistantDialog(sheetDialog, aiSurfaceCol, isLight)
+            }
             val density = resources.displayMetrics.density
 
             fun makeMutedCircleBg(fillHex: String, strokeHex: String): android.graphics.drawable.GradientDrawable =
@@ -27728,9 +27727,8 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             sheetBinding.textWelcomeAiTitle.typeface = orynTypeface(semibold = true)
             if (isLight) {
-                applyLightThemeToSheet(sheetBinding.root, sheetDialog)
+                applyLightThemeToSheet(sheetBinding.root, null)
                 val lightSheetBg = Color.parseColor("#F9F9F8")
-                sheetDialog.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(lightSheetBg)
                 sheetBinding.root.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiSummarySection.setBackgroundColor(lightSheetBg)
                 sheetBinding.layoutAiRealityAuditSection.setBackgroundColor(lightSheetBg)
@@ -27778,7 +27776,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#0284C7"))
             } else {
                 val darkSheetBg = Color.parseColor("#08090C")
-                sheetDialog.window?.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(darkSheetBg)
                 sheetBinding.root.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiSummarySection.setBackgroundColor(darkSheetBg)
                 sheetBinding.layoutAiRealityAuditSection.setBackgroundColor(darkSheetBg)
@@ -27878,6 +27875,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             ViewCompat.setOnApplyWindowInsetsListener(sheetBinding.root) { _, insets ->
+                val sysTop = insets.getInsets(WindowInsetsCompat.Type.systemBars()).top
+                sheetBinding.layoutAiTopFixedArea.setPadding(
+                    (18 * density).toInt(),
+                    maxOf(sysTop, systemTopInsetPx) + (8 * density).toInt(),
+                    (18 * density).toInt(),
+                    (8 * density).toInt()
+                )
                 syncAiSheetBottomInsets(insets)
                 if (insets.getInsets(WindowInsetsCompat.Type.ime()).bottom > 0) {
                     sheetBinding.root.post {
@@ -27888,52 +27892,14 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             sheetDialog.setOnShowListener {
-                val aiSurfaceHex = if (isLight) "#F9F9F8" else "#08090C"
-                val aiSurfaceCol = Color.parseColor(aiSurfaceHex)
-                sheetDialog.window?.let { w ->
-                    WindowCompat.setDecorFitsSystemWindows(w, false)
-                    applySheetSystemBarAppearance(w, isLight, aiSurfaceHex)
-                    @Suppress("DEPRECATION")
-                    w.statusBarColor = aiSurfaceCol
-                }
-                val bsView = sheetDialog.findViewById<android.view.View>(com.google.android.material.R.id.design_bottom_sheet)
-                if (bsView != null) {
-                    (bsView.parent as? android.view.View)?.fitsSystemWindows = false
-                    (bsView.parent?.parent as? android.view.View)?.fitsSystemWindows = false
-                    bsView.fitsSystemWindows = false
-                    bsView.setBackgroundColor(aiSurfaceCol)
-                    sheetBinding.layoutAiTopFixedArea.setPadding(
-                        (18 * density).toInt(),
-                        systemTopInsetPx + (8 * density).toInt(),
-                        (18 * density).toInt(),
-                        (8 * density).toInt()
-                    )
-                    val fullH = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-                        windowManager.currentWindowMetrics.bounds.height()
-                    } else {
-                        resources.displayMetrics.heightPixels
-                    }
-                    val behavior = com.google.android.material.bottomsheet.BottomSheetBehavior.from(bsView)
-                    bsView.layoutParams = bsView.layoutParams.apply {
-                        height = android.view.ViewGroup.LayoutParams.MATCH_PARENT
-                    }
-                    behavior.isFitToContents = false
-                    behavior.expandedOffset = 0
-                    // Never pass ViewGroup.LayoutParams.MATCH_PARENT (-1): BottomSheetBehavior treats -1 as PEEK_HEIGHT_AUTO.
-                    behavior.peekHeight = fullH
-                    behavior.skipCollapsed = true
-                    // Disable sheet drag-intercept so NestedScrollViews scroll at silky 120fps with zero stutter
-                    behavior.isDraggable = false
-                    behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-                    bsView.requestLayout()
-                    bsView.post {
-                        if (sheetDialog.isShowing) {
-                            val parentH = (bsView.parent as? android.view.View)?.height?.takeIf { it > 0 } ?: fullH
-                            behavior.peekHeight = parentH
-                            behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
-                        }
-                    }
-                }
+                configureFullScreenAssistantDialog(sheetDialog, aiSurfaceCol, isLight)
+                sheetBinding.layoutAiTopFixedArea.setPadding(
+                    (18 * density).toInt(),
+                    systemTopInsetPx + (8 * density).toInt(),
+                    (18 * density).toInt(),
+                    (8 * density).toInt()
+                )
+                ViewCompat.requestApplyInsets(sheetBinding.root)
             }
 
             var activeInlineMediaPlayer: android.media.MediaPlayer? = null
@@ -28792,10 +28758,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         clipToOutline = true
                         background = android.graphics.drawable.GradientDrawable().apply {
                             cornerRadius = 16f * density
-                            setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0D1320"))
+                            setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#121419"))
                             setStroke(
                                 (1 * density).toInt().coerceAtLeast(1),
-                                Color.parseColor(if (isLight) "#E6EBF2" else "#1B2537")
+                                Color.parseColor(if (isLight) "#E4E7EC" else "#20242D")
                             )
                         }
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
@@ -28813,7 +28779,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     isClickable = true
                     isFocusable = true
                     setOnClickListener {
-                        askInlineFollowUpFunc?.invoke(actualQuery)
+                        if (switchToChat || currentAiMode == 1) {
+                            switchAiMode(1)
+                            askAiQuestionFunc?.invoke(actualQuery)
+                        } else {
+                            askInlineFollowUpFunc?.invoke(actualQuery)
+                        }
                     }
                 }
 
@@ -28956,7 +28927,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     withContext(Dispatchers.Main) {
                         if (!sheetDialog.isShowing) return@withContext
-                        val cleanAns = stripEmojis(reply.answer).ifBlank { "No confirmed details found for that yet." }
+                        val cleanAns = stripEmojis(reply.answer).ifBlank {
+                            "Couldn't pull a clear answer for that just now — try rephrasing or tapping Verify."
+                        }
                         ansTv.setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E5E7EB"))
                         runCatching { orynMarkwon.setMarkdown(ansTv, cleanAns) }
                             .onFailure { ansTv.text = formatMarkdownToSpanned(cleanAns) }
@@ -28998,18 +28971,24 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             askInlineFollowUpFunc = { q -> askInlineFollowUp(q) }
 
-            // Soft recessed inline custom follow-up composer (calm monochrome, zero harsh white outline/dot)
+            // Soft capsule inline follow-up composer matching ChatGPT / Claude flagship polish
             sheetBinding.layoutInlineAskBar.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 999f
-                setColor(Color.parseColor(if (isLight) "#EEF1F6" else "#161C27"))
+                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#15171C"))
+                setStroke(
+                    (1 * density).toInt().coerceAtLeast(1),
+                    Color.parseColor(if (isLight) "#E2E6EC" else "#23262E")
+                )
             }
             sheetBinding.editInlineFollowUp.setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
-            sheetBinding.editInlineFollowUp.setHintTextColor(Color.parseColor(if (isLight) "#64748B" else "#7E899E"))
+            sheetBinding.editInlineFollowUp.setHintTextColor(Color.parseColor(if (isLight) "#64748B" else "#7E8592"))
             sheetBinding.btnSendInlineFollowUp.background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Color.parseColor(if (isLight) "#0F172A" else "#2B364A"))
+                setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
             }
-            sheetBinding.btnSendInlineFollowUp.imageTintList = ColorStateList.valueOf(Color.WHITE)
+            sheetBinding.btnSendInlineFollowUp.imageTintList = ColorStateList.valueOf(
+                Color.parseColor(if (isLight) "#FFFFFF" else "#08090C")
+            )
             sheetBinding.layoutSummaryInnerContent.setPadding(
                 sheetBinding.layoutSummaryInnerContent.paddingLeft,
                 sheetBinding.layoutSummaryInnerContent.paddingTop,
@@ -29270,19 +29249,31 @@ open class MediaHubActivity : AppCompatActivity() {
             makeSectionCollapsible(sheetBinding.textQuestionsLabel, sheetBinding.layoutFollowUpQuestions)
             makeSectionCollapsible(sheetBinding.textAiCorroborationStatus, sheetBinding.scrollAiSources)
 
-            // Populate Ask AI Welcome Prompts (3 universal, timeless starters across every page)
+            // Populate Home Ask AI Starters (live news, sports, tech/AI, and Epoch memory — Perplexity-style)
             sheetBinding.layoutChatQuickPrompts.removeAllViews()
-            val quickStarters = listOf(
-                "Summarize the main points",
-                "Check facts and live updates",
-                "Explain this topic simply"
-            )
-            quickStarters.forEach { starter ->
+            val isHomeEmptyNow = (activeUrl.isBlank() || isHomePageUrl(activeUrl) || activeUrl.contains("fokk_start.html") || activeUrl == "about:home") &&
+                !activeUrl.startsWith("epoch://")
+            val quickStarters: List<Pair<String, String>> = if (isHomeEmptyNow) {
+                listOf(
+                    "Today's top headlines" to "What are today's top breaking news headlines worldwide and in India? Give concise key takeaways with sources.",
+                    "Latest sports scores & updates" to "Give me today's latest major sports news, scores, and upcoming headline matches across football and cricket.",
+                    "Trending tech & AI today" to "What are the biggest technology and AI developments in the news today? Summarize concisely with sources.",
+                    "Recall my saved Epoch pages" to "Summarize key themes and useful highlights from my saved Epoch pages."
+                )
+            } else {
+                listOf(
+                    "Summarize the main points" to "Summarize the main points of this page clearly.",
+                    "Check facts and live updates" to "Fact-check the claims on this page and share any verified latest updates.",
+                    "Explain this topic simply" to "Explain the core topic of this page simply with key context."
+                )
+            }
+            quickStarters.forEach { (label, fullPrompt) ->
                 renderPromptCard(
-                    question = starter,
+                    question = label,
                     container = sheetBinding.layoutChatQuickPrompts,
-                    switchToChat = false,
-                    elevated = false
+                    switchToChat = true,
+                    queryOverride = fullPrompt,
+                    elevated = true
                 )
             }
 
@@ -29292,20 +29283,44 @@ open class MediaHubActivity : AppCompatActivity() {
                 val popup = android.widget.PopupMenu(this@MediaHubActivity, anchor)
                 popup.menu.add(0, 6, 0, "Summary")
                 popup.menu.add(0, 7, 1, "Verify Page")
-                popup.menu.add(0, 10, 2, "Compare Open Tabs")
-                popup.menu.add(0, 11, 3, "Add to Listen Queue")
+                popup.menu.add(0, 14, 2, "Continue in ChatGPT / Claude…")
+                popup.menu.add(0, 10, 3, "Compare Open Tabs")
+                popup.menu.add(0, 11, 4, "Add to Listen Queue")
                 if (briefingQueueActive) {
-                    popup.menu.add(0, 12, 4, "Stop Listen Queue")
+                    popup.menu.add(0, 12, 5, "Stop Listen Queue")
                 } else if (briefingQueue.isNotEmpty()) {
-                    popup.menu.add(0, 12, 4, "Play Queue (${briefingQueue.size})")
+                    popup.menu.add(0, 12, 5, "Play Queue (${briefingQueue.size})")
                 }
-                popup.menu.add(0, 13, 5, "Web Brain & Digest")
-                popup.menu.add(0, 1, 6, "Clean Page Nuisances")
-                popup.menu.add(0, 2, 7, "Save Summary")
-                popup.menu.add(0, 3, 8, "Refresh Analysis")
-                popup.menu.add(0, 4, 9, "AI History")
+                popup.menu.add(0, 13, 6, "Web Brain & Digest")
+                popup.menu.add(0, 1, 7, "Clean Page Nuisances")
+                popup.menu.add(0, 2, 8, "Save Summary")
+                popup.menu.add(0, 3, 9, "Refresh Analysis")
+                popup.menu.add(0, 4, 10, "AI History")
                 popup.setOnMenuItemClickListener { item ->
                     when (item.itemId) {
+                        14 -> {
+                            val handoffPrompt = buildString {
+                                if (title.isNotBlank() && title != "Oryn AI") append("Regarding: $title\n")
+                                if (activeUrl.startsWith("http")) append("Source: $activeUrl\n\n")
+                                if (currentExecutiveSummary.isNotBlank()) append("Brief:\n${currentExecutiveSummary.take(1200)}\n\n")
+                                append("Help me explore this further.")
+                            }.trim()
+                            showAiProviderPickerSheet(
+                                currentProvider = com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN,
+                                hasAttachableContext = activeUrl.startsWith("http"),
+                                onPick = { prov ->
+                                    if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) return@showAiProviderPickerSheet
+                                    com.adshield.app.engine.OndwaveAiPanelEngine.saveSelectedProvider(this@MediaHubActivity, prov)
+                                    sheetDialog.dismiss()
+                                    showAiProviderPanel(
+                                        preferredProvider = prov,
+                                        attachActivePage = activeUrl.startsWith("http"),
+                                        initialPrompt = handoffPrompt
+                                    )
+                                },
+                                onPasteContext = {}
+                            )
+                        }
                         1 -> sheetBinding.btnCleanPageNuisances.performClick()
                         2 -> sheetBinding.btnSaveSummary.performClick()
                         3 -> sheetBinding.btnRefreshAiSummary.performClick()
@@ -38143,11 +38158,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     executeAiQuestion(cleanQuery, attachedBmp, attachedDoc, attachedLabel, autoVisionBmp = null, cardPreview = activeCardPreview)
                 }
             }
-            askAiQuestionFunc = { q -> askInlineFollowUp(q) }
+            askAiQuestionFunc = { q ->
+                if (currentAiMode == 1) askAiQuestion(q) else askInlineFollowUp(q)
+            }
             if (autoAskPrompt.isNotBlank()) {
                 sheetBinding.root.post {
                     if (sheetDialog.isShowing) {
-                        askInlineFollowUp(autoAskPrompt)
+                        if (currentAiMode == 1) askAiQuestion(autoAskPrompt) else askInlineFollowUp(autoAskPrompt)
                     }
                 }
             }
@@ -38568,10 +38585,10 @@ open class MediaHubActivity : AppCompatActivity() {
                         currentCachedSources.clear()
                         currentCachedSources.addAll(sources)
                         if (sources.isNotEmpty()) {
-                            sheetBinding.layoutAiCorroborationHeader.visibility = View.VISIBLE
-                            sheetBinding.textAiCorroborationStatus.text = "SOURCES"
-                            sheetBinding.textAiSourcesCount.text = "${sources.size}"
-                            sheetBinding.scrollAiSources.visibility = View.VISIBLE
+                            // Keep detached SOURCES bar below the inline follow-up composer hidden;
+                            // sources stay attached cleanly right beneath each follow-up answer & inline citations.
+                            sheetBinding.layoutAiCorroborationHeader.visibility = View.GONE
+                            sheetBinding.scrollAiSources.visibility = View.GONE
                             sheetBinding.layoutAiSourcesList.removeAllViews()
 
                             for ((sIdx, src) in sources.withIndex()) {

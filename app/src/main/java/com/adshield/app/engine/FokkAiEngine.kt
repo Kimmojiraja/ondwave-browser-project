@@ -5343,9 +5343,11 @@ object FokkAiEngine {
         }
         if (apiKey.isNotBlank() || userCustomKey.isNotBlank()) {
             val webPrompt = """
-                You are Oryn AI. Answer the question in 1 to 2 crisp, factual sentences using ONLY these web snippets.
-                - Attribute the publisher naturally (e.g., "Per Billboard, ...").
-                - Do NOT invent any detail outside the snippets. Zero emojis, zero headings.
+                You are Oryn AI. Answer the question in 1 to 2 crisp, factual sentences using ONLY the provided reference facts.
+                - Attribute the publisher naturally (e.g., "Per Variety, ...").
+                - NEVER say "the provided snippets", "snippets", or "context" in your reply.
+                - If the reference facts do not answer the exact question, reply briefly: "No confirmed details found for that yet."
+                - Do NOT invent any detail outside the facts. Zero emojis, zero headings.
             """.trimIndent()
             val webRaw = runCatching {
                 queryInferencePipeline(

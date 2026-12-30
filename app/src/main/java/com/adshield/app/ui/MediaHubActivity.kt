@@ -28372,9 +28372,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         val valueTv = TextView(this@MediaHubActivity).apply {
                             text = metric.value
                             setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                            textSize = 17.5f
+                            textSize = if (metric.value.length >= 12) 15f else 17.5f
                             setTypeface(null, Typeface.BOLD)
-                            maxLines = 1
+                            maxLines = 2
                             ellipsize = TextUtils.TruncateAt.END
                         }
 
@@ -29333,8 +29333,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         activeYtId.isNotBlank() && parsedSong.isNotBlank() -> parsedSong
                         displayHeadline.equals("Search Results", ignoreCase = true) -> {
                             runCatching { Uri.parse(activeUrl).getQueryParameter("q") ?: Uri.parse(activeUrl).getQueryParameter("p") }.getOrNull()
-                                ?.trim()?.takeIf { it.isNotBlank() } ?: displayHeadline
+                                ?.replace('+', ' ')?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf { it.isNotBlank() } ?: displayHeadline
                         }
+                        isSocialPostHost -> displayHeadline.replace(Regex("""\s*\(@[^)]+\)\s*$"""), "").trim().ifBlank { displayHeadline }
                         else -> displayHeadline.ifBlank { title }
                     }
                     val leadLabel = when {
@@ -38056,7 +38057,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     h.contains("duckduckgo.com") || h.contains("search.yahoo.com") ||
                     title.trim().equals("Search Results", ignoreCase = true) ||
                     title.trim().equals("Google Search", ignoreCase = true)
-                if (isSerp) (u.getQueryParameter("q") ?: u.getQueryParameter("p")).orEmpty().trim() else ""
+                if (isSerp) (u.getQueryParameter("q") ?: u.getQueryParameter("p")).orEmpty().replace('+', ' ').replace(Regex("""\s+"""), " ").trim() else ""
             }.getOrDefault("")
             val cleanSearchTitle = (if (serpQuery.isNotBlank()) serpQuery else title)
                 .replace(Regex("""^\(\d+\)\s*"""), "")

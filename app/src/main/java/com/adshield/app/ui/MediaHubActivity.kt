@@ -25798,7 +25798,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun showEpochMonitorHistoryDialog(
         mon: com.adshield.app.engine.EpochMonitor,
         isPro: Boolean,
-        epochDialog: BottomSheetDialog
+        epochDialog: android.app.Dialog
     ) {
         val store = com.adshield.app.engine.FokkEpochStore.getInstance(this)
         val history = store.getMonitorHistory(mon.id, limit = 25)

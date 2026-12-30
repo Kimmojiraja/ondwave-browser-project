@@ -28573,23 +28573,23 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             askInlineFollowUpFunc = { q -> askInlineFollowUp(q) }
 
-            // Wire sleek inline custom follow-up input bar right under Explore Further
+            // Soft recessed inline custom follow-up composer (calm monochrome, zero harsh white outline/dot)
             sheetBinding.layoutInlineAskBar.background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 999f
-                setColor(Color.parseColor(if (isLight) "#FFFFFF" else "#121824"))
-                setStroke(
-                    (1 * density).toInt().coerceAtLeast(1),
-                    Color.parseColor(if (isLight) "#DCE3EE" else "#232D3F")
-                )
+                setColor(Color.parseColor(if (isLight) "#EEF1F6" else "#161C27"))
             }
             sheetBinding.editInlineFollowUp.setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
-            sheetBinding.editInlineFollowUp.setHintTextColor(Color.parseColor(if (isLight) "#64748B" else "#8A92A2"))
+            sheetBinding.editInlineFollowUp.setHintTextColor(Color.parseColor(if (isLight) "#64748B" else "#7E899E"))
             sheetBinding.btnSendInlineFollowUp.background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
+                setColor(Color.parseColor(if (isLight) "#0F172A" else "#2B364A"))
             }
-            sheetBinding.btnSendInlineFollowUp.imageTintList = ColorStateList.valueOf(
-                Color.parseColor(if (isLight) "#FFFFFF" else "#0A0B0E")
+            sheetBinding.btnSendInlineFollowUp.imageTintList = ColorStateList.valueOf(Color.WHITE)
+            sheetBinding.layoutSummaryInnerContent.setPadding(
+                sheetBinding.layoutSummaryInnerContent.paddingLeft,
+                sheetBinding.layoutSummaryInnerContent.paddingTop,
+                sheetBinding.layoutSummaryInnerContent.paddingRight,
+                (42 * density).toInt() + systemBottomInsetPx
             )
             fun submitInlineFollowUpInput() {
                 val customQ = sheetBinding.editInlineFollowUp.text?.toString()?.trim().orEmpty()
@@ -29262,7 +29262,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     setOnClickListener { openFromAiTab(sourceUrl, fromTabMode) }
                 }
                 textWrap.addView(TextView(this@MediaHubActivity).apply {
-                    text = cardTitle
+                    text = cardTitle.replace(Regex("""\s*\((?:singer|actor|actress|film|movie|song|band|musician|tv series|television series|american|british|indian)[^)]*\)\s*$""", RegexOption.IGNORE_CASE), "").trim()
                     setTextColor(Color.parseColor("#F8FAFC"))
                     textSize = 12.2f
                     typeface = orynTypeface(bold = true)
@@ -29273,6 +29273,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     text = cardCaption.ifBlank { "Tap to view source" }
                     setTextColor(Color.parseColor("#A3AEC2"))
                     textSize = 10.6f
+                    minLines = 2
                     maxLines = 2
                     ellipsize = TextUtils.TruncateAt.END
                     setLineSpacing(1.5f * density, 1f)
@@ -29325,9 +29326,24 @@ open class MediaHubActivity : AppCompatActivity() {
             fun renderSummaryInlineImageStrip(visuals: List<VisualEvidenceItem>) {
                 val collected = mutableListOf<VisualEvidenceItem>()
                 if (hasExplicitPageLeadImage) {
-                    val leadLabel = if (activeYtId.isNotBlank()) "YouTube · Current video" else FokkSearchAggregator.cleanPublisherName(sourceHost).ifBlank { "Featured image" }
+                    val (parsedArtist, parsedSong) = if (activeYtId.isNotBlank()) {
+                        com.adshield.app.engine.OndwavePageLensEngine.parseArtistAndSong(title)
+                    } else "" to ""
+                    val leadCardTitle = when {
+                        activeYtId.isNotBlank() && parsedSong.isNotBlank() -> parsedSong
+                        displayHeadline.equals("Search Results", ignoreCase = true) -> {
+                            runCatching { Uri.parse(activeUrl).getQueryParameter("q") ?: Uri.parse(activeUrl).getQueryParameter("p") }.getOrNull()
+                                ?.trim()?.takeIf { it.isNotBlank() } ?: displayHeadline
+                        }
+                        else -> displayHeadline.ifBlank { title }
+                    }
+                    val leadLabel = when {
+                        activeYtId.isNotBlank() && parsedArtist.isNotBlank() -> "YouTube · $parsedArtist"
+                        activeYtId.isNotBlank() -> "YouTube · Current video"
+                        else -> FokkSearchAggregator.cleanPublisherName(sourceHost).ifBlank { "Featured image" }
+                    }
                     collected.add(VisualEvidenceItem(
-                        title = displayHeadline.ifBlank { title },
+                        title = leadCardTitle,
                         caption = leadLabel,
                         imageUrl = leadImage,
                         sourceUrl = activeUrl
@@ -38031,14 +38047,27 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Background Live Corroboration & Deep AI Synthesis
             val pageCtx = lastAiPageContext.take(9000)
-            // Clean social/notification boilerplate before searching so corroboration matches the real event
-            val cleanSearchTitle = title
+            // Clean social/notification boilerplate AND extract real query on SERP pages (never search "Search Results"!)
+            val serpQuery = runCatching {
+                val u = Uri.parse(activeUrl)
+                val h = u.host.orEmpty().lowercase(Locale.ROOT)
+                val isSerp = h.contains("google.") && u.path.orEmpty().contains("/search") ||
+                    h.contains("bing.com") && u.path.orEmpty().contains("/search") ||
+                    h.contains("duckduckgo.com") || h.contains("search.yahoo.com") ||
+                    title.trim().equals("Search Results", ignoreCase = true) ||
+                    title.trim().equals("Google Search", ignoreCase = true)
+                if (isSerp) (u.getQueryParameter("q") ?: u.getQueryParameter("p")).orEmpty().trim() else ""
+            }.getOrDefault("")
+            val cleanSearchTitle = (if (serpQuery.isNotBlank()) serpQuery else title)
                 .replace(Regex("""^\(\d+\)\s*"""), "")
                 .replace(Regex("""^[^:]{2,45}\s+on\s+(?:X|Twitter|Reddit|Threads|Instagram|Facebook|YouTube)\s*:\s*""", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("""[\"'“”‘’]"""), "")
-                .replace(Regex("""\s*[-|•]\s*(?:X|Twitter|Reddit|YouTube)$""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""\s*[-|•]\s*(?:X|Twitter|Reddit|YouTube|Google Search|Bing)$""", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("""\s+"""), " ")
                 .trim()
+            if (serpQuery.isNotBlank() && sheetBinding.textSummaryTitle.text?.toString().equals("Search Results", ignoreCase = true)) {
+                sheetBinding.textSummaryTitle.text = serpQuery
+            }
             val anchoredQuery = if (cleanSearchTitle.isNotBlank() && !cleanSearchTitle.equals("Oryn AI", ignoreCase = true) && !cleanSearchTitle.equals("TMB AI", ignoreCase = true)) {
                 cleanSearchTitle.take(120)
             } else {
@@ -38111,7 +38140,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         currentCachedSources.addAll(sources)
                         if (sources.isNotEmpty()) {
                             sheetBinding.layoutAiCorroborationHeader.visibility = View.VISIBLE
-                            sheetBinding.textAiCorroborationStatus.text = "Related Sources"
+                            sheetBinding.textAiCorroborationStatus.text = "SOURCES"
                             sheetBinding.textAiSourcesCount.text = "${sources.size}"
                             sheetBinding.scrollAiSources.visibility = View.VISIBLE
                             sheetBinding.layoutAiSourcesList.removeAllViews()
@@ -39002,10 +39031,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             val tRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
                             lensProfile.relatedTopics.forEachIndexed { rIdx, topic ->
                                 tRow.addView(TextView(this@MediaHubActivity).apply {
-                                    text = topic
+                                    text = topic.replace(Regex("""\s+"""), " ").trim()
                                     textSize = 12.2f
                                     typeface = orynTypeface(medium = true)
                                     setTextColor(vTitleCol)
+                                    maxLines = 1
+                                    isSingleLine = true
+                                    ellipsize = TextUtils.TruncateAt.END
                                     setPadding(vDp(11), vDp(6), vDp(11), vDp(6))
                                     background = android.graphics.drawable.GradientDrawable().apply {
                                         cornerRadius = 999f
@@ -39511,9 +39543,12 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (prev != null) {
                                 val prevJson = fullMap[prev.first]
                                 if (!prevJson.isNullOrBlank()) {
+                                    val cleanPrevTitle = prev.second.replace(Regex("""\s+"""), " ").trim().take(34)
                                     lensHost.addView(TextView(this@MediaHubActivity).apply {
-                                        text = "Read before: ${prev.second.take(44)} · Open"
+                                        text = "Read before: $cleanPrevTitle · Open"
                                         textSize = 11.6f
+                                        maxLines = 1
+                                        ellipsize = TextUtils.TruncateAt.END
                                         setTextColor(vSubCol)
                                         setPadding(0, vDp(12), 0, vDp(2))
                                         isClickable = true; isFocusable = true

@@ -88,7 +88,10 @@ object OndwavePageLensEngine {
         "remix", "shorts", "clips", "clip", "like", "likes", "dislike", "views", "view",
         "details", "conversation", "relevant", "quotes", "quote", "replies", "reply",
         "repost", "reposts", "retweets", "retweet", "bookmark", "bookmarks", "alt",
-        "members", "member", "notes", "follow", "following", "followers", "promoted"
+        "members", "member", "notes", "follow", "following", "followers", "promoted",
+        "facebook", "instagram", "insta", "tiktok", "snapchat", "spotify", "soundcloud",
+        "itunes", "apple", "discord", "patreon", "merch", "pinterest", "threads", "twitch",
+        "linkedin", "whatsapp", "telegram", "subscribe"
     )
 
     private val NOISE_UI_PHRASES = Regex(
@@ -283,8 +286,8 @@ object OndwavePageLensEngine {
         }
         // Extract capitalized proper-noun phrases (1–3 words) from clean title & opening body only
         val sample = "${cleanHeadline(title)}. $mainBodyOnly"
-        Regex("""\b([A-Z][a-zA-Z0-9]+(?:\s+[A-Z][a-zA-Z0-9]+){0,2})\b""").findAll(sample).forEach { m ->
-            val phrase = m.groupValues[1].trim()
+        Regex("""\b([A-Z][a-zA-Z0-9]+(?:[ \t]+[A-Z][a-zA-Z0-9]+){0,2})\b""").findAll(sample).forEach { m ->
+            val phrase = m.groupValues[1].replace(Regex("""\s+"""), " ").trim()
             val low = phrase.lowercase(Locale.ROOT)
             if (phrase.length in 4..28 && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
                 val words = low.split(' ')

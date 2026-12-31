@@ -40200,6 +40200,266 @@ open class MediaHubActivity : AppCompatActivity() {
                         lensHost.alpha = 1f
                         lensHost.removeAllViews()
 
+                        // Universal keyless Media Spotlight Strip (NOT a bulky card):
+                        // Left adaptive art (poster / square / app squircle / wide game banner) · Right ratings + platforms!
+                        val spotlightKind = com.adshield.app.engine.OndwaveMediaSpotlightEngine.classifySpotlightKind(
+                            url = activeUrl,
+                            title = cleanSearchTitle.ifBlank { title },
+                            pageKind = lensProfile.kind,
+                            isLikelyMusicVideo = lensProfile.isLikelyMusicVideo,
+                            isMovieOrShow = lensProfile.isMovieOrShow,
+                            mediaSearchHint = lensProfile.mediaSearchHint
+                        )
+                        if (spotlightKind != com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.NONE) {
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                val spot = runCatching {
+                                    when (spotlightKind) {
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.SONG ->
+                                            com.adshield.app.engine.OndwaveMediaSpotlightEngine.fetchSongSpotlight(
+                                                songTitle = lensProfile.musicSongHint,
+                                                artistName = lensProfile.musicArtistHint,
+                                                sources = sources,
+                                                pageContext = pageCtx
+                                            )
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.PODCAST ->
+                                            com.adshield.app.engine.OndwaveMediaSpotlightEngine.fetchPodcastSpotlight(
+                                                rawTitle = cleanSearchTitle.ifBlank { title }
+                                            )
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.GAME ->
+                                            com.adshield.app.engine.OndwaveMediaSpotlightEngine.fetchGameSpotlight(
+                                                url = activeUrl,
+                                                rawTitle = cleanSearchTitle.ifBlank { title }
+                                            )
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.APP ->
+                                            com.adshield.app.engine.OndwaveMediaSpotlightEngine.fetchAppSpotlight(
+                                                rawTitle = cleanSearchTitle.ifBlank { title }
+                                            )
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.MOVIE_OR_SERIES ->
+                                            com.adshield.app.engine.OndwaveMediaSpotlightEngine.fetchMovieOrSeriesSpotlight(
+                                                query = lensProfile.mediaSearchHint,
+                                                sources = sources,
+                                                pageContext = pageCtx
+                                            )
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.BOOK ->
+                                            com.adshield.app.engine.OndwaveMediaSpotlightEngine.fetchBookSpotlight(
+                                                cleanSearchTitle.ifBlank { title }
+                                            )
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.NONE -> null
+                                    }
+                                }.getOrNull()
+                                withContext(Dispatchers.Main) {
+                                    if (!sheetDialog.isShowing || spot == null) return@withContext
+                                    if (lensHost.findViewWithTag<View>("ondwave_media_spotlight") != null) return@withContext
+                                    val spotWrap = LinearLayout(this@MediaHubActivity).apply {
+                                        tag = "ondwave_media_spotlight"
+                                        orientation = LinearLayout.VERTICAL
+                                        layoutParams = LinearLayout.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.WRAP_CONTENT
+                                        ).apply { topMargin = vDp(8); bottomMargin = vDp(6) }
+                                    }
+                                    spotWrap.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { bottomMargin = vDp(12) }
+                                        setBackgroundColor(vDivCol)
+                                    })
+                                    val hRow = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                    }
+                                    val vStyle = spot.visualStyle
+                                    val (artW, artH, artRadiusDp) = when (vStyle) {
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.SQUARE -> Triple(88, 88, 10f)
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.APP_ICON -> Triple(76, 76, 18f)
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.WIDE_BANNER -> Triple(118, 66, 10f)
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.POSTER -> Triple(78, 114, 10f)
+                                    }
+                                    val artCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                                        radius = artRadiusDp * density
+                                        cardElevation = 0f
+                                        setCardBackgroundColor(vSoftBg)
+                                        layoutParams = LinearLayout.LayoutParams(vDp(artW), vDp(artH)).apply { marginEnd = vDp(14) }
+                                        if (vStyle == com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.APP_ICON) {
+                                            foreground = android.graphics.drawable.GradientDrawable().apply {
+                                                cornerRadius = artRadiusDp * density
+                                                setStroke(vDp(1).coerceAtLeast(1), Color.parseColor(if (isLight) "#1A0F172A" else "#26FFFFFF"))
+                                            }
+                                        }
+                                        isClickable = true
+                                        isFocusable = true
+                                        setOnClickListener {
+                                            if (spot.primaryUrl.startsWith("http")) openFromAiTab(spot.primaryUrl, 0)
+                                        }
+                                    }
+                                    val artIv = ImageView(this@MediaHubActivity).apply {
+                                        scaleType = ImageView.ScaleType.CENTER_CROP
+                                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                    }
+                                    artCard.addView(artIv)
+                                    if (spot.isSquareArt && spot.previewUrl.startsWith("http")) {
+                                        val sPlay = ImageView(this@MediaHubActivity).apply {
+                                            setImageResource(android.R.drawable.ic_media_play)
+                                            imageTintList = ColorStateList.valueOf(Color.WHITE)
+                                            setPadding(vDp(5), vDp(5), vDp(5), vDp(5))
+                                            background = android.graphics.drawable.GradientDrawable().apply {
+                                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                                setColor(Color.parseColor("#B3000000"))
+                                            }
+                                            layoutParams = FrameLayout.LayoutParams(vDp(26), vDp(26), Gravity.BOTTOM or Gravity.END).apply {
+                                                bottomMargin = vDp(5); marginEnd = vDp(5)
+                                            }
+                                            setOnClickListener {
+                                                if (activeInlinePlayUrl == spot.previewUrl && activeInlineMediaPlayer != null) {
+                                                    stopInlineMediaPlayback()
+                                                } else {
+                                                    stopInlineMediaPlayback()
+                                                    activeInlinePlayUrl = spot.previewUrl
+                                                    activeInlinePlayBtn = this
+                                                    setImageResource(android.R.drawable.ic_media_pause)
+                                                    runCatching {
+                                                        activeInlineMediaPlayer = android.media.MediaPlayer().apply {
+                                                            setAudioAttributes(
+                                                                android.media.AudioAttributes.Builder()
+                                                                    .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MUSIC)
+                                                                    .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                                                    .build()
+                                                            )
+                                                            setDataSource(spot.previewUrl)
+                                                            setOnPreparedListener { it.start() }
+                                                            setOnCompletionListener { stopInlineMediaPlayback() }
+                                                            setOnErrorListener { _, _, _ -> stopInlineMediaPlayback(); true }
+                                                            prepareAsync()
+                                                        }
+                                                    }.onFailure { stopInlineMediaPlayback() }
+                                                }
+                                            }
+                                        }
+                                        artCard.addView(sPlay)
+                                    }
+                                    hRow.addView(artCard)
+
+                                    val rightCol = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                    }
+                                    rightCol.addView(TextView(this@MediaHubActivity).apply {
+                                        text = spot.title
+                                        textSize = 14.8f
+                                        typeface = orynTypeface(bold = true)
+                                        setTextColor(vTitleCol)
+                                        maxLines = 2
+                                        ellipsize = TextUtils.TruncateAt.END
+                                    })
+                                    if (spot.subtitle.isNotBlank()) {
+                                        rightCol.addView(TextView(this@MediaHubActivity).apply {
+                                            text = spot.subtitle
+                                            textSize = 11.6f
+                                            setTextColor(vSubCol)
+                                            maxLines = 1
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            setPadding(0, vDp(2), 0, vDp(6))
+                                        })
+                                    }
+                                    if (spot.ratings.isNotEmpty()) {
+                                        val rScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                            isHorizontalScrollBarEnabled = false
+                                            overScrollMode = View.OVER_SCROLL_NEVER
+                                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = vDp(7) }
+                                        }
+                                        val rRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                                        spot.ratings.forEachIndexed { ri, rb ->
+                                            val rItem = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL
+                                                gravity = Gravity.CENTER_VERTICAL
+                                                setPadding(vDp(7), vDp(4), vDp(8), vDp(4))
+                                                background = android.graphics.drawable.GradientDrawable().apply {
+                                                    cornerRadius = 6f * density
+                                                    setColor(Color.parseColor(if (isLight) "#0D0F172A" else "#14FFFFFF"))
+                                                }
+                                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                    if (ri < spot.ratings.lastIndex) marginEnd = vDp(7)
+                                                }
+                                                if (rb.linkUrl.startsWith("http")) {
+                                                    isClickable = true; isFocusable = true
+                                                    setOnClickListener { openFromAiTab(rb.linkUrl, 0) }
+                                                }
+                                            }
+                                            rItem.addView(createEpochSourceLogoView(rb.logoDomain, sizeDp = 14, marginEndDp = 5))
+                                            rItem.addView(TextView(this@MediaHubActivity).apply {
+                                                text = rb.valueText
+                                                textSize = 12f
+                                                typeface = orynTypeface(bold = true)
+                                                setTextColor(vTitleCol)
+                                            })
+                                            if (rb.orgLabel.isNotBlank() && !rb.valueText.contains(rb.orgLabel, ignoreCase = true)) {
+                                                rItem.addView(TextView(this@MediaHubActivity).apply {
+                                                    text = " ${rb.orgLabel}"
+                                                    textSize = 10.2f
+                                                    setTextColor(vSubCol)
+                                                })
+                                            }
+                                            rRow.addView(rItem)
+                                        }
+                                        rScroll.addView(rRow)
+                                        rightCol.addView(rScroll)
+                                    }
+                                    if (spot.platforms.isNotEmpty()) {
+                                        val pScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                            isHorizontalScrollBarEnabled = false
+                                            overScrollMode = View.OVER_SCROLL_NEVER
+                                        }
+                                        val pRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                                        spot.platforms.forEachIndexed { pi, pl ->
+                                            val pChip = LinearLayout(this@MediaHubActivity).apply {
+                                                orientation = LinearLayout.HORIZONTAL
+                                                gravity = Gravity.CENTER_VERTICAL
+                                                setPadding(vDp(9), vDp(5), vDp(10), vDp(5))
+                                                background = android.graphics.drawable.GradientDrawable().apply {
+                                                    cornerRadius = 999f
+                                                    setColor(vSoftBg)
+                                                    setStroke(vDp(1).coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#262E3D"))
+                                                }
+                                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                    if (pi < spot.platforms.lastIndex) marginEnd = vDp(6)
+                                                }
+                                                isClickable = true; isFocusable = true
+                                                setOnClickListener { openFromAiTab(pl.url, 0) }
+                                            }
+                                            pChip.addView(createEpochSourceLogoView(pl.logoDomain, sizeDp = 13, marginEndDp = 5))
+                                            pChip.addView(TextView(this@MediaHubActivity).apply {
+                                                text = pl.name
+                                                textSize = 11.2f
+                                                typeface = orynTypeface(semibold = true)
+                                                setTextColor(vTitleCol)
+                                            })
+                                            pRow.addView(pChip)
+                                        }
+                                        pScroll.addView(pRow)
+                                        rightCol.addView(pScroll)
+                                    }
+                                    hRow.addView(rightCol)
+                                    spotWrap.addView(hRow)
+                                    spotWrap.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { topMargin = vDp(12) }
+                                        setBackgroundColor(vDivCol)
+                                    })
+                                    lensHost.addView(spotWrap, 0)
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        val bmp = fetchFastBitmap(spot.posterUrl, maxDim = 360)
+                                        if (bmp != null) withContext(Dispatchers.Main) {
+                                            if (sheetDialog.isShowing) {
+                                                if (vStyle == com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.POSTER) {
+                                                    applyFaceSafeCrop(artIv, bmp, biasY = 0.2f)
+                                                } else {
+                                                    artIv.setImageBitmap(bmp)
+                                                    artIv.scaleType = ImageView.ScaleType.CENTER_CROP
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         fun addLensHeader(label: String, topGapDp: Int = 18) {
                             lensHost.addView(View(this@MediaHubActivity).apply {
                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
@@ -40823,10 +41083,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             pRow.addView(pMetaCol)
                             pRow.addView(TextView(this@MediaHubActivity).apply {
-                                text = "Compare ↗"
-                                textSize = 12f
+                                text = "Compare"
+                                textSize = 11.4f
                                 typeface = orynTypeface(semibold = true)
-                                setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                                setTextColor(vTitleCol)
+                                setPadding(vDp(11), vDp(6), vDp(11), vDp(6))
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 999f
+                                    setColor(Color.parseColor(if (isLight) "#0D0F172A" else "#14FFFFFF"))
+                                    setStroke(vDp(1).coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#262E3D"))
+                                }
                                 isClickable = true
                                 isFocusable = true
                                 setOnClickListener {
@@ -40944,42 +41210,85 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
 
-                        // 11. Zero-token GitHub Repository Quick-Reference Card (free public GitHub REST API)
+                        // 11. Zero-token GitHub Repository Spotlight Strip (free public GitHub REST API)
                         structuredMeta.githubRepo?.let { (owner, repo) ->
                             lifecycleScope.launch(Dispatchers.IO) {
                                 val gh = FokkSearchAggregator.fetchGitHubRepoMeta(owner, repo)
                                 withContext(Dispatchers.Main) {
                                     if (!sheetDialog.isShowing || gh == null) return@withContext
                                     addLensHeader("Repository", topGapDp = 12)
-                                    val gCard = LinearLayout(this@MediaHubActivity).apply {
+                                    val gWrap = LinearLayout(this@MediaHubActivity).apply {
                                         orientation = LinearLayout.VERTICAL
-                                        background = android.graphics.drawable.GradientDrawable().apply {
-                                            cornerRadius = 12f * density; setColor(vSoftBg)
-                                        }
-                                        setPadding(vDp(13), vDp(11), vDp(13), vDp(11))
+                                        setPadding(0, vDp(2), 0, vDp(4))
+                                    }
+                                    val gTop = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
                                         isClickable = true; isFocusable = true
                                         setOnClickListener { openFromAiTab(gh.htmlUrl, 0) }
                                     }
-                                    gCard.addView(TextView(this@MediaHubActivity).apply {
-                                        text = "${gh.fullName} ↗"; textSize = 13.4f; typeface = orynTypeface(bold = true); setTextColor(vTitleCol)
+                                    gTop.addView(createEpochSourceLogoView("github.com", sizeDp = 28, marginEndDp = 10))
+                                    val gTitleCol = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL
+                                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                    }
+                                    gTitleCol.addView(TextView(this@MediaHubActivity).apply {
+                                        text = gh.fullName; textSize = 14f; typeface = orynTypeface(bold = true); setTextColor(vTitleCol)
+                                        maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                                     })
-                                    if (gh.description.isNotBlank()) {
-                                        gCard.addView(TextView(this@MediaHubActivity).apply {
-                                            text = gh.description; textSize = 12.2f; setTextColor(vSubCol); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-                                            setPadding(0, vDp(3), 0, vDp(6))
+                                    val ghSub = listOf(gh.language, gh.license, gh.updatedDate).filter { it.isNotBlank() }.joinToString(" · ")
+                                    if (ghSub.isNotBlank()) {
+                                        gTitleCol.addView(TextView(this@MediaHubActivity).apply {
+                                            text = ghSub; textSize = 11.2f; setTextColor(vSubCol)
+                                            maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                                         })
                                     }
-                                    val ghMeta = listOf(
-                                        "★ ${gh.stars}",
-                                        "Forks ${gh.forks}",
-                                        gh.language,
-                                        gh.license,
-                                        gh.updatedDate
-                                    ).filter { it.isNotBlank() }.joinToString(" · ")
-                                    gCard.addView(TextView(this@MediaHubActivity).apply {
-                                        text = ghMeta; textSize = 11.2f; typeface = orynTypeface(semibold = true); setTextColor(vTitleCol)
-                                    })
-                                    lensHost.addView(gCard)
+                                    gTop.addView(gTitleCol)
+                                    gWrap.addView(gTop)
+                                    if (gh.description.isNotBlank()) {
+                                        gWrap.addView(TextView(this@MediaHubActivity).apply {
+                                            text = gh.description; textSize = 12.4f; setTextColor(vSubCol)
+                                            maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                                            setPadding(0, vDp(7), 0, vDp(8))
+                                        })
+                                    }
+                                    val gStatsRow = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                    }
+                                    listOf(
+                                        "★ ${com.adshield.app.engine.OndwaveMediaSpotlightEngine.formatCompactCount(gh.stars)}",
+                                        "Forks ${com.adshield.app.engine.OndwaveMediaSpotlightEngine.formatCompactCount(gh.forks)}"
+                                    ).forEachIndexed { si, lbl ->
+                                        gStatsRow.addView(TextView(this@MediaHubActivity).apply {
+                                            text = lbl; textSize = 11.4f; typeface = orynTypeface(bold = true); setTextColor(vTitleCol)
+                                            setPadding(vDp(8), vDp(4), vDp(8), vDp(4))
+                                            background = android.graphics.drawable.GradientDrawable().apply {
+                                                cornerRadius = 6f * density
+                                                setColor(Color.parseColor(if (isLight) "#0D0F172A" else "#14FFFFFF"))
+                                            }
+                                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                if (si == 0) marginEnd = vDp(6)
+                                            }
+                                        })
+                                    }
+                                    listOf("Code" to gh.htmlUrl, "Releases" to "${gh.htmlUrl.trimEnd('/')}/releases").forEach { (pLbl, pUrl) ->
+                                        gStatsRow.addView(TextView(this@MediaHubActivity).apply {
+                                            text = pLbl; textSize = 11.2f; typeface = orynTypeface(semibold = true); setTextColor(vTitleCol)
+                                            setPadding(vDp(10), vDp(4), vDp(10), vDp(4))
+                                            background = android.graphics.drawable.GradientDrawable().apply {
+                                                cornerRadius = 999f; setColor(vSoftBg)
+                                                setStroke(vDp(1).coerceAtLeast(1), Color.parseColor(if (isLight) "#E2E8F0" else "#262E3D"))
+                                            }
+                                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                                marginStart = vDp(6)
+                                            }
+                                            isClickable = true; isFocusable = true
+                                            setOnClickListener { openFromAiTab(pUrl, 0) }
+                                        })
+                                    }
+                                    gWrap.addView(gStatsRow)
+                                    lensHost.addView(gWrap)
                                 }
                             }
                         }
@@ -41358,13 +41667,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                                 lensHost.addView(bookHostBox)
                                 lifecycleScope.launch(Dispatchers.IO) {
-                                    val books = com.adshield.app.engine.OndwaveOpenDataEngine.fetchBookMeta(bookQ)
+                                    val fetchedBooks = com.adshield.app.engine.OndwaveOpenDataEngine.fetchBookMeta(bookQ)
+                                    val isBookSpot = spotlightKind == com.adshield.app.engine.OndwaveMediaSpotlightEngine.SpotlightKind.BOOK
+                                    val books = if (isBookSpot) fetchedBooks.drop(1) else fetchedBooks
                                     if (books.isNotEmpty()) {
                                         withContext(Dispatchers.Main) {
                                             if (!sheetDialog.isShowing || !bookHostBox.isAttachedToWindow) return@withContext
                                             bookHostBox.removeAllViews()
                                             bookHostBox.addView(TextView(this@MediaHubActivity).apply {
-                                                text = "BOOKS & EDITIONS"
+                                                text = if (isBookSpot) "OTHER EDITIONS & SIMILAR" else "BOOKS & EDITIONS"
                                                 textSize = 10.2f; typeface = orynTypeface(bold = true); letterSpacing = 0.08f
                                                 setTextColor(vSubCol); setPadding(0, vDp(12), 0, vDp(6))
                                             })

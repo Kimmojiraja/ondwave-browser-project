@@ -138,4 +138,86 @@ class OndwavePageVerifierTest {
         assertTrue(report.checks.none { it.claimText.contains("keyboard shortcuts", ignoreCase = true) })
         assertTrue(report.checks.any { it.claimText.contains("Arsenal", ignoreCase = true) })
     }
+
+    @Test
+    fun `splits compound sentences into separate claims and builds crisp search queries`() {
+        val claims = OndwavePageVerifier.extractVerifiableClaims(
+            title = "Quarterly report",
+            bodyText = "Revenue rose 18% to 4.2 billion dollars in Q4 2026; operating margin expanded to 24% across Europe, while hiring slowed by 12% in North America."
+        )
+        assertTrue(claims.size >= 2)
+        val q0 = OndwavePageVerifier.buildClaimSearchQuery(claims[0], "Quarterly report")
+        assertTrue(q0.isNotBlank() && q0.length <= 96)
+        assertTrue(q0.contains("18%") || q0.contains("24%") || q0.contains("12%"))
+    }
+
+    @Test
+    fun `classifies social origins structurally via corroboration instead of hardcoded handles`() {
+        // Spoofed/uncorroborated handle name alone must NEVER become VERIFIED_SOCIAL
+        val uncorroboratedOfficialName = OndwavePageVerifier.classifySourceOrigin(
+            url = "https://x.com/ExampleOfficialOrg/status/1000",
+            host = "x.com",
+            snippet = "Some announcement without independent confirmation.",
+            corroboratedByTrustedSource = false
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL, uncorroboratedOfficialName)
+
+        // Elevated ONLY when independently corroborated by an official/trusted source
+        val corroboratedReport = OndwavePageVerifier.verify(
+            title = "Spacewalk completed",
+            url = "https://x.com/SpaceOpsExample/status/1001",
+            host = "x.com",
+            bodyText = "Astronauts completed the 6-hour spacewalk outside the orbital station on Dec 28, 2026.",
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Agency confirms orbital spacewalk",
+                    url = "https://www.reuters.com/science/spacewalk-2026",
+                    domain = "reuters.com",
+                    snippet = "In a post from @SpaceOpsExample, astronauts completed the 6-hour spacewalk on Dec 28, 2026.",
+                    timestamp = "Dec 28, 2026"
+                )
+            )
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL, corroboratedReport.ownOrigin)
+
+        val relaySocial = OndwavePageVerifier.classifySourceOrigin(
+            url = "https://x.com/RandomAggregator/status/2002",
+            host = "x.com",
+            snippet = "BREAKING: Rumor claims big signing soon [@otheraccount]"
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL, relaySocial)
+
+        val independentAuthor = OndwavePageVerifier.classifySourceOrigin(
+            url = "https://x.com/localwriter/status/3003",
+            host = "x.com",
+            snippet = "I attended the city budget hearing this morning and reviewed the draft.",
+            author = "Maya Patel"
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.INDEPENDENT_CREATOR, independentAuthor)
+
+        val officialReport = OndwavePageVerifier.verify(
+            title = "Agency launches weather satellite",
+            url = "https://www.example-agency.gov/missions/weather-sat-2026",
+            host = "example-agency.gov",
+            bodyText = "The agency launched a new polar weather satellite carrying 4 atmospheric sensors on Dec 28, 2026.",
+            author = "Press Office",
+            published = "Dec 28, 2026",
+            perClaimSources = mapOf(
+                "The agency launched a new polar weather satellite carrying 4 atmospheric sensors on Dec 28, 2026." to listOf(
+                    CorroboratedSource(
+                        title = "Polar weather satellite enters orbit",
+                        url = "https://www.reuters.com/science/satellite-2026",
+                        domain = "reuters.com",
+                        snippet = "The agency launched a polar weather satellite with 4 atmospheric sensors on Dec 28, 2026.",
+                        timestamp = "Dec 28, 2026"
+                    )
+                )
+            )
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.OFFICIAL_WIRE, officialReport.ownOrigin)
+        val firstChk = officialReport.checks.first()
+        assertEquals(OndwavePageVerifier.ClaimStatus.SUPPORTED, firstChk.status)
+        assertEquals("Dec 28, 2026", firstChk.matchedDate)
+        assertTrue(firstChk.reliedSnippet.contains("4 atmospheric sensors"))
+    }
 }

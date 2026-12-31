@@ -3612,7 +3612,11 @@ object FokkAiEngine {
             else -> 2560
         }
         var rawAnswer = ""
-        if ((ON_DEVICE_ONLY_MODE || HYBRID_ON_DEVICE_FIRST) && userCustomKey.isBlank() && attachedImageBase64.isNullOrBlank()) {
+        val tryNanoFirst = userCustomKey.isBlank() && attachedImageBase64.isNullOrBlank() && (
+            ON_DEVICE_ONLY_MODE ||
+                (HYBRID_ON_DEVICE_FIRST && !isInternalPage && !allowDeepReasoning && externalSources.size <= 2)
+            )
+        if (tryNanoFirst) {
             val pub = if (pageHost.isNotBlank()) FokkSearchAggregator.cleanPublisherName(pageHost) else ""
             val sourceLines = externalSources.take(6).mapIndexed { idx, s ->
                 val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(360)
@@ -3659,6 +3663,38 @@ object FokkAiEngine {
                 isContinuationOverride = if (queryPlan?.isPlannedByLlm == true) queryPlan.isContinuation else null,
                 allowDeepReasoning = allowDeepReasoning
             )
+        }
+        // If cloud returned blank on an open-web/Home query, fall back gracefully to on-device Nano before offline extraction.
+        if (rawAnswer.isBlank() && !tryNanoFirst && HYBRID_ON_DEVICE_FIRST && userCustomKey.isBlank() &&
+            attachedImageBase64.isNullOrBlank() && requestControl?.cancelled?.get() != true
+        ) {
+            val pub = if (pageHost.isNotBlank()) FokkSearchAggregator.cleanPublisherName(pageHost) else ""
+            val sourceLines = externalSources.take(6).mapIndexed { idx, s ->
+                val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(360)
+                "[${idx + 1}] ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(100)} — $sn"
+            }
+            val nanoFallback = OrynOnDeviceAiEngine.generateTextStream(
+                context = context,
+                prompt = OrynOnDevicePolicy.buildGroundedResearchPrompt(
+                    userQuery = userQuery,
+                    deviceDate = fullDateTimeStr,
+                    pageTitle = if (isInternalPage) "" else pageTitle,
+                    pagePublisher = if (isInternalPage) "" else pub,
+                    pageExcerpt = if (isInternalPage) "" else stripRawMetaPrefixes(cleanContext),
+                    sourceLines = sourceLines,
+                    epochMemory = epochMemoryContext,
+                    recentTurns = conversationHistory
+                ),
+                temperature = 0.2f,
+                maxOutputTokens = 640,
+                requestControl = requestControl,
+                onPartialText = safePartialTextCallback
+            )
+            if (nanoFallback.isNotBlank()) {
+                lastUsedProviderLabel = OrynOnDeviceAiEngine.getStatusLabel()
+                lastInferenceFailureReason = InferenceFailureReason.NONE
+                rawAnswer = nanoFallback
+            }
         }
 
         val wasCancelled = requestControl?.cancelled?.get() == true

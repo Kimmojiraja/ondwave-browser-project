@@ -4895,8 +4895,25 @@ object FokkSearchAggregator {
             val hasNonAsciiWord = cand.any { it.code > 127 && it.isLetter() }
             return cand.length >= 3 || (cand.length == 2 && (hasNonAsciiWord || shortTokenRx.matches(cl)))
         }
+        // Promote/drop severed halves of hyphenated compounds present in context (e.g. "Spider" on a "Spider-Man" page -> "Spider-Man")
+        val compoundMap = buildMap<String, String> {
+            val scanSource = "$fallbackTitle $contextText"
+            Regex("""\b([A-Za-z][A-Za-z0-9]{1,20}-[A-Za-z0-9][A-Za-z0-9\-]{0,20})\b""").findAll(scanSource).forEach { m ->
+                val comp = m.groupValues[1].trim('-')
+                if (comp.count { it == '-' } <= 2 && comp.length in 4..32 && comp.any { it.isUpperCase() }) {
+                    val parts = comp.split('-').map { it.lowercase(Locale.ROOT) }.filter { it.length >= 3 }
+                    parts.forEach { p -> putIfAbsent(p, comp) }
+                }
+            }
+        }
         val queries = entities
-            .map { it.replace(Regex("""[*_`"]"""), "").trim() }
+            .map { raw ->
+                val cleaned = raw.replace(Regex("""[*_`"]"""), "").trim()
+                val low = cleaned.lowercase(Locale.ROOT)
+                if (!cleaned.contains(' ') && !cleaned.contains('-') && compoundMap.containsKey(low)) {
+                    compoundMap.getValue(low)
+                } else cleaned
+            }
             .filter(::isValidVisualEntity)
             .distinctBy { it.lowercase(Locale.ROOT) }
             .take(max.coerceIn(1, 8))
@@ -5061,11 +5078,23 @@ object FokkSearchAggregator {
             return false
         }
         if (!hasCjkEntity && ungroundedExtras >= 2) return false
-        // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Conditional win" -> logic sentence)
+        // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Spider-Man" -> "Spider" arachnid)
         val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel") ||
             Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|cricket)\b""").containsMatchIn(contextLow)
-        if (queryIsMediaOrSports && Regex("""\b(?:software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|unit of|legal term|village in|municipality in)\b""").containsMatchIn(descLow)) {
+        if (queryIsMediaOrSports && Regex("""\b(?:software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|family of|order of|suborder of|class of|arachnid|arthropod|insect|mammal|rodent|reptile|amphibian|fungus|flowering plant|herbaceous|unit of|legal term|village in|municipality in)\b""").containsMatchIn(descLow)) {
             return false
+        }
+        // Guard against severed hyphenated compounds in entityQuery (e.g. "Spider-Man" never matches bare "Spider")
+        if (!hasCjkEntity && entityQuery.contains('-')) {
+            val compRx = Regex("""\b([A-Za-z][A-Za-z0-9]{1,20}-[A-Za-z0-9]{1,20})\b""")
+            val hasSameCompound = compRx.findAll(entityQuery).any { m ->
+                val cLow = m.groupValues[1].lowercase(Locale.ROOT)
+                val joined = cLow.replace("-", " ")
+                val compact = cLow.replace("-", "")
+                fullTitleLow.contains(cLow) || fullTitleLow.contains(joined) || fullTitleLow.contains(compact) ||
+                    descLow.contains(cLow) || descLow.contains(joined)
+            }
+            if (!hasSameCompound) return false
         }
         // Universal homonym guard: for ANY single-word Latin entity query, require its encyclopedia
         // description or title disambiguator to share at least one meaningful topic/domain stem

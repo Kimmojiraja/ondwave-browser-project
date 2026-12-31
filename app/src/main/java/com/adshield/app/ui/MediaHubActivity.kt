@@ -29379,15 +29379,21 @@ open class MediaHubActivity : AppCompatActivity() {
                                 .findAll(cleanAns)
                                 .map { it.groupValues[1].lowercase(Locale.ROOT) }
                                 .toSet()
+                            // Preserve hyphenated compounds (e.g. "Spider-Man", "X-Men") so severed halves ("Spider") never query Wikipedia
+                            val hyphenCompoundParts = Regex("""\b([A-Za-z][A-Za-z0-9]{1,20})-([A-Za-z0-9][A-Za-z0-9\-]{0,20})\b""")
+                                .findAll("$cleanQ $title $cleanAns")
+                                .flatMap { listOf(it.groupValues[1].lowercase(Locale.ROOT), it.groupValues[2].lowercase(Locale.ROOT)) }
+                                .filter { it.length >= 2 }
+                                .toSet()
                             fun acceptEntity(raw: String) {
                                 val t = raw.trim()
                                     .replace(Regex("""'s$"""), "")
-                                    .trimEnd('.', ',', ';', ':', ')', ']').trimStart('(', '[')
+                                    .trimEnd('.', ',', ';', ':', ')', ']', '-').trimStart('(', '[', '-')
                                 val low = t.lowercase(Locale.ROOT)
                                 if (t.length !in 3..36) return
                                 if (genericEntityStops.any { t.equals(it, ignoreCase = true) }) return
-                                if (!t.contains(' ') && low in twoWordSurnames) return // Prevent "Heath Ledger's" -> bare "Ledger" accounting-book lookup
-                                if (title.contains(t, ignoreCase = true) && t.split(' ').size <= 2) return
+                                if (!t.contains(' ') && !t.contains('-') && (low in twoWordSurnames || low in hyphenCompoundParts)) return
+                                if (title.contains(t, ignoreCase = true) && t.split(' ').size <= 2 && !t.contains('-')) return
                                 if (mentionedEntities.none { it.equals(t, ignoreCase = true) || (it.contains(t, true) && low.length < 6) }) {
                                     mentionedEntities.add(t)
                                 }
@@ -29396,12 +29402,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             Regex("""[*_]{1,2}([A-Z][A-Za-z0-9'&: -]{2,34}?)[*_]{1,2}""").findAll(reply.answer).forEach { m ->
                                 acceptEntity(m.groupValues[1])
                             }
-                            // 2. Full proper-noun names (including possessive forms like "Heath Ledger's" -> "Heath Ledger")
-                            Regex("""\b([A-Z][a-zA-Z'-]+\s+[A-Z][a-zA-Z'-]+)(?:'s)?\b""").findAll(cleanAns).forEach { m ->
+                            // 2. Full proper-noun names (including hyphenated compounds & possessives)
+                            Regex("""\b([A-Z][a-zA-Z0-9'-]+(?:\s+[A-Z][a-zA-Z0-9'-]+){1,2})(?:'s)?\b""").findAll(cleanAns).forEach { m ->
+                                acceptEntity(m.groupValues[1])
+                            }
+                            // 2b. Standalone hyphenated proper nouns (e.g. "Spider-Man", "X-Men")
+                            Regex("""\b([A-Z][a-zA-Z0-9]*-[A-Z0-9][a-zA-Z0-9-]*)(?:'s)?\b""").findAll(cleanAns).forEach { m ->
                                 acceptEntity(m.groupValues[1])
                             }
                             // 3. Mid-sentence capitalized proper-noun phrases (preceded by non-sentence-break word/punctuation, never start-of-sentence noise).
-                            Regex("""(?<=[a-z0-9,;] |\b(?:try|like|including|watch|called|named|such as|versus|vs\.?|and|or) )([A-Z][a-zA-Z0-9']+(?:\s+(?:[A-Z][a-zA-Z0-9']+|of|the|and|in)){0,3})""")
+                            Regex("""(?<=[a-z0-9,;] |\b(?:try|like|including|watch|called|named|such as|versus|vs\.?|and|or) )([A-Z][a-zA-Z0-9'-]+(?:\s+(?:[A-Z][a-zA-Z0-9'-]+|of|the|and|in)){0,3})""")
                                 .findAll(cleanAns).forEach { m ->
                                     val phrase = m.groupValues[1].trim().replace(Regex("""\s+(?:of|the|and|in)$""", RegexOption.IGNORE_CASE), "")
                                     if (phrase.split(' ').size <= 4) acceptEntity(phrase)
@@ -29454,7 +29464,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val wTitle = obj.optString("title").trim()
                                             val desc = obj.optString("description").trim()
                                             val pageUrl = obj.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page").orEmpty()
-                                            if (thumb.startsWith("http") && wTitle.isNotBlank()) {
+                                            if (thumb.startsWith("http") && wTitle.isNotBlank() &&
+                                                FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                                                    entityQuery = entityName,
+                                                    candidateTitle = wTitle,
+                                                    candidateDesc = desc,
+                                                    contextHint = if (isMediaIntent) "film" else if (isMusicIntent) "song" else "",
+                                                    contextText = "$cleanQ $title ${cleanAns.take(480)}"
+                                                )
+                                            ) {
                                                 Triple(wTitle, desc.take(72), thumb to pageUrl)
                                             } else null
                                         }.getOrNull()
@@ -29750,21 +29768,27 @@ open class MediaHubActivity : AppCompatActivity() {
             }
 
             fun renderFilteredBullets(rawBullets: List<String>) {
-                val sumNorm = currentExecutiveSummary.lowercase(Locale.ROOT)
-                    .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
-                val unique = rawBullets.filter { raw ->
+                val cleanedRaw = rawBullets
+                    .map { it.trim() }
+                    .filter { it.replace("**", "").replace("*", "").replace("__", "").trim().isNotBlank() }
+                val sumNormRaw = currentExecutiveSummary.lowercase(Locale.ROOT)
+                    .replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                val sumNorm = sumNormRaw.split(' ').filter { it.length >= 3 }.toSet()
+                val filtered = cleanedRaw.filter { raw ->
                     val clean = raw.replace("**", "").replace("*", "").replace("__", "").trim()
-                    if (clean.isBlank()) return@filter false
-                    if (sumNorm.size >= 8) {
-                        val bTokens = clean.lowercase(Locale.ROOT)
-                            .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
-                        if (bTokens.size >= 6) {
+                    val cleanNorm = clean.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                    if (cleanNorm.length >= 24 && sumNormRaw.contains(cleanNorm)) return@filter false
+                    if (sumNorm.size >= 12) {
+                        val bTokens = cleanNorm.split(' ').filter { it.length >= 3 }.toSet()
+                        if (bTokens.size >= 8) {
                             val overlap = bTokens.intersect(sumNorm).size.toFloat() / bTokens.size.toFloat()
-                            if (overlap >= 0.78f) return@filter false
+                            if (overlap >= 0.90f) return@filter false
                         }
                     }
                     true
                 }
+                // Never vanish the entire Key Takeaways section if bullets exist and merely share vocabulary with the brief
+                val unique = if (filtered.isNotEmpty()) filtered else cleanedRaw.take(4)
                 sheetBinding.layoutSummaryBullets.removeAllViews()
                 if (unique.isEmpty()) {
                     sheetBinding.textAiKeyInsightsHeader.visibility = View.GONE
@@ -31962,7 +31986,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                         }
                                         val lowercaseTopicEntities = if (verifiedNames.isEmpty() && filteredEntities.isEmpty() && !isSingleSongAboutQ) {
-                                            cleanIntentLower.split(Regex("""[^a-z0-9]+"""))
+                                            cleanIntentLower.split(Regex("""[^\p{L}\p{N}\-]+"""))
+                                                .map { it.trim('-') }
                                                 .filter { w ->
                                                     w.length >= 4 && w !in visualStopTokens && !FokkSearchAggregator.isFunctionalStopWord(w) &&
                                                         w !in setOf("film", "movie", "movies", "films", "series", "show", "shows", "song", "songs", "book", "books", "story", "parts", "about", "many", "tough", "which", "compare", "centuries", "goals", "cricket", "football")
@@ -39726,6 +39751,33 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
+                    // Split into distinct verifiable claims and search EACH claim separately in parallel (never just the headline!)
+                    val splitVerifyClaims = com.adshield.app.engine.OndwavePageVerifier.extractVerifiableClaims(
+                        title = cleanSearchTitle.ifBlank { title },
+                        bodyText = pageCtx,
+                        maxClaims = 4
+                    )
+                    val perClaimHits: Map<String, List<CorroboratedSource>> = if (!isInternalScope && splitVerifyClaims.isNotEmpty()) {
+                        coroutineScope {
+                            splitVerifyClaims.map { cl ->
+                                val qClaim = com.adshield.app.engine.OndwavePageVerifier.buildClaimSearchQuery(cl, cleanSearchTitle)
+                                async {
+                                    val hits = if (qClaim.length >= 8) {
+                                        runCatching {
+                                            FokkSearchAggregator.aggregate(
+                                                query = qClaim,
+                                                pageTitle = cleanSearchTitle,
+                                                pageHost = sourceHost,
+                                                maxResults = 4
+                                            )
+                                        }.getOrDefault(emptyList())
+                                    } else emptyList()
+                                    cl to hits
+                                }
+                            }.awaitAll().toMap()
+                        }
+                    } else emptyMap()
+
                     val vReport = com.adshield.app.engine.OndwavePageVerifier.verify(
                         title = cleanSearchTitle.ifBlank { title },
                         url = activeUrl,
@@ -39734,8 +39786,16 @@ open class MediaHubActivity : AppCompatActivity() {
                         author = pageAuthor,
                         published = pagePublished,
                         sources = sources,
-                        aiGeneratedProb = initAiProvenance.first
+                        aiGeneratedProb = initAiProvenance.first,
+                        perClaimSources = perClaimHits
                     )
+                    val verifyMergedSources = (sources + perClaimHits.values.flatten())
+                        .filter { src ->
+                            val d = src.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                            val own = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                            d.isNotBlank() && d != own
+                        }
+                        .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.").ifBlank { it.url } }
 
                     withContext(Dispatchers.Main) {
                         if (!sheetDialog.isShowing) return@withContext
@@ -39756,10 +39816,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         if (currentBullets.isEmpty() && vReport.extractiveBullets.isNotEmpty()) {
                             currentBullets = vReport.extractiveBullets.toMutableList()
-                            sheetBinding.layoutSummaryBullets.removeAllViews()
-                            currentBullets.forEachIndexed { idx, pt ->
-                                renderBulletRow(pt, sheetBinding.layoutSummaryBullets, showDivider = idx < currentBullets.size - 1, index = idx)
-                            }
+                            renderFilteredBullets(currentBullets)
                         }
 
                         // Render crisp, solid, unboxed Verify report inside layoutAuditInnerContent
@@ -39835,16 +39892,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         })
                         hostBox.addView(vHead)
 
-                        // Source Tier pill (Primary / Official · Newsroom · Opinion / Blog · Social / Aggregator)
-                        val tierCol = Color.parseColor(when (vReport.sourceTier) {
-                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.PRIMARY_OFFICIAL -> if (isLight) "#059669" else "#10B981"
-                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.NEWSROOM -> if (isLight) "#0284C7" else "#38BDF8"
-                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.OPINION_BLOG -> if (isLight) "#B45309" else "#F59E0B"
-                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.SOCIAL_AGGREGATOR -> if (isLight) "#7C3AED" else "#A78BFA"
-                            com.adshield.app.engine.OndwaveIntelligenceSuite.SourceTier.UNKNOWN_WEB -> if (isLight) "#64748B" else "#94A3B8"
+                        // Source Origin pill (Official / Wire · Trusted News · Official / Trusted Social · Independent Author · Social / Unverified)
+                        val tierCol = Color.parseColor(when (vReport.ownOrigin) {
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OFFICIAL_WIRE -> if (isLight) "#059669" else "#10B981"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.TRUSTED_NEWS -> if (isLight) "#0284C7" else "#38BDF8"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL -> if (isLight) "#0F766E" else "#2DD4BF"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.INDEPENDENT_CREATOR -> if (isLight) "#4F46E5" else "#818CF8"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OPINION_BLOG -> if (isLight) "#B45309" else "#F59E0B"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL -> if (isLight) "#7C3AED" else "#A78BFA"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB -> if (isLight) "#64748B" else "#94A3B8"
                         })
                         hostBox.addView(TextView(this@MediaHubActivity).apply {
-                            text = vReport.sourceTier.label
+                            text = vReport.ownOrigin.label
                             textSize = 11f
                             typeface = orynTypeface(semibold = true)
                             setTextColor(tierCol)
@@ -39957,8 +40016,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         hostBox.addView(statRow)
 
-                        // Coverage Balance Bar (Primary / Wire · News · Opinion · Social — 0 LLM tokens)
-                        val cov = com.adshield.app.engine.OndwaveSchemaLensEngine.classifyCoverageBalance(sources, sourceHost)
+                        // Coverage Balance Bar (Primary / Wire · News · Opinion · Social — across merged per-claim sources)
+                        val cov = com.adshield.app.engine.OndwaveSchemaLensEngine.classifyCoverageBalance(verifyMergedSources.ifEmpty { sources }, sourceHost)
                         if (cov.total >= 2) {
                             val covBar = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.HORIZONTAL
@@ -40093,83 +40152,255 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
 
-                        // Key Claims Cross-Check
+                        // Key Claims Cross-Check with instant Claim Filter chips + exact source, date & relied line
                         if (vReport.checks.isNotEmpty()) {
-                            addSectionLabel("CLAIMS CHECKED")
-                            vReport.checks.forEachIndexed { idx, chk ->
-                                val (cLbl, cHex) = when (chk.status) {
-                                    com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.SUPPORTED -> "Supported" to (if (isLight) "#059669" else "#10B981")
-                                    com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.PARTIAL -> "Partial" to (if (isLight) "#0284C7" else "#38BDF8")
-                                    com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.DISPUTED -> "Disputed" to (if (isLight) "#DC2626" else "#EF4444")
-                                    com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.UNVERIFIED -> "Unverified" to (if (isLight) "#64748B" else "#8A92A2")
-                                }
-                                val cRow = LinearLayout(this@MediaHubActivity).apply {
-                                    orientation = LinearLayout.VERTICAL; setPadding(0, vDp(9), 0, vDp(9))
-                                    if (chk.matchedUrl.startsWith("http")) {
+                            addSectionLabel("CLAIMS CHECKED (${vReport.checks.size})")
+                            var selectedClaimFilter = "ALL"
+                            val claimChipsRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                            val claimChipsScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                isHorizontalScrollBarEnabled = false
+                                overScrollMode = View.OVER_SCROLL_NEVER
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = vDp(8) }
+                                addView(claimChipsRow)
+                            }
+                            val claimsContainer = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL }
+                            val claimFilterOpts = listOf(
+                                "ALL" to "All (${vReport.checks.size})",
+                                "SUPPORTED" to "Supported (${vReport.checks.count { it.status == com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.SUPPORTED }})",
+                                "PARTIAL" to "Partial (${vReport.checks.count { it.status == com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.PARTIAL }})",
+                                "DISPUTED" to "Disputed (${vReport.checks.count { it.status == com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.DISPUTED }})",
+                                "UNVERIFIED" to "Unverified (${vReport.checks.count { it.status == com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.UNVERIFIED }})"
+                            ).filter { it.first == "ALL" || !it.second.endsWith("(0)") }
+
+                            lateinit var renderFilteredClaims: () -> Unit
+                            fun renderClaimChips() {
+                                claimChipsRow.removeAllViews()
+                                claimFilterOpts.forEachIndexed { ci, (key, lbl) ->
+                                    val active = key == selectedClaimFilter
+                                    claimChipsRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = lbl
+                                        textSize = 11f
+                                        typeface = orynTypeface(semibold = active)
+                                        setTextColor(Color.parseColor(when {
+                                            active && isLight -> "#FFFFFF"
+                                            active -> "#0B1020"
+                                            isLight -> "#334155"
+                                            else -> "#CBD5E1"
+                                        }))
+                                        setPadding(vDp(10), vDp(5), vDp(10), vDp(5))
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 999f
+                                            setColor(Color.parseColor(when {
+                                                active && isLight -> "#0F172A"
+                                                active -> "#F4F5F7"
+                                                isLight -> "#EEF2F6"
+                                                else -> "#171C26"
+                                            }))
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                            if (ci < claimFilterOpts.lastIndex) marginEnd = vDp(6)
+                                        }
                                         isClickable = true; isFocusable = true
                                         setOnClickListener {
-                                            openFromAiTab(chk.matchedUrl, 2)
+                                            selectedClaimFilter = key
+                                            renderClaimChips()
+                                            renderFilteredClaims()
                                         }
-                                    }
-                                }
-                                cRow.addView(TextView(this@MediaHubActivity).apply {
-                                    text = if (chk.matchedPublisher.isNotBlank()) "$cLbl · ${chk.matchedPublisher} ↗" else cLbl
-                                    textSize = 11f
-                                    typeface = orynTypeface(bold = true)
-                                    setTextColor(Color.parseColor(cHex))
-                                })
-                                cRow.addView(TextView(this@MediaHubActivity).apply {
-                                    text = chk.claimText; textSize = 13.4f; setTextColor(vTitleCol); setLineSpacing(2.5f * density, 1.05f); setPadding(0, vDp(3), 0, vDp(3))
-                                })
-                                cRow.addView(TextView(this@MediaHubActivity).apply {
-                                    text = chk.reason; textSize = 11.6f; setTextColor(vSubCol)
-                                })
-                                hostBox.addView(cRow)
-                                if (idx < vReport.checks.lastIndex) hostBox.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(vDivCol) })
-                            }
-                        }
-
-                        // Independent Sources Compared (excludes current page host to match stat count)
-                        val externalCompared = sources.filter {
-                            val d = it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
-                            val own = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
-                            d.isNotBlank() && d != own
-                        }.take(6)
-                        if (externalCompared.isNotEmpty()) {
-                            addSectionLabel("SOURCES COMPARED (${externalCompared.size})")
-                            externalCompared.forEachIndexed { idx, src ->
-                                val sRow = LinearLayout(this@MediaHubActivity).apply {
-                                    orientation = LinearLayout.VERTICAL; setPadding(0, vDp(9), 0, vDp(9))
-                                    isClickable = true; isFocusable = true
-                                    setOnClickListener {
-                                        openFromAiTab(src.url, 2)
-                                    }
-                                }
-                                val sHead = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                                sHead.addView(createEpochSourceLogoView(src.domain, sizeDp = 15, marginEndDp = 7))
-                                val srcTier = com.adshield.app.engine.OndwaveIntelligenceSuite.classifySourceTier(src.domain, src.snippet)
-                                sHead.addView(TextView(this@MediaHubActivity).apply {
-                                    text = FokkSearchAggregator.cleanPublisherName(src.domain)
-                                    textSize = 11.8f; typeface = orynTypeface(semibold = true); setTextColor(vSubCol)
-                                })
-                                sHead.addView(TextView(this@MediaHubActivity).apply {
-                                    text = " · ${srcTier.shortLabel}"
-                                    textSize = 10.6f; setTextColor(vSubCol)
-                                })
-                                sRow.addView(sHead)
-                                sRow.addView(TextView(this@MediaHubActivity).apply {
-                                    text = src.title; textSize = 13.6f; typeface = orynTypeface(medium = true); setTextColor(vTitleCol)
-                                    maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, vDp(3), 0, vDp(2))
-                                })
-                                if (src.snippet.isNotBlank()) {
-                                    sRow.addView(TextView(this@MediaHubActivity).apply {
-                                        text = src.snippet.replace(Regex("""\s+"""), " ").trim()
-                                        textSize = 12f; setTextColor(vSubCol); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
                                     })
                                 }
-                                hostBox.addView(sRow)
-                                if (idx < externalCompared.lastIndex) hostBox.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(vDivCol) })
                             }
+                            renderFilteredClaims = {
+                                claimsContainer.removeAllViews()
+                                val shown = if (selectedClaimFilter == "ALL") vReport.checks else vReport.checks.filter { it.status.name == selectedClaimFilter }
+                                shown.forEachIndexed { idx, chk ->
+                                    val (cLbl, cHex) = when (chk.status) {
+                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.SUPPORTED -> "Supported" to (if (isLight) "#059669" else "#10B981")
+                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.PARTIAL -> "Partial" to (if (isLight) "#0284C7" else "#38BDF8")
+                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.DISPUTED -> "Disputed" to (if (isLight) "#DC2626" else "#EF4444")
+                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.UNVERIFIED -> "Unverified" to (if (isLight) "#64748B" else "#8A92A2")
+                                    }
+                                    val accentCol = Color.parseColor(cHex)
+                                    val cRow = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL; setPadding(0, vDp(10), 0, vDp(10))
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener {
+                                            if (chk.matchedUrl.startsWith("http")) {
+                                                openFromAiTab(chk.matchedUrl, 2)
+                                            } else if (chk.searchQuery.isNotBlank()) {
+                                                openFromAiTab(currentSearchEngine.searchUrl + Uri.encode(chk.searchQuery), 2)
+                                            }
+                                        }
+                                    }
+                                    val metaHead = buildList {
+                                        add(cLbl)
+                                        if (chk.matchedPublisher.isNotBlank()) add(chk.matchedPublisher)
+                                        if (chk.matchedPublisher.isNotBlank() && chk.matchedOrigin != com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB) {
+                                            add(chk.matchedOrigin.shortLabel)
+                                        }
+                                        if (chk.matchedDate.isNotBlank()) add(chk.matchedDate)
+                                    }.joinToString(" · ")
+                                    cRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = metaHead
+                                        textSize = 10.9f
+                                        typeface = orynTypeface(bold = true)
+                                        setTextColor(accentCol)
+                                    })
+                                    cRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = chk.claimText; textSize = 13.4f; setTextColor(vTitleCol); setLineSpacing(2.5f * density, 1.05f); setPadding(0, vDp(3), 0, vDp(4))
+                                    })
+                                    if (chk.reliedSnippet.isNotBlank()) {
+                                        val quoteRow = LinearLayout(this@MediaHubActivity).apply {
+                                            orientation = LinearLayout.HORIZONTAL
+                                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = vDp(4) }
+                                        }
+                                        quoteRow.addView(View(this@MediaHubActivity).apply {
+                                            layoutParams = LinearLayout.LayoutParams(vDp(2).coerceAtLeast(2), ViewGroup.LayoutParams.MATCH_PARENT).apply { marginEnd = vDp(8) }
+                                            setBackgroundColor(accentCol)
+                                        })
+                                        quoteRow.addView(TextView(this@MediaHubActivity).apply {
+                                            text = "“${chk.reliedSnippet}”"
+                                            textSize = 11.8f
+                                            setTextColor(vSubCol)
+                                            maxLines = 3
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            setTypeface(null, Typeface.ITALIC)
+                                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                        })
+                                        cRow.addView(quoteRow)
+                                    }
+                                    val subLine = if (chk.status == com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.UNVERIFIED && chk.searchQuery.isNotBlank()) {
+                                        "${chk.reason} · Tap to search “${chk.searchQuery.take(44)}”"
+                                    } else {
+                                        chk.reason
+                                    }
+                                    cRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = subLine; textSize = 11.4f; setTextColor(vSubCol)
+                                    })
+                                    claimsContainer.addView(cRow)
+                                    if (idx < shown.lastIndex) claimsContainer.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(vDivCol) })
+                                }
+                            }
+                            if (claimFilterOpts.size >= 2) {
+                                renderClaimChips()
+                                hostBox.addView(claimChipsScroll)
+                            }
+                            renderFilteredClaims()
+                            hostBox.addView(claimsContainer)
+                        }
+
+                        // Independent Sources Compared with instant Source Filter chips (keeps existing row + logo style!)
+                        val externalCompared = verifyMergedSources.take(10)
+                        if (externalCompared.isNotEmpty()) {
+                            val srcOrigins = externalCompared.map { src ->
+                                val orig = com.adshield.app.engine.OndwavePageVerifier.classifySourceOrigin(src.url, src.domain, src.snippet)
+                                src to orig
+                            }
+                            fun bucketOf(o: com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass): String = when (o) {
+                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OFFICIAL_WIRE -> "OFFICIAL"
+                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.TRUSTED_NEWS -> "NEWS"
+                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL,
+                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.INDEPENDENT_CREATOR,
+                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL -> "SOCIAL"
+                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OPINION_BLOG -> "OPINION"
+                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB -> "WEB"
+                            }
+                            addSectionLabel("SOURCES COMPARED (${externalCompared.size})")
+                            var selectedSrcFilter = "ALL"
+                            val srcChipsRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                            val srcChipsScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                isHorizontalScrollBarEnabled = false
+                                overScrollMode = View.OVER_SCROLL_NEVER
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = vDp(8) }
+                                addView(srcChipsRow)
+                            }
+                            val sourcesContainer = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL }
+                            val srcFilterOpts = listOf(
+                                "ALL" to "All (${srcOrigins.size})",
+                                "OFFICIAL" to "Official (${srcOrigins.count { bucketOf(it.second) == "OFFICIAL" }})",
+                                "NEWS" to "News (${srcOrigins.count { bucketOf(it.second) == "NEWS" }})",
+                                "SOCIAL" to "Social (${srcOrigins.count { bucketOf(it.second) == "SOCIAL" }})",
+                                "OPINION" to "Opinion (${srcOrigins.count { bucketOf(it.second) == "OPINION" }})",
+                                "WEB" to "Web (${srcOrigins.count { bucketOf(it.second) == "WEB" }})"
+                            ).filter { it.first == "ALL" || !it.second.endsWith("(0)") }
+
+                            lateinit var renderFilteredSources: () -> Unit
+                            fun renderSrcChips() {
+                                srcChipsRow.removeAllViews()
+                                srcFilterOpts.forEachIndexed { si, (key, lbl) ->
+                                    val active = key == selectedSrcFilter
+                                    srcChipsRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = lbl
+                                        textSize = 11f
+                                        typeface = orynTypeface(semibold = active)
+                                        setTextColor(Color.parseColor(when {
+                                            active && isLight -> "#FFFFFF"
+                                            active -> "#0B1020"
+                                            isLight -> "#334155"
+                                            else -> "#CBD5E1"
+                                        }))
+                                        setPadding(vDp(10), vDp(5), vDp(10), vDp(5))
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            cornerRadius = 999f
+                                            setColor(Color.parseColor(when {
+                                                active && isLight -> "#0F172A"
+                                                active -> "#F4F5F7"
+                                                isLight -> "#EEF2F6"
+                                                else -> "#171C26"
+                                            }))
+                                        }
+                                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                                            if (si < srcFilterOpts.lastIndex) marginEnd = vDp(6)
+                                        }
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener {
+                                            selectedSrcFilter = key
+                                            renderSrcChips()
+                                            renderFilteredSources()
+                                        }
+                                    })
+                                }
+                            }
+                            renderFilteredSources = {
+                                sourcesContainer.removeAllViews()
+                                val shown = if (selectedSrcFilter == "ALL") srcOrigins else srcOrigins.filter { bucketOf(it.second) == selectedSrcFilter }
+                                shown.forEachIndexed { idx, (src, orig) ->
+                                    val sRow = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.VERTICAL; setPadding(0, vDp(9), 0, vDp(9))
+                                        isClickable = true; isFocusable = true
+                                        setOnClickListener { openFromAiTab(src.url, 2) }
+                                    }
+                                    val sHead = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                                    sHead.addView(createEpochSourceLogoView(src.domain, sizeDp = 15, marginEndDp = 7))
+                                    sHead.addView(TextView(this@MediaHubActivity).apply {
+                                        text = FokkSearchAggregator.cleanPublisherName(src.domain)
+                                        textSize = 11.8f; typeface = orynTypeface(semibold = true); setTextColor(vSubCol)
+                                    })
+                                    val sDateSuffix = if (src.timestamp.isNotBlank()) " · ${src.timestamp.take(18)}" else ""
+                                    sHead.addView(TextView(this@MediaHubActivity).apply {
+                                        text = " · ${orig.shortLabel}$sDateSuffix"
+                                        textSize = 10.6f; setTextColor(vSubCol)
+                                    })
+                                    sRow.addView(sHead)
+                                    sRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = src.title; textSize = 13.6f; typeface = orynTypeface(medium = true); setTextColor(vTitleCol)
+                                        maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, vDp(3), 0, vDp(2))
+                                    })
+                                    if (src.snippet.isNotBlank()) {
+                                        sRow.addView(TextView(this@MediaHubActivity).apply {
+                                            text = src.snippet.replace(Regex("""\s+"""), " ").trim()
+                                            textSize = 12f; setTextColor(vSubCol); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                                        })
+                                    }
+                                    sourcesContainer.addView(sRow)
+                                    if (idx < shown.lastIndex) sourcesContainer.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(vDivCol) })
+                                }
+                            }
+                            if (srcFilterOpts.size >= 3) {
+                                renderSrcChips()
+                                hostBox.addView(srcChipsScroll)
+                            }
+                            renderFilteredSources()
+                            hostBox.addView(sourcesContainer)
                         }
 
                         // Adaptive Zero-Token Page Lens (1v1 comparison, YouTube timestamps, X cited sources, Worth Reading, Topics, expandable Music vibes & rated Movie/Show banners)

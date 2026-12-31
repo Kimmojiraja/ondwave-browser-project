@@ -30588,7 +30588,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             runCatching { Uri.parse(activeUrl).getQueryParameter("q") ?: Uri.parse(activeUrl).getQueryParameter("p") }.getOrNull()
                                 ?.replace('+', ' ')?.replace(Regex("""\s+"""), " ")?.trim()?.takeIf { it.isNotBlank() } ?: displayHeadline
                         }
-                        isSocialPostHost -> displayHeadline.replace(Regex("""\s*\(@[^)]+\)\s*$"""), "").trim().ifBlank { displayHeadline }
+                        isSocialPostHost -> {
+                            // Prefer the actual post subject over generic poster display name
+                            val cleaned = displayHeadline.replace(Regex("""\s*\(@[^)]+\)\s*$"""), "").trim()
+                            val topicPair = topEntitiesFromJs.filter { it.length >= 3 && !it.equals(cleaned, ignoreCase = true) }.take(2)
+                            if (topicPair.isNotEmpty()) topicPair.joinToString(" · ")
+                            else cleaned.ifBlank { displayHeadline }
+                        }
                         else -> displayHeadline.ifBlank { title }
                     }
                     val leadLabel = when {
@@ -30633,19 +30639,22 @@ open class MediaHubActivity : AppCompatActivity() {
                 hScroll.removeAllViews()
                 val row = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
                 hScroll.addView(row)
-                stripItems.forEach { item ->
-                    val isVideoLead = item.caption.contains("Current video", ignoreCase = true)
+                // Alternating magazine mix at IDENTICAL outer dimensions (172 × 196dp):
+                // - Even slots (0, 2, 4...): borderless full-bleed photo with crisp text overlay ON the image
+                // - Odd slots (1, 3, 5...): signature curved-dark scoop Entity Card
+                stripItems.forEachIndexed { idx, item ->
+                    val useCurved = idx % 2 == 1
                     row.addView(
                         buildDarkFooterVisualCard(
                             imgUrl = item.imageUrl,
                             cardTitle = item.title,
                             cardCaption = item.caption,
                             sourceUrl = item.sourceUrl,
-                            widthDp = if (isVideoLead) 172 else 174,
-                            imgHeightDp = if (isVideoLead) 178 else 124,
+                            widthDp = 172,
+                            imgHeightDp = if (useCurved) 124 else 178,
                             fromTabMode = 0,
                             hideUntilLoaded = true,
-                            useCurvedFooter = !isVideoLead
+                            useCurvedFooter = useCurved
                         )
                     )
                 }
@@ -30669,7 +30678,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     return
                 }
                 sheetBinding.layoutAuditVisualSection.visibility = View.VISIBLE
-                for (item in items) {
+                items.forEachIndexed { idx, item ->
+                    val useCurved = idx % 2 == 1
                     sheetBinding.layoutAuditVisualList.addView(
                         buildDarkFooterVisualCard(
                             imgUrl = item.imageUrl,
@@ -30677,10 +30687,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             cardCaption = item.caption,
                             sourceUrl = item.sourceUrl,
                             widthDp = 172,
-                            imgHeightDp = 126,
+                            imgHeightDp = if (useCurved) 124 else 178,
                             fromTabMode = 2,
                             hideUntilLoaded = false,
-                            useCurvedFooter = true
+                            useCurvedFooter = useCurved
                         )
                     )
                 }
@@ -39577,18 +39587,30 @@ open class MediaHubActivity : AppCompatActivity() {
                     val sources = if (isRestoredFinalized && savedSourcesFromJson.isNotEmpty()) {
                         savedSourcesFromJson.toList()
                     } else {
-                        val rawSources = FokkSearchAggregator.aggregate(
+                        val preLens = com.adshield.app.engine.OndwavePageLensEngine.analyze(
+                            host = sourceHost, url = activeUrl, title = title, bodyText = pageCtx
+                        )
+                        val primaryRawSources = FokkSearchAggregator.aggregate(
                             query = anchoredQuery,
                             pageTitle = cleanSearchTitle,
                             pageHost = sourceHost,
                             maxResults = 10
                         )
+                        // Fallback for noisy/breaking/non-English X posts: retry with clean extracted subject entities!
+                        val fallbackTopicQuery = if (isSocialPostHost && primaryRawSources.isEmpty() && preLens.relatedTopics.isNotEmpty()) {
+                            preLens.relatedTopics.take(3).joinToString(" ")
+                        } else ""
+                        val rawSources = if (fallbackTopicQuery.length >= 6) {
+                            FokkSearchAggregator.aggregate(
+                                query = fallbackTopicQuery,
+                                pageTitle = fallbackTopicQuery,
+                                pageHost = sourceHost,
+                                maxResults = 10
+                            )
+                        } else primaryRawSources
                         // Require anchor proper-noun / entity overlap so generic word hits (e.g. "missing plate" -> Silver Alert)
                         // or social poster handles (e.g. pulling unrelated transfer news just because the journalist is named)
                         // never pollute Worth reading, Timeline, or follow-up citation chips.
-                        val preLens = com.adshield.app.engine.OndwavePageLensEngine.analyze(
-                            host = sourceHost, url = activeUrl, title = title, bodyText = pageCtx
-                        )
                         val posterWords = cleanSearchTitle.lowercase(Locale.ROOT)
                             .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
                         val subjectTopics = preLens.relatedTopics.map { it.lowercase(Locale.ROOT).trim() }

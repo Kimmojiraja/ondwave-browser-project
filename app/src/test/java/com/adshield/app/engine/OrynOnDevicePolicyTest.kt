@@ -106,4 +106,12 @@ class OrynOnDevicePolicyTest {
         val cleaned = OrynOnDevicePolicy.cleanNanoOutput("Sure! Here's a concise summary: Growth accelerated in Q4.")
         assertEquals("Growth accelerated in Q4.", cleaned)
     }
+
+    @Test
+    fun `hybrid engine config enables AICore-first Tier-1 cloud fallback`() {
+        org.junit.Assert.assertFalse(FokkAiEngine.ON_DEVICE_ONLY_MODE)
+        assertTrue(FokkAiEngine.HYBRID_ON_DEVICE_FIRST)
+        assertTrue(FokkAiEngine.TIER1_AND_CAPABLE_CLOUD_ONLY)
+        assertEquals(10, FokkAiEngine.FREE_DAILY_AI_LIMIT)
+    }
 }

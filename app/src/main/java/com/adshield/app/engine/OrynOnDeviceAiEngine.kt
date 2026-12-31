@@ -103,6 +103,12 @@ object OrynOnDeviceAiEngine {
         isUiForeground = inForeground
     }
 
+    /** True only when AICore confirmed at least one local Gemini Nano capability is ready and unthrottled. */
+    fun isAnyReadyNow(): Boolean {
+        if (System.currentTimeMillis() < throttleUntilMs) return false
+        return cachedSummarizerStatus == FeatureStatus.AVAILABLE || cachedPromptStatus == FeatureStatus.AVAILABLE
+    }
+
     private fun toEngineState(status: Int): EngineState {
         if (System.currentTimeMillis() < throttleUntilMs) return EngineState.THROTTLED
         return when (status) {

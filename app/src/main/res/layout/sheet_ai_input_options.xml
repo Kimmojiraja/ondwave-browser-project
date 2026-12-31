@@ -296,7 +296,7 @@
                 android:ellipsize="end"
                 android:maxLines="1"
                 android:tag="opt_sub"
-                android:text="On-device Gemini Nano (AICore)"
+                android:text="On-device + Cloud hybrid"
                 android:textColor="#94A3B8"
                 android:textSize="11.8sp" />
         </LinearLayout>

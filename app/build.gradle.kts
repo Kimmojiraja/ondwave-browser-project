@@ -100,19 +100,19 @@ android {
         versionName = "3.2.26"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        // Cloud LLM API keys intentionally eliminated for pure on-device AICore (Gemini Nano) testing.
-        // Search/news aggregation and license relay fields remain active below.
-        buildConfigField("String", "FOKK_AI_KEY", "\"\"")
-        buildConfigField("String", "FOKK_AI_GROQ_KEYS", "\"\"")
-        buildConfigField("String", "FOKK_AI_GEMINI_KEYS", "\"\"")
-        buildConfigField("String", "FOKK_AI_CEREBRAS_KEYS", "\"\"")
-        buildConfigField("String", "FOKK_AI_NVIDIA_KEYS", "\"\"")
-        buildConfigField("String", "FOKK_AI_CLOUDFLARE_KEYS", "\"\"")
-        buildConfigField("String", "FOKK_AI_CLOUDFLARE_ACCOUNT_ID", "\"\"")
-        buildConfigField("String", "FOKK_AI_GITHUB_KEY", "\"\"")
-        buildConfigField("String", "FOKK_AI_MISTRAL_KEYS", "\"\"")
-        buildConfigField("String", "FOKK_AI_ZHIPU_KEY", "\"\"")
-        buildConfigField("String", "FOKK_AI_OPENROUTER_KEY", "\"\"")
+        // Hybrid Oryn AI: on-device Gemini Nano (AICore) runs first ($0), with strong Tier-1/2 cloud fallback
+        // for phones without AICore support. Flaky Tier-3 small/drift models are excluded in FokkAiEngine.
+        buildConfigField("String", "FOKK_AI_KEY", "\"${resolveKey("FOKK_AI_KEY")}\"")
+        buildConfigField("String", "FOKK_AI_GROQ_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_GROQ_KEYS", "GROQ_API_KEYS", "GROQ_API_KEY"), listOf("FOKK_AI_GROQ", "GROQ_API_KEY", "GROQ_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_GEMINI_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_GEMINI_KEYS", "GEMINI_API_KEYS", "GEMINI_API_KEY", "GOOGLE_AI_KEY"), listOf("FOKK_AI_GEMINI", "GEMINI_API_KEY", "GEMINI_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_CEREBRAS_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_CEREBRAS_KEYS", "CEREBRAS_API_KEYS", "CEREBRAS_API_KEY"), listOf("FOKK_AI_CEREBRAS", "CEREBRAS_API_KEY", "CEREBRAS_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_NVIDIA_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_NVIDIA_KEYS", "NVIDIA_API_KEYS", "NVIDIA_API_KEY", "NVIDIA_NIM_KEY"), listOf("FOKK_AI_NVIDIA", "NVIDIA_API_KEY", "NVIDIA_NIM_KEY", "NVIDIA_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_CLOUDFLARE_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_CLOUDFLARE_KEYS", "CLOUDFLARE_AI_KEYS", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AI_TOKEN"), listOf("FOKK_AI_CLOUDFLARE_KEY", "CLOUDFLARE_AI_KEY", "CLOUDFLARE_API_TOKEN", "CLOUDFLARE_AI_TOKEN"))}\"")
+        buildConfigField("String", "FOKK_AI_CLOUDFLARE_ACCOUNT_ID", "\"${resolveKey("FOKK_AI_CLOUDFLARE_ACCOUNT_ID", "CLOUDFLARE_ACCOUNT_ID")}\"")
+        buildConfigField("String", "FOKK_AI_GITHUB_KEY", "\"${resolveMultiKeys(listOf("FOKK_AI_GITHUB_KEY", "GITHUB_MODELS_API_KEY", "GITHUB_MODELS_KEY"), listOf("FOKK_AI_GITHUB", "GITHUB_MODELS"))}\"")
+        buildConfigField("String", "FOKK_AI_MISTRAL_KEYS", "\"${resolveMultiKeys(listOf("FOKK_AI_MISTRAL_KEYS", "MISTRAL_API_KEYS", "MISTRAL_API_KEY"), listOf("FOKK_AI_MISTRAL", "MISTRAL_API_KEY", "MISTRAL_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_ZHIPU_KEY", "\"${resolveMultiKeys(listOf("FOKK_AI_ZHIPU_KEY", "ZHIPU_API_KEYS", "ZHIPU_API_KEY", "GLM_API_KEY"), listOf("FOKK_AI_ZHIPU", "ZHIPU_API_KEY", "ZHIPU_KEY"))}\"")
+        buildConfigField("String", "FOKK_AI_OPENROUTER_KEY", "\"${resolveMultiKeys(listOf("FOKK_AI_OPENROUTER_KEY", "OPENROUTER_API_KEYS", "OPENROUTER_API_KEY"), listOf("FOKK_AI_OPENROUTER", "OPENROUTER_API_KEY", "OPENROUTER_KEY"))}\"")
         buildConfigField("String", "FOKK_AI_TINYFISH_KEY", "\"${resolveKey("FOKK_AI_TINYFISH_KEY", "TINYFISH_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_GNEWS_KEYS", "\"${resolveKey("FOKK_AI_GNEWS_KEYS", "GNEWS_API_KEY")}\"")
         buildConfigField("String", "FOKK_AI_NEWSAPI_KEY", "\"${resolveKey("FOKK_AI_NEWSAPI_KEY", "NEWS_API_KEY")}\"")

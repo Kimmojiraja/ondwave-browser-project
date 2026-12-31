@@ -481,33 +481,23 @@
                     android:maxLines="4"
                     android:ellipsize="end" />
 
-                <!-- Subtle Inline AI Synthesizing Indicator -->
+                <!-- Clean Unboxed AI Status Row (3-dot pulse injected at runtime, zero pill card) -->
                 <LinearLayout
                     android:id="@+id/layoutSummaryAiLoading"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="10dp"
-                    android:background="@drawable/bg_ai_pill"
+                    android:layout_marginTop="12dp"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="12dp"
-                    android:paddingVertical="6dp"
                     android:visibility="gone">
-
-                    <ProgressBar
-                        android:layout_width="13dp"
-                        android:layout_height="13dp"
-                        android:indeterminate="true"
-                        android:indeterminateTint="#34D399" />
 
                     <TextView
                         android:id="@+id/textSummaryAiLoading"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
-                        android:text="Synthesizing with Oryn AI..."
+                        android:text="Preparing brief"
                         android:textColor="#94A3B8"
-                        android:textSize="12sp" />
+                        android:textSize="12.5sp" />
                 </LinearLayout>
 
                 <!-- Overview Header + Reading Depth Switcher (Brief / ELI5 / Deep) -->

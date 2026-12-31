@@ -31310,126 +31310,129 @@ open class MediaHubActivity : AppCompatActivity() {
                     cleanVerifiedEntityName(raw).replace(Regex("""\s*\([^)]*\)\s*$"""), "").trim().lowercase(Locale.ROOT)
                 }
                 val distinctVerifiedSources = verifiedFactSources.distinctBy { baseVerifiedEntityName(it.title) }
-                if (distinctVerifiedSources.isNotEmpty()) {
-                    val verifiedBadgeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { bottomMargin = (6 * density).toInt() }
-                        isHorizontalScrollBarEnabled = false
-                        overScrollMode = View.OVER_SCROLL_NEVER
-                    }.also { attachHorizontalTouchGuard(it) }
-                    val verifiedBadgeRow = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                    }
-                    verifiedBadgeScroll.addView(verifiedBadgeRow)
-
-                    for (vSrc in distinctVerifiedSources) {
-                        val cleanEntityName = cleanVerifiedEntityName(vSrc.title)
-                        val badgePill = LinearLayout(this@MediaHubActivity).apply {
+                fun appendVerifiedEntityBadgesUi() {
+                    if (distinctVerifiedSources.isNotEmpty()) {
+                        val verifiedBadgeScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = (6 * density).toInt() }
+                            isHorizontalScrollBarEnabled = false
+                            overScrollMode = View.OVER_SCROLL_NEVER
+                        }.also { attachHorizontalTouchGuard(it) }
+                        val verifiedBadgeRow = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
-                            background = ContextCompat.getDrawable(
-                                this@MediaHubActivity,
-                                if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
-                            )
-                            setPadding((6 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-                            layoutParams = LinearLayout.LayoutParams(
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT
-                            ).apply { marginEnd = (6 * density).toInt() }
-                            isClickable = true
-                            isFocusable = true
-                            setOnClickListener {
-                                if (vSrc.url.isNotBlank() && vSrc.url.startsWith("http")) {
-                                    pendingAiReturnState = AiSourceReturnState(
-                                        originalTabIndex = activeTabIndex,
-                                        openedNewTab = true,
-                                        summaryJson = persistedSummaryJson,
-                                        activeAiTab = 1,
-                                        sessionKey = sessionKey
-                                    )
-                                    if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                                    sheetDialog.dismiss()
-                                    addNewTab(vSrc.url, isPrivate = activeTab?.isPrivate == true)
+                        }
+                        verifiedBadgeScroll.addView(verifiedBadgeRow)
+
+                        for (vSrc in distinctVerifiedSources) {
+                            val cleanEntityName = cleanVerifiedEntityName(vSrc.title)
+                            val badgePill = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                background = ContextCompat.getDrawable(
+                                    this@MediaHubActivity,
+                                    if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                                )
+                                setPadding((6 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                                layoutParams = LinearLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                                    ViewGroup.LayoutParams.WRAP_CONTENT
+                                ).apply { marginEnd = (6 * density).toInt() }
+                                isClickable = true
+                                isFocusable = true
+                                setOnClickListener {
+                                    if (vSrc.url.isNotBlank() && vSrc.url.startsWith("http")) {
+                                        pendingAiReturnState = AiSourceReturnState(
+                                            originalTabIndex = activeTabIndex,
+                                            openedNewTab = true,
+                                            summaryJson = persistedSummaryJson,
+                                            activeAiTab = 1,
+                                            sessionKey = sessionKey
+                                        )
+                                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                                        sheetDialog.dismiss()
+                                        addNewTab(vSrc.url, isPrivate = activeTab?.isPrivate == true)
+                                    }
                                 }
                             }
-                        }
 
-                        val thumbCard = android.widget.FrameLayout(this@MediaHubActivity).apply {
-                            clipToOutline = true
-                            background = android.graphics.drawable.GradientDrawable().apply {
-                                cornerRadius = 9 * density
-                                setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
-                            }
-                            visibility = View.GONE
-                            layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
-                                marginEnd = (6 * density).toInt()
-                            }
-                        }
-
-                        val thumbIv = ImageView(this@MediaHubActivity).apply {
-                            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                            scaleType = ImageView.ScaleType.CENTER_CROP
-                        }
-                        thumbCard.addView(thumbIv)
-
-                        // Asynchronously fetch Wikipedia page thumbnail photo for verified badge
-                        Thread {
-                            try {
-                                val enc = Uri.encode(cleanEntityName.replace(' ', '_'))
-                                val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&titles=$enc&prop=pageimages&pithumbsize=96&format=json"
-                                val conn = (java.net.URL(apiUrl).openConnection() as java.net.HttpURLConnection).apply {
-                                    setRequestProperty("User-Agent", "FokkBrowser/2.8")
-                                    connectTimeout = 3000
-                                    readTimeout = 3000
+                            val thumbCard = android.widget.FrameLayout(this@MediaHubActivity).apply {
+                                clipToOutline = true
+                                background = android.graphics.drawable.GradientDrawable().apply {
+                                    cornerRadius = 9 * density
+                                    setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
                                 }
-                                val imgUrl = try {
-                                    val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
-                                    val pages = JSONObject(jsonStr).optJSONObject("query")?.optJSONObject("pages")
-                                    val firstKey = pages?.keys()?.asSequence()?.firstOrNull()
-                                    if (firstKey != null) {
-                                        pages.optJSONObject(firstKey)?.optJSONObject("thumbnail")?.optString("source", "")
-                                    } else null
-                                } finally {
-                                    conn.disconnect()
+                                visibility = View.GONE
+                                layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
+                                    marginEnd = (6 * density).toInt()
                                 }
-                                if (!imgUrl.isNullOrBlank()) {
-                                    val imgConn = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
+                            }
+
+                            val thumbIv = ImageView(this@MediaHubActivity).apply {
+                                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                                scaleType = ImageView.ScaleType.CENTER_CROP
+                            }
+                            thumbCard.addView(thumbIv)
+
+                            // Asynchronously fetch Wikipedia page thumbnail photo for verified badge
+                            Thread {
+                                try {
+                                    val enc = Uri.encode(cleanEntityName.replace(' ', '_'))
+                                    val apiUrl = "https://en.wikipedia.org/w/api.php?action=query&titles=$enc&prop=pageimages&pithumbsize=96&format=json"
+                                    val conn = (java.net.URL(apiUrl).openConnection() as java.net.HttpURLConnection).apply {
                                         setRequestProperty("User-Agent", "FokkBrowser/2.8")
-                                        connectTimeout = 3500
-                                        readTimeout = 3500
+                                        connectTimeout = 3000
+                                        readTimeout = 3000
                                     }
-                                    val bmp = try {
-                                        imgConn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                    val imgUrl = try {
+                                        val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
+                                        val pages = JSONObject(jsonStr).optJSONObject("query")?.optJSONObject("pages")
+                                        val firstKey = pages?.keys()?.asSequence()?.firstOrNull()
+                                        if (firstKey != null) {
+                                            pages.optJSONObject(firstKey)?.optJSONObject("thumbnail")?.optString("source", "")
+                                        } else null
                                     } finally {
-                                        imgConn.disconnect()
+                                        conn.disconnect()
                                     }
-                                    if (bmp != null) runOnUiThread {
-                                        if (sheetDialog.isShowing) {
-                                            thumbIv.clearColorFilter()
-                                            thumbIv.setImageBitmap(bmp)
-                                            thumbCard.visibility = View.VISIBLE
+                                    if (!imgUrl.isNullOrBlank()) {
+                                        val imgConn = (java.net.URL(imgUrl).openConnection() as java.net.HttpURLConnection).apply {
+                                            setRequestProperty("User-Agent", "FokkBrowser/2.8")
+                                            connectTimeout = 3500
+                                            readTimeout = 3500
+                                        }
+                                        val bmp = try {
+                                            imgConn.inputStream.use { BitmapFactory.decodeStream(it) }
+                                        } finally {
+                                            imgConn.disconnect()
+                                        }
+                                        if (bmp != null) runOnUiThread {
+                                            if (sheetDialog.isShowing) {
+                                                thumbIv.clearColorFilter()
+                                                thumbIv.setImageBitmap(bmp)
+                                                thumbCard.visibility = View.VISIBLE
+                                            }
                                         }
                                     }
-                                }
-                            } catch (_: Exception) {}
-                        }.start()
+                                } catch (_: Exception) {}
+                            }.start()
 
-                        val badgePubLabel = FokkSearchAggregator.cleanPublisherName(vSrc.domain.ifBlank { vSrc.url }.removePrefix("www."))
-                        val badgeTv = TextView(this@MediaHubActivity).apply {
-                            text = if (badgePubLabel.isNotBlank()) "$badgePubLabel · $cleanEntityName" else cleanEntityName
-                            setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                            textSize = 11.5f
-                            setTypeface(null, Typeface.BOLD)
+                            val badgePubLabel = FokkSearchAggregator.cleanPublisherName(vSrc.domain.ifBlank { vSrc.url }.removePrefix("www."))
+                            val badgeTv = TextView(this@MediaHubActivity).apply {
+                                text = if (badgePubLabel.isNotBlank()) "$badgePubLabel · $cleanEntityName" else cleanEntityName
+                                setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                                textSize = 11.5f
+                                setTypeface(null, Typeface.BOLD)
+                            }
+                            badgePill.addView(thumbCard)
+                            badgePill.addView(badgeTv)
+                            verifiedBadgeRow.addView(badgePill)
                         }
-                        badgePill.addView(thumbCard)
-                        badgePill.addView(badgeTv)
-                        verifiedBadgeRow.addView(badgePill)
+                        container.addView(verifiedBadgeScroll)
                     }
-                    container.addView(verifiedBadgeScroll)
                 }
+                appendVerifiedEntityBadgesUi()
 
                 // 2. Visual Media Containers & Mode Pill (placed ABOVE the answer text for immediate visual scanning)
                 val visualMediaSlot = LinearLayout(this@MediaHubActivity).apply {
@@ -33309,80 +33312,83 @@ open class MediaHubActivity : AppCompatActivity() {
                     return iv
                 }
 
-                actionRow.addView(makeIconButton(R.drawable.ic_copy, "Copy Answer") { iv ->
-                    val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    clipboard.setPrimaryClip(ClipData.newPlainText("Oryn AI Answer", cleanCopyAndSpeechText))
-                    Toast.makeText(this@MediaHubActivity, "Copied to clipboard", Toast.LENGTH_SHORT).show()
-                    iv.setImageResource(R.drawable.ic_check)
-                    iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#34D399"))
-                    iv.postDelayed({
-                        iv.setImageResource(R.drawable.ic_copy)
-                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
-                    }, 1500L)
-                })
+                fun populatePrimaryActionButtons() {
+                    actionRow.addView(makeIconButton(R.drawable.ic_copy, "Copy Answer") { iv ->
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("Oryn AI Answer", cleanCopyAndSpeechText))
+                        Toast.makeText(this@MediaHubActivity, "Copied to clipboard", Toast.LENGTH_SHORT).show()
+                        iv.setImageResource(R.drawable.ic_check)
+                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#34D399"))
+                        iv.postDelayed({
+                            iv.setImageResource(R.drawable.ic_copy)
+                            iv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                        }, 1500L)
+                    })
 
-                val turnAudioTag = "chat_${System.nanoTime()}"
-                val speedBadge = TextView(this@MediaHubActivity).apply {
-                    text = if (currentTtsSpeechRate == 1.0f) "1x" else "${currentTtsSpeechRate}x"
-                    setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                    textSize = 11f
-                    setTypeface(null, Typeface.BOLD)
-                    visibility = View.GONE
-                    gravity = Gravity.CENTER
-                    setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        (26 * density).toInt()
-                    ).apply { marginEnd = (6 * density).toInt() }
-                    isClickable = true
-                    isFocusable = true
-                    setOnClickListener {
-                        val newRate = cycleTtsSpeechRate()
-                        text = if (newRate == 1.0f) "1x" else "${newRate}x"
+                    val turnAudioTag = "chat_${System.nanoTime()}"
+                    val speedBadge = TextView(this@MediaHubActivity).apply {
+                        text = if (currentTtsSpeechRate == 1.0f) "1x" else "${currentTtsSpeechRate}x"
+                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                        textSize = 11f
+                        setTypeface(null, Typeface.BOLD)
+                        visibility = View.GONE
+                        gravity = Gravity.CENTER
+                        setPadding((6 * density).toInt(), (2 * density).toInt(), (6 * density).toInt(), (2 * density).toInt())
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT,
+                            (26 * density).toInt()
+                        ).apply { marginEnd = (6 * density).toInt() }
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            val newRate = cycleTtsSpeechRate()
+                            text = if (newRate == 1.0f) "1x" else "${newRate}x"
+                        }
                     }
+
+                    var listenIv: ImageView? = null
+                    listenIv = makeIconButton(R.drawable.ic_volume, "Listen aloud") { iv ->
+                        if (ttsPlaybackState == 1 && ttsCurrentSourceTag == turnAudioTag) {
+                            stopTextToSpeech()
+                            iv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
+                            iv.setImageResource(R.drawable.ic_volume)
+                            speedBadge.visibility = View.GONE
+                        } else {
+                            startTextToSpeech(cleanCopyAndSpeechText, turnAudioTag)
+                            iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
+                            iv.setImageResource(R.drawable.ic_pause_fill)
+                            speedBadge.visibility = View.VISIBLE
+                        }
+                    }
+                    activeChatListenButtons[turnAudioTag] = listenIv
+                    actionRow.addView(listenIv)
+                    actionRow.addView(speedBadge)
+
+                    actionRow.addView(makeIconButton(R.drawable.ic_share, "Share Answer") {
+                        val shareBody = "Q: $question\n\nA: $cleanCopyAndSpeechText\n\nSource: ${activeUrl.ifBlank { "Oryn AI Research" }}"
+                        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "Oryn AI: $question")
+                            putExtra(Intent.EXTRA_TEXT, shareBody)
+                        }
+                        startActivity(Intent.createChooser(sendIntent, "Share Oryn AI Answer"))
+                    })
+
+                    actionRow.addView(makeIconButton(R.drawable.ic_search, "Search on web") {
+                        pendingAiReturnState = AiSourceReturnState(
+                            originalTabIndex = activeTabIndex,
+                            openedNewTab = true,
+                            summaryJson = persistedSummaryJson,
+                            activeAiTab = 1,
+                            sessionKey = sessionKey
+                        )
+                        if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
+                        sheetDialog.dismiss()
+                        val searchUrl = currentSearchEngine.searchUrl + Uri.encode(question)
+                        addNewTab(searchUrl, isPrivate = activeTab?.isPrivate == true)
+                    })
                 }
-
-                var listenIv: ImageView? = null
-                listenIv = makeIconButton(R.drawable.ic_volume, "Listen aloud") { iv ->
-                    if (ttsPlaybackState == 1 && ttsCurrentSourceTag == turnAudioTag) {
-                        stopTextToSpeech()
-                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#64748B" else "#94A3B8"))
-                        iv.setImageResource(R.drawable.ic_volume)
-                        speedBadge.visibility = View.GONE
-                    } else {
-                        startTextToSpeech(cleanCopyAndSpeechText, turnAudioTag)
-                        iv.imageTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-                        iv.setImageResource(R.drawable.ic_pause_fill)
-                        speedBadge.visibility = View.VISIBLE
-                    }
-                }
-                activeChatListenButtons[turnAudioTag] = listenIv
-                actionRow.addView(listenIv)
-                actionRow.addView(speedBadge)
-
-                actionRow.addView(makeIconButton(R.drawable.ic_share, "Share Answer") {
-                    val shareBody = "Q: $question\n\nA: $cleanCopyAndSpeechText\n\nSource: ${activeUrl.ifBlank { "Oryn AI Research" }}"
-                    val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                        type = "text/plain"
-                        putExtra(Intent.EXTRA_SUBJECT, "Oryn AI: $question")
-                        putExtra(Intent.EXTRA_TEXT, shareBody)
-                    }
-                    startActivity(Intent.createChooser(sendIntent, "Share Oryn AI Answer"))
-                })
-
-                actionRow.addView(makeIconButton(R.drawable.ic_search, "Search on web") {
-                    pendingAiReturnState = AiSourceReturnState(
-                        originalTabIndex = activeTabIndex,
-                        openedNewTab = true,
-                        summaryJson = persistedSummaryJson,
-                        activeAiTab = 1,
-                        sessionKey = sessionKey
-                    )
-                    if (chatSession.turns.isNotEmpty()) lastChatSessionLeftForSource = chatSession
-                    sheetDialog.dismiss()
-                    val searchUrl = currentSearchEngine.searchUrl + Uri.encode(question)
-                    addNewTab(searchUrl, isPrivate = activeTab?.isPrivate == true)
-                })
+                populatePrimaryActionButtons()
 
                 fun makeQuickActionPill(label: String, promptToSend: String): TextView {
                     return TextView(this@MediaHubActivity).apply {
@@ -33529,169 +33535,172 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
-                val moreMiniCards = mutableListOf<View>()
-                if (searchSources.isNotEmpty()) {
-                    val distinctDoms = searchSources.map { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.filter { it.isNotBlank() }.distinct().size
-                    val hasLiveFactDb = searchSources.any { it.sourceType == "FACT_DB" }
-                    val sourceYears = searchSources.mapNotNull { s ->
-                        Regex("""\b(19\d\d|20[0-2]\d)\b""").find(s.timestamp)?.groupValues?.get(1)?.toIntOrNull()
-                    }.distinct().sorted()
-                    val freshestTs = searchSources.map { it.timestamp.trim() }.firstOrNull {
-                        it.equals("Today", true) || it.contains("ago", true) || it.contains("just now", true)
-                    } ?: searchSources.map { it.timestamp.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
-                    val dateLabel = when {
-                        hasLiveFactDb -> "Live"
-                        sourceYears.size >= 2 -> "${sourceYears.first()}–${sourceYears.last()}"
-                        freshestTs.isNotBlank() -> formatShortSourceDate(freshestTs).ifBlank { freshestTs.take(16) }
-                        else -> ""
-                    }
-                    val confSig = FokkAiEngine.lastResponseConfidence
-                    val showLowConf = FokkAiHonestyEngine.shouldShowUncertaintyBadge(confSig)
-                    val sourceCountText = if (distinctDoms == 1) "1 source" else "$distinctDoms sources"
-                    moreMiniCards.add(
-                        makeMiniActionCard(eyebrow = "SOURCES", label = sourceCountText) {
-                            setMoreTrayExpanded(false)
-                            targetSourcesView?.let { sv ->
-                                sv.visibility = View.VISIBLE
-                                scrollToTurnTop(sv, smooth = true, force = true)
-                            }
+                fun populateMoreMiniCardsAndPills() {
+                    val moreMiniCards = mutableListOf<View>()
+                    if (searchSources.isNotEmpty()) {
+                        val distinctDoms = searchSources.map { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.filter { it.isNotBlank() }.distinct().size
+                        val hasLiveFactDb = searchSources.any { it.sourceType == "FACT_DB" }
+                        val sourceYears = searchSources.mapNotNull { s ->
+                            Regex("""\b(19\d\d|20[0-2]\d)\b""").find(s.timestamp)?.groupValues?.get(1)?.toIntOrNull()
+                        }.distinct().sorted()
+                        val freshestTs = searchSources.map { it.timestamp.trim() }.firstOrNull {
+                            it.equals("Today", true) || it.contains("ago", true) || it.contains("just now", true)
+                        } ?: searchSources.map { it.timestamp.trim() }.firstOrNull { it.isNotBlank() }.orEmpty()
+                        val dateLabel = when {
+                            hasLiveFactDb -> "Live"
+                            sourceYears.size >= 2 -> "${sourceYears.first()}–${sourceYears.last()}"
+                            freshestTs.isNotBlank() -> formatShortSourceDate(freshestTs).ifBlank { freshestTs.take(16) }
+                            else -> ""
                         }
-                    )
-                    val timeCardText = buildString {
-                        append(if (dateLabel.isNotBlank()) dateLabel else "Not dated")
-                        if (showLowConf) append(" · Verify")
-                    }
-                    moreMiniCards.add(
-                        makeMiniActionCard(
-                            eyebrow = "TIME",
-                            label = timeCardText,
-                            onClick = if (freshestTs.isNotBlank()) {
-                                { Toast.makeText(this@MediaHubActivity, "Latest source: $freshestTs", Toast.LENGTH_SHORT).show() }
-                            } else null
-                        )
-                    )
-                }
-                if (tabs.size >= 2) {
-                    moreMiniCards.add(
-                        makeMiniActionCard(eyebrow = "TABS", label = "Compare Tabs", isAccentTeal = true) {
-                            setMoreTrayExpanded(false)
-                            val candidates = tabs.filter { !it.url.isNullOrBlank() && !isHomePageUrl(it.url) }.take(10)
-                            if (candidates.size < 2) {
-                                Toast.makeText(this@MediaHubActivity, "Open at least 2 webpages to compare", Toast.LENGTH_SHORT).show()
-                                return@makeMiniActionCard
+                        val confSig = FokkAiEngine.lastResponseConfidence
+                        val showLowConf = FokkAiHonestyEngine.shouldShowUncertaintyBadge(confSig)
+                        val sourceCountText = if (distinctDoms == 1) "1 source" else "$distinctDoms sources"
+                        moreMiniCards.add(
+                            makeMiniActionCard(eyebrow = "SOURCES", label = sourceCountText) {
+                                setMoreTrayExpanded(false)
+                                targetSourcesView?.let { sv ->
+                                    sv.visibility = View.VISIBLE
+                                    scrollToTurnTop(sv, smooth = true, force = true)
+                                }
                             }
-                            val labels = candidates.map { t ->
-                                val dom = runCatching { Uri.parse(t.url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
-                                val tTitle = t.title.ifBlank { dom.ifBlank { t.url } }
-                                if (dom.isNotBlank()) "$tTitle ($dom)" else tTitle
-                            }.toTypedArray()
-                                    val checked = BooleanArray(candidates.size) { it < 2 }
-                                    fun runMultiTabSynthesis(mode: String) {
-                                        val picked = candidates.filterIndexed { i, _ -> checked[i] }.take(4)
-                                        if (picked.size < 2) {
-                                            Toast.makeText(this@MediaHubActivity, "Select at least 2 tabs", Toast.LENGTH_SHORT).show()
-                                            return
-                                        }
-                                        val collected = mutableListOf<String>()
-                                        val pendingCount = java.util.concurrent.atomic.AtomicInteger(picked.size)
-                                        val names = picked.joinToString(" vs ") { it.title.take(36).ifBlank { "Tab" } }
-                                        fun dispatchSynthesis() {
-                                            val combined = collected.joinToString("\n\n---\n\n")
-                                            lastAiPageContext = combined.take(14_000)
-                                            lastAiPageContextUrl = activeUrl
-                                            val prompt = if (mode == "diff") {
-                                                "Run a structured Story Diff across these ${picked.size} open tabs ($names). Use crisp ### headings: ### Where Sources Agree, ### Where They Differ or Contradict, ### Single-Source or Unverified Claims, and ### Bottom Line."
-                                            } else {
-                                                "Compare these ${picked.size} open tabs ($names) side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs, then state who should choose each."
+                        )
+                        val timeCardText = buildString {
+                            append(if (dateLabel.isNotBlank()) dateLabel else "Not dated")
+                            if (showLowConf) append(" · Verify")
+                        }
+                        moreMiniCards.add(
+                            makeMiniActionCard(
+                                eyebrow = "TIME",
+                                label = timeCardText,
+                                onClick = if (freshestTs.isNotBlank()) {
+                                    { Toast.makeText(this@MediaHubActivity, "Latest source: $freshestTs", Toast.LENGTH_SHORT).show() }
+                                } else null
+                            )
+                        )
+                    }
+                    if (tabs.size >= 2) {
+                        moreMiniCards.add(
+                            makeMiniActionCard(eyebrow = "TABS", label = "Compare Tabs", isAccentTeal = true) {
+                                setMoreTrayExpanded(false)
+                                val candidates = tabs.filter { !it.url.isNullOrBlank() && !isHomePageUrl(it.url) }.take(10)
+                                if (candidates.size < 2) {
+                                    Toast.makeText(this@MediaHubActivity, "Open at least 2 webpages to compare", Toast.LENGTH_SHORT).show()
+                                    return@makeMiniActionCard
+                                }
+                                val labels = candidates.map { t ->
+                                    val dom = runCatching { Uri.parse(t.url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
+                                    val tTitle = t.title.ifBlank { dom.ifBlank { t.url } }
+                                    if (dom.isNotBlank()) "$tTitle ($dom)" else tTitle
+                                }.toTypedArray()
+                                        val checked = BooleanArray(candidates.size) { it < 2 }
+                                        fun runMultiTabSynthesis(mode: String) {
+                                            val picked = candidates.filterIndexed { i, _ -> checked[i] }.take(4)
+                                            if (picked.size < 2) {
+                                                Toast.makeText(this@MediaHubActivity, "Select at least 2 tabs", Toast.LENGTH_SHORT).show()
+                                                return
                                             }
-                                            askAiQuestionFunc?.invoke(prompt)
-                                        }
-                                        picked.forEach { tabItem ->
-                                            val wv = tabItem.webView
-                                            if (wv == null) {
-                                                synchronized(collected) {
-                                                    collected.add("TAB: ${tabItem.title} (${tabItem.url})\n(Content unavailable)")
+                                            val collected = mutableListOf<String>()
+                                            val pendingCount = java.util.concurrent.atomic.AtomicInteger(picked.size)
+                                            val names = picked.joinToString(" vs ") { it.title.take(36).ifBlank { "Tab" } }
+                                            fun dispatchSynthesis() {
+                                                val combined = collected.joinToString("\n\n---\n\n")
+                                                lastAiPageContext = combined.take(14_000)
+                                                lastAiPageContextUrl = activeUrl
+                                                val prompt = if (mode == "diff") {
+                                                    "Run a structured Story Diff across these ${picked.size} open tabs ($names). Use crisp ### headings: ### Where Sources Agree, ### Where They Differ or Contradict, ### Single-Source or Unverified Claims, and ### Bottom Line."
+                                                } else {
+                                                    "Compare these ${picked.size} open tabs ($names) side-by-side in a clean Markdown table covering key specs, prices, ratings, pros, and trade-offs, then state who should choose each."
                                                 }
-                                                if (pendingCount.decrementAndGet() == 0) dispatchSynthesis()
-                                            } else {
-                                                wv.evaluateJavascript("(function(){try{return (document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,2200);}catch(e){return '';}})()") { raw ->
-                                                    val txt = runCatching {
-                                                        if (raw == null || raw == "null") "" else org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
-                                                    }.getOrDefault("")
+                                                askAiQuestionFunc?.invoke(prompt)
+                                            }
+                                            picked.forEach { tabItem ->
+                                                val wv = tabItem.webView
+                                                if (wv == null) {
                                                     synchronized(collected) {
-                                                        collected.add("TAB: ${tabItem.title} (${tabItem.url})\n$txt")
+                                                        collected.add("TAB: ${tabItem.title} (${tabItem.url})\n(Content unavailable)")
                                                     }
                                                     if (pendingCount.decrementAndGet() == 0) dispatchSynthesis()
+                                                } else {
+                                                    wv.evaluateJavascript("(function(){try{return (document.body.innerText||'').replace(/\\s+/g,' ').trim().slice(0,2200);}catch(e){return '';}})()") { raw ->
+                                                        val txt = runCatching {
+                                                            if (raw == null || raw == "null") "" else org.json.JSONTokener(raw).nextValue()?.toString().orEmpty()
+                                                        }.getOrDefault("")
+                                                        synchronized(collected) {
+                                                            collected.add("TAB: ${tabItem.title} (${tabItem.url})\n$txt")
+                                                        }
+                                                        if (pendingCount.decrementAndGet() == 0) dispatchSynthesis()
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                    MaterialAlertDialogBuilder(this@MediaHubActivity)
-                                        .setTitle("Multi-Tab Synthesis (2–4)")
-                                        .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                                            checked[which] = isChecked
-                                        }
-                                        .setPositiveButton("Compare Table") { _, _ -> runMultiTabSynthesis("compare") }
-                                        .setNeutralButton("Story Diff") { _, _ -> runMultiTabSynthesis("diff") }
-                                        .setNegativeButton("Cancel", null)
-                                        .show()
-                        }
-                    )
-                }
-                if (activeUrl.startsWith("http") && !isHomePageUrl(activeUrl)) {
-                    moreMiniCards.add(
-                        makeMiniActionCard(eyebrow = "CROSS-CHECK", label = "Story Diff", isAccentTeal = true) {
-                            setMoreTrayExpanded(false)
-                            val pageLabel = activeTab?.title?.take(60).orEmpty().ifBlank { activeUrl }
-                            askAiQuestionFunc?.invoke("Cross-check this page ($pageLabel) against independent reputable coverage. Use crisp ### headings: ### Agreed Facts, ### Differing Framing or Omissions, and ### Single-Source Claims.")
-                        }
-                    )
-                    moreMiniCards.add(
-                        makeMiniActionCard(eyebrow = "EPOCH", label = "Track") {
-                            setMoreTrayExpanded(false)
-                            sheetDialog.dismiss()
-                            startEpochElementPicker()
-                        }
-                    )
-                }
-                moreMiniCards.chunked(2).forEachIndexed { rowIdx, pair ->
-                    val cardRow = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply {
-                            if (rowIdx > 0) topMargin = (8 * density).toInt()
-                        }
-                    }
-                    pair.forEachIndexed { colIdx, cardView ->
-                        cardView.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            if (colIdx == 0 && pair.size > 1) marginEnd = (8 * density).toInt()
-                        }
-                        cardRow.addView(cardView)
-                    }
-                    if (pair.size == 1 && moreMiniCards.size > 2) {
-                        cardRow.addView(View(this@MediaHubActivity).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, 0, 1f).apply {
-                                marginStart = (8 * density).toInt()
+                                        MaterialAlertDialogBuilder(this@MediaHubActivity)
+                                            .setTitle("Multi-Tab Synthesis (2–4)")
+                                            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                                                checked[which] = isChecked
+                                            }
+                                            .setPositiveButton("Compare Table") { _, _ -> runMultiTabSynthesis("compare") }
+                                            .setNeutralButton("Story Diff") { _, _ -> runMultiTabSynthesis("diff") }
+                                            .setNegativeButton("Cancel", null)
+                                            .show()
                             }
-                        })
+                        )
                     }
-                    moreActionsTray.addView(cardRow)
-                }
-                if (moreMiniCards.isNotEmpty()) {
-                    val twoDotsBtn = makeIconButton(R.drawable.ic_more_two_dots, "More options") {
-                        setMoreTrayExpanded(!moreMenuExpanded)
-                    }.apply {
-                        layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()).apply {
-                            marginEnd = (8 * density).toInt()
+                    if (activeUrl.startsWith("http") && !isHomePageUrl(activeUrl)) {
+                        moreMiniCards.add(
+                            makeMiniActionCard(eyebrow = "CROSS-CHECK", label = "Story Diff", isAccentTeal = true) {
+                                setMoreTrayExpanded(false)
+                                val pageLabel = activeTab?.title?.take(60).orEmpty().ifBlank { activeUrl }
+                                askAiQuestionFunc?.invoke("Cross-check this page ($pageLabel) against independent reputable coverage. Use crisp ### headings: ### Agreed Facts, ### Differing Framing or Omissions, and ### Single-Source Claims.")
+                            }
+                        )
+                        moreMiniCards.add(
+                            makeMiniActionCard(eyebrow = "EPOCH", label = "Track") {
+                                setMoreTrayExpanded(false)
+                                sheetDialog.dismiss()
+                                startEpochElementPicker()
+                            }
+                        )
+                    }
+                    moreMiniCards.chunked(2).forEachIndexed { rowIdx, pair ->
+                        val cardRow = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                if (rowIdx > 0) topMargin = (8 * density).toInt()
+                            }
                         }
+                        pair.forEachIndexed { colIdx, cardView ->
+                            cardView.layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                                if (colIdx == 0 && pair.size > 1) marginEnd = (8 * density).toInt()
+                            }
+                            cardRow.addView(cardView)
+                        }
+                        if (pair.size == 1 && moreMiniCards.size > 2) {
+                            cardRow.addView(View(this@MediaHubActivity).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, 0, 1f).apply {
+                                    marginStart = (8 * density).toInt()
+                                }
+                            })
+                        }
+                        moreActionsTray.addView(cardRow)
                     }
-                    twoDotsBtnRef = twoDotsBtn
-                    actionRow.addView(twoDotsBtn)
+                    if (moreMiniCards.isNotEmpty()) {
+                        val twoDotsBtn = makeIconButton(R.drawable.ic_more_two_dots, "More options") {
+                            setMoreTrayExpanded(!moreMenuExpanded)
+                        }.apply {
+                            layoutParams = LinearLayout.LayoutParams((30 * density).toInt(), (30 * density).toInt()).apply {
+                                marginEnd = (8 * density).toInt()
+                            }
+                        }
+                        twoDotsBtnRef = twoDotsBtn
+                        actionRow.addView(twoDotsBtn)
+                    }
+                    actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
+                    actionRow.addView(makeQuickActionPill("Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
                 }
-                actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
-                actionRow.addView(makeQuickActionPill("Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
+                populateMoreMiniCardsAndPills()
 
                 // 2.8 Adaptive Editorial Media Showcase (single source of truth via OrynCardEligibility)
                 val qMetaLower = cleanIntentLower
@@ -35299,1208 +35308,1211 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
 
-                if (showcaseEligible) {
-                    data class ExtractedMediaCandidate(
-                        val rawTitle: String,
-                        val artistHint: String,
-                        val lineMeta: String,
-                        val premise: String
-                    )
-                    fun extractGroundedEntityMeta(entityName: String): Triple<String, String, String> {
-                        val cleanEnt = entityName.replace(Regex("""\s*\(\d{4}[^)]*\)\s*"""), " ").trim()
-                        val entToks = cleanEnt.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
-                        if (entToks.isEmpty()) return Triple("", "", "")
-                        fun mentionsEntity(txt: String): Boolean {
-                            val tl = txt.lowercase(Locale.ROOT)
-                            return entToks.all { tl.contains(it) }
-                        }
-                        val matchedChunks = mutableListOf<String>()
-                        cleanAnswerText.replace("\r\n", "\n").split(Regex("""\n+|(?<=[.!?])\s+""")).forEach { seg ->
-                            if (mentionsEntity(seg)) matchedChunks.add(seg)
-                        }
-                        allSources.forEach { src ->
-                            val combined = "${src.title}. ${src.snippet}"
-                            if (mentionsEntity(combined)) matchedChunks.add(combined)
-                        }
-                        val haystack = matchedChunks.joinToString(" · ")
-                        val metaOut = mutableListOf<String>()
-                        // Dynamically extract ANY "<Source> <Score>" rating or "<Label>: <Value>" metadata from matched sources/answer
-                        Regex("""\b([A-Za-z][A-Za-z0-9+.]{1,18})\s*[:\-·]?\s*(\d(?:\.\d)?\s*/\s*(?:5|10)|\d{1,3}\s*%|\d{2,3}\s*/\s*100)""").findAll(haystack).forEach { m ->
-                            val lbl = m.groupValues[1].trim()
-                            val v = m.groupValues[2].replace(" ", "")
-                            if (metaOut.size < 4 && !lbl.equals("of", true) && !lbl.equals("in", true) && !lbl.equals("at", true) &&
-                                !lbl.equals("on", true) && !lbl.equals("to", true) && !lbl.equals("by", true) && !lbl.equals("is", true)
-                            ) {
-                                metaOut.add("$lbl $v")
+                fun runAdaptiveMediaShowcase() {
+                    if (showcaseEligible) {
+                        data class ExtractedMediaCandidate(
+                            val rawTitle: String,
+                            val artistHint: String,
+                            val lineMeta: String,
+                            val premise: String
+                        )
+                        fun extractGroundedEntityMeta(entityName: String): Triple<String, String, String> {
+                            val cleanEnt = entityName.replace(Regex("""\s*\(\d{4}[^)]*\)\s*"""), " ").trim()
+                            val entToks = cleanEnt.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
+                            if (entToks.isEmpty()) return Triple("", "", "")
+                            fun mentionsEntity(txt: String): Boolean {
+                                val tl = txt.lowercase(Locale.ROOT)
+                                return entToks.all { tl.contains(it) }
                             }
-                        }
-                        Regex("""\b(Stream(?:ing)?(?:\s+on)?|Watch\s+on|Watch|Available\s+(?:on|at)|Where|Price|Runtime|Cert|League|Competition|Club|Org|Rating|Record|Standing|Spec|Season)\s*[:\-]\s*([^·—–|;\n]{2,34})""", RegexOption.IGNORE_CASE)
-                            .findAll(haystack).forEach { m ->
-                                val key = m.groupValues[1].trim().replaceFirstChar { it.uppercase() }
-                                val valStr = m.groupValues[2].trim().trimEnd('.', ',', ';')
-                                if (metaOut.size < 6 && valStr.length in 2..32) {
-                                    metaOut.add("$key: $valStr")
+                            val matchedChunks = mutableListOf<String>()
+                            cleanAnswerText.replace("\r\n", "\n").split(Regex("""\n+|(?<=[.!?])\s+""")).forEach { seg ->
+                                if (mentionsEntity(seg)) matchedChunks.add(seg)
+                            }
+                            allSources.forEach { src ->
+                                val combined = "${src.title}. ${src.snippet}"
+                                if (mentionsEntity(combined)) matchedChunks.add(combined)
+                            }
+                            val haystack = matchedChunks.joinToString(" · ")
+                            val metaOut = mutableListOf<String>()
+                            // Dynamically extract ANY "<Source> <Score>" rating or "<Label>: <Value>" metadata from matched sources/answer
+                            Regex("""\b([A-Za-z][A-Za-z0-9+.]{1,18})\s*[:\-·]?\s*(\d(?:\.\d)?\s*/\s*(?:5|10)|\d{1,3}\s*%|\d{2,3}\s*/\s*100)""").findAll(haystack).forEach { m ->
+                                val lbl = m.groupValues[1].trim()
+                                val v = m.groupValues[2].replace(" ", "")
+                                if (metaOut.size < 4 && !lbl.equals("of", true) && !lbl.equals("in", true) && !lbl.equals("at", true) &&
+                                    !lbl.equals("on", true) && !lbl.equals("to", true) && !lbl.equals("by", true) && !lbl.equals("is", true)
+                                ) {
+                                    metaOut.add("$lbl $v")
                                 }
                             }
-                        val premiseCand = cleanAnswerText.replace("\r\n", "\n").lines()
-                            .firstOrNull { ln ->
-                                val t = ln.trim()
-                                t.length >= 28 && !t.startsWith("|") && !t.startsWith("#") && mentionsEntity(t)
-                            }
-                            ?.replace(Regex("""^[•*\-▸‣\d.\s]+"""), "")
-                            ?.replace(Regex("""\*\*(.+?)\*\*"""), "$1")
-                            ?.replace(Regex("""\[\d+]"""), "")
-                            ?.take(170)
-                            .orEmpty()
-                        return Triple(metaOut.distinct().joinToString(" · "), premiseCand, "")
-                    }
-
-                    val extractedPairs: List<ExtractedMediaCandidate> = if (isComparisonDisplay) {
-                        extractedCompEntities.map { ent ->
-                            val (gMeta, gPremise, _) = extractGroundedEntityMeta(ent)
-                            ExtractedMediaCandidate(ent, "", gMeta, gPremise)
+                            Regex("""\b(Stream(?:ing)?(?:\s+on)?|Watch\s+on|Watch|Available\s+(?:on|at)|Where|Price|Runtime|Cert|League|Competition|Club|Org|Rating|Record|Standing|Spec|Season)\s*[:\-]\s*([^·—–|;\n]{2,34})""", RegexOption.IGNORE_CASE)
+                                .findAll(haystack).forEach { m ->
+                                    val key = m.groupValues[1].trim().replaceFirstChar { it.uppercase() }
+                                    val valStr = m.groupValues[2].trim().trimEnd('.', ',', ';')
+                                    if (metaOut.size < 6 && valStr.length in 2..32) {
+                                        metaOut.add("$key: $valStr")
+                                    }
+                                }
+                            val premiseCand = cleanAnswerText.replace("\r\n", "\n").lines()
+                                .firstOrNull { ln ->
+                                    val t = ln.trim()
+                                    t.length >= 28 && !t.startsWith("|") && !t.startsWith("#") && mentionsEntity(t)
+                                }
+                                ?.replace(Regex("""^[•*\-▸‣\d.\s]+"""), "")
+                                ?.replace(Regex("""\*\*(.+?)\*\*"""), "$1")
+                                ?.replace(Regex("""\[\d+]"""), "")
+                                ?.take(170)
+                                .orEmpty()
+                            return Triple(metaOut.distinct().joinToString(" · "), premiseCand, "")
                         }
-                    } else if (isSingleSongMeaningQ) {
-                        val leadSong = titleWorkSegGlobal.ifBlank { cleanIntentQuestion.take(60) }
-                        listOf(ExtractedMediaCandidate(leadSong, titleArtistSegGlobal, "", ""))
-                    } else {
-                        val collected = mutableListOf<ExtractedMediaCandidate>()
-                        // A. Extract entries from any Markdown tables (safety fallback)
-                        if (isMovieListQuery || isBookListQuery || isSongListQuery || isGeneralListQuery) {
-                            val tLines = cleanAnswerText.replace("\r\n", "\n").split("\n")
-                            val tSepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
-                            for (li in 0 until tLines.size - 1) {
-                                if (tLines[li].contains("|") && tSepRegex.matches(tLines[li + 1])) {
-                                    val headers = tLines[li].trim('|').split("|").map { it.trim().lowercase(Locale.ROOT) }
-                                    val titleColIdx = headers.indexOfFirst {
-                                        it.contains("title") || it.contains("movie") || it.contains("film") ||
-                                            it.contains("show") || it.contains("series") || it.contains("book") ||
-                                            it.contains("song") || it.contains("track") || it.contains("name") || it.contains("entry")
-                                    }.let { idxFound -> if (idxFound >= 0) idxFound else -1 }
-                                    var rIdx = li + 2
-                                    while (rIdx < tLines.size && tLines[rIdx].contains("|") && tLines[rIdx].trim().isNotEmpty()) {
-                                        val rowLine = tLines[rIdx]
-                                        if (!tSepRegex.matches(rowLine)) {
-                                            val cells = rowLine.trim().trim('|').split("|").map {
-                                                it.replace(Regex("""[*_`"]"""), "").replace(Regex("""\[\d+]"""), "").trim()
+
+                        val extractedPairs: List<ExtractedMediaCandidate> = if (isComparisonDisplay) {
+                            extractedCompEntities.map { ent ->
+                                val (gMeta, gPremise, _) = extractGroundedEntityMeta(ent)
+                                ExtractedMediaCandidate(ent, "", gMeta, gPremise)
+                            }
+                        } else if (isSingleSongMeaningQ) {
+                            val leadSong = titleWorkSegGlobal.ifBlank { cleanIntentQuestion.take(60) }
+                            listOf(ExtractedMediaCandidate(leadSong, titleArtistSegGlobal, "", ""))
+                        } else {
+                            val collected = mutableListOf<ExtractedMediaCandidate>()
+                            // A. Extract entries from any Markdown tables (safety fallback)
+                            if (isMovieListQuery || isBookListQuery || isSongListQuery || isGeneralListQuery) {
+                                val tLines = cleanAnswerText.replace("\r\n", "\n").split("\n")
+                                val tSepRegex = Regex("""^\s*\|?(\s*:?[-–—]{1,}:?\s*\|)+\s*:?[-–—]{1,}:?\s*\|?\s*$""")
+                                for (li in 0 until tLines.size - 1) {
+                                    if (tLines[li].contains("|") && tSepRegex.matches(tLines[li + 1])) {
+                                        val headers = tLines[li].trim('|').split("|").map { it.trim().lowercase(Locale.ROOT) }
+                                        val titleColIdx = headers.indexOfFirst {
+                                            it.contains("title") || it.contains("movie") || it.contains("film") ||
+                                                it.contains("show") || it.contains("series") || it.contains("book") ||
+                                                it.contains("song") || it.contains("track") || it.contains("name") || it.contains("entry")
+                                        }.let { idxFound -> if (idxFound >= 0) idxFound else -1 }
+                                        var rIdx = li + 2
+                                        while (rIdx < tLines.size && tLines[rIdx].contains("|") && tLines[rIdx].trim().isNotEmpty()) {
+                                            val rowLine = tLines[rIdx]
+                                            if (!tSepRegex.matches(rowLine)) {
+                                                val cells = rowLine.trim().trim('|').split("|").map {
+                                                    it.replace(Regex("""[*_`"]"""), "").replace(Regex("""\[\d+]"""), "").trim()
+                                                }
+                                                val pickIdx = when {
+                                                    titleColIdx in cells.indices -> titleColIdx
+                                                    cells.size >= 2 && Regex("""^\d{1,3}[.)]?$""").matches(cells[0]) -> 1
+                                                    else -> 0
+                                                }
+                                                val cellTitle = cells.getOrNull(pickIdx).orEmpty()
+                                                if (cellTitle.length in 2..78 && !Regex("""^\d{1,4}$""").matches(cellTitle)) {
+                                                    val placeholderRx = Regex("""^(?:N/?A|TBD|None|Unknown|—|–|-+|\.{2,}|Unavailable|Not\s+available)$""", RegexOption.IGNORE_CASE)
+                                                    val restCells = cells.filterIndexed { ci, c ->
+                                                        ci != pickIdx && c.isNotBlank() &&
+                                                            !placeholderRx.matches(c.trim()) &&
+                                                            !Regex("""^\d{1,3}[.)]?$""").matches(c)
+                                                    }.joinToString(" · ").take(120)
+                                                    collected.add(ExtractedMediaCandidate(cellTitle, "", restCells, ""))
+                                                }
                                             }
-                                            val pickIdx = when {
-                                                titleColIdx in cells.indices -> titleColIdx
-                                                cells.size >= 2 && Regex("""^\d{1,3}[.)]?$""").matches(cells[0]) -> 1
-                                                else -> 0
-                                            }
-                                            val cellTitle = cells.getOrNull(pickIdx).orEmpty()
-                                            if (cellTitle.length in 2..78 && !Regex("""^\d{1,4}$""").matches(cellTitle)) {
-                                                val placeholderRx = Regex("""^(?:N/?A|TBD|None|Unknown|—|–|-+|\.{2,}|Unavailable|Not\s+available)$""", RegexOption.IGNORE_CASE)
-                                                val restCells = cells.filterIndexed { ci, c ->
-                                                    ci != pickIdx && c.isNotBlank() &&
-                                                        !placeholderRx.matches(c.trim()) &&
-                                                        !Regex("""^\d{1,3}[.)]?$""").matches(c)
-                                                }.joinToString(" · ").take(120)
-                                                collected.add(ExtractedMediaCandidate(cellTitle, "", restCells, ""))
-                                            }
+                                            rIdx++
                                         }
-                                        rIdx++
                                     }
                                 }
                             }
+
+                            // B. Extract entries from bullet / numbered lines cleanly (splitting meta from premise)
+                            val thematicTailRx = Regex("""(?i)^(?:the\s+lyrics|the\s+line|rather\s+than|highlights?\s+how|explores?\s+how|frames?\s+how|serves?\s+as|symbolizes?|represents?)\b""")
+                            val itemLineRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,80}?)\*\*|([^:\n—–·-]{2,70}?))(?:\s*\((\d{4}(?:[–-](?:\d{4}|present))?)\))?\s*(?:[—–:·-]\s*([^\n]*))?\s*$""")
+                            val bulletExtracted = itemLineRegex.findAll(cleanAnswerText)
+                                .mapNotNull { m ->
+                                    val fullLine = m.value.trim()
+                                    val rawLead = (m.groupValues[1].ifBlank { m.groupValues[2] })
+                                        .replace("*", "")
+                                        .replace("`", "")
+                                        .replace("\"", "")
+                                        .replace("“", "")
+                                        .replace("”", "")
+                                        .trim()
+                                        .trimEnd(':', '-', '—', '–', '.')
+                                    val leadLower = rawLead.lowercase(Locale.ROOT)
+                                    val hasExplicitYear = m.groupValues[3].isNotBlank() || Regex("""\(\d{4}(?:[–-](?:\d{4}|present))?\)""").containsMatchIn(rawLead)
+                                    val isCastRoleLine = Regex("""\bas\s+[A-Z]""").containsMatchIn(fullLine) && !hasExplicitYear
+                                    val isMetaHeadingBullet = Regex("""(?i)^(?:origin|scope(?:\s*\(\d{4}\))?|ownership(?:\s*&\s*distribution)?|supporting\s+stalwarts|key\s+characters?|cast|director|directors|producer|producers|writer|writers|screenplay|music|composer|soundtrack|title|year|release|release\s+date|genre|language|country|studio|budget|runtime|duration|rating|ratings|plot|plot\s+summary|box\s+office|cultural\s+impact|theme|themes|legacy|rumou?r|fact\s+check|note|bottom\s+line|verdict|pros|cons|the\s+catch|core\s+focus|publisher|overview|summary|reception|stream|streaming|available|availability|watch|watch\s+options?|platform|platforms|ott|where\s+to\s+watch|vocalist|lyrics|meaning|credits|recommended|recommendation|not\s+recommended|worth\s+watching|mixed(?:\s+to\s+negative)?\s+reviews?|reviews?|conditional\s+recommendation|high\s+expectations.*|what['’]?s\s+missing)$""")
+                                        .matches(leadLower)
+                                    // Reject comparison attributes / abstract analysis bullets ("Power dynamics", "Daredevil's vibe", "Conditional win", "Takeaway 1")
+                                    val isAnalyticalAttributeLead = !hasExplicitYear && (
+                                        Regex("""['’]s\s+(?:vibe|tone|pace|pacing|edge|style|action|combat|humor|appeal|lore|mythology|strength|weakness|advantage|story|writing|acting|visuals|chemistry|scale|ending)\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawLead) ||
+                                            Regex("""^(?:takeaway\s*\d*|conditional\s+win|power\s+dynamics|character\s+depth|moral\s+stakes|action\s+(?:style|choreography)|tone\s+(?:&|and)\s+pacing|pacing|visuals|cinematography|soundtrack|storyline|world-?building|acting|writing|comedy|humor|violence|watchability|squad\s+continuity|official\s+denial|strategic\s+choice|winter[\s-]+window|transfer\s+freeze|why\s+watch|best\s+for|skip\s+if|who\s+should|the\s+difference|key\s+difference)\b""", RegexOption.IGNORE_CASE).containsMatchIn(leadLower) ||
+                                            Regex("""\b(?:dynamics|conditional|advantage|trade-?offs?|continuity|freeze|denial|disruption|takeaways?|criteria|comparison|verdict|strengths|weaknesses)\b""", RegexOption.IGNORE_CASE).containsMatchIn(leadLower)
+                                        )
+                                    if (isCastRoleLine || isMetaHeadingBullet || isAnalyticalAttributeLead || thematicTailRx.containsMatchIn(m.groupValues[4].trim())) return@mapNotNull null
+                                    val inlineYear = m.groupValues[3].ifBlank {
+                                        Regex("""\((\d{4}(?:[–-](?:\d{4}|present))?)\)""").find(rawLead)?.groupValues?.get(1).orEmpty()
+                                    }
+                                    val itemTitle = if (inlineYear.isNotBlank() && !rawLead.contains("($inlineYear)")) {
+                                        "$rawLead ($inlineYear)"
+                                    } else rawLead
+                                    val rawTail = m.groupValues[4].take(360)
+                                        .replace(Regex("""【(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?\d+(?:†[^】]*)?】""", RegexOption.IGNORE_CASE), "")
+                                        .replace(Regex("""\[(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?\d+]""", RegexOption.IGNORE_CASE), "")
+                                        .replace(Regex("""【[^】\n]{1,48}】"""), "")
+                                        .replace(Regex("""[*_`"]"""), "")
+                                        .trim()
+                                        .trimEnd(',', ';')
+                                    val dashSplit = rawTail.split(Regex("""\s+[—–·]\s+"""), limit = 2)
+                                    val lineMetaPart = if (dashSplit.size == 2 && dashSplit[0].length <= 120) dashSplit[0].trim() else ""
+                                    val cleanPremisePart = (if (dashSplit.size == 2) dashSplit[1] else rawTail).trim().take(200)
+                                    val tailCleanForArtist = rawTail.replace(Regex("""\([^)]*\)"""), "").trim()
+                                    val featuredArtistMatch = Regex("""(?i)\b(?:with|feat\.?|ft\.?|by)\s+([A-Z][a-zA-Z0-9.'’& -]{1,34})""").find(tailCleanForArtist)
+                                    val itemArtist = when {
+                                        featuredArtistMatch != null -> featuredArtistMatch.groupValues[1].trim().trimEnd('.', ',')
+                                        !Regex("""(?i)^(?:title\s+track|from\s+|theme\b|soundtrack\b|song\s+from|featured\s+in|a\s+|an\s+|the\s+|\d+\s*(?:h|hr|min|m)\b)""").containsMatchIn(tailCleanForArtist) &&
+                                            tailCleanForArtist.length in 2..36 && !tailCleanForArtist.contains('.') -> tailCleanForArtist.replace(Regex("""^by\s+""", RegexOption.IGNORE_CASE), "").trim()
+                                        else -> ""
+                                    }
+                                    ExtractedMediaCandidate(itemTitle, itemArtist, lineMetaPart, cleanPremisePart)
+                                }
+                                .filter { cand ->
+                                    val t = cand.rawTitle
+                                    val tl = t.lowercase(Locale.ROOT)
+                                    t.length in 2..78 &&
+                                        !t.startsWith("Note", ignoreCase = true) &&
+                                        !t.startsWith("Key ", ignoreCase = true) &&
+                                        !t.startsWith("Where ", ignoreCase = true) &&
+                                        !t.startsWith("Supporting ", ignoreCase = true) &&
+                                        !Regex("""^(?:day\s+\d+|stop\s+\d+|step\s+\d+|phase\s+\d+|night\s+\d+|morning|afternoon|evening|midday|route|leg|budget|estimated|accommodation|food|fuel|transport|warnings?|safety|fatigue|wildlife|timing|tips?|option|practical)\b""", RegexOption.IGNORE_CASE).containsMatchIn(t) &&
+                                        tl !in setOf(
+                                            "genre", "thriller", "thrillers", "drama", "dramas", "crime drama",
+                                            "action", "comedy", "horror", "romance", "themes", "awards", "legacy",
+                                            "verdict", "critical acclaim", "direction", "direction & production",
+                                            "production", "iconic performance", "cinematic innovation", "for fans of",
+                                            "skip if", "watchability note", "pros", "cons", "the catch", "summary",
+                                            "conclusion", "key takeaways", "overview", "key context", "what sources report",
+                                            "rumour", "rumor", "claim", "fact check", "bottom line", "core focus", "publisher",
+                                            "streaming", "stream", "available", "availability", "watch", "ott", "platform", "platforms",
+                                            "music", "director", "producer", "writer", "screenplay", "title", "year", "plot", "plot summary",
+                                            "runtime", "duration", "rating", "ratings", "language", "country", "studio", "budget",
+                                            "reception", "reviews", "recommendation", "recommended", "worth watching", "credits", "cast"
+                                        )
+                                }
+                                .toList()
+
+                            val mergedBullets = (collected + bulletExtracted)
+                                .distinctBy { it.rawTitle.lowercase(Locale.ROOT) }
+                                .take(14)
+
+                            // B2. Extract dated titled works mentioned directly in prose (e.g. "*Dune* (2021)", "*Dune: Part Two* (2024)")
+                            val proseDatedTitles = if (mergedBullets.isEmpty() && (isMovieListQuery || isBookListQuery || isSelfDirectorCompare)) {
+                                Regex("""(?:\*\*([^*\n]{2,56}?)\*\*|\*([^*\n]{2,56}?)\*|“([^”\n]{2,56}?)”|"([^"\n]{2,56}?)")\s*\((\d{4})\)""")
+                                    .findAll(cleanAnswerText.take(1600))
+                                    .mapNotNull { m ->
+                                        val base = (m.groupValues[1].ifBlank { m.groupValues[2].ifBlank { m.groupValues[3].ifBlank { m.groupValues[4] } } }).trim()
+                                        val yr = m.groupValues[5].trim()
+                                        if (base.length in 2..56) ExtractedMediaCandidate("$base ($yr)", "", "", "") else null
+                                    }
+                                    .distinctBy { it.rawTitle.lowercase(Locale.ROOT) }
+                                    .take(6)
+                                    .toList()
+                            } else emptyList()
+
+                            val merged = if (mergedBullets.isNotEmpty()) mergedBullets else proseDatedTitles
+
+                            // C. Single-entity fallback (only for genuine single-work questions, never plural recommendation lists
+                            //    where falling back to a prompt example like "like X or Y" pairs the wrong poster with paragraph 1).
+                            val isPluralRecommendationPrompt = Regex(
+                                """\b(?:[2-9]|\d{2}|several|some|other|more|top\s+\d*|best\s+\d*|list\s+of|recommend(?:ations?)?)\s+(?:[a-z\-]+\s+){0,3}(?:movies?|films?|series|shows?|songs?|tracks?|books?|novels?|podcasts?|apps?|games?)\b|\b(?:movies?|films?|series|shows?|songs?|tracks?|books?|novels?|podcasts?|apps?|games?)\s+like\b""",
+                                RegexOption.IGNORE_CASE
+                            ).containsMatchIn(qMetaLower)
+                            if (merged.isEmpty() && !isPluralRecommendationPrompt && (isMovieListQuery || isSongListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery)) {
+                                val verifiedCandidate = verifiedFactSources.firstOrNull { src ->
+                                    val st = src.title.lowercase(Locale.ROOT)
+                                    !st.contains("list of") && !st.contains("franchise")
+                                }?.title?.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata|IMDb).*$""", RegexOption.IGNORE_CASE), "")
+                                    ?.replace(Regex("""\s*\((?:(?:19|20)\d{2}\s+)?(?:film|TV series|song|album|novel|video game)\)\s*$""", RegexOption.IGNORE_CASE), "")
+                                    ?.trim().orEmpty()
+                                val answerLeadTitle = Regex("""(?:\*\*([^*\n]{2,64}?)\*\*|\*([^*\n]{2,64}?)\*|“([^”\n]{2,64}?)”|"([^"\n]{2,64}?)")(?:\s*\((\d{4})\))?""")
+                                    .find(cleanAnswerText.take(320))?.let { m ->
+                                        val base = (m.groupValues[1].ifBlank { m.groupValues[2].ifBlank { m.groupValues[3].ifBlank { m.groupValues[4] } } }).trim()
+                                        val yr = m.groupValues[5].trim()
+                                        if (base.equals("Bottom Line", true)) ""
+                                        else if (yr.isNotBlank()) "$base ($yr)" else base
+                                    }.orEmpty()
+                                val leadSentenceSubject = Regex("""^\s*(?:The\s+)?([A-Z][A-Za-z0-9'’:&\-]+(?:\s+(?:[A-Z0-9][A-Za-z0-9'’:&\-]*|of|the|and|in|on|at|to|for)){0,5})\s+(?:is|are|lands|remains|was|follows|centers|tells|stars|ranks)\b""")
+                                    .find(cleanAnswerText.replace(Regex("""^[#*\s]+"""), "").take(180))
+                                    ?.groupValues?.get(1)?.trim().orEmpty()
+                                val singleTitleRaw = verifiedCandidate
+                                    .ifBlank { answerLeadTitle }
+                                    .ifBlank { leadSentenceSubject }
+                                    .ifBlank {
+                                        cleanIntentQuestion.replace(Regex("""(?i)\b(?:is\s+(?:it\s+)?(?:good|worth|bad)|good\s+to\s+watch|worth\s+(?:a\s+)?watch(?:ing)?|should\s+i\s+watch|thoughts?\s+on|how\s+many\s+(?:parts?|installments?)\s+(?:of|in|are\s+there)?|what\s+is\s+(?:the\s+)?(?:story|plot|meaning)\s+of|what\s+is|tell\s+me\s+about|explain|meaning\s+of|review\s+of|summary\s+of|about|the\s+movie|the\s+film|the\s+song|the\s+series|tv\s*shows?|movie|film|song|series|show|album|novel|book|good|to\s+watch|recommend(?:ed)?|of)\b"""), " ")
+                                            .replace(Regex("""[?!.,]+$"""), "")
+                                            .replace(Regex("""\s+"""), " ")
+                                            .trim()
+                                    }
+                                val detectedLeadYear = if (!Regex("""\(\d{4}\)""").containsMatchIn(singleTitleRaw)) {
+                                    Regex("""\b(202[4-9]|1965|2021)\b""").find(cleanAnswerText.take(240))?.groupValues?.get(1).orEmpty()
+                                } else ""
+                                val singleTitle = if (detectedLeadYear.isNotBlank() && isMovieContextFromText && !singleTitleRaw.contains(detectedLeadYear)) {
+                                    "$singleTitleRaw ($detectedLeadYear)"
+                                } else singleTitleRaw
+                                val firstSentenceRaw = cleanAnswerText
+                                    .replace(Regex("""[#*_`]+"""), "")
+                                    .replace(Regex("""\[\d+]"""), "")
+                                    .split(Regex("""(?<=[.!?])\s+"""))
+                                    .firstOrNull { seg ->
+                                        val s = seg.trim()
+                                        s.length >= 24 && !Regex("""^(?:if\s+you\s+want|start\s+with|here\s+(?:are|is)|below\s+are)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s)
+                                    }
+                                    .orEmpty()
+                                val titleMatchToks = singleTitle.replace(Regex("""\([^)]*\)"""), "")
+                                    .lowercase(Locale.ROOT)
+                                    .split(Regex("""[^a-z0-9]+"""))
+                                    .filter { it.length >= 3 }
+                                val sentenceMatchesTitle = titleMatchToks.isNotEmpty() && titleMatchToks.any { firstSentenceRaw.lowercase(Locale.ROOT).contains(it) }
+                                val firstSentence = if (!sentenceMatchesTitle) "" else if (firstSentenceRaw.length > 150) {
+                                    firstSentenceRaw.take(150).substringBeforeLast(' ').trimEnd(',', ';', ':') + "…"
+                                } else firstSentenceRaw
+                                if (singleTitle.length in 2..72) {
+                                    listOf(ExtractedMediaCandidate(singleTitle, "", "", firstSentence))
+                                } else emptyList()
+                            } else merged
                         }
 
-                        // B. Extract entries from bullet / numbered lines cleanly (splitting meta from premise)
-                        val thematicTailRx = Regex("""(?i)^(?:the\s+lyrics|the\s+line|rather\s+than|highlights?\s+how|explores?\s+how|frames?\s+how|serves?\s+as|symbolizes?|represents?)\b""")
-                        val itemLineRegex = Regex("""(?m)^\s*(?:[-*•]|\d+[.)])\s+(?:\*\*([^*\n]{2,80}?)\*\*|([^:\n—–·-]{2,70}?))(?:\s*\((\d{4}(?:[–-](?:\d{4}|present))?)\))?\s*(?:[—–:·-]\s*([^\n]*))?\s*$""")
-                        val bulletExtracted = itemLineRegex.findAll(cleanAnswerText)
-                            .mapNotNull { m ->
-                                val fullLine = m.value.trim()
-                                val rawLead = (m.groupValues[1].ifBlank { m.groupValues[2] })
-                                    .replace("*", "")
-                                    .replace("`", "")
-                                    .replace("\"", "")
-                                    .replace("“", "")
-                                    .replace("”", "")
-                                    .trim()
-                                    .trimEnd(':', '-', '—', '–', '.')
-                                val leadLower = rawLead.lowercase(Locale.ROOT)
-                                val hasExplicitYear = m.groupValues[3].isNotBlank() || Regex("""\(\d{4}(?:[–-](?:\d{4}|present))?\)""").containsMatchIn(rawLead)
-                                val isCastRoleLine = Regex("""\bas\s+[A-Z]""").containsMatchIn(fullLine) && !hasExplicitYear
-                                val isMetaHeadingBullet = Regex("""(?i)^(?:origin|scope(?:\s*\(\d{4}\))?|ownership(?:\s*&\s*distribution)?|supporting\s+stalwarts|key\s+characters?|cast|director|directors|producer|producers|writer|writers|screenplay|music|composer|soundtrack|title|year|release|release\s+date|genre|language|country|studio|budget|runtime|duration|rating|ratings|plot|plot\s+summary|box\s+office|cultural\s+impact|theme|themes|legacy|rumou?r|fact\s+check|note|bottom\s+line|verdict|pros|cons|the\s+catch|core\s+focus|publisher|overview|summary|reception|stream|streaming|available|availability|watch|watch\s+options?|platform|platforms|ott|where\s+to\s+watch|vocalist|lyrics|meaning|credits|recommended|recommendation|not\s+recommended|worth\s+watching|mixed(?:\s+to\s+negative)?\s+reviews?|reviews?|conditional\s+recommendation|high\s+expectations.*|what['’]?s\s+missing)$""")
-                                    .matches(leadLower)
-                                // Reject comparison attributes / abstract analysis bullets ("Power dynamics", "Daredevil's vibe", "Conditional win", "Takeaway 1")
-                                val isAnalyticalAttributeLead = !hasExplicitYear && (
-                                    Regex("""['’]s\s+(?:vibe|tone|pace|pacing|edge|style|action|combat|humor|appeal|lore|mythology|strength|weakness|advantage|story|writing|acting|visuals|chemistry|scale|ending)\b""", RegexOption.IGNORE_CASE).containsMatchIn(rawLead) ||
-                                        Regex("""^(?:takeaway\s*\d*|conditional\s+win|power\s+dynamics|character\s+depth|moral\s+stakes|action\s+(?:style|choreography)|tone\s+(?:&|and)\s+pacing|pacing|visuals|cinematography|soundtrack|storyline|world-?building|acting|writing|comedy|humor|violence|watchability|squad\s+continuity|official\s+denial|strategic\s+choice|winter[\s-]+window|transfer\s+freeze|why\s+watch|best\s+for|skip\s+if|who\s+should|the\s+difference|key\s+difference)\b""", RegexOption.IGNORE_CASE).containsMatchIn(leadLower) ||
-                                        Regex("""\b(?:dynamics|conditional|advantage|trade-?offs?|continuity|freeze|denial|disruption|takeaways?|criteria|comparison|verdict|strengths|weaknesses)\b""", RegexOption.IGNORE_CASE).containsMatchIn(leadLower)
-                                    )
-                                if (isCastRoleLine || isMetaHeadingBullet || isAnalyticalAttributeLead || thematicTailRx.containsMatchIn(m.groupValues[4].trim())) return@mapNotNull null
-                                val inlineYear = m.groupValues[3].ifBlank {
-                                    Regex("""\((\d{4}(?:[–-](?:\d{4}|present))?)\)""").find(rawLead)?.groupValues?.get(1).orEmpty()
+                        // Prefer typed single-source-of-truth ```oryn-data entity records when present
+                        // (prose title == card title == year == canonical IMDb rating == streaming platform).
+                        val structuredEntities = com.adshield.app.engine.OrynStructuredBlocks
+                            .getPayload(cleanIntentQuestion)?.entities.orEmpty()
+                        val structuredCandidates = structuredEntities.mapNotNull { ent ->
+                            if (ent.title.length !in 2..80) return@mapNotNull null
+                            val titleWithYear = if (ent.year.isNotBlank() && !ent.title.contains(ent.year)) {
+                                "${ent.title} (${ent.year})"
+                            } else ent.title
+                            val isWatchableEnt = ent.kind in setOf("movie", "film", "series", "show", "tv", "anime", "documentary") || isMovieListQuery
+                            val formattedMeta = ent.toFormattedMeta(isWatchable = isWatchableEnt)
+                            val lineArt = if (isSongListQuery) ent.subtitle else ""
+                            ExtractedMediaCandidate(titleWithYear, lineArt, formattedMeta, ent.why)
+                        }
+                        // Drop meta bullets such as "Status:", "Update:" or "Verdict:" so only real titles survive
+                        val regexShowcasePairs = extractedPairs.filter { cand ->
+                            val t = cand.rawTitle.replace(Regex("""^[*_`\s]+|[*_`\s]+$"""), "").trim()
+                            if (t.length !in 2..80 || t.endsWith(".")) return@filter false
+                            val isMetaWord = Regex("""(?i)^(status|update|updates|premiere|world premiere|release|release date|plot|story|theme|themes|cast|reviews?|reception|verdict|awards?|trailer|leak|leaks|rumou?rs?|news|report|details|info|background|production|budget|box office|streaming|where to watch|watch|rating|ratings|score|scores|summary|overview|key points?|highlights?|timeline|context|analysis|gameplay|features?|specs?|price|availability|launch|origin|history|synopsis|premise|the good|the bad|bottom line|final verdict|episodes?|seasons?|note|notes|critic consensus|audience consensus|watch it for|avoid if|skip if|for you if|best for(?: fans)?|visual style|lead performance|emotional core|pacing|storytelling|direction|cinematography|screenplay|acting|dialogue|soundtrack|pros|cons|final thoughts|key verdict|why watch|should you watch|standouts?|strengths?|weaknesses?|key context|loan focus|competition|action[/\s-]*thriller pace|[\w\s/'-]{0,16}\bpace)$""")
+                                .matches(t.trimEnd(':', ' ', '.'))
+                            !isMetaWord && t.split(Regex("""\s+""")).size >= 2 || (!isMetaWord && t.length >= 4)
+                        }
+                        val showcasePairs = if (structuredCandidates.size >= 2 || (structuredCandidates.size == 1 && regexShowcasePairs.isEmpty())) {
+                            structuredCandidates
+                        } else {
+                            regexShowcasePairs
+                        }
+                        if (showcasePairs.isNotEmpty() && (showcasePairs.size >= 2 || hasExplicitShowcaseNoun || questionMentionsTitleCasedName || isComparisonDisplay)) {
+                            val hintStopWords = setOf(
+                                "which", "what", "who", "when", "where", "why", "how", "can", "could", "would",
+                                "give", "tell", "show", "list", "all", "the", "this", "that", "mean", "best",
+                                "top", "popular", "songs", "song", "tracks", "track", "hits", "movies", "movie",
+                                "films", "film", "album", "soundtrack", "tracklist", "full", "official", "india",
+                                "today", "recommend", "please", "with", "from", "about", "featured", "hindi",
+                                "telugu", "tamil", "english", "malayalam", "kannada", "here", "are", "for", "and",
+                                "most", "streamed", "streams", "spotify", "apple", "youtube", "jiosaavn",
+                                "billboard", "chart", "charts", "global", "right", "now", "currently", "trending",
+                                "viral", "ever", "time", "daily", "weekly", "leading", "dated", "played", "listened",
+                                "him", "her", "his", "hers", "guy", "other", "another", "more", "post", "music",
+                                "video", "official", "audio", "lyrics", "meaning", "explain", "themes", "include",
+                                "timeless", "power", "ballad", "explores", "enduring", "nature", "face", "tragedy",
+                                "specifically", "using", "backdrop", "story", "loss", "resilience", "penned",
+                                "frame", "testament", "classic", "iconic", "famous", "singer", "vocalist", "artist",
+                                "performed", "recorded", "released", "single", "serves", "emotional", "deep",
+                                "full", "lyrical", "jukebox", "hd", "4k", "official", "promo", "teaser",
+                                "2020", "2021", "2022", "2023", "2024", "2025", "2026", "jan", "feb", "mar", "apr", "may", "jun",
+                                "jul", "aug", "sep", "oct", "nov", "dec",
+                                "listen", "listening", "hear", "hearing", "play", "playing", "want", "wanna",
+                                "some", "any", "something", "anything", "thing", "things", "like", "love",
+                                "vibe", "vibes", "mood", "moods", "fresh", "cool", "great", "need", "sound", "sounds"
+                            )
+                            val genericSongHintWords = setOf(
+                                "listen", "listening", "hear", "hearing", "play", "playing", "want", "wanna",
+                                "like", "love", "some", "any", "something", "anything", "thing", "things",
+                                "right", "now", "today", "tonight", "good", "great", "nice", "best", "top",
+                                "new", "fresh", "cool", "vibe", "vibes", "mood", "moods", "please",
+                                "recommend", "suggest", "give", "need", "sound", "sounds", "currently", "current"
+                            )
+                            val isMovieSoundtrackListQ = isSongListQuery && !isSingleSongMeaningQ && (
+                                Regex("""\b(?:movies?|films?|soundtrack|album|ost)\b""").containsMatchIn("$qMetaLower ${cleanAnswerText.take(280).lowercase(Locale.ROOT)}") ||
+                                    answerLooksLikeTracklist
+                                )
+                            val albumOrMovieHint = if (isMovieSoundtrackListQ) {
+                                listOfNotNull(
+                                    verifiedFactSources.firstOrNull { src ->
+                                        !src.domain.contains("music.apple.com", true) &&
+                                            !Regex("""\b(?:actor|actress|singer|composer|musician|director)\b""", RegexOption.IGNORE_CASE).containsMatchIn(src.snippet.take(120))
+                                    }?.title?.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata|IMDb).*$""", RegexOption.IGNORE_CASE), "")
+                                        ?.replace(Regex("""\s*\([^)]+\)\s*$"""), "")?.trim(),
+                                    Regex("""\b(?:from|in)\s+(?:the\s+)?(?:\d{4}\s+)?(?:[A-Z][a-z]+\s+){0,2}(?:movie|film|album)\s+["“*_]{0,2}([A-Z][A-Za-z0-9'’:&\- ]{2,40}?)(?:["”*_,\.;:]|\s+(?:featuring|starring|composed|directed)\b)""")
+                                        .find(cleanAnswerText.take(500))?.groupValues?.get(1)?.trim(),
+                                    Regex("""^\s*(?:The\s+)?(?:\d{4}\s+)?[*_"]?([A-Z][A-Za-z0-9'’:&\- ]{2,40}?)[*_"]?\s+(?:soundtrack|album|OST)\b""")
+                                        .find(cleanAnswerText.replace(Regex("""^[#*\s]+"""), "").take(220))?.groupValues?.get(1)?.trim(),
+                                    if (titleSegments.size >= 2) titleSegments[1] else null
+                                ).firstOrNull { cand ->
+                                    cand.length >= 3 && !hintStopWords.contains(cand.lowercase(Locale.ROOT))
+                                }.orEmpty()
+                            } else ""
+                            val answerNamedArtist = answerNamedArtistAll
+                            val titleArtistSeg = titleArtistSegGlobal
+                            val answerHeaderLine = cleanAnswerText.lineSequence()
+                                .firstOrNull { it.isNotBlank() }
+                                .orEmpty()
+                                .replace(Regex("""(?i)['’]s\s+most\s+popular.*$"""), "")
+                                .replace(Regex("""[#*_"`\[\]]"""), " ")
+                                .take(60)
+                            val hintSourceText = listOf(
+                                albumOrMovieHint,
+                                answerNamedArtist,
+                                titleArtistSeg,
+                                if (isInternalTitle) "" else title,
+                                question,
+                                actualPrevUserQuestion,
+                                answerHeaderLine
+                            ).joinToString(" ")
+                            val hintTokens = hintSourceText.lowercase(Locale.ROOT)
+                                .split(Regex("""[^a-z0-9]+"""))
+                                .filter { w ->
+                                    ((w.length >= 3 && !hintStopWords.contains(w) && !genericSongHintWords.contains(w) && !FokkSearchAggregator.isFunctionalStopWord(w)) ||
+                                        Regex("""^\d$""").matches(w))
                                 }
-                                val itemTitle = if (inlineYear.isNotBlank() && !rawLead.contains("($inlineYear)")) {
-                                    "$rawLead ($inlineYear)"
-                                } else rawLead
-                                val rawTail = m.groupValues[4].take(360)
-                                    .replace(Regex("""【(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?\d+(?:†[^】]*)?】""", RegexOption.IGNORE_CASE), "")
-                                    .replace(Regex("""\[(?:source[-_\s]*|ref[-_\s]*|cite[-_\s]*|doc[-_\s]*)?\d+]""", RegexOption.IGNORE_CASE), "")
-                                    .replace(Regex("""【[^】\n]{1,48}】"""), "")
-                                    .replace(Regex("""[*_`"]"""), "")
-                                    .trim()
-                                    .trimEnd(',', ';')
-                                val dashSplit = rawTail.split(Regex("""\s+[—–·]\s+"""), limit = 2)
-                                val lineMetaPart = if (dashSplit.size == 2 && dashSplit[0].length <= 120) dashSplit[0].trim() else ""
-                                val cleanPremisePart = (if (dashSplit.size == 2) dashSplit[1] else rawTail).trim().take(200)
-                                val tailCleanForArtist = rawTail.replace(Regex("""\([^)]*\)"""), "").trim()
-                                val featuredArtistMatch = Regex("""(?i)\b(?:with|feat\.?|ft\.?|by)\s+([A-Z][a-zA-Z0-9.'’& -]{1,34})""").find(tailCleanForArtist)
-                                val itemArtist = when {
-                                    featuredArtistMatch != null -> featuredArtistMatch.groupValues[1].trim().trimEnd('.', ',')
-                                    !Regex("""(?i)^(?:title\s+track|from\s+|theme\b|soundtrack\b|song\s+from|featured\s+in|a\s+|an\s+|the\s+|\d+\s*(?:h|hr|min|m)\b)""").containsMatchIn(tailCleanForArtist) &&
-                                        tailCleanForArtist.length in 2..36 && !tailCleanForArtist.contains('.') -> tailCleanForArtist.replace(Regex("""^by\s+""", RegexOption.IGNORE_CASE), "").trim()
+                                .distinct()
+                                .take(6)
+                            val queryMusicArtist = if (isSongListQuery) FokkSearchAggregator.extractMusicArtistFromQuery(cleanIntentQuestion) else ""
+                            val artistHint = albumOrMovieHint.ifBlank {
+                                listOf(queryMusicArtist, answerNamedArtist, titleArtistSeg)
+                                    .firstOrNull { cand ->
+                                        cand.length >= 3 && showcasePairs.none { sp -> sp.rawTitle.contains(cand, ignoreCase = true) }
+                                    }
+                                    .orEmpty()
+                            }
+
+                            // Keep mediaRowsContainer hidden until real items/bitmaps resolve cleanly
+                            mediaRowsContainer.removeAllViews()
+                            mediaRowsContainer.visibility = View.GONE
+
+                            lifecycleScope.launch(Dispatchers.IO) {
+                                if (isSingleSongMeaningQ) {
+                                    val recTracks = FokkSearchAggregator.fetchSimilarMusicRecommendations(
+                                        songTitle = titleWorkSegGlobal.ifBlank { showcasePairs.firstOrNull()?.rawTitle.orEmpty() },
+                                        artistName = artistHint.ifBlank { answerNamedArtist },
+                                        max = 5
+                                    )
+                                    if (recTracks.size >= 2) {
+                                        val sem = java.util.concurrent.Semaphore(4)
+                                        val recItems = coroutineScope {
+                                            recTracks.map { tr ->
+                                                async {
+                                                    sem.acquire()
+                                                    try {
+                                                        val bmp = decodeSampledOrynBitmap(tr.artworkUrl, maxW = 360, maxH = 360, connectMs = 2500, readMs = 2600, ua = "ondwaveBrowser/3.3")
+                                                        if (bmp == null) return@async null
+                                                        val sub = listOf(tr.artist, tr.album, tr.durationStr, tr.year).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
+                                                        val prem = listOf(tr.album.takeIf { it.isNotBlank() }, tr.durationStr.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
+                                                        MediaRowItem(tr.title, sub, bmp, tr.previewUrl, tr.openUrl, tr.year, prem, tr.artist)
+                                                    } finally { sem.release() }
+                                                }
+                                            }.awaitAll().filterNotNull()
+                                        }
+                                        if (recItems.size >= 2) {
+                                            withContext(Dispatchers.Main) {
+                                                if (sheetDialog.isShowing) {
+                                                    renderMediaDiscoveryStrip(
+                                                        stageTitle = "You may like these · ${recItems.size}",
+                                                        displayRows = recItems,
+                                                        isSquareArt = true,
+                                                        isComparisonCards = false,
+                                                        modalKind = "music"
+                                                    )
+                                                }
+                                            }
+                                            return@launch
+                                        }
+                                    }
+                                }
+                                val itunesEntity = when {
+                                    isSongListQuery -> "song"
+                                    (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && isSeriesHintQuery -> "tvSeason"
+                                    isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "movie"
+                                    isBookListQuery -> "ebook"
+                                    isPodcastListQuery -> "podcast"
+                                    isAppListQuery -> "software"
                                     else -> ""
                                 }
-                                ExtractedMediaCandidate(itemTitle, itemArtist, lineMetaPart, cleanPremisePart)
-                            }
-                            .filter { cand ->
-                                val t = cand.rawTitle
-                                val tl = t.lowercase(Locale.ROOT)
-                                t.length in 2..78 &&
-                                    !t.startsWith("Note", ignoreCase = true) &&
-                                    !t.startsWith("Key ", ignoreCase = true) &&
-                                    !t.startsWith("Where ", ignoreCase = true) &&
-                                    !t.startsWith("Supporting ", ignoreCase = true) &&
-                                    !Regex("""^(?:day\s+\d+|stop\s+\d+|step\s+\d+|phase\s+\d+|night\s+\d+|morning|afternoon|evening|midday|route|leg|budget|estimated|accommodation|food|fuel|transport|warnings?|safety|fatigue|wildlife|timing|tips?|option|practical)\b""", RegexOption.IGNORE_CASE).containsMatchIn(t) &&
-                                    tl !in setOf(
-                                        "genre", "thriller", "thrillers", "drama", "dramas", "crime drama",
-                                        "action", "comedy", "horror", "romance", "themes", "awards", "legacy",
-                                        "verdict", "critical acclaim", "direction", "direction & production",
-                                        "production", "iconic performance", "cinematic innovation", "for fans of",
-                                        "skip if", "watchability note", "pros", "cons", "the catch", "summary",
-                                        "conclusion", "key takeaways", "overview", "key context", "what sources report",
-                                        "rumour", "rumor", "claim", "fact check", "bottom line", "core focus", "publisher",
-                                        "streaming", "stream", "available", "availability", "watch", "ott", "platform", "platforms",
-                                        "music", "director", "producer", "writer", "screenplay", "title", "year", "plot", "plot summary",
-                                        "runtime", "duration", "rating", "ratings", "language", "country", "studio", "budget",
-                                        "reception", "reviews", "recommendation", "recommended", "worth watching", "credits", "cast"
-                                    )
-                            }
-                            .toList()
-
-                        val mergedBullets = (collected + bulletExtracted)
-                            .distinctBy { it.rawTitle.lowercase(Locale.ROOT) }
-                            .take(14)
-
-                        // B2. Extract dated titled works mentioned directly in prose (e.g. "*Dune* (2021)", "*Dune: Part Two* (2024)")
-                        val proseDatedTitles = if (mergedBullets.isEmpty() && (isMovieListQuery || isBookListQuery || isSelfDirectorCompare)) {
-                            Regex("""(?:\*\*([^*\n]{2,56}?)\*\*|\*([^*\n]{2,56}?)\*|“([^”\n]{2,56}?)”|"([^"\n]{2,56}?)")\s*\((\d{4})\)""")
-                                .findAll(cleanAnswerText.take(1600))
-                                .mapNotNull { m ->
-                                    val base = (m.groupValues[1].ifBlank { m.groupValues[2].ifBlank { m.groupValues[3].ifBlank { m.groupValues[4] } } }).trim()
-                                    val yr = m.groupValues[5].trim()
-                                    if (base.length in 2..56) ExtractedMediaCandidate("$base ($yr)", "", "", "") else null
+                                val lookupSemaphore = java.util.concurrent.Semaphore(6)
+                                val metaEnrichBudget = java.util.concurrent.atomic.AtomicInteger(0)
+                                val dominantAnswerYear = run {
+                                    val openingYrs = Regex("""\b(202[0-9]|2030)\b""").findAll("$qMetaLower ${ansMetaLower.take(280)}")
+                                        .map { it.groupValues[1] }.toList()
+                                    val distinctYrs = openingYrs.distinct()
+                                    if (distinctYrs.size == 1) distinctYrs.first() else ""
                                 }
-                                .distinctBy { it.rawTitle.lowercase(Locale.ROOT) }
-                                .take(6)
-                                .toList()
-                        } else emptyList()
+                                val queryExplicitlyWantsSeries = Regex("""\b(series|tv\s*shows?|web\s+series|seasons?|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn(qMetaLower)
+                                val prefersIndiaStore = isSongListQuery || Locale.getDefault().country.equals("IN", ignoreCase = true) ||
+                                    Regex("""\b(hindi|telugu|tamil|malayalam|kannada|marathi|punjabi|bengali|bollywood|tollywood|kollywood|india|indian)\b""")
+                                        .containsMatchIn("$qMetaLower ${ansMetaLower.take(800)}")
+                                val resolvedRows = coroutineScope {
+                                    showcasePairs.map { (rawItem, lineArtist, lineMeta, rawPremise) ->
+                                        async {
+                                            lookupSemaphore.acquire()
+                                            try {
+                                                val extractedYearTag = Regex("""\((\d{4}(?:[–-](?:\d{4}|present))?)\)""").find(rawItem)?.groupValues?.get(1).orEmpty()
+                                                val singleYearDigits = Regex("""\b(\d{4})\b""").find(extractedYearTag)?.groupValues?.get(1).orEmpty()
+                                                val itemIsSeries = queryExplicitlyWantsSeries ||
+                                                    Regex("""\b(?:season\s*\d+|web\s+series|tv\s+series|tv\s+show|mini[\s-]?series|comedy\s+series|drama\s+series|sitcom)\b""", RegexOption.IGNORE_CASE)
+                                                        .containsMatchIn("$rawItem $rawPremise")
+                                                val effectiveItemEntity = when {
+                                                    isSongListQuery -> "song"
+                                                    (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemIsSeries -> "tvSeason"
+                                                    isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "movie"
+                                                    else -> itunesEntity
+                                                }
+                                                val cleanSearchTitle = rawItem
+                                                    .replace(Regex("""\s*\([^)]*\)\s*"""), " ")
+                                                    .replace("\"", "")
+                                                    .trim()
+                                                val itemHint = when {
+                                                    isMovieSoundtrackListQ && albumOrMovieHint.isNotBlank() -> albumOrMovieHint
+                                                    else -> lineArtist.ifBlank { artistHint }
+                                                }
+                                                val term = when {
+                                                    isSongListQuery && itemHint.isNotBlank() && !cleanSearchTitle.contains(itemHint, ignoreCase = true) ->
+                                                        "$cleanSearchTitle $itemHint"
+                                                    else -> cleanSearchTitle
+                                                }
+                                                var displayTitle = rawItem
+                                                    .replace(Regex("""[*_`"]"""), "")
+                                                    .replace(Regex("""\s{2,}"""), " ")
+                                                    .trim()
+                                                    .trimStart('*', '_', '`', ' ')
+                                                var subtitle = ""
+                                                var artUrl = ""
+                                                var previewUrl = ""
+                                                var openUrl = if (isSongListQuery) {
+                                                    "https://m.youtube.com/results?search_query=${Uri.encode(term)}"
+                                                } else {
+                                                    currentSearchEngine.searchUrl + Uri.encode("$cleanSearchTitle $singleYearDigits".trim())
+                                                }
 
-                        val merged = if (mergedBullets.isNotEmpty()) mergedBullets else proseDatedTitles
+                                                var itunesRejected = false
+                                                val titleStopWords = setOf(
+                                                    "the", "and", "for", "with", "from", "film", "movie",
+                                                    "series", "show", "song", "album", "book", "part", "season"
+                                                )
+                                                val candidateMatchTokens = cleanSearchTitle.lowercase(Locale.ROOT)
+                                                    .split(Regex("""[^a-z0-9]+"""))
+                                                    .filter { it.length >= 3 && !titleStopWords.contains(it) }
+                                                    .distinct()
+                                                val answerContextLow = "$cleanIntentQuestion ${cleanAnswerText.take(1600)}".lowercase(Locale.ROOT)
+                                                // Require ALL title tokens AND block unexpected extra words so "Animal" never matches "Animal Control",
+                                                // and "John" never matches an unrelated "John Doe".
+                                                fun artTitleMatches(candidate: String): Boolean {
+                                                    if (candidateMatchTokens.isEmpty()) return false
+                                                    val candClean = candidate.replace(Regex("""\s*\([^)]*\)\s*$"""), "").lowercase(Locale.ROOT)
+                                                    val candAlt = candClean.replace("aa", "a").replace("ee", "i").replace("oo", "u")
+                                                    val candTokens = candClean.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+                                                    val candAltTokens = candAlt.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+                                                    val allMatched = candidateMatchTokens.all { tok ->
+                                                        val tAlt = tok.replace("aa", "a").replace("ee", "i").replace("oo", "u")
+                                                        candTokens.contains(tok) || candAltTokens.contains(tAlt) ||
+                                                            (tok.length >= 5 && (candClean.contains(tok) || candAlt.contains(tAlt)))
+                                                    }
+                                                    if (!allMatched) return false
+                                                    val extraCandTokens = candTokens.filter { tok ->
+                                                        !candidateMatchTokens.contains(tok) && !titleStopWords.contains(tok) && !FokkSearchAggregator.isFunctionalStopWord(tok)
+                                                    }
+                                                    val ungroundedExtras = extraCandTokens.count { tok -> !answerContextLow.contains(tok) }
+                                                    if (candidateMatchTokens.size == 1 && ungroundedExtras >= 1) return false
+                                                    if (ungroundedExtras >= 2) return false
+                                                    return true
+                                                }
+                                                fun fetchCachedGet(url: String, connMs: Int = 2000, readMs: Int = 2200, ua: String = "ondwaveBrowser/3.3"): String {
+                                                    aiApiResponseCache[url]?.let { return it }
+                                                    val body = runCatching {
+                                                        val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
+                                                            setRequestProperty("User-Agent", ua)
+                                                            connectTimeout = connMs
+                                                            readTimeout = readMs
+                                                        }
+                                                        val txt = if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
+                                                        c.disconnect()
+                                                        txt
+                                                    }.getOrDefault("")
+                                                    if (body.isNotBlank()) {
+                                                        if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
+                                                        aiApiResponseCache[url] = body
+                                                    }
+                                                    return body
+                                                }
 
-                        // C. Single-entity fallback (only for genuine single-work questions, never plural recommendation lists
-                        //    where falling back to a prompt example like "like X or Y" pairs the wrong poster with paragraph 1).
-                        val isPluralRecommendationPrompt = Regex(
-                            """\b(?:[2-9]|\d{2}|several|some|other|more|top\s+\d*|best\s+\d*|list\s+of|recommend(?:ations?)?)\s+(?:[a-z\-]+\s+){0,3}(?:movies?|films?|series|shows?|songs?|tracks?|books?|novels?|podcasts?|apps?|games?)\b|\b(?:movies?|films?|series|shows?|songs?|tracks?|books?|novels?|podcasts?|apps?|games?)\s+like\b""",
-                            RegexOption.IGNORE_CASE
-                        ).containsMatchIn(qMetaLower)
-                        if (merged.isEmpty() && !isPluralRecommendationPrompt && (isMovieListQuery || isSongListQuery || isBookListQuery || isPodcastListQuery || isAppListQuery)) {
-                            val verifiedCandidate = verifiedFactSources.firstOrNull { src ->
-                                val st = src.title.lowercase(Locale.ROOT)
-                                !st.contains("list of") && !st.contains("franchise")
-                            }?.title?.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata|IMDb).*$""", RegexOption.IGNORE_CASE), "")
-                                ?.replace(Regex("""\s*\((?:(?:19|20)\d{2}\s+)?(?:film|TV series|song|album|novel|video game)\)\s*$""", RegexOption.IGNORE_CASE), "")
-                                ?.trim().orEmpty()
-                            val answerLeadTitle = Regex("""(?:\*\*([^*\n]{2,64}?)\*\*|\*([^*\n]{2,64}?)\*|“([^”\n]{2,64}?)”|"([^"\n]{2,64}?)")(?:\s*\((\d{4})\))?""")
-                                .find(cleanAnswerText.take(320))?.let { m ->
-                                    val base = (m.groupValues[1].ifBlank { m.groupValues[2].ifBlank { m.groupValues[3].ifBlank { m.groupValues[4] } } }).trim()
-                                    val yr = m.groupValues[5].trim()
-                                    if (base.equals("Bottom Line", true)) ""
-                                    else if (yr.isNotBlank()) "$base ($yr)" else base
-                                }.orEmpty()
-                            val leadSentenceSubject = Regex("""^\s*(?:The\s+)?([A-Z][A-Za-z0-9'’:&\-]+(?:\s+(?:[A-Z0-9][A-Za-z0-9'’:&\-]*|of|the|and|in|on|at|to|for)){0,5})\s+(?:is|are|lands|remains|was|follows|centers|tells|stars|ranks)\b""")
-                                .find(cleanAnswerText.replace(Regex("""^[#*\s]+"""), "").take(180))
-                                ?.groupValues?.get(1)?.trim().orEmpty()
-                            val singleTitleRaw = verifiedCandidate
-                                .ifBlank { answerLeadTitle }
-                                .ifBlank { leadSentenceSubject }
-                                .ifBlank {
-                                    cleanIntentQuestion.replace(Regex("""(?i)\b(?:is\s+(?:it\s+)?(?:good|worth|bad)|good\s+to\s+watch|worth\s+(?:a\s+)?watch(?:ing)?|should\s+i\s+watch|thoughts?\s+on|how\s+many\s+(?:parts?|installments?)\s+(?:of|in|are\s+there)?|what\s+is\s+(?:the\s+)?(?:story|plot|meaning)\s+of|what\s+is|tell\s+me\s+about|explain|meaning\s+of|review\s+of|summary\s+of|about|the\s+movie|the\s+film|the\s+song|the\s+series|tv\s*shows?|movie|film|song|series|show|album|novel|book|good|to\s+watch|recommend(?:ed)?|of)\b"""), " ")
-                                        .replace(Regex("""[?!.,]+$"""), "")
-                                        .replace(Regex("""\s+"""), " ")
-                                        .trim()
-                                }
-                            val detectedLeadYear = if (!Regex("""\(\d{4}\)""").containsMatchIn(singleTitleRaw)) {
-                                Regex("""\b(202[4-9]|1965|2021)\b""").find(cleanAnswerText.take(240))?.groupValues?.get(1).orEmpty()
-                            } else ""
-                            val singleTitle = if (detectedLeadYear.isNotBlank() && isMovieContextFromText && !singleTitleRaw.contains(detectedLeadYear)) {
-                                "$singleTitleRaw ($detectedLeadYear)"
-                            } else singleTitleRaw
-                            val firstSentenceRaw = cleanAnswerText
-                                .replace(Regex("""[#*_`]+"""), "")
-                                .replace(Regex("""\[\d+]"""), "")
-                                .split(Regex("""(?<=[.!?])\s+"""))
-                                .firstOrNull { seg ->
-                                    val s = seg.trim()
-                                    s.length >= 24 && !Regex("""^(?:if\s+you\s+want|start\s+with|here\s+(?:are|is)|below\s+are)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s)
-                                }
-                                .orEmpty()
-                            val titleMatchToks = singleTitle.replace(Regex("""\([^)]*\)"""), "")
-                                .lowercase(Locale.ROOT)
-                                .split(Regex("""[^a-z0-9]+"""))
-                                .filter { it.length >= 3 }
-                            val sentenceMatchesTitle = titleMatchToks.isNotEmpty() && titleMatchToks.any { firstSentenceRaw.lowercase(Locale.ROOT).contains(it) }
-                            val firstSentence = if (!sentenceMatchesTitle) "" else if (firstSentenceRaw.length > 150) {
-                                firstSentenceRaw.take(150).substringBeforeLast(' ').trimEnd(',', ';', ':') + "…"
-                            } else firstSentenceRaw
-                            if (singleTitle.length in 2..72) {
-                                listOf(ExtractedMediaCandidate(singleTitle, "", "", firstSentence))
-                            } else emptyList()
-                        } else merged
-                    }
+                                                // Launch Wikipedia visual fallback in parallel when not strictly song audio preview
+                                                val itemTargetYear = singleYearDigits.ifBlank { dominantAnswerYear }
+                                                val wikiSearchTerm = when {
+                                                    (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemTargetYear.isNotBlank() && itemIsSeries -> "$cleanSearchTitle $itemTargetYear TV series"
+                                                    (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemTargetYear.isNotBlank() -> "$cleanSearchTitle $itemTargetYear film"
+                                                    (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemIsSeries -> "$cleanSearchTitle TV series"
+                                                    isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "$cleanSearchTitle film"
+                                                    isBookListQuery && !isMovieContextFromText -> "$cleanSearchTitle novel"
+                                                    isSongListQuery && itemHint.isNotBlank() -> "$cleanSearchTitle $itemHint song"
+                                                    else -> cleanSearchTitle
+                                                }
+                                                val wikiDeferred = async {
+                                                    runCatching {
+                                                        val sApi = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${Uri.encode(wikiSearchTerm)}&gsrlimit=5&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=540&format=json"
+                                                        val sBody = fetchCachedGet(sApi, 2000, 2200, "ondwaveBrowser/3.3 (https://ondwave.app)")
+                                                        var foundUrl = ""
+                                                        var foundDesc = ""
+                                                        var foundOpen = ""
+                                                        if (sBody.isNotBlank()) {
+                                                            val pagesObj = JSONObject(sBody).optJSONObject("query")?.optJSONObject("pages")
+                                                            val sortedPages = mutableListOf<JSONObject>()
+                                                            val keys = pagesObj?.keys()
+                                                            while (keys != null && keys.hasNext()) {
+                                                                pagesObj.optJSONObject(keys.next())?.let { sortedPages.add(it) }
+                                                            }
+                                                            sortedPages.sortBy { it.optInt("index", 99) }
+                                                            for (p in sortedPages) {
+                                                                val pTitle = p.optString("title", "").trim()
+                                                                val pTitleLow = pTitle.lowercase(Locale.ROOT)
+                                                                val thumb = p.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
+                                                                val desc = p.optString("description", "").trim()
+                                                                val lt = thumb.lowercase(Locale.ROOT)
+                                                                val descLow = desc.lowercase(Locale.ROOT)
+                                                                val wrongMediaType = (isMovieListQuery || isMovieContextFromText || isComparisonDisplay) && (
+                                                                    pTitleLow.contains("soundtrack") || pTitleLow.contains("list of") ||
+                                                                        pTitleLow.contains("filmography") || pTitleLow.contains("discography") ||
+                                                                        descLow.contains("soundtrack") || descLow.contains("music album") ||
+                                                                        descLow.contains("film director") || descLow.contains("filmmaker") || descLow.contains("screenwriter") ||
+                                                                        descLow.contains("video game") || descLow.contains("epic poem") ||
+                                                                        descLow.contains("ancient greek") || descLow.contains("poem attributed") ||
+                                                                        descLow.contains("software product") || descLow.contains("software suite") || descLow.contains("software company") ||
+                                                                        descLow.contains("sentences of the form") || descLow.contains("propositional") ||
+                                                                        descLow.contains("theorem") || descLow.contains("grammatical")
+                                                                    )
+                                                                val inferredAnswerYear = itemTargetYear.ifBlank {
+                                                                    val rxDirect = Regex("""${Regex.escape(cleanSearchTitle)}(?:\s*:[^(\n]{1,42})?\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                                    val rxPartial = Regex("""(?:\b[A-Z][^(\n]{0,36})?${Regex.escape(cleanSearchTitle)}(?:[^(\n]{0,36})?\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                                    (rxDirect.find(cleanAnswerText) ?: rxPartial.find(cleanAnswerText))?.groupValues?.get(1).orEmpty()
+                                                                }
+                                                                val wikiYearMismatch = if (inferredAnswerYear.isNotBlank()) {
+                                                                    val pYear = Regex("""\b(19\d\d|20[0-2]\d)\b""").find("$pTitle $desc")?.groupValues?.get(1).orEmpty()
+                                                                    pYear.isNotBlank() && kotlin.math.abs((pYear.toIntOrNull() ?: 0) - (inferredAnswerYear.toIntOrNull() ?: 0)) > 1
+                                                                } else false
+                                                                val badVisual = lt.endsWith(".svg") || lt.contains("disambig") || lt.contains("ambox") || lt.contains("placeholder") || descLow.contains("disambiguation")
+                                                                if (thumb.startsWith("http") && !badVisual && !wrongMediaType && !wikiYearMismatch &&
+                                                                    artTitleMatches(pTitle) &&
+                                                                    FokkSearchAggregator.isWikipediaVisualTitleRelevant(cleanSearchTitle, pTitle, desc, if (itemIsSeries) "series" else "", answerContextLow)
+                                                                ) {
+                                                                    foundUrl = thumb
+                                                                    foundDesc = desc
+                                                                    if (pTitle.isNotBlank()) {
+                                                                        foundOpen = "https://en.wikipedia.org/wiki/" + Uri.encode(pTitle.replace(' ', '_'))
+                                                                    }
+                                                                    break
+                                                                }
+                                                            }
+                                                        }
+                                                        Triple(foundUrl, foundDesc, foundOpen)
+                                                    }.getOrDefault(Triple("", "", ""))
+                                                }
 
-                    // Prefer typed single-source-of-truth ```oryn-data entity records when present
-                    // (prose title == card title == year == canonical IMDb rating == streaming platform).
-                    val structuredEntities = com.adshield.app.engine.OrynStructuredBlocks
-                        .getPayload(cleanIntentQuestion)?.entities.orEmpty()
-                    val structuredCandidates = structuredEntities.mapNotNull { ent ->
-                        if (ent.title.length !in 2..80) return@mapNotNull null
-                        val titleWithYear = if (ent.year.isNotBlank() && !ent.title.contains(ent.year)) {
-                            "${ent.title} (${ent.year})"
-                        } else ent.title
-                        val isWatchableEnt = ent.kind in setOf("movie", "film", "series", "show", "tv", "anime", "documentary") || isMovieListQuery
-                        val formattedMeta = ent.toFormattedMeta(isWatchable = isWatchableEnt)
-                        val lineArt = if (isSongListQuery) ent.subtitle else ""
-                        ExtractedMediaCandidate(titleWithYear, lineArt, formattedMeta, ent.why)
-                    }
-                    // Drop meta bullets such as "Status:", "Update:" or "Verdict:" so only real titles survive
-                    val regexShowcasePairs = extractedPairs.filter { cand ->
-                        val t = cand.rawTitle.replace(Regex("""^[*_`\s]+|[*_`\s]+$"""), "").trim()
-                        if (t.length !in 2..80 || t.endsWith(".")) return@filter false
-                        val isMetaWord = Regex("""(?i)^(status|update|updates|premiere|world premiere|release|release date|plot|story|theme|themes|cast|reviews?|reception|verdict|awards?|trailer|leak|leaks|rumou?rs?|news|report|details|info|background|production|budget|box office|streaming|where to watch|watch|rating|ratings|score|scores|summary|overview|key points?|highlights?|timeline|context|analysis|gameplay|features?|specs?|price|availability|launch|origin|history|synopsis|premise|the good|the bad|bottom line|final verdict|episodes?|seasons?|note|notes|critic consensus|audience consensus|watch it for|avoid if|skip if|for you if|best for(?: fans)?|visual style|lead performance|emotional core|pacing|storytelling|direction|cinematography|screenplay|acting|dialogue|soundtrack|pros|cons|final thoughts|key verdict|why watch|should you watch|standouts?|strengths?|weaknesses?|key context|loan focus|competition|action[/\s-]*thriller pace|[\w\s/'-]{0,16}\bpace)$""")
-                            .matches(t.trimEnd(':', ' ', '.'))
-                        !isMetaWord && t.split(Regex("""\s+""")).size >= 2 || (!isMetaWord && t.length >= 4)
-                    }
-                    val showcasePairs = if (structuredCandidates.size >= 2 || (structuredCandidates.size == 1 && regexShowcasePairs.isEmpty())) {
-                        structuredCandidates
-                    } else {
-                        regexShowcasePairs
-                    }
-                    if (showcasePairs.isNotEmpty() && (showcasePairs.size >= 2 || hasExplicitShowcaseNoun || questionMentionsTitleCasedName || isComparisonDisplay)) {
-                        val hintStopWords = setOf(
-                            "which", "what", "who", "when", "where", "why", "how", "can", "could", "would",
-                            "give", "tell", "show", "list", "all", "the", "this", "that", "mean", "best",
-                            "top", "popular", "songs", "song", "tracks", "track", "hits", "movies", "movie",
-                            "films", "film", "album", "soundtrack", "tracklist", "full", "official", "india",
-                            "today", "recommend", "please", "with", "from", "about", "featured", "hindi",
-                            "telugu", "tamil", "english", "malayalam", "kannada", "here", "are", "for", "and",
-                            "most", "streamed", "streams", "spotify", "apple", "youtube", "jiosaavn",
-                            "billboard", "chart", "charts", "global", "right", "now", "currently", "trending",
-                            "viral", "ever", "time", "daily", "weekly", "leading", "dated", "played", "listened",
-                            "him", "her", "his", "hers", "guy", "other", "another", "more", "post", "music",
-                            "video", "official", "audio", "lyrics", "meaning", "explain", "themes", "include",
-                            "timeless", "power", "ballad", "explores", "enduring", "nature", "face", "tragedy",
-                            "specifically", "using", "backdrop", "story", "loss", "resilience", "penned",
-                            "frame", "testament", "classic", "iconic", "famous", "singer", "vocalist", "artist",
-                            "performed", "recorded", "released", "single", "serves", "emotional", "deep",
-                            "full", "lyrical", "jukebox", "hd", "4k", "official", "promo", "teaser",
-                            "2020", "2021", "2022", "2023", "2024", "2025", "2026", "jan", "feb", "mar", "apr", "may", "jun",
-                            "jul", "aug", "sep", "oct", "nov", "dec",
-                            "listen", "listening", "hear", "hearing", "play", "playing", "want", "wanna",
-                            "some", "any", "something", "anything", "thing", "things", "like", "love",
-                            "vibe", "vibes", "mood", "moods", "fresh", "cool", "great", "need", "sound", "sounds"
-                        )
-                        val genericSongHintWords = setOf(
-                            "listen", "listening", "hear", "hearing", "play", "playing", "want", "wanna",
-                            "like", "love", "some", "any", "something", "anything", "thing", "things",
-                            "right", "now", "today", "tonight", "good", "great", "nice", "best", "top",
-                            "new", "fresh", "cool", "vibe", "vibes", "mood", "moods", "please",
-                            "recommend", "suggest", "give", "need", "sound", "sounds", "currently", "current"
-                        )
-                        val isMovieSoundtrackListQ = isSongListQuery && !isSingleSongMeaningQ && (
-                            Regex("""\b(?:movies?|films?|soundtrack|album|ost)\b""").containsMatchIn("$qMetaLower ${cleanAnswerText.take(280).lowercase(Locale.ROOT)}") ||
-                                answerLooksLikeTracklist
-                            )
-                        val albumOrMovieHint = if (isMovieSoundtrackListQ) {
-                            listOfNotNull(
-                                verifiedFactSources.firstOrNull { src ->
-                                    !src.domain.contains("music.apple.com", true) &&
-                                        !Regex("""\b(?:actor|actress|singer|composer|musician|director)\b""", RegexOption.IGNORE_CASE).containsMatchIn(src.snippet.take(120))
-                                }?.title?.replace(Regex("""\s*[-–—]\s*(Wikipedia|Wikidata|IMDb).*$""", RegexOption.IGNORE_CASE), "")
-                                    ?.replace(Regex("""\s*\([^)]+\)\s*$"""), "")?.trim(),
-                                Regex("""\b(?:from|in)\s+(?:the\s+)?(?:\d{4}\s+)?(?:[A-Z][a-z]+\s+){0,2}(?:movie|film|album)\s+["“*_]{0,2}([A-Z][A-Za-z0-9'’:&\- ]{2,40}?)(?:["”*_,\.;:]|\s+(?:featuring|starring|composed|directed)\b)""")
-                                    .find(cleanAnswerText.take(500))?.groupValues?.get(1)?.trim(),
-                                Regex("""^\s*(?:The\s+)?(?:\d{4}\s+)?[*_"]?([A-Z][A-Za-z0-9'’:&\- ]{2,40}?)[*_"]?\s+(?:soundtrack|album|OST)\b""")
-                                    .find(cleanAnswerText.replace(Regex("""^[#*\s]+"""), "").take(220))?.groupValues?.get(1)?.trim(),
-                                if (titleSegments.size >= 2) titleSegments[1] else null
-                            ).firstOrNull { cand ->
-                                cand.length >= 3 && !hintStopWords.contains(cand.lowercase(Locale.ROOT))
-                            }.orEmpty()
-                        } else ""
-                        val answerNamedArtist = answerNamedArtistAll
-                        val titleArtistSeg = titleArtistSegGlobal
-                        val answerHeaderLine = cleanAnswerText.lineSequence()
-                            .firstOrNull { it.isNotBlank() }
-                            .orEmpty()
-                            .replace(Regex("""(?i)['’]s\s+most\s+popular.*$"""), "")
-                            .replace(Regex("""[#*_"`\[\]]"""), " ")
-                            .take(60)
-                        val hintSourceText = listOf(
-                            albumOrMovieHint,
-                            answerNamedArtist,
-                            titleArtistSeg,
-                            if (isInternalTitle) "" else title,
-                            question,
-                            actualPrevUserQuestion,
-                            answerHeaderLine
-                        ).joinToString(" ")
-                        val hintTokens = hintSourceText.lowercase(Locale.ROOT)
-                            .split(Regex("""[^a-z0-9]+"""))
-                            .filter { w ->
-                                ((w.length >= 3 && !hintStopWords.contains(w) && !genericSongHintWords.contains(w) && !FokkSearchAggregator.isFunctionalStopWord(w)) ||
-                                    Regex("""^\d$""").matches(w))
-                            }
-                            .distinct()
-                            .take(6)
-                        val queryMusicArtist = if (isSongListQuery) FokkSearchAggregator.extractMusicArtistFromQuery(cleanIntentQuestion) else ""
-                        val artistHint = albumOrMovieHint.ifBlank {
-                            listOf(queryMusicArtist, answerNamedArtist, titleArtistSeg)
-                                .firstOrNull { cand ->
-                                    cand.length >= 3 && showcasePairs.none { sp -> sp.rawTitle.contains(cand, ignoreCase = true) }
-                                }
-                                .orEmpty()
-                        }
+                                                val entityCandidates = when {
+                                                    effectiveItemEntity == "tvSeason" -> listOf("tvSeason", "movie")
+                                                    effectiveItemEntity == "movie" -> listOf("movie", "tvSeason")
+                                                    effectiveItemEntity.isNotBlank() -> listOf(effectiveItemEntity)
+                                                    else -> emptyList()
+                                                }
+                                                val effectiveTargetYear = itemTargetYear.ifBlank {
+                                                    val rxDirect = Regex("""${Regex.escape(cleanSearchTitle)}(?:\s*:[^(\n]{1,42})?\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                    val rxPartial = Regex("""(?:\b[A-Z][^(\n]{0,36})?${Regex.escape(cleanSearchTitle)}(?:[^(\n]{0,36})?\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
+                                                    (rxDirect.find(cleanAnswerText) ?: rxPartial.find(cleanAnswerText))?.groupValues?.get(1).orEmpty()
+                                                }
+                                                for (entType in entityCandidates) {
+                                                    if (artUrl.isNotBlank()) break
+                                                    val stores = if (isSongListQuery || prefersIndiaStore) listOf("IN", "US") else listOf("US")
+                                                    val storeBodies = coroutineScope {
+                                                        stores.map { storeCode ->
+                                                            async {
+                                                                val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$entType&country=$storeCode&limit=8"
+                                                                storeCode to fetchCachedGet(api, 2000, 2200)
+                                                            }
+                                                        }.awaitAll()
+                                                    }
+                                                    for ((storeCode, json) in storeBodies) {
+                                                        if (artUrl.isNotBlank() || itunesRejected || json.isBlank()) break
+                                                        runCatching {
+                                                            val arr = JSONObject(json).optJSONArray("results")
+                                                            var obj: JSONObject? = null
+                                                            val songHintFilter = { tok: String -> tok.length >= 3 && !hintStopWords.contains(tok) && !genericSongHintWords.contains(tok) && !FokkSearchAggregator.isFunctionalStopWord(tok) }
+                                                            val requiredAlbumTokens = if (isSongListQuery && albumOrMovieHint.isNotBlank()) {
+                                                                albumOrMovieHint.lowercase(Locale.ROOT)
+                                                                    .split(Regex("""[^a-z0-9]+"""))
+                                                                    .filter(songHintFilter)
+                                                                    .distinct()
+                                                            } else emptyList()
+                                                            val lineArtistTokens = if (isSongListQuery && lineArtist.isNotBlank()) {
+                                                                lineArtist.lowercase(Locale.ROOT)
+                                                                    .split(Regex("""[^a-z0-9]+"""))
+                                                                    .filter(songHintFilter)
+                                                                    .distinct()
+                                                            } else emptyList()
+                                                            val namedArtistTokens = if (isSongListQuery && requiredAlbumTokens.isEmpty()) {
+                                                                listOf(answerNamedArtist, titleArtistSeg, queryMusicArtist)
+                                                                    .joinToString(" ")
+                                                                    .lowercase(Locale.ROOT)
+                                                                    .split(Regex("""[^a-z0-9]+"""))
+                                                                    .filter(songHintFilter)
+                                                                    .distinct()
+                                                            } else emptyList()
+                                                            val artistContextTokens = (lineArtistTokens + namedArtistTokens).distinct()
+                                                            val validationTokens = artistContextTokens
+                                                            val wantsCoverOrInstrumental = Regex("""\b(?:cover|guitar|acoustic|piano|instrumental|karaoke|tribute|remix|lullaby)\b""", RegexOption.IGNORE_CASE)
+                                                                .containsMatchIn("$question $title")
+                                                            if (arr != null && arr.length() > 0) {
+                                                                if (isSongListQuery) {
+                                                                    var bestCand: JSONObject? = null
+                                                                    var bestScore = Int.MIN_VALUE
+                                                                    for (k in 0 until arr.length()) {
+                                                                        val cand = arr.getJSONObject(k)
+                                                                        val cTrack = cand.optString("trackName", cand.optString("collectionName", ""))
+                                                                        if (!artTitleMatches(cTrack)) continue
+                                                                        val cArtist = cand.optString("artistName", "")
+                                                                        val cAlbum = cand.optString("collectionName", "")
+                                                                        if (!wantsCoverOrInstrumental && FokkSearchAggregator.isDerivativeRecording(cTrack, cArtist, cAlbum)) continue
+                                                                        val artistLow = cArtist.lowercase(Locale.ROOT)
+                                                                        val albumAndArtistLow = "$cAlbum $cArtist".lowercase(Locale.ROOT)
+                                                                        val albumHits = if (requiredAlbumTokens.isNotEmpty()) {
+                                                                            requiredAlbumTokens.count { ht ->
+                                                                                albumAndArtistLow.contains(ht) || (ht.length >= 4 && albumAndArtistLow.contains(ht.replace("aa", "a")))
+                                                                            }
+                                                                        } else 0
+                                                                        val artHits = artistContextTokens.count { ht -> artistLow.contains(ht) || (ht.length >= 4 && artistLow.contains(ht.replace("aa", "a"))) }
+                                                                        if (requiredAlbumTokens.isNotEmpty() && albumHits == 0) continue
+                                                                        if (lineArtistTokens.isNotEmpty() && artHits == 0) continue
+                                                                        if (requiredAlbumTokens.isEmpty() && artistContextTokens.isNotEmpty() && artHits == 0) continue
+                                                                        var score = (albumHits * 45) + (artHits * 35)
+                                                                        if (Regex("""\b(?:soundtrack|music\s+from\s+the\s+motion\s+picture|original\s+score|ost)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cAlbum)) score += 10
+                                                                        if (cand.optString("previewUrl", "").isNotBlank()) score += 4
+                                                                        if (score > bestScore) {
+                                                                            bestScore = score
+                                                                            bestCand = cand
+                                                                        }
+                                                                    }
+                                                                    obj = bestCand
+                                                                } else if (effectiveTargetYear.isNotBlank()) {
+                                                                    val targetYr = effectiveTargetYear.toIntOrNull() ?: 0
+                                                                    for (k in 0 until arr.length()) {
+                                                                        val cand = arr.getJSONObject(k)
+                                                                        val cName = cand.optString("trackName", cand.optString("collectionName", ""))
+                                                                        if (!artTitleMatches(cName)) continue
+                                                                        val relYr = cand.optString("releaseDate", "").take(4).toIntOrNull() ?: 0
+                                                                        if (relYr > 0 && kotlin.math.abs(relYr - targetYr) <= 1) {
+                                                                            obj = cand
+                                                                            break
+                                                                        }
+                                                                    }
+                                                                    // Sole-year fallback when a query carried a slight year drift (e.g. "Oppenheimer (2025)" -> real 2023 film)
+                                                                    // while staying strict whenever multiple years (remakes) exist OR gap > 3 years (e.g. 2026 vs 1997 miniseries!).
+                                                                    if (obj == null) {
+                                                                        val titleMatches = (0 until arr.length())
+                                                                            .map { arr.getJSONObject(it) }
+                                                                            .filter { cand ->
+                                                                                artTitleMatches(cand.optString("trackName", cand.optString("collectionName", "")))
+                                                                            }
+                                                                        val distinctYears = titleMatches
+                                                                            .map { it.optString("releaseDate", "").take(4) }
+                                                                            .filter { it.length == 4 }
+                                                                            .toSet()
+                                                                        val soleYr = distinctYears.singleOrNull()?.toIntOrNull() ?: 0
+                                                                        if (distinctYears.size == 1 &&
+                                                                            com.adshield.app.engine.OrynQueryRouter.isYearWithinTolerance(targetYr, soleYr, maxDrift = 3)
+                                                                        ) {
+                                                                            obj = titleMatches.first()
+                                                                        }
+                                                                    }
+                                                                } else {
+                                                                    for (k in 0 until arr.length()) {
+                                                                        val cand = arr.getJSONObject(k)
+                                                                        val cName = cand.optString("trackName", cand.optString("collectionName", ""))
+                                                                        if (artTitleMatches(cName)) {
+                                                                            obj = cand
+                                                                            break
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                            if (obj != null && !artTitleMatches(obj.optString("trackName", obj.optString("collectionName", "")))) {
+                                                                obj = null
+                                                            }
+                                                            if (obj == null && isSongListQuery && validationTokens.isNotEmpty()) {
+                                                                if (storeCode == stores.last()) itunesRejected = true
+                                                            } else if (obj != null) {
+                                                                val itTitle = obj.optString("trackName", obj.optString("collectionName", "")).trim()
+                                                                val itYear = obj.optString("releaseDate", "").take(4)
+                                                                if (itTitle.isNotBlank() && entType != "tvSeason") {
+                                                                    val preferredYear = itYear.ifBlank { singleYearDigits }
+                                                                    displayTitle = if (preferredYear.isNotBlank() && !itTitle.contains(preferredYear)) {
+                                                                        "$itTitle ($preferredYear)"
+                                                                    } else itTitle
+                                                                }
+                                                                val artist = obj.optString("artistName", "").trim()
+                                                                val album = obj.optString("collectionName", "").trim()
+                                                                val genre = obj.optString("primaryGenreName", "").trim()
+                                                                val durMs = obj.optLong("trackTimeMillis", 0L)
+                                                                val durStr = if (durMs > 600_000L) {
+                                                                    val mins = (durMs / 60_000L).toInt()
+                                                                    "${mins / 60}h ${mins % 60}m"
+                                                                } else if (isSongListQuery && durMs > 30_000L) {
+                                                                    val secs = (durMs / 1000L).toInt()
+                                                                    "${secs / 60}:${String.format(Locale.US, "%02d", secs % 60)}"
+                                                                } else ""
+                                                                subtitle = when {
+                                                                    isSongListQuery -> listOf(artist, album, durStr, itYear).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
+                                                                    isBookListQuery || isPodcastListQuery || isAppListQuery ->
+                                                                        listOf(artist, genre, itYear).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
+                                                                    else -> listOf(genre, durStr, itYear.ifBlank { extractedYearTag }).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
+                                                                }
+                                                                val rawArt = obj.optString("artworkUrl100", "").trim().replace("100x100bb", "600x600bb")
+                                                                if (singleYearDigits.isBlank() || itYear == singleYearDigits || artUrl.isBlank()) {
+                                                                    artUrl = rawArt
+                                                                }
+                                                                if (isSongListQuery) previewUrl = obj.optString("previewUrl", "").trim()
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (itunesRejected && previewUrl.isBlank()) return@async null
 
-                        // Keep mediaRowsContainer hidden until real items/bitmaps resolve cleanly
-                        mediaRowsContainer.removeAllViews()
-                        mediaRowsContainer.visibility = View.GONE
+                                                if (artUrl.isBlank()) {
+                                                    val (wUrl, wDesc, wOpen) = wikiDeferred.await()
+                                                    if (wUrl.isNotBlank()) {
+                                                        artUrl = wUrl
+                                                        if (subtitle.isBlank() && wDesc.isNotBlank()) subtitle = wDesc
+                                                        if (wOpen.isNotBlank()) openUrl = wOpen
+                                                    }
+                                                }
 
-                        lifecycleScope.launch(Dispatchers.IO) {
-                            if (isSingleSongMeaningQ) {
-                                val recTracks = FokkSearchAggregator.fetchSimilarMusicRecommendations(
-                                    songTitle = titleWorkSegGlobal.ifBlank { showcasePairs.firstOrNull()?.rawTitle.orEmpty() },
-                                    artistName = artistHint.ifBlank { answerNamedArtist },
-                                    max = 5
-                                )
-                                if (recTracks.size >= 2) {
-                                    val sem = java.util.concurrent.Semaphore(4)
-                                    val recItems = coroutineScope {
-                                        recTracks.map { tr ->
-                                            async {
-                                                sem.acquire()
-                                                try {
-                                                    val bmp = decodeSampledOrynBitmap(tr.artworkUrl, maxW = 360, maxH = 360, connectMs = 2500, readMs = 2600, ua = "ondwaveBrowser/3.3")
-                                                    if (bmp == null) return@async null
-                                                    val sub = listOf(tr.artist, tr.album, tr.durationStr, tr.year).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
-                                                    val prem = listOf(tr.album.takeIf { it.isNotBlank() }, tr.durationStr.takeIf { it.isNotBlank() }).filterNotNull().joinToString(" · ")
-                                                    MediaRowItem(tr.title, sub, bmp, tr.previewUrl, tr.openUrl, tr.year, prem, tr.artist)
-                                                } finally { sem.release() }
+                                                val baseMeta = lineMeta.ifBlank { lineArtist }
+                                                val initialChips = extractOrynInfoChips(listOf(baseMeta, rawPremise, subtitle).joinToString(" "))
+                                                val preGroundedMeta = if (initialChips.none { it.value.contains("/") || it.value.contains("%") || it.label == "Stream" }) {
+                                                    extractGroundedEntityMeta(displayTitle).first
+                                                } else ""
+                                                val combinedChips = extractOrynInfoChips(listOf(baseMeta, preGroundedMeta, rawPremise, subtitle).joinToString(" "))
+                                                val hasScoreChip = combinedChips.any { it.value.contains("/") || it.value.contains("%") || it.label == "Rating" }
+                                                val hasWatchOrKeyChip = combinedChips.any {
+                                                    it.label in setOf("Stream", "Price", "Where", "Record", "Stat", "League", "Club", "Author", "Founded")
+                                                }
+                                                val isWatchableList = isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)
+                                                // Enrich ALL up to 10 watchable movie/series cards so ratings never show on only 2 of 10 cards!
+                                                val metaSlot = if (!isSongListQuery &&
+                                                    (!hasScoreChip || (isWatchableList && !hasWatchOrKeyChip) || combinedChips.isEmpty()) &&
+                                                    cleanSearchTitle.length >= 2
+                                                ) metaEnrichBudget.incrementAndGet() else Int.MAX_VALUE
+                                                val needsLiveMetaEnrich = metaSlot <= (if (isWatchableList) 10 else 7)
+                                                val liveMetaDeferred = if (needsLiveMetaEnrich) {
+                                                    async {
+                                                        val qCtx = "$qMetaLower ${ansMetaLower.take(300)}"
+                                                        val facetHint = when {
+                                                            // Multi-source canonical rating queries across EVERY category (never IMDb-only or movie-only!)
+                                                            isWatchableList -> "imdb rotten tomatoes metacritic rating where to watch streaming"
+                                                            Regex("""\b(games?|gaming|ps5|xbox|nintendo|pc\s+game|steam|video\s+game)\b""").containsMatchIn(qCtx) -> "metacritic opencritic ign rating platform price"
+                                                            Regex("""\b(apps?|software|saas|browser|extension)\b""").containsMatchIn(qCtx) -> "trustpilot g2 app store google play rating price"
+                                                            isBookListQuery -> "goodreads amazon rating author"
+                                                            Regex("""\b(restaurants?|cafes?|hotels?|places?|visit|travel|attractions?|food|dishes?)\b""").containsMatchIn(qCtx) -> "google tripadvisor yelp rating price location"
+                                                            Regex("""\b(phones?|laptops?|cars?|bikes?|watches?|headphones?|cameras?|products?|buy|best\s+.*under|specs?|compare)\b""").containsMatchIn(qCtx) -> "rtings gsmarena pcmag cnet review score price specs"
+                                                            Regex("""\b(match|league|player|athlete|team|club|champion|tournament|season|stats?|record|goals?|runs?|wickets?|wins?|fights?)\b""").containsMatchIn(qCtx) -> "stats record league"
+                                                            else -> "key facts stats rating"
+                                                        }
+                                                        val metaTitleClean = cleanSearchTitle.replace(Regex("""[:–—\-]+"""), " ").replace(Regex("""\s+"""), " ").trim()
+                                                        val metaQuery = listOf(metaTitleClean, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
+                                                        val cacheKey = "oryn_meta4:${metaQuery.lowercase(Locale.ROOT)}"
+                                                        val artCacheKey = "oryn_art1:${metaQuery.lowercase(Locale.ROOT)}"
+                                                        val cached = aiApiResponseCache[cacheKey]
+                                                        val cachedArt = aiApiResponseCache[artCacheKey].orEmpty()
+                                                        if (!cached.isNullOrBlank() && (artUrl.isNotBlank() || cachedArt.isNotBlank())) return@async (cached to cachedArt)
+                                                        val entToks = cleanSearchTitle.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
+                                                        if (entToks.isEmpty()) return@async ("" to "")
+                                                        val requiredToks = if (entToks.size <= 2) entToks.size else kotlin.math.ceil(entToks.size * 0.75).toInt()
+                                                        var rescuedPosterUrl = cachedArt
+                                                        val fetchedMeta = runCatching {
+                                                            if (metaSlot > 1) kotlinx.coroutines.delay(((metaSlot - 1) * 180L).coerceAtMost(720L))
+                                                            var hits = FokkSearchAggregator.fetchDuckDuckGoHtml(
+                                                                query = metaQuery,
+                                                                max = 4,
+                                                                freshOnly = false,
+                                                                connectTimeoutMs = 2600,
+                                                                readTimeoutMs = 3200
+                                                            )
+                                                            var verifiedHits = hits.filter { h ->
+                                                                val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
+                                                                entToks.count { hay.contains(it) } >= requiredToks
+                                                            }
+                                                            // Fallback to TinyFish when DDG Lite rate-limits (HTTP 202) or misses the entity
+                                                            if (verifiedHits.isEmpty() && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank()) {
+                                                                hits = FokkSearchAggregator.fetchTinyFishSearch(
+                                                                    query = metaQuery,
+                                                                    max = 3
+                                                                )
+                                                                verifiedHits = hits.filter { h ->
+                                                                    val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
+                                                                    entToks.count { hay.contains(it) } >= requiredToks
+                                                                }
+                                                            }
+                                                            if (verifiedHits.isEmpty()) {
+                                                                ""
+                                                            } else {
+                                                                // Register verified hit domains thread-safely so createOrgLogoView loads real site logos
+                                                                val newDoms = verifiedHits.mapNotNull { h ->
+                                                                    h.domain.trim().lowercase(Locale.ROOT).removePrefix("www.").takeIf { it.contains(".") }
+                                                                }.toSet()
+                                                                if (newDoms.isNotEmpty()) {
+                                                                    synchronized(aiApiResponseCache) {
+                                                                        activeOrynSourceDomains = activeOrynSourceDomains + newDoms
+                                                                    }
+                                                                }
+                                                                val outParts = mutableListOf<String>()
+                                                                val seenScoreAuthorities = mutableSetOf<String>()
+                                                                val seenRawScoreVals = mutableSetOf<String>()
+                                                                // 1. Explicitly named authorities & labeled chips first (multi-source: IMDb, RT, MC, Letterboxd, Goodreads, IGN, TripAdvisor, etc.)
+                                                                val canonicalCinemaAuths = setOf("imdb", "rt", "mc", "letterboxd", "mal", "tmdb")
+                                                                val allowedWatchableMeta = canonicalCinemaAuths + setOf("stream", "runtime", "cert", "season")
+                                                                val verifiedText = verifiedHits.joinToString(" · ") { "${it.title}. ${it.snippet}" }
+                                                                extractOrynInfoChips(verifiedText).forEach { chip ->
+                                                                    if (outParts.size < 7) {
+                                                                        val isScore = chip.value.contains("/") || chip.value.contains("%")
+                                                                        val normAuth = chip.label.lowercase(Locale.ROOT)
+                                                                        // On movie/series lists NEVER mix random blog/news scores (like "BI 7.0/10") or
+                                                                        // article bylines ("Author: Sagar Prajapati - Post") onto media cards!
+                                                                        if (isWatchableList && normAuth !in allowedWatchableMeta) return@forEach
+                                                                        if (isScore && isWatchableList && normAuth !in canonicalCinemaAuths) return@forEach
+                                                                        if (isScore) {
+                                                                            if (seenScoreAuthorities.size >= 3) return@forEach
+                                                                            val normVal = chip.value.lowercase(Locale.ROOT).replace(" ", "")
+                                                                            if (seenScoreAuthorities.add(normAuth) && seenRawScoreVals.add(normVal)) {
+                                                                                outParts.add("${chip.label} ${chip.value}")
+                                                                            }
+                                                                        } else {
+                                                                            val formatted = if (normAuth in canonicalCinemaAuths) {
+                                                                                "${chip.label} ${chip.value}"
+                                                                            } else "${chip.label}: ${chip.value}"
+                                                                            outParts.add(formatted)
+                                                                        }
+                                                                    }
+                                                                }
+                                                                // 2. Domain-attributed scores: strictly canonical rating authorities for watchable lists; popular trusted labs/platforms for all other categories
+                                                                val explicitAuthNearbyRx = Regex("""\b(?:imdb|rotten\s+tomatoes|tomatometer|metacritic|metascore|letterboxd|myanimelist|mal|tmdb|ign|gamespot|opencritic|steam|goodreads|tripadvisor|yelp|trustpilot|g2|gsmarena|rtings|dxomark|pcmag|cnet|techradar|common\s+sense)\b""", RegexOption.IGNORE_CASE)
+                                                                val userReviewNoiseRx = Regex("""\b(?:user\s+review|i\s+give|i'd\s+give|my\s+rating|reviewer|gave\s+it)\b""", RegexOption.IGNORE_CASE)
+                                                                for (vh in verifiedHits) {
+                                                                    if (seenRawScoreVals.size >= 3 || outParts.size >= 7) break
+                                                                    val dom = vh.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
+                                                                    val isCanonicalMediaRatingDomain = Regex("""(?:^|\.)(?:imdb|rottentomatoes|metacritic|letterboxd|themoviedb|tmdb|myanimelist)\.""").containsMatchIn(dom)
+                                                                    val isTrustedCategoryRatingDomain = Regex("""(?:^|\.)(?:ign|gamespot|opencritic|steampowered|goodreads|thestorygraph|tripadvisor|yelp|booking|zomato|trustpilot|g2|capterra|gsmarena|rtings|dxomark|pcmag|cnet|techradar|notebookcheck|dpreview|commonsensemedia|rogerebert|trakt)\.""").containsMatchIn(dom)
+                                                                    val isTrustedRatingDomain = if (isWatchableList) {
+                                                                        isCanonicalMediaRatingDomain
+                                                                    } else {
+                                                                        FokkSearchAggregator.isReputableDomain(dom) ||
+                                                                            isCanonicalMediaRatingDomain ||
+                                                                            isTrustedCategoryRatingDomain
+                                                                    }
+                                                                    if (!isTrustedRatingDomain) continue
+                                                                    val pubName = FokkSearchAggregator.cleanPublisherName(dom)
+                                                                    val pubLow = pubName.lowercase(Locale.ROOT)
+                                                                    val txt = "${vh.title}. ${vh.snippet}"
+                                                                    if (pubName.isBlank() || pubLow in seenScoreAuthorities) continue
+                                                                    Regex("""\b(\d(?:\.\d)?\s*/\s*(?:5|10)|\d{2,3}\s*/\s*100|\d{2,3}\s*%)\b""").findAll(txt).firstOrNull { m ->
+                                                                        val v = m.groupValues[1].replace(" ", "")
+                                                                        val vLow = v.lowercase(Locale.ROOT)
+                                                                        val start = (m.range.first - 20).coerceAtLeast(0)
+                                                                        val end = (m.range.last + 18).coerceAtMost(txt.length)
+                                                                        val ctx = txt.substring(start, end).lowercase(Locale.ROOT)
+                                                                        val isDiscountOrNoise = Regex("""\b(off|save|discount|sale|battery|cpu|gpu|up to|down)\b""").containsMatchIn(ctx)
+                                                                        val pctOk = !v.endsWith("%") || (v.removeSuffix("%").toIntOrNull()?.let { it in 1..100 } == true)
+                                                                        val isOtherAuthority = explicitAuthNearbyRx.containsMatchIn(ctx)
+                                                                        val isBareUserReview = !v.contains(".") && v.endsWith("/10") && userReviewNoiseRx.containsMatchIn(ctx)
+                                                                        !isDiscountOrNoise && pctOk && !isOtherAuthority && !isBareUserReview && vLow !in seenRawScoreVals
+                                                                    }?.let { m ->
+                                                                        val normVal = m.groupValues[1].replace(" ", "")
+                                                                        if (seenScoreAuthorities.add(pubLow) && seenRawScoreVals.add(normVal.lowercase(Locale.ROOT))) {
+                                                                            outParts.add("$pubName $normVal")
+                                                                        }
+                                                                    }
+                                                                }
+                                                                // Rescue theatrical poster og:image / twitter:image from top verified canonical hit when iTunes & Wikipedia had no artwork
+                                                                if (isWatchableList && artUrl.isBlank() && rescuedPosterUrl.isBlank()) {
+                                                                    val canonicalHitRx = Regex("""(?:^|\.)(?:imdb|themoviedb|rottentomatoes|letterboxd|myanimelist|wikipedia)\.""")
+                                                                    val excludedCodeHostRx = Regex("""(?:^|\.)(?:github|gitlab|bitbucket|stackoverflow|stackexchange|npmjs|pypi|codepen|jsfiddle)\.""")
+                                                                    val orderedHits = verifiedHits.sortedByDescending { h ->
+                                                                        val d = h.domain.lowercase(Locale.ROOT)
+                                                                        when {
+                                                                            d.contains("imdb.com") -> 3
+                                                                            canonicalHitRx.containsMatchIn(d) -> 2
+                                                                            !FokkSearchAggregator.isSocialDomain(d) -> 1
+                                                                            else -> 0
+                                                                        }
+                                                                    }.filter { h ->
+                                                                        val d = h.domain.lowercase(Locale.ROOT)
+                                                                        !FokkSearchAggregator.isSocialDomain(d) && !excludedCodeHostRx.containsMatchIn(d)
+                                                                    }.take(2)
+                                                                    for (candHit in orderedHits) {
+                                                                        if (rescuedPosterUrl.isNotBlank()) break
+                                                                        runCatching {
+                                                                            val conn = (java.net.URL(candHit.url).openConnection() as java.net.HttpURLConnection).apply {
+                                                                                instanceFollowRedirects = true
+                                                                                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
+                                                                                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                                                                                connectTimeout = 2000; readTimeout = 2200
+                                                                            }
+                                                                            val headHtml = conn.inputStream.bufferedReader().use { br ->
+                                                                                val buf = CharArray(24000)
+                                                                                var total = 0
+                                                                                while (total < buf.size) {
+                                                                                    val n = br.read(buf, total, buf.size - total)
+                                                                                    if (n <= 0) break
+                                                                                    total += n
+                                                                                    if (total > 4000 && String(buf, total - minOf(total, 512), minOf(total, 512)).contains("</head>", ignoreCase = true)) break
+                                                                                }
+                                                                                if (total > 0) String(buf, 0, total) else ""
+                                                                            }
+                                                                            conn.disconnect()
+                                                                            val mOg = Regex("""<meta[^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(headHtml)
+                                                                                ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["']""", RegexOption.IGNORE_CASE).find(headHtml)
+                                                                            val rawImg = mOg?.groupValues?.getOrNull(1).orEmpty().trim()
+                                                                            val resolvedImg = when {
+                                                                                rawImg.startsWith("http") -> rawImg
+                                                                                rawImg.startsWith("//") -> "https:$rawImg"
+                                                                                rawImg.startsWith("/") -> runCatching { java.net.URL(java.net.URL(candHit.url), rawImg).toString() }.getOrDefault("")
+                                                                                else -> ""
+                                                                            }
+                                                                            if (resolvedImg.startsWith("http") &&
+                                                                                FokkSearchAggregator.isReliableVisualImageUrl(resolvedImg) &&
+                                                                                !Regex("""(?i)(favicon|logo|avatar|placeholder|default[-_]?(?:share|poster|img|image)?|sprite|badge|1x1|no[-_]?image|empty|fallback|blank|tomato[-_]?empty|opengraph\.githubassets|\.svg)""").containsMatchIn(resolvedImg)
+                                                                            ) {
+                                                                                rescuedPosterUrl = resolvedImg
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                                outParts.distinctBy { it.lowercase(Locale.ROOT) }.take(5).joinToString(" · ")
+                                                            }
+                                                        }.getOrDefault("")
+                                                        // Only cache non-empty verified metadata so transient DDG rate-limits/timeouts self-heal on retry
+                                                        if (fetchedMeta.isNotBlank()) {
+                                                            if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
+                                                            aiApiResponseCache[cacheKey] = fetchedMeta
+                                                            // Store ALL canonical verified ratings under entity title so follow-up turns never lose them!
+                                                            val normEnt = cleanSearchTitle.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                                                            val ratingParts = Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL|TMDB|Goodreads|OpenCritic|IGN|GameSpot|Steam|TripAdvisor|Yelp|Trustpilot|G2|GSMArena|RTINGS|DXOMARK|PCMag|CNET|TechRadar|Google|Zomato|Booking)\s+\d+(?:\.\d+)?(?:/(?:5|10|100)|%)""").findAll(fetchedMeta)
+                                                                .map { it.value }.distinct().take(3).joinToString(" · ")
+                                                            if (normEnt.length >= 2 && ratingParts.isNotBlank()) {
+                                                                aiApiResponseCache["oryn_rating:$normEnt"] = ratingParts
+                                                            }
+                                                        }
+                                                        if (rescuedPosterUrl.isNotBlank()) {
+                                                            if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
+                                                            aiApiResponseCache[artCacheKey] = rescuedPosterUrl
+                                                        }
+                                                        fetchedMeta to rescuedPosterUrl
+                                                    }
+                                                } else null
+
+                                                var bmp = if (artUrl.isNotBlank()) {
+                                                    decodeSampledOrynBitmap(artUrl, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
+                                                } else null
+
+                                                val liveMetaPair = liveMetaDeferred?.await()
+                                                val liveMeta = liveMetaPair?.first.orEmpty()
+                                                val rescuedArt = liveMetaPair?.second.orEmpty()
+                                                if (bmp == null && rescuedArt.isNotBlank()) {
+                                                    bmp = decodeSampledOrynBitmap(rescuedArt, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
+                                                }
+                                                fun extractProseRatingsForTitle(rawTitle: String, fullAnswer: String): String {
+                                                    val cleanKey = rawTitle.replace(Regex("""\s*\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
+                                                    if (cleanKey.length < 3 || fullAnswer.isBlank()) return ""
+                                                    val escKey = Regex.escape(cleanKey)
+                                                    val titleRx = Regex("""(?<![\p{L}\p{N}])$escKey(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+                                                    val segments = fullAnswer
+                                                        .split(Regex("""\n+(?=\s*(?:[-*•▸‣]|\d+[.)]|#|\|))|\n{2,}"""))
+                                                        .filter { seg -> titleRx.containsMatchIn(seg) }
+                                                    if (segments.isEmpty()) return ""
+                                                    val picked = mutableListOf<String>()
+                                                    val seenAuth = mutableSetOf<String>()
+                                                    for (seg in segments) {
+                                                        val flat = seg.replace(Regex("""\*\*|\*|==|`"""), " ")
+                                                        val namedChips = extractOrynInfoChips(flat)
+                                                        for (c in namedChips) {
+                                                            val isSc = c.value.contains("/") || c.value.contains("%")
+                                                            if (isSc && seenAuth.add(c.label.lowercase(Locale.ROOT))) {
+                                                                picked.add("${c.label} ${c.value}")
+                                                            }
+                                                        }
+                                                        Regex("""(\d{1,3})\s*%\s*(?:on\s+|score\s+on\s+)?(?:Rotten\s+Tomatoes|Tomatometer)\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
+                                                            val pct = m.groupValues[1].toIntOrNull()
+                                                            if (pct != null && pct in 0..100 && seenAuth.add("rt")) picked.add("RT $pct%")
+                                                        }
+                                                        Regex("""(\d{1,3})\s*%\s*critic\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
+                                                            val pct = m.groupValues[1].toIntOrNull()
+                                                            if (pct != null && pct in 0..100 && seenAuth.add("rt")) picked.add("RT $pct%")
+                                                        }
+                                                        Regex("""(\d(?:\.\d)?\s*/\s*10)\s*(?:on\s+)?IMDb\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
+                                                            if (seenAuth.add("imdb")) picked.add("IMDb ${m.groupValues[1].replace(" ", "")}")
+                                                        }
+                                                        Regex("""(\d{1,3}\s*/\s*100)\s*(?:on\s+)?(?:Metacritic|Metascore|MC)\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
+                                                            if (seenAuth.add("mc")) picked.add("MC ${m.groupValues[1].replace(" ", "")}")
+                                                        }
+                                                        if (picked.size >= 3) break
+                                                    }
+                                                    return picked.take(3).joinToString(" · ")
+                                                }
+                                                val proseFallbackMeta = if (!isSongListQuery) {
+                                                    extractProseRatingsForTitle(cleanSearchTitle, cleanAnswerText)
+                                                } else ""
+                                                val effectiveMeta = listOf(baseMeta, preGroundedMeta, liveMeta, proseFallbackMeta)
+                                                    .filter { it.isNotBlank() }
+                                                    .distinct()
+                                                    .joinToString(" · ")
+                                                val isNonDatedEntityCard = !isMovieListQuery && !isSongListQuery && !isBookListQuery &&
+                                                    Regex("""\b(?:multinational\s+technology|technology\s+company|software\s+company|company|corporation|manufacturer|conglomerate|bank|airline|telecom|politician|entrepreneur|executive|country|city|capital|sovereign\s+state)\b""", RegexOption.IGNORE_CASE)
+                                                        .containsMatchIn("$subtitle $rawPremise")
+                                                val finalDisplayTitle = if (isNonDatedEntityCard && extractedYearTag.isNotBlank()) {
+                                                    displayTitle.replace(Regex("""\s*\(${Regex.escape(extractedYearTag)}\)\s*$"""), "").trim()
+                                                } else displayTitle
+                                                val finalYearTag = if (isNonDatedEntityCard) "" else extractedYearTag
+                                                if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank() || effectiveMeta.isNotBlank()) {
+                                                    MediaRowItem(finalDisplayTitle, subtitle, bmp, previewUrl, openUrl, finalYearTag, rawPremise, effectiveMeta, artUrl.ifBlank { rescuedArt })
+                                                } else null
+                                            } finally {
+                                                lookupSemaphore.release()
                                             }
-                                        }.awaitAll().filterNotNull()
+                                        }
+                                    }.awaitAll().filterNotNull()
+                                }
+
+                                if (resolvedRows.isNotEmpty()) {
+                                    val isRankingOrTopQuery = !isComparisonDisplay &&
+                                        Regex("""\b(top\s*\d*|b\s?e?\s?st|rank(?:ing|ings|ed)?|greatest|richest|most\s+popular|leaders?|winners?)\b""").containsMatchIn(qMetaLower)
+                                    val dedupEntries = resolvedRows.map { r ->
+                                        com.adshield.app.engine.OrynMediaDedupEntry(
+                                            title = r.title,
+                                            yearTag = r.yearTag,
+                                            artUrl = r.artUrl,
+                                            hasImage = r.bmp != null,
+                                            metaRichness = r.metaLine.length + r.subtitle.length + r.premise.length
+                                        )
                                     }
-                                    if (recItems.size >= 2) {
+                                    val uniqueRows = com.adshield.app.engine.OrynCardEligibility.dedupeMediaEntries(dedupEntries)
+                                        .map { resolvedRows[it] }
+                                    val rowsWithImages = uniqueRows.filter { it.bmp != null }
+                                    val rawDisplayRows = when {
+                                        isComparisonDisplay -> if (
+                                            com.adshield.app.engine.OrynCardEligibility.shouldHideIncompleteComparison(
+                                                isComparisonDisplay = true,
+                                                count = uniqueRows.size,
+                                                hasAnyImage = rowsWithImages.isNotEmpty()
+                                            )
+                                        ) emptyList() else uniqueRows.take(2)
+                                        isMovieListQuery && rowsWithImages.size in 1..3 && uniqueRows.size > rowsWithImages.size -> {
+                                            // Only pad with monogram thumbs for cards carrying VERIFIED cinema metadata (never bare CB/FH stubs!)
+                                            val verifiedNoImg = uniqueRows.filter {
+                                                it.bmp == null && Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL)\s+\d|\bStream:\s*\S""").containsMatchIn(it.metaLine)
+                                            }
+                                            (rowsWithImages + verifiedNoImg.take(4 - rowsWithImages.size)).take(6)
+                                        }
+                                        rowsWithImages.size >= 2 -> rowsWithImages
+                                        rowsWithImages.size == 1 && uniqueRows.size == 1 -> rowsWithImages
+                                        uniqueRows.any { it.bmp != null } -> rowsWithImages
+                                        else -> emptyList()
+                                    }
+                                    // Keep up to 3 trusted rating authorities per card in CONSISTENT canonical order across ALL categories
+                                    // (movies: IMDb -> RT -> MC -> Letterboxd -> MAL -> TMDB; other categories: popular trusted labs/platforms first)
+                                    // while still dropping arbitrary unknown blog scores (e.g. "BI 7.0/10" on movie cards).
+                                    val displayRows = (if (isOpenEndedMusicTurn && rawDisplayRows.size == 1) emptyList<MediaRowItem>() else rawDisplayRows).let { rows ->
+                                        if (rows.isEmpty()) rows else {
+                                            val cinemaOrder = listOf("IMDb", "RT", "MC", "Letterboxd", "MAL", "TMDB")
+                                            val trustedOrder = cinemaOrder + listOf(
+                                                "Goodreads", "StoryGraph", "OpenCritic", "IGN", "GameSpot", "Steam",
+                                                "GSMArena", "RTINGS", "DXOMARK", "PCMag", "CNET", "TechRadar", "NotebookCheck", "DPReview",
+                                                "TripAdvisor", "Yelp", "Booking", "Zomato", "Google",
+                                                "Trustpilot", "G2", "Capterra", "App Store", "Google Play"
+                                            )
+                                            val allowedSet = if (isMovieListQuery) cinemaOrder else trustedOrder
+                                            val authTokenRx = Regex("""^(${allowedSet.joinToString("|") { Regex.escape(it) }})\s+""")
+                                            val genericScoreRx = Regex("""\b\d(?:\.\d)?\s*/\s*(?:5|10)|\b\d{1,3}\s*/\s*100|\b\d{1,3}\s*%""")
+                                            rows.map { r ->
+                                                val parts = r.metaLine.split(" · ").map { it.trim() }.filter { it.isNotBlank() }
+                                                val canonicalScores = mutableListOf<Pair<Int, String>>()
+                                                val nonScores = mutableListOf<String>()
+                                                for (part in parts) {
+                                                    val mAuth = authTokenRx.find(part)?.groupValues?.get(1)
+                                                    if (mAuth != null) {
+                                                        val rank = allowedSet.indexOf(mAuth).let { if (it < 0) 999 else it }
+                                                        if (canonicalScores.none { it.first == rank }) {
+                                                            canonicalScores.add(rank to part)
+                                                        }
+                                                    } else if (isMovieListQuery && genericScoreRx.containsMatchIn(part)) {
+                                                        // Drop stray non-canonical score tokens (e.g. "BI 7.0/10") from movie cards
+                                                        continue
+                                                    } else {
+                                                        nonScores.add(part)
+                                                    }
+                                                }
+                                                val orderedScores = canonicalScores.sortedBy { it.first }.take(3).map { it.second }
+                                                val cleanMeta = (orderedScores + nonScores).distinctBy { it.lowercase(Locale.ROOT) }.joinToString(" · ")
+                                                r.copy(metaLine = cleanMeta)
+                                            }.filter { r ->
+                                                // Drop unpictured monogram stubs if canonical meta cleanup left no verified rating or streaming badge
+                                                !isMovieListQuery || r.bmp != null || Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL|TMDB)\s+\d|\bStream:\s*\S""").containsMatchIn(r.metaLine)
+                                            }
+                                        }
+                                    }
+                                    if (displayRows.isNotEmpty()) {
+                                        val stageTitle = cardDecision.stageTitleFor(displayRows.size, isRankingOrTopQuery)
+                                        val isSquareArt = isSongListQuery || isAppListQuery || isPodcastListQuery
+                                        val modalType = when {
+                                            isSongListQuery -> "music"
+                                            isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "movie"
+                                            else -> "media"
+                                        }
                                         withContext(Dispatchers.Main) {
                                             if (sheetDialog.isShowing) {
                                                 renderMediaDiscoveryStrip(
-                                                    stageTitle = "You may like these · ${recItems.size}",
-                                                    displayRows = recItems,
-                                                    isSquareArt = true,
-                                                    isComparisonCards = false,
-                                                    modalKind = "music"
+                                                    stageTitle = stageTitle,
+                                                    displayRows = displayRows,
+                                                    isSquareArt = isSquareArt,
+                                                    isComparisonCards = isComparisonDisplay,
+                                                    modalKind = modalType,
+                                                    hideCollageIfCovered = cardDecision.shouldHideCollage(
+                                                        modalKind = modalType,
+                                                        rowsWithImagesCount = displayRows.count { it.bmp != null },
+                                                        isComparisonCards = isComparisonDisplay
+                                                    )
                                                 )
                                             }
                                         }
                                         return@launch
                                     }
+                                    if (isComparisonDisplay) return@launch
                                 }
-                            }
-                            val itunesEntity = when {
-                                isSongListQuery -> "song"
-                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && isSeriesHintQuery -> "tvSeason"
-                                isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "movie"
-                                isBookListQuery -> "ebook"
-                                isPodcastListQuery -> "podcast"
-                                isAppListQuery -> "software"
-                                else -> ""
-                            }
-                            val lookupSemaphore = java.util.concurrent.Semaphore(6)
-                            val metaEnrichBudget = java.util.concurrent.atomic.AtomicInteger(0)
-                            val dominantAnswerYear = run {
-                                val openingYrs = Regex("""\b(202[0-9]|2030)\b""").findAll("$qMetaLower ${ansMetaLower.take(280)}")
-                                    .map { it.groupValues[1] }.toList()
-                                val distinctYrs = openingYrs.distinct()
-                                if (distinctYrs.size == 1) distinctYrs.first() else ""
-                            }
-                            val queryExplicitlyWantsSeries = Regex("""\b(series|tv\s*shows?|web\s+series|seasons?|episodes?|anime|sitcom|k-?drama|kdrama)\b""").containsMatchIn(qMetaLower)
-                            val prefersIndiaStore = isSongListQuery || Locale.getDefault().country.equals("IN", ignoreCase = true) ||
-                                Regex("""\b(hindi|telugu|tamil|malayalam|kannada|marathi|punjabi|bengali|bollywood|tollywood|kollywood|india|indian)\b""")
-                                    .containsMatchIn("$qMetaLower ${ansMetaLower.take(800)}")
-                            val resolvedRows = coroutineScope {
-                                showcasePairs.map { (rawItem, lineArtist, lineMeta, rawPremise) ->
-                                    async {
-                                        lookupSemaphore.acquire()
-                                        try {
-                                            val extractedYearTag = Regex("""\((\d{4}(?:[–-](?:\d{4}|present))?)\)""").find(rawItem)?.groupValues?.get(1).orEmpty()
-                                            val singleYearDigits = Regex("""\b(\d{4})\b""").find(extractedYearTag)?.groupValues?.get(1).orEmpty()
-                                            val itemIsSeries = queryExplicitlyWantsSeries ||
-                                                Regex("""\b(?:season\s*\d+|web\s+series|tv\s+series|tv\s+show|mini[\s-]?series|comedy\s+series|drama\s+series|sitcom)\b""", RegexOption.IGNORE_CASE)
-                                                    .containsMatchIn("$rawItem $rawPremise")
-                                            val effectiveItemEntity = when {
-                                                isSongListQuery -> "song"
-                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemIsSeries -> "tvSeason"
-                                                isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "movie"
-                                                else -> itunesEntity
-                                            }
-                                            val cleanSearchTitle = rawItem
-                                                .replace(Regex("""\s*\([^)]*\)\s*"""), " ")
-                                                .replace("\"", "")
-                                                .trim()
-                                            val itemHint = when {
-                                                isMovieSoundtrackListQ && albumOrMovieHint.isNotBlank() -> albumOrMovieHint
-                                                else -> lineArtist.ifBlank { artistHint }
-                                            }
-                                            val term = when {
-                                                isSongListQuery && itemHint.isNotBlank() && !cleanSearchTitle.contains(itemHint, ignoreCase = true) ->
-                                                    "$cleanSearchTitle $itemHint"
-                                                else -> cleanSearchTitle
-                                            }
-                                            var displayTitle = rawItem
-                                                .replace(Regex("""[*_`"]"""), "")
-                                                .replace(Regex("""\s{2,}"""), " ")
-                                                .trim()
-                                                .trimStart('*', '_', '`', ' ')
-                                            var subtitle = ""
-                                            var artUrl = ""
-                                            var previewUrl = ""
-                                            var openUrl = if (isSongListQuery) {
-                                                "https://m.youtube.com/results?search_query=${Uri.encode(term)}"
-                                            } else {
-                                                currentSearchEngine.searchUrl + Uri.encode("$cleanSearchTitle $singleYearDigits".trim())
-                                            }
-
-                                            var itunesRejected = false
-                                            val titleStopWords = setOf(
-                                                "the", "and", "for", "with", "from", "film", "movie",
-                                                "series", "show", "song", "album", "book", "part", "season"
-                                            )
-                                            val candidateMatchTokens = cleanSearchTitle.lowercase(Locale.ROOT)
-                                                .split(Regex("""[^a-z0-9]+"""))
-                                                .filter { it.length >= 3 && !titleStopWords.contains(it) }
-                                                .distinct()
-                                            val answerContextLow = "$cleanIntentQuestion ${cleanAnswerText.take(1600)}".lowercase(Locale.ROOT)
-                                            // Require ALL title tokens AND block unexpected extra words so "Animal" never matches "Animal Control",
-                                            // and "John" never matches an unrelated "John Doe".
-                                            fun artTitleMatches(candidate: String): Boolean {
-                                                if (candidateMatchTokens.isEmpty()) return false
-                                                val candClean = candidate.replace(Regex("""\s*\([^)]*\)\s*$"""), "").lowercase(Locale.ROOT)
-                                                val candAlt = candClean.replace("aa", "a").replace("ee", "i").replace("oo", "u")
-                                                val candTokens = candClean.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
-                                                val candAltTokens = candAlt.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
-                                                val allMatched = candidateMatchTokens.all { tok ->
-                                                    val tAlt = tok.replace("aa", "a").replace("ee", "i").replace("oo", "u")
-                                                    candTokens.contains(tok) || candAltTokens.contains(tAlt) ||
-                                                        (tok.length >= 5 && (candClean.contains(tok) || candAlt.contains(tAlt)))
-                                                }
-                                                if (!allMatched) return false
-                                                val extraCandTokens = candTokens.filter { tok ->
-                                                    !candidateMatchTokens.contains(tok) && !titleStopWords.contains(tok) && !FokkSearchAggregator.isFunctionalStopWord(tok)
-                                                }
-                                                val ungroundedExtras = extraCandTokens.count { tok -> !answerContextLow.contains(tok) }
-                                                if (candidateMatchTokens.size == 1 && ungroundedExtras >= 1) return false
-                                                if (ungroundedExtras >= 2) return false
-                                                return true
-                                            }
-                                            fun fetchCachedGet(url: String, connMs: Int = 2000, readMs: Int = 2200, ua: String = "ondwaveBrowser/3.3"): String {
-                                                aiApiResponseCache[url]?.let { return it }
-                                                val body = runCatching {
-                                                    val c = (java.net.URL(url).openConnection() as java.net.HttpURLConnection).apply {
-                                                        setRequestProperty("User-Agent", ua)
-                                                        connectTimeout = connMs
-                                                        readTimeout = readMs
-                                                    }
-                                                    val txt = if (c.responseCode == 200) c.inputStream.bufferedReader().use { it.readText() } else ""
-                                                    c.disconnect()
-                                                    txt
-                                                }.getOrDefault("")
-                                                if (body.isNotBlank()) {
-                                                    if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
-                                                    aiApiResponseCache[url] = body
-                                                }
-                                                return body
-                                            }
-
-                                            // Launch Wikipedia visual fallback in parallel when not strictly song audio preview
-                                            val itemTargetYear = singleYearDigits.ifBlank { dominantAnswerYear }
-                                            val wikiSearchTerm = when {
-                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemTargetYear.isNotBlank() && itemIsSeries -> "$cleanSearchTitle $itemTargetYear TV series"
-                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemTargetYear.isNotBlank() -> "$cleanSearchTitle $itemTargetYear film"
-                                                (isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)) && itemIsSeries -> "$cleanSearchTitle TV series"
-                                                isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "$cleanSearchTitle film"
-                                                isBookListQuery && !isMovieContextFromText -> "$cleanSearchTitle novel"
-                                                isSongListQuery && itemHint.isNotBlank() -> "$cleanSearchTitle $itemHint song"
-                                                else -> cleanSearchTitle
-                                            }
-                                            val wikiDeferred = async {
-                                                runCatching {
-                                                    val sApi = "https://en.wikipedia.org/w/api.php?action=query&generator=search&gsrsearch=${Uri.encode(wikiSearchTerm)}&gsrlimit=5&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=540&format=json"
-                                                    val sBody = fetchCachedGet(sApi, 2000, 2200, "ondwaveBrowser/3.3 (https://ondwave.app)")
-                                                    var foundUrl = ""
-                                                    var foundDesc = ""
-                                                    var foundOpen = ""
-                                                    if (sBody.isNotBlank()) {
-                                                        val pagesObj = JSONObject(sBody).optJSONObject("query")?.optJSONObject("pages")
-                                                        val sortedPages = mutableListOf<JSONObject>()
-                                                        val keys = pagesObj?.keys()
-                                                        while (keys != null && keys.hasNext()) {
-                                                            pagesObj.optJSONObject(keys.next())?.let { sortedPages.add(it) }
-                                                        }
-                                                        sortedPages.sortBy { it.optInt("index", 99) }
-                                                        for (p in sortedPages) {
-                                                            val pTitle = p.optString("title", "").trim()
-                                                            val pTitleLow = pTitle.lowercase(Locale.ROOT)
-                                                            val thumb = p.optJSONObject("thumbnail")?.optString("source", "").orEmpty()
-                                                            val desc = p.optString("description", "").trim()
-                                                            val lt = thumb.lowercase(Locale.ROOT)
-                                                            val descLow = desc.lowercase(Locale.ROOT)
-                                                            val wrongMediaType = (isMovieListQuery || isMovieContextFromText || isComparisonDisplay) && (
-                                                                pTitleLow.contains("soundtrack") || pTitleLow.contains("list of") ||
-                                                                    pTitleLow.contains("filmography") || pTitleLow.contains("discography") ||
-                                                                    descLow.contains("soundtrack") || descLow.contains("music album") ||
-                                                                    descLow.contains("film director") || descLow.contains("filmmaker") || descLow.contains("screenwriter") ||
-                                                                    descLow.contains("video game") || descLow.contains("epic poem") ||
-                                                                    descLow.contains("ancient greek") || descLow.contains("poem attributed") ||
-                                                                    descLow.contains("software product") || descLow.contains("software suite") || descLow.contains("software company") ||
-                                                                    descLow.contains("sentences of the form") || descLow.contains("propositional") ||
-                                                                    descLow.contains("theorem") || descLow.contains("grammatical")
-                                                                )
-                                                            val inferredAnswerYear = itemTargetYear.ifBlank {
-                                                                val rxDirect = Regex("""${Regex.escape(cleanSearchTitle)}(?:\s*:[^(\n]{1,42})?\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
-                                                                val rxPartial = Regex("""(?:\b[A-Z][^(\n]{0,36})?${Regex.escape(cleanSearchTitle)}(?:[^(\n]{0,36})?\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
-                                                                (rxDirect.find(cleanAnswerText) ?: rxPartial.find(cleanAnswerText))?.groupValues?.get(1).orEmpty()
-                                                            }
-                                                            val wikiYearMismatch = if (inferredAnswerYear.isNotBlank()) {
-                                                                val pYear = Regex("""\b(19\d\d|20[0-2]\d)\b""").find("$pTitle $desc")?.groupValues?.get(1).orEmpty()
-                                                                pYear.isNotBlank() && kotlin.math.abs((pYear.toIntOrNull() ?: 0) - (inferredAnswerYear.toIntOrNull() ?: 0)) > 1
-                                                            } else false
-                                                            val badVisual = lt.endsWith(".svg") || lt.contains("disambig") || lt.contains("ambox") || lt.contains("placeholder") || descLow.contains("disambiguation")
-                                                            if (thumb.startsWith("http") && !badVisual && !wrongMediaType && !wikiYearMismatch &&
-                                                                artTitleMatches(pTitle) &&
-                                                                FokkSearchAggregator.isWikipediaVisualTitleRelevant(cleanSearchTitle, pTitle, desc, if (itemIsSeries) "series" else "", answerContextLow)
-                                                            ) {
-                                                                foundUrl = thumb
-                                                                foundDesc = desc
-                                                                if (pTitle.isNotBlank()) {
-                                                                    foundOpen = "https://en.wikipedia.org/wiki/" + Uri.encode(pTitle.replace(' ', '_'))
-                                                                }
-                                                                break
-                                                            }
-                                                        }
-                                                    }
-                                                    Triple(foundUrl, foundDesc, foundOpen)
-                                                }.getOrDefault(Triple("", "", ""))
-                                            }
-
-                                            val entityCandidates = when {
-                                                effectiveItemEntity == "tvSeason" -> listOf("tvSeason", "movie")
-                                                effectiveItemEntity == "movie" -> listOf("movie", "tvSeason")
-                                                effectiveItemEntity.isNotBlank() -> listOf(effectiveItemEntity)
-                                                else -> emptyList()
-                                            }
-                                            val effectiveTargetYear = itemTargetYear.ifBlank {
-                                                val rxDirect = Regex("""${Regex.escape(cleanSearchTitle)}(?:\s*:[^(\n]{1,42})?\s*\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
-                                                val rxPartial = Regex("""(?:\b[A-Z][^(\n]{0,36})?${Regex.escape(cleanSearchTitle)}(?:[^(\n]{0,36})?\((19\d\d|20[0-2]\d)\)""", RegexOption.IGNORE_CASE)
-                                                (rxDirect.find(cleanAnswerText) ?: rxPartial.find(cleanAnswerText))?.groupValues?.get(1).orEmpty()
-                                            }
-                                            for (entType in entityCandidates) {
-                                                if (artUrl.isNotBlank()) break
-                                                val stores = if (isSongListQuery || prefersIndiaStore) listOf("IN", "US") else listOf("US")
-                                                val storeBodies = coroutineScope {
-                                                    stores.map { storeCode ->
-                                                        async {
-                                                            val api = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=$entType&country=$storeCode&limit=8"
-                                                            storeCode to fetchCachedGet(api, 2000, 2200)
-                                                        }
-                                                    }.awaitAll()
-                                                }
-                                                for ((storeCode, json) in storeBodies) {
-                                                    if (artUrl.isNotBlank() || itunesRejected || json.isBlank()) break
-                                                    runCatching {
-                                                        val arr = JSONObject(json).optJSONArray("results")
-                                                        var obj: JSONObject? = null
-                                                        val songHintFilter = { tok: String -> tok.length >= 3 && !hintStopWords.contains(tok) && !genericSongHintWords.contains(tok) && !FokkSearchAggregator.isFunctionalStopWord(tok) }
-                                                        val requiredAlbumTokens = if (isSongListQuery && albumOrMovieHint.isNotBlank()) {
-                                                            albumOrMovieHint.lowercase(Locale.ROOT)
-                                                                .split(Regex("""[^a-z0-9]+"""))
-                                                                .filter(songHintFilter)
-                                                                .distinct()
-                                                        } else emptyList()
-                                                        val lineArtistTokens = if (isSongListQuery && lineArtist.isNotBlank()) {
-                                                            lineArtist.lowercase(Locale.ROOT)
-                                                                .split(Regex("""[^a-z0-9]+"""))
-                                                                .filter(songHintFilter)
-                                                                .distinct()
-                                                        } else emptyList()
-                                                        val namedArtistTokens = if (isSongListQuery && requiredAlbumTokens.isEmpty()) {
-                                                            listOf(answerNamedArtist, titleArtistSeg, queryMusicArtist)
-                                                                .joinToString(" ")
-                                                                .lowercase(Locale.ROOT)
-                                                                .split(Regex("""[^a-z0-9]+"""))
-                                                                .filter(songHintFilter)
-                                                                .distinct()
-                                                        } else emptyList()
-                                                        val artistContextTokens = (lineArtistTokens + namedArtistTokens).distinct()
-                                                        val validationTokens = artistContextTokens
-                                                        val wantsCoverOrInstrumental = Regex("""\b(?:cover|guitar|acoustic|piano|instrumental|karaoke|tribute|remix|lullaby)\b""", RegexOption.IGNORE_CASE)
-                                                            .containsMatchIn("$question $title")
-                                                        if (arr != null && arr.length() > 0) {
-                                                            if (isSongListQuery) {
-                                                                var bestCand: JSONObject? = null
-                                                                var bestScore = Int.MIN_VALUE
-                                                                for (k in 0 until arr.length()) {
-                                                                    val cand = arr.getJSONObject(k)
-                                                                    val cTrack = cand.optString("trackName", cand.optString("collectionName", ""))
-                                                                    if (!artTitleMatches(cTrack)) continue
-                                                                    val cArtist = cand.optString("artistName", "")
-                                                                    val cAlbum = cand.optString("collectionName", "")
-                                                                    if (!wantsCoverOrInstrumental && FokkSearchAggregator.isDerivativeRecording(cTrack, cArtist, cAlbum)) continue
-                                                                    val artistLow = cArtist.lowercase(Locale.ROOT)
-                                                                    val albumAndArtistLow = "$cAlbum $cArtist".lowercase(Locale.ROOT)
-                                                                    val albumHits = if (requiredAlbumTokens.isNotEmpty()) {
-                                                                        requiredAlbumTokens.count { ht ->
-                                                                            albumAndArtistLow.contains(ht) || (ht.length >= 4 && albumAndArtistLow.contains(ht.replace("aa", "a")))
-                                                                        }
-                                                                    } else 0
-                                                                    val artHits = artistContextTokens.count { ht -> artistLow.contains(ht) || (ht.length >= 4 && artistLow.contains(ht.replace("aa", "a"))) }
-                                                                    if (requiredAlbumTokens.isNotEmpty() && albumHits == 0) continue
-                                                                    if (lineArtistTokens.isNotEmpty() && artHits == 0) continue
-                                                                    if (requiredAlbumTokens.isEmpty() && artistContextTokens.isNotEmpty() && artHits == 0) continue
-                                                                    var score = (albumHits * 45) + (artHits * 35)
-                                                                    if (Regex("""\b(?:soundtrack|music\s+from\s+the\s+motion\s+picture|original\s+score|ost)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cAlbum)) score += 10
-                                                                    if (cand.optString("previewUrl", "").isNotBlank()) score += 4
-                                                                    if (score > bestScore) {
-                                                                        bestScore = score
-                                                                        bestCand = cand
-                                                                    }
-                                                                }
-                                                                obj = bestCand
-                                                            } else if (effectiveTargetYear.isNotBlank()) {
-                                                                val targetYr = effectiveTargetYear.toIntOrNull() ?: 0
-                                                                for (k in 0 until arr.length()) {
-                                                                    val cand = arr.getJSONObject(k)
-                                                                    val cName = cand.optString("trackName", cand.optString("collectionName", ""))
-                                                                    if (!artTitleMatches(cName)) continue
-                                                                    val relYr = cand.optString("releaseDate", "").take(4).toIntOrNull() ?: 0
-                                                                    if (relYr > 0 && kotlin.math.abs(relYr - targetYr) <= 1) {
-                                                                        obj = cand
-                                                                        break
-                                                                    }
-                                                                }
-                                                                // Sole-year fallback when a query carried a slight year drift (e.g. "Oppenheimer (2025)" -> real 2023 film)
-                                                                // while staying strict whenever multiple years (remakes) exist OR gap > 3 years (e.g. 2026 vs 1997 miniseries!).
-                                                                if (obj == null) {
-                                                                    val titleMatches = (0 until arr.length())
-                                                                        .map { arr.getJSONObject(it) }
-                                                                        .filter { cand ->
-                                                                            artTitleMatches(cand.optString("trackName", cand.optString("collectionName", "")))
-                                                                        }
-                                                                    val distinctYears = titleMatches
-                                                                        .map { it.optString("releaseDate", "").take(4) }
-                                                                        .filter { it.length == 4 }
-                                                                        .toSet()
-                                                                    val soleYr = distinctYears.singleOrNull()?.toIntOrNull() ?: 0
-                                                                    if (distinctYears.size == 1 &&
-                                                                        com.adshield.app.engine.OrynQueryRouter.isYearWithinTolerance(targetYr, soleYr, maxDrift = 3)
-                                                                    ) {
-                                                                        obj = titleMatches.first()
-                                                                    }
-                                                                }
-                                                            } else {
-                                                                for (k in 0 until arr.length()) {
-                                                                    val cand = arr.getJSONObject(k)
-                                                                    val cName = cand.optString("trackName", cand.optString("collectionName", ""))
-                                                                    if (artTitleMatches(cName)) {
-                                                                        obj = cand
-                                                                        break
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                        if (obj != null && !artTitleMatches(obj.optString("trackName", obj.optString("collectionName", "")))) {
-                                                            obj = null
-                                                        }
-                                                        if (obj == null && isSongListQuery && validationTokens.isNotEmpty()) {
-                                                            if (storeCode == stores.last()) itunesRejected = true
-                                                        } else if (obj != null) {
-                                                            val itTitle = obj.optString("trackName", obj.optString("collectionName", "")).trim()
-                                                            val itYear = obj.optString("releaseDate", "").take(4)
-                                                            if (itTitle.isNotBlank() && entType != "tvSeason") {
-                                                                val preferredYear = itYear.ifBlank { singleYearDigits }
-                                                                displayTitle = if (preferredYear.isNotBlank() && !itTitle.contains(preferredYear)) {
-                                                                    "$itTitle ($preferredYear)"
-                                                                } else itTitle
-                                                            }
-                                                            val artist = obj.optString("artistName", "").trim()
-                                                            val album = obj.optString("collectionName", "").trim()
-                                                            val genre = obj.optString("primaryGenreName", "").trim()
-                                                            val durMs = obj.optLong("trackTimeMillis", 0L)
-                                                            val durStr = if (durMs > 600_000L) {
-                                                                val mins = (durMs / 60_000L).toInt()
-                                                                "${mins / 60}h ${mins % 60}m"
-                                                            } else if (isSongListQuery && durMs > 30_000L) {
-                                                                val secs = (durMs / 1000L).toInt()
-                                                                "${secs / 60}:${String.format(Locale.US, "%02d", secs % 60)}"
-                                                            } else ""
-                                                            subtitle = when {
-                                                                isSongListQuery -> listOf(artist, album, durStr, itYear).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
-                                                                isBookListQuery || isPodcastListQuery || isAppListQuery ->
-                                                                    listOf(artist, genre, itYear).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
-                                                                else -> listOf(genre, durStr, itYear.ifBlank { extractedYearTag }).filter { it.isNotBlank() }.distinct().take(3).joinToString(" · ")
-                                                            }
-                                                            val rawArt = obj.optString("artworkUrl100", "").trim().replace("100x100bb", "600x600bb")
-                                                            if (singleYearDigits.isBlank() || itYear == singleYearDigits || artUrl.isBlank()) {
-                                                                artUrl = rawArt
-                                                            }
-                                                            if (isSongListQuery) previewUrl = obj.optString("previewUrl", "").trim()
-                                                        }
-                                                    }
-                                                }
-                                            }
-                                            if (itunesRejected && previewUrl.isBlank()) return@async null
-
-                                            if (artUrl.isBlank()) {
-                                                val (wUrl, wDesc, wOpen) = wikiDeferred.await()
-                                                if (wUrl.isNotBlank()) {
-                                                    artUrl = wUrl
-                                                    if (subtitle.isBlank() && wDesc.isNotBlank()) subtitle = wDesc
-                                                    if (wOpen.isNotBlank()) openUrl = wOpen
-                                                }
-                                            }
-
-                                            val baseMeta = lineMeta.ifBlank { lineArtist }
-                                            val initialChips = extractOrynInfoChips(listOf(baseMeta, rawPremise, subtitle).joinToString(" "))
-                                            val preGroundedMeta = if (initialChips.none { it.value.contains("/") || it.value.contains("%") || it.label == "Stream" }) {
-                                                extractGroundedEntityMeta(displayTitle).first
-                                            } else ""
-                                            val combinedChips = extractOrynInfoChips(listOf(baseMeta, preGroundedMeta, rawPremise, subtitle).joinToString(" "))
-                                            val hasScoreChip = combinedChips.any { it.value.contains("/") || it.value.contains("%") || it.label == "Rating" }
-                                            val hasWatchOrKeyChip = combinedChips.any {
-                                                it.label in setOf("Stream", "Price", "Where", "Record", "Stat", "League", "Club", "Author", "Founded")
-                                            }
-                                            val isWatchableList = isMovieListQuery || (isComparisonDisplay && isMovieContextFromText)
-                                            // Enrich ALL up to 10 watchable movie/series cards so ratings never show on only 2 of 10 cards!
-                                            val metaSlot = if (!isSongListQuery &&
-                                                (!hasScoreChip || (isWatchableList && !hasWatchOrKeyChip) || combinedChips.isEmpty()) &&
-                                                cleanSearchTitle.length >= 2
-                                            ) metaEnrichBudget.incrementAndGet() else Int.MAX_VALUE
-                                            val needsLiveMetaEnrich = metaSlot <= (if (isWatchableList) 10 else 7)
-                                            val liveMetaDeferred = if (needsLiveMetaEnrich) {
-                                                async {
-                                                    val qCtx = "$qMetaLower ${ansMetaLower.take(300)}"
-                                                    val facetHint = when {
-                                                        // Multi-source canonical rating queries across EVERY category (never IMDb-only or movie-only!)
-                                                        isWatchableList -> "imdb rotten tomatoes metacritic rating where to watch streaming"
-                                                        Regex("""\b(games?|gaming|ps5|xbox|nintendo|pc\s+game|steam|video\s+game)\b""").containsMatchIn(qCtx) -> "metacritic opencritic ign rating platform price"
-                                                        Regex("""\b(apps?|software|saas|browser|extension)\b""").containsMatchIn(qCtx) -> "trustpilot g2 app store google play rating price"
-                                                        isBookListQuery -> "goodreads amazon rating author"
-                                                        Regex("""\b(restaurants?|cafes?|hotels?|places?|visit|travel|attractions?|food|dishes?)\b""").containsMatchIn(qCtx) -> "google tripadvisor yelp rating price location"
-                                                        Regex("""\b(phones?|laptops?|cars?|bikes?|watches?|headphones?|cameras?|products?|buy|best\s+.*under|specs?|compare)\b""").containsMatchIn(qCtx) -> "rtings gsmarena pcmag cnet review score price specs"
-                                                        Regex("""\b(match|league|player|athlete|team|club|champion|tournament|season|stats?|record|goals?|runs?|wickets?|wins?|fights?)\b""").containsMatchIn(qCtx) -> "stats record league"
-                                                        else -> "key facts stats rating"
-                                                    }
-                                                    val metaTitleClean = cleanSearchTitle.replace(Regex("""[:–—\-]+"""), " ").replace(Regex("""\s+"""), " ").trim()
-                                                    val metaQuery = listOf(metaTitleClean, singleYearDigits, facetHint).filter { it.isNotBlank() }.joinToString(" ").trim()
-                                                    val cacheKey = "oryn_meta4:${metaQuery.lowercase(Locale.ROOT)}"
-                                                    val artCacheKey = "oryn_art1:${metaQuery.lowercase(Locale.ROOT)}"
-                                                    val cached = aiApiResponseCache[cacheKey]
-                                                    val cachedArt = aiApiResponseCache[artCacheKey].orEmpty()
-                                                    if (!cached.isNullOrBlank() && (artUrl.isNotBlank() || cachedArt.isNotBlank())) return@async (cached to cachedArt)
-                                                    val entToks = cleanSearchTitle.lowercase(Locale.ROOT).split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.distinct()
-                                                    if (entToks.isEmpty()) return@async ("" to "")
-                                                    val requiredToks = if (entToks.size <= 2) entToks.size else kotlin.math.ceil(entToks.size * 0.75).toInt()
-                                                    var rescuedPosterUrl = cachedArt
-                                                    val fetchedMeta = runCatching {
-                                                        if (metaSlot > 1) kotlinx.coroutines.delay(((metaSlot - 1) * 180L).coerceAtMost(720L))
-                                                        var hits = FokkSearchAggregator.fetchDuckDuckGoHtml(
-                                                            query = metaQuery,
-                                                            max = 4,
-                                                            freshOnly = false,
-                                                            connectTimeoutMs = 2600,
-                                                            readTimeoutMs = 3200
-                                                        )
-                                                        var verifiedHits = hits.filter { h ->
-                                                            val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
-                                                            entToks.count { hay.contains(it) } >= requiredToks
-                                                        }
-                                                        // Fallback to TinyFish when DDG Lite rate-limits (HTTP 202) or misses the entity
-                                                        if (verifiedHits.isEmpty() && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank()) {
-                                                            hits = FokkSearchAggregator.fetchTinyFishSearch(
-                                                                query = metaQuery,
-                                                                max = 3
-                                                            )
-                                                            verifiedHits = hits.filter { h ->
-                                                                val hay = "${h.title} ${h.snippet}".lowercase(Locale.ROOT)
-                                                                entToks.count { hay.contains(it) } >= requiredToks
-                                                            }
-                                                        }
-                                                        if (verifiedHits.isEmpty()) {
-                                                            ""
-                                                        } else {
-                                                            // Register verified hit domains thread-safely so createOrgLogoView loads real site logos
-                                                            val newDoms = verifiedHits.mapNotNull { h ->
-                                                                h.domain.trim().lowercase(Locale.ROOT).removePrefix("www.").takeIf { it.contains(".") }
-                                                            }.toSet()
-                                                            if (newDoms.isNotEmpty()) {
-                                                                synchronized(aiApiResponseCache) {
-                                                                    activeOrynSourceDomains = activeOrynSourceDomains + newDoms
-                                                                }
-                                                            }
-                                                            val outParts = mutableListOf<String>()
-                                                            val seenScoreAuthorities = mutableSetOf<String>()
-                                                            val seenRawScoreVals = mutableSetOf<String>()
-                                                            // 1. Explicitly named authorities & labeled chips first (multi-source: IMDb, RT, MC, Letterboxd, Goodreads, IGN, TripAdvisor, etc.)
-                                                            val canonicalCinemaAuths = setOf("imdb", "rt", "mc", "letterboxd", "mal", "tmdb")
-                                                            val allowedWatchableMeta = canonicalCinemaAuths + setOf("stream", "runtime", "cert", "season")
-                                                            val verifiedText = verifiedHits.joinToString(" · ") { "${it.title}. ${it.snippet}" }
-                                                            extractOrynInfoChips(verifiedText).forEach { chip ->
-                                                                if (outParts.size < 7) {
-                                                                    val isScore = chip.value.contains("/") || chip.value.contains("%")
-                                                                    val normAuth = chip.label.lowercase(Locale.ROOT)
-                                                                    // On movie/series lists NEVER mix random blog/news scores (like "BI 7.0/10") or
-                                                                    // article bylines ("Author: Sagar Prajapati - Post") onto media cards!
-                                                                    if (isWatchableList && normAuth !in allowedWatchableMeta) return@forEach
-                                                                    if (isScore && isWatchableList && normAuth !in canonicalCinemaAuths) return@forEach
-                                                                    if (isScore) {
-                                                                        if (seenScoreAuthorities.size >= 3) return@forEach
-                                                                        val normVal = chip.value.lowercase(Locale.ROOT).replace(" ", "")
-                                                                        if (seenScoreAuthorities.add(normAuth) && seenRawScoreVals.add(normVal)) {
-                                                                            outParts.add("${chip.label} ${chip.value}")
-                                                                        }
-                                                                    } else {
-                                                                        val formatted = if (normAuth in canonicalCinemaAuths) {
-                                                                            "${chip.label} ${chip.value}"
-                                                                        } else "${chip.label}: ${chip.value}"
-                                                                        outParts.add(formatted)
-                                                                    }
-                                                                }
-                                                            }
-                                                            // 2. Domain-attributed scores: strictly canonical rating authorities for watchable lists; popular trusted labs/platforms for all other categories
-                                                            val explicitAuthNearbyRx = Regex("""\b(?:imdb|rotten\s+tomatoes|tomatometer|metacritic|metascore|letterboxd|myanimelist|mal|tmdb|ign|gamespot|opencritic|steam|goodreads|tripadvisor|yelp|trustpilot|g2|gsmarena|rtings|dxomark|pcmag|cnet|techradar|common\s+sense)\b""", RegexOption.IGNORE_CASE)
-                                                            val userReviewNoiseRx = Regex("""\b(?:user\s+review|i\s+give|i'd\s+give|my\s+rating|reviewer|gave\s+it)\b""", RegexOption.IGNORE_CASE)
-                                                            for (vh in verifiedHits) {
-                                                                if (seenRawScoreVals.size >= 3 || outParts.size >= 7) break
-                                                                val dom = vh.domain.trim().lowercase(Locale.ROOT).removePrefix("www.")
-                                                                val isCanonicalMediaRatingDomain = Regex("""(?:^|\.)(?:imdb|rottentomatoes|metacritic|letterboxd|themoviedb|tmdb|myanimelist)\.""").containsMatchIn(dom)
-                                                                val isTrustedCategoryRatingDomain = Regex("""(?:^|\.)(?:ign|gamespot|opencritic|steampowered|goodreads|thestorygraph|tripadvisor|yelp|booking|zomato|trustpilot|g2|capterra|gsmarena|rtings|dxomark|pcmag|cnet|techradar|notebookcheck|dpreview|commonsensemedia|rogerebert|trakt)\.""").containsMatchIn(dom)
-                                                                val isTrustedRatingDomain = if (isWatchableList) {
-                                                                    isCanonicalMediaRatingDomain
-                                                                } else {
-                                                                    FokkSearchAggregator.isReputableDomain(dom) ||
-                                                                        isCanonicalMediaRatingDomain ||
-                                                                        isTrustedCategoryRatingDomain
-                                                                }
-                                                                if (!isTrustedRatingDomain) continue
-                                                                val pubName = FokkSearchAggregator.cleanPublisherName(dom)
-                                                                val pubLow = pubName.lowercase(Locale.ROOT)
-                                                                val txt = "${vh.title}. ${vh.snippet}"
-                                                                if (pubName.isBlank() || pubLow in seenScoreAuthorities) continue
-                                                                Regex("""\b(\d(?:\.\d)?\s*/\s*(?:5|10)|\d{2,3}\s*/\s*100|\d{2,3}\s*%)\b""").findAll(txt).firstOrNull { m ->
-                                                                    val v = m.groupValues[1].replace(" ", "")
-                                                                    val vLow = v.lowercase(Locale.ROOT)
-                                                                    val start = (m.range.first - 20).coerceAtLeast(0)
-                                                                    val end = (m.range.last + 18).coerceAtMost(txt.length)
-                                                                    val ctx = txt.substring(start, end).lowercase(Locale.ROOT)
-                                                                    val isDiscountOrNoise = Regex("""\b(off|save|discount|sale|battery|cpu|gpu|up to|down)\b""").containsMatchIn(ctx)
-                                                                    val pctOk = !v.endsWith("%") || (v.removeSuffix("%").toIntOrNull()?.let { it in 1..100 } == true)
-                                                                    val isOtherAuthority = explicitAuthNearbyRx.containsMatchIn(ctx)
-                                                                    val isBareUserReview = !v.contains(".") && v.endsWith("/10") && userReviewNoiseRx.containsMatchIn(ctx)
-                                                                    !isDiscountOrNoise && pctOk && !isOtherAuthority && !isBareUserReview && vLow !in seenRawScoreVals
-                                                                }?.let { m ->
-                                                                    val normVal = m.groupValues[1].replace(" ", "")
-                                                                    if (seenScoreAuthorities.add(pubLow) && seenRawScoreVals.add(normVal.lowercase(Locale.ROOT))) {
-                                                                        outParts.add("$pubName $normVal")
-                                                                    }
-                                                                }
-                                                            }
-                                                            // Rescue theatrical poster og:image / twitter:image from top verified canonical hit when iTunes & Wikipedia had no artwork
-                                                            if (isWatchableList && artUrl.isBlank() && rescuedPosterUrl.isBlank()) {
-                                                                val canonicalHitRx = Regex("""(?:^|\.)(?:imdb|themoviedb|rottentomatoes|letterboxd|myanimelist|wikipedia)\.""")
-                                                                val excludedCodeHostRx = Regex("""(?:^|\.)(?:github|gitlab|bitbucket|stackoverflow|stackexchange|npmjs|pypi|codepen|jsfiddle)\.""")
-                                                                val orderedHits = verifiedHits.sortedByDescending { h ->
-                                                                    val d = h.domain.lowercase(Locale.ROOT)
-                                                                    when {
-                                                                        d.contains("imdb.com") -> 3
-                                                                        canonicalHitRx.containsMatchIn(d) -> 2
-                                                                        !FokkSearchAggregator.isSocialDomain(d) -> 1
-                                                                        else -> 0
-                                                                    }
-                                                                }.filter { h ->
-                                                                    val d = h.domain.lowercase(Locale.ROOT)
-                                                                    !FokkSearchAggregator.isSocialDomain(d) && !excludedCodeHostRx.containsMatchIn(d)
-                                                                }.take(2)
-                                                                for (candHit in orderedHits) {
-                                                                    if (rescuedPosterUrl.isNotBlank()) break
-                                                                    runCatching {
-                                                                        val conn = (java.net.URL(candHit.url).openConnection() as java.net.HttpURLConnection).apply {
-                                                                            instanceFollowRedirects = true
-                                                                            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36")
-                                                                            setRequestProperty("Accept", "text/html,application/xhtml+xml")
-                                                                            connectTimeout = 2000; readTimeout = 2200
-                                                                        }
-                                                                        val headHtml = conn.inputStream.bufferedReader().use { br ->
-                                                                            val buf = CharArray(24000)
-                                                                            var total = 0
-                                                                            while (total < buf.size) {
-                                                                                val n = br.read(buf, total, buf.size - total)
-                                                                                if (n <= 0) break
-                                                                                total += n
-                                                                                if (total > 4000 && String(buf, total - minOf(total, 512), minOf(total, 512)).contains("</head>", ignoreCase = true)) break
-                                                                            }
-                                                                            if (total > 0) String(buf, 0, total) else ""
-                                                                        }
-                                                                        conn.disconnect()
-                                                                        val mOg = Regex("""<meta[^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(headHtml)
-                                                                            ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["']""", RegexOption.IGNORE_CASE).find(headHtml)
-                                                                        val rawImg = mOg?.groupValues?.getOrNull(1).orEmpty().trim()
-                                                                        val resolvedImg = when {
-                                                                            rawImg.startsWith("http") -> rawImg
-                                                                            rawImg.startsWith("//") -> "https:$rawImg"
-                                                                            rawImg.startsWith("/") -> runCatching { java.net.URL(java.net.URL(candHit.url), rawImg).toString() }.getOrDefault("")
-                                                                            else -> ""
-                                                                        }
-                                                                        if (resolvedImg.startsWith("http") &&
-                                                                            FokkSearchAggregator.isReliableVisualImageUrl(resolvedImg) &&
-                                                                            !Regex("""(?i)(favicon|logo|avatar|placeholder|default[-_]?(?:share|poster|img|image)?|sprite|badge|1x1|no[-_]?image|empty|fallback|blank|tomato[-_]?empty|opengraph\.githubassets|\.svg)""").containsMatchIn(resolvedImg)
-                                                                        ) {
-                                                                            rescuedPosterUrl = resolvedImg
-                                                                        }
-                                                                    }
-                                                                }
-                                                            }
-                                                            outParts.distinctBy { it.lowercase(Locale.ROOT) }.take(5).joinToString(" · ")
-                                                        }
-                                                    }.getOrDefault("")
-                                                    // Only cache non-empty verified metadata so transient DDG rate-limits/timeouts self-heal on retry
-                                                    if (fetchedMeta.isNotBlank()) {
-                                                        if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
-                                                        aiApiResponseCache[cacheKey] = fetchedMeta
-                                                        // Store ALL canonical verified ratings under entity title so follow-up turns never lose them!
-                                                        val normEnt = cleanSearchTitle.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
-                                                        val ratingParts = Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL|TMDB|Goodreads|OpenCritic|IGN|GameSpot|Steam|TripAdvisor|Yelp|Trustpilot|G2|GSMArena|RTINGS|DXOMARK|PCMag|CNET|TechRadar|Google|Zomato|Booking)\s+\d+(?:\.\d+)?(?:/(?:5|10|100)|%)""").findAll(fetchedMeta)
-                                                            .map { it.value }.distinct().take(3).joinToString(" · ")
-                                                        if (normEnt.length >= 2 && ratingParts.isNotBlank()) {
-                                                            aiApiResponseCache["oryn_rating:$normEnt"] = ratingParts
-                                                        }
-                                                    }
-                                                    if (rescuedPosterUrl.isNotBlank()) {
-                                                        if (aiApiResponseCache.size > 300) aiApiResponseCache.clear()
-                                                        aiApiResponseCache[artCacheKey] = rescuedPosterUrl
-                                                    }
-                                                    fetchedMeta to rescuedPosterUrl
-                                                }
-                                            } else null
-
-                                            var bmp = if (artUrl.isNotBlank()) {
-                                                decodeSampledOrynBitmap(artUrl, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
-                                            } else null
-
-                                            val liveMetaPair = liveMetaDeferred?.await()
-                                            val liveMeta = liveMetaPair?.first.orEmpty()
-                                            val rescuedArt = liveMetaPair?.second.orEmpty()
-                                            if (bmp == null && rescuedArt.isNotBlank()) {
-                                                bmp = decodeSampledOrynBitmap(rescuedArt, maxW = 720, maxH = 540, connectMs = 2000, readMs = 2200)
-                                            }
-                                            fun extractProseRatingsForTitle(rawTitle: String, fullAnswer: String): String {
-                                                val cleanKey = rawTitle.replace(Regex("""\s*\([^)]*\)"""), "").trim().lowercase(Locale.ROOT)
-                                                if (cleanKey.length < 3 || fullAnswer.isBlank()) return ""
-                                                val escKey = Regex.escape(cleanKey)
-                                                val titleRx = Regex("""(?<![\p{L}\p{N}])$escKey(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
-                                                val segments = fullAnswer
-                                                    .split(Regex("""\n+(?=\s*(?:[-*•▸‣]|\d+[.)]|#|\|))|\n{2,}"""))
-                                                    .filter { seg -> titleRx.containsMatchIn(seg) }
-                                                if (segments.isEmpty()) return ""
-                                                val picked = mutableListOf<String>()
-                                                val seenAuth = mutableSetOf<String>()
-                                                for (seg in segments) {
-                                                    val flat = seg.replace(Regex("""\*\*|\*|==|`"""), " ")
-                                                    val namedChips = extractOrynInfoChips(flat)
-                                                    for (c in namedChips) {
-                                                        val isSc = c.value.contains("/") || c.value.contains("%")
-                                                        if (isSc && seenAuth.add(c.label.lowercase(Locale.ROOT))) {
-                                                            picked.add("${c.label} ${c.value}")
-                                                        }
-                                                    }
-                                                    Regex("""(\d{1,3})\s*%\s*(?:on\s+|score\s+on\s+)?(?:Rotten\s+Tomatoes|Tomatometer)\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
-                                                        val pct = m.groupValues[1].toIntOrNull()
-                                                        if (pct != null && pct in 0..100 && seenAuth.add("rt")) picked.add("RT $pct%")
-                                                    }
-                                                    Regex("""(\d{1,3})\s*%\s*critic\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
-                                                        val pct = m.groupValues[1].toIntOrNull()
-                                                        if (pct != null && pct in 0..100 && seenAuth.add("rt")) picked.add("RT $pct%")
-                                                    }
-                                                    Regex("""(\d(?:\.\d)?\s*/\s*10)\s*(?:on\s+)?IMDb\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
-                                                        if (seenAuth.add("imdb")) picked.add("IMDb ${m.groupValues[1].replace(" ", "")}")
-                                                    }
-                                                    Regex("""(\d{1,3}\s*/\s*100)\s*(?:on\s+)?(?:Metacritic|Metascore|MC)\b""", RegexOption.IGNORE_CASE).find(flat)?.let { m ->
-                                                        if (seenAuth.add("mc")) picked.add("MC ${m.groupValues[1].replace(" ", "")}")
-                                                    }
-                                                    if (picked.size >= 3) break
-                                                }
-                                                return picked.take(3).joinToString(" · ")
-                                            }
-                                            val proseFallbackMeta = if (!isSongListQuery) {
-                                                extractProseRatingsForTitle(cleanSearchTitle, cleanAnswerText)
-                                            } else ""
-                                            val effectiveMeta = listOf(baseMeta, preGroundedMeta, liveMeta, proseFallbackMeta)
-                                                .filter { it.isNotBlank() }
-                                                .distinct()
-                                                .joinToString(" · ")
-                                            val isNonDatedEntityCard = !isMovieListQuery && !isSongListQuery && !isBookListQuery &&
-                                                Regex("""\b(?:multinational\s+technology|technology\s+company|software\s+company|company|corporation|manufacturer|conglomerate|bank|airline|telecom|politician|entrepreneur|executive|country|city|capital|sovereign\s+state)\b""", RegexOption.IGNORE_CASE)
-                                                    .containsMatchIn("$subtitle $rawPremise")
-                                            val finalDisplayTitle = if (isNonDatedEntityCard && extractedYearTag.isNotBlank()) {
-                                                displayTitle.replace(Regex("""\s*\(${Regex.escape(extractedYearTag)}\)\s*$"""), "").trim()
-                                            } else displayTitle
-                                            val finalYearTag = if (isNonDatedEntityCard) "" else extractedYearTag
-                                            if (bmp != null || previewUrl.isNotBlank() || subtitle.isNotBlank() || effectiveMeta.isNotBlank()) {
-                                                MediaRowItem(finalDisplayTitle, subtitle, bmp, previewUrl, openUrl, finalYearTag, rawPremise, effectiveMeta, artUrl.ifBlank { rescuedArt })
-                                            } else null
-                                        } finally {
-                                            lookupSemaphore.release()
-                                        }
-                                    }
-                                }.awaitAll().filterNotNull()
-                            }
-
-                            if (resolvedRows.isNotEmpty()) {
-                                val isRankingOrTopQuery = !isComparisonDisplay &&
-                                    Regex("""\b(top\s*\d*|b\s?e?\s?st|rank(?:ing|ings|ed)?|greatest|richest|most\s+popular|leaders?|winners?)\b""").containsMatchIn(qMetaLower)
-                                val dedupEntries = resolvedRows.map { r ->
-                                    com.adshield.app.engine.OrynMediaDedupEntry(
-                                        title = r.title,
-                                        yearTag = r.yearTag,
-                                        artUrl = r.artUrl,
-                                        hasImage = r.bmp != null,
-                                        metaRichness = r.metaLine.length + r.subtitle.length + r.premise.length
-                                    )
-                                }
-                                val uniqueRows = com.adshield.app.engine.OrynCardEligibility.dedupeMediaEntries(dedupEntries)
-                                    .map { resolvedRows[it] }
-                                val rowsWithImages = uniqueRows.filter { it.bmp != null }
-                                val rawDisplayRows = when {
-                                    isComparisonDisplay -> if (
-                                        com.adshield.app.engine.OrynCardEligibility.shouldHideIncompleteComparison(
-                                            isComparisonDisplay = true,
-                                            count = uniqueRows.size,
-                                            hasAnyImage = rowsWithImages.isNotEmpty()
+                                val (discTitle, discItems, discKind) = fetchPlatformDiscoveryItems()
+                                withContext(Dispatchers.Main) {
+                                    if (sheetDialog.isShowing) {
+                                        renderMediaDiscoveryStrip(
+                                            stageTitle = discTitle,
+                                            displayRows = discItems,
+                                            isSquareArt = discKind == "music",
+                                            isComparisonCards = false,
+                                            modalKind = discKind,
+                                            hideCollageIfCovered = false
                                         )
-                                    ) emptyList() else uniqueRows.take(2)
-                                    isMovieListQuery && rowsWithImages.size in 1..3 && uniqueRows.size > rowsWithImages.size -> {
-                                        // Only pad with monogram thumbs for cards carrying VERIFIED cinema metadata (never bare CB/FH stubs!)
-                                        val verifiedNoImg = uniqueRows.filter {
-                                            it.bmp == null && Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL)\s+\d|\bStream:\s*\S""").containsMatchIn(it.metaLine)
-                                        }
-                                        (rowsWithImages + verifiedNoImg.take(4 - rowsWithImages.size)).take(6)
                                     }
-                                    rowsWithImages.size >= 2 -> rowsWithImages
-                                    rowsWithImages.size == 1 && uniqueRows.size == 1 -> rowsWithImages
-                                    uniqueRows.any { it.bmp != null } -> rowsWithImages
-                                    else -> emptyList()
-                                }
-                                // Keep up to 3 trusted rating authorities per card in CONSISTENT canonical order across ALL categories
-                                // (movies: IMDb -> RT -> MC -> Letterboxd -> MAL -> TMDB; other categories: popular trusted labs/platforms first)
-                                // while still dropping arbitrary unknown blog scores (e.g. "BI 7.0/10" on movie cards).
-                                val displayRows = (if (isOpenEndedMusicTurn && rawDisplayRows.size == 1) emptyList<MediaRowItem>() else rawDisplayRows).let { rows ->
-                                    if (rows.isEmpty()) rows else {
-                                        val cinemaOrder = listOf("IMDb", "RT", "MC", "Letterboxd", "MAL", "TMDB")
-                                        val trustedOrder = cinemaOrder + listOf(
-                                            "Goodreads", "StoryGraph", "OpenCritic", "IGN", "GameSpot", "Steam",
-                                            "GSMArena", "RTINGS", "DXOMARK", "PCMag", "CNET", "TechRadar", "NotebookCheck", "DPReview",
-                                            "TripAdvisor", "Yelp", "Booking", "Zomato", "Google",
-                                            "Trustpilot", "G2", "Capterra", "App Store", "Google Play"
-                                        )
-                                        val allowedSet = if (isMovieListQuery) cinemaOrder else trustedOrder
-                                        val authTokenRx = Regex("""^(${allowedSet.joinToString("|") { Regex.escape(it) }})\s+""")
-                                        val genericScoreRx = Regex("""\b\d(?:\.\d)?\s*/\s*(?:5|10)|\b\d{1,3}\s*/\s*100|\b\d{1,3}\s*%""")
-                                        rows.map { r ->
-                                            val parts = r.metaLine.split(" · ").map { it.trim() }.filter { it.isNotBlank() }
-                                            val canonicalScores = mutableListOf<Pair<Int, String>>()
-                                            val nonScores = mutableListOf<String>()
-                                            for (part in parts) {
-                                                val mAuth = authTokenRx.find(part)?.groupValues?.get(1)
-                                                if (mAuth != null) {
-                                                    val rank = allowedSet.indexOf(mAuth).let { if (it < 0) 999 else it }
-                                                    if (canonicalScores.none { it.first == rank }) {
-                                                        canonicalScores.add(rank to part)
-                                                    }
-                                                } else if (isMovieListQuery && genericScoreRx.containsMatchIn(part)) {
-                                                    // Drop stray non-canonical score tokens (e.g. "BI 7.0/10") from movie cards
-                                                    continue
-                                                } else {
-                                                    nonScores.add(part)
-                                                }
-                                            }
-                                            val orderedScores = canonicalScores.sortedBy { it.first }.take(3).map { it.second }
-                                            val cleanMeta = (orderedScores + nonScores).distinctBy { it.lowercase(Locale.ROOT) }.joinToString(" · ")
-                                            r.copy(metaLine = cleanMeta)
-                                        }.filter { r ->
-                                            // Drop unpictured monogram stubs if canonical meta cleanup left no verified rating or streaming badge
-                                            !isMovieListQuery || r.bmp != null || Regex("""\b(?:IMDb|RT|MC|Letterboxd|MAL|TMDB)\s+\d|\bStream:\s*\S""").containsMatchIn(r.metaLine)
-                                        }
-                                    }
-                                }
-                                if (displayRows.isNotEmpty()) {
-                                    val stageTitle = cardDecision.stageTitleFor(displayRows.size, isRankingOrTopQuery)
-                                    val isSquareArt = isSongListQuery || isAppListQuery || isPodcastListQuery
-                                    val modalType = when {
-                                        isSongListQuery -> "music"
-                                        isMovieListQuery || (isComparisonDisplay && isMovieContextFromText) -> "movie"
-                                        else -> "media"
-                                    }
-                                    withContext(Dispatchers.Main) {
-                                        if (sheetDialog.isShowing) {
-                                            renderMediaDiscoveryStrip(
-                                                stageTitle = stageTitle,
-                                                displayRows = displayRows,
-                                                isSquareArt = isSquareArt,
-                                                isComparisonCards = isComparisonDisplay,
-                                                modalKind = modalType,
-                                                hideCollageIfCovered = cardDecision.shouldHideCollage(
-                                                    modalKind = modalType,
-                                                    rowsWithImagesCount = displayRows.count { it.bmp != null },
-                                                    isComparisonCards = isComparisonDisplay
-                                                )
-                                            )
-                                        }
-                                    }
-                                    return@launch
-                                }
-                                if (isComparisonDisplay) return@launch
-                            }
-                            val (discTitle, discItems, discKind) = fetchPlatformDiscoveryItems()
-                            withContext(Dispatchers.Main) {
-                                if (sheetDialog.isShowing) {
-                                    renderMediaDiscoveryStrip(
-                                        stageTitle = discTitle,
-                                        displayRows = discItems,
-                                        isSquareArt = discKind == "music",
-                                        isComparisonCards = false,
-                                        modalKind = discKind,
-                                        hideCollageIfCovered = false
-                                    )
                                 }
                             }
+                        } else {
+                            launchDiscoveryFallback()
                         }
                     } else {
                         launchDiscoveryFallback()
                     }
-                } else {
-                    launchDiscoveryFallback()
                 }
+                runAdaptiveMediaShowcase()
 
                 // Video previews are composed directly into the unified 2.5 Visuals & Video rail (no stacked double card).
 
@@ -36528,113 +36540,116 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(actionScroll)
                 container.addView(moreActionsTray)
 
-                // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
-                if (!FokkAiEngine.ON_DEVICE_ONLY_MODE && (
-                    FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
-                    FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ||
-                    FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.NO_KEY
-                )) {
-                    val hasUserKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
-                    val nudgeLabel = when {
-                        FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED && hasUserKey ->
-                            "Your API key hit a rate limit · Update key"
-                        FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ->
-                            "Free AI is busy · Add your own API key"
-                        else ->
-                            "Add or check your Gemini, Groq, or OpenRouter key"
+                fun appendAiKeyAndNewsCtas() {
+                    // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
+                    if (!FokkAiEngine.ON_DEVICE_ONLY_MODE && (
+                        FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
+                        FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ||
+                        FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.NO_KEY
+                    )) {
+                        val hasUserKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
+                        val nudgeLabel = when {
+                            FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED && hasUserKey ->
+                                "Your API key hit a rate limit · Update key"
+                            FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ->
+                                "Free AI is busy · Add your own API key"
+                            else ->
+                                "Add or check your Gemini, Groq, or OpenRouter key"
+                        }
+                        val keyBannerBtn = TextView(this@MediaHubActivity).apply {
+                            text = nudgeLabel
+                            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                            textSize = 12f
+                            setTypeface(null, Typeface.BOLD)
+                            background = ContextCompat.getDrawable(
+                                this@MediaHubActivity,
+                                if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                            )
+                            setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { topMargin = (10 * density).toInt() }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener { showAiApiKeyConfigDialog() }
+                        }
+                        container.addView(keyBannerBtn)
                     }
-                    val keyBannerBtn = TextView(this@MediaHubActivity).apply {
-                        text = nudgeLabel
-                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                        textSize = 12f
-                        setTypeface(null, Typeface.BOLD)
-                        background = ContextCompat.getDrawable(
-                            this@MediaHubActivity,
-                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
-                        )
-                        setPadding((12 * density).toInt(), (7 * density).toInt(), (12 * density).toInt(), (7 * density).toInt())
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { topMargin = (10 * density).toInt() }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener { showAiApiKeyConfigDialog() }
-                    }
-                    container.addView(keyBannerBtn)
-                }
 
-                // 3.8 "Explore ondwave News" CTA Card strictly for real news, breaking-news, headlines, and current affairs queries
-                // (never triggers on bare "breaking" inside titles like "Breaking Bad" or bare country names like "in India")
-                val isNewsCtaEligible = cardDecision.isBreakingOrNewsQuery ||
-                    (!cardDecision.isMovieListQuery && !cardDecision.isSongListQuery &&
-                        Regex("""\b(?:headlines?|daily\s+updates?|latest\s+updates?|current\s+events?|politics|political\s+news|world\s+news|today'?s?\s+news)\b""")
-                            .containsMatchIn(qMetaLower))
-                if (isNewsCtaEligible) {
-                    val ondwaveNewsCard = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = Gravity.CENTER_VERTICAL
-                        clipToOutline = true
-                        setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 14 * density
-                            setColor(Color.parseColor(if (isLight) "#F1F3F6" else "#121419"))
+                    // 3.8 "Explore ondwave News" CTA Card strictly for real news, breaking-news, headlines, and current affairs queries
+                    // (never triggers on bare "breaking" inside titles like "Breaking Bad" or bare country names like "in India")
+                    val isNewsCtaEligible = cardDecision.isBreakingOrNewsQuery ||
+                        (!cardDecision.isMovieListQuery && !cardDecision.isSongListQuery &&
+                            Regex("""\b(?:headlines?|daily\s+updates?|latest\s+updates?|current\s+events?|politics|political\s+news|world\s+news|today'?s?\s+news)\b""")
+                                .containsMatchIn(qMetaLower))
+                    if (isNewsCtaEligible) {
+                        val ondwaveNewsCard = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            clipToOutline = true
+                            setPadding((12 * density).toInt(), (10 * density).toInt(), (12 * density).toInt(), (10 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 14 * density
+                                setColor(Color.parseColor(if (isLight) "#F1F3F6" else "#121419"))
+                            }
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (10 * density).toInt()
+                                bottomMargin = (2 * density).toInt()
+                            }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                stopInlineMediaPlayback()
+                                sheetDialog.dismiss()
+                                addNewTab("file:///android_asset/fokk_start.html?action=news", isPrivate = activeTab?.isPrivate == true)
+                            }
                         }
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply {
-                            topMargin = (10 * density).toInt()
-                            bottomMargin = (2 * density).toInt()
+                        val newsIcon = ImageView(this@MediaHubActivity).apply {
+                            setImageResource(R.drawable.ic_world)
+                            setColorFilter(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                            layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
+                                marginEnd = (10 * density).toInt()
+                            }
                         }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            stopInlineMediaPlayback()
-                            sheetDialog.dismiss()
-                            addNewTab("file:///android_asset/fokk_start.html?action=news", isPrivate = activeTab?.isPrivate == true)
+                        val newsTextCol = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                         }
-                    }
-                    val newsIcon = ImageView(this@MediaHubActivity).apply {
-                        setImageResource(R.drawable.ic_world)
-                        setColorFilter(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                        layoutParams = LinearLayout.LayoutParams((18 * density).toInt(), (18 * density).toInt()).apply {
-                            marginEnd = (10 * density).toInt()
+                        newsTextCol.addView(TextView(this@MediaHubActivity).apply {
+                            text = "Explore Ondwave News"
+                            textSize = 13f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                        })
+                        newsTextCol.addView(TextView(this@MediaHubActivity).apply {
+                            text = "Live headlines, politics, world & category briefings"
+                            textSize = 11f
+                            setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        val openPill = TextView(this@MediaHubActivity).apply {
+                            text = "Open ↗"
+                            textSize = 11.5f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                            setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
+                            background = ContextCompat.getDrawable(
+                                this@MediaHubActivity,
+                                if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
+                            )
                         }
+                        ondwaveNewsCard.addView(newsIcon)
+                        ondwaveNewsCard.addView(newsTextCol)
+                        ondwaveNewsCard.addView(openPill)
+                        container.addView(ondwaveNewsCard)
                     }
-                    val newsTextCol = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    }
-                    newsTextCol.addView(TextView(this@MediaHubActivity).apply {
-                        text = "Explore Ondwave News"
-                        textSize = 13f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                    })
-                    newsTextCol.addView(TextView(this@MediaHubActivity).apply {
-                        text = "Live headlines, politics, world & category briefings"
-                        textSize = 11f
-                        setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    })
-                    val openPill = TextView(this@MediaHubActivity).apply {
-                        text = "Open ↗"
-                        textSize = 11.5f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                        setPadding((10 * density).toInt(), (5 * density).toInt(), (10 * density).toInt(), (5 * density).toInt())
-                        background = ContextCompat.getDrawable(
-                            this@MediaHubActivity,
-                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
-                        )
-                    }
-                    ondwaveNewsCard.addView(newsIcon)
-                    ondwaveNewsCard.addView(newsTextCol)
-                    ondwaveNewsCard.addView(openPill)
-                    container.addView(ondwaveNewsCard)
                 }
+                appendAiKeyAndNewsCtas()
 
                 // 4. Clean Sources Row (only quality domains)
                 val sourcesContainer = LinearLayout(this@MediaHubActivity).apply {
@@ -36647,177 +36662,181 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 targetSourcesView = sourcesContainer
 
-                val sourcesLabel = TextView(this@MediaHubActivity).apply {
-                    text = "Sources"
-                    setTextColor(Color.parseColor("#64748B"))
-                    textSize = 11.5f
-                    setTypeface(null, Typeface.BOLD)
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (6 * density).toInt() }
-                }
-                sourcesContainer.addView(sourcesLabel)
-
-                val sourcesScroll = HorizontalScrollView(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = (4 * density).toInt() }
-                    isHorizontalScrollBarEnabled = false
-                    overScrollMode = View.OVER_SCROLL_NEVER
-                }.also { attachHorizontalTouchGuard(it) }
-
-                val sourcesRow = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                sourcesScroll.addView(sourcesRow)
-                sourcesContainer.addView(sourcesScroll)
-
-                val displaySources = run {
-                    val asksAboutAuthorRend = Regex("""\b(?:who\s+(?:posted|wrote|runs|owns|is\s+@)|track\s+record|credib(?:le|ility)\s+of\s+(?:this\s+)?(?:account|author|poster)|source\s+reliability)\b""", RegexOption.IGNORE_CASE)
-                        .containsMatchIn(cleanIntentQuestion)
-                    val isSocialRenderHost = FokkSearchAggregator.isSocialDomain(pageSourceHost)
-                    val focalSocialCaption = if (isSocialRenderHost && lastAiPageContext.isNotBlank() &&
-                        (pageSourceUrl.isBlank() || pageSourceUrl.equals(activeUrl, ignoreCase = true))
-                    ) {
-                        FokkSearchAggregator.extractFocalSocialCaption(lastAiPageContext)
-                    } else ""
-                    val authorExcludeRend = if (isSocialRenderHost && !asksAboutAuthorRend && focalSocialCaption.isNotBlank()) {
-                        FokkSearchAggregator.extractSocialAuthorTokens(lastAiPageContext, focalSocialCaption)
-                    } else emptySet()
-                    val displayAnchorTokens = (listOf(focalSocialCaption, cleanIntentQuestion, cleanAnswerText.take(1200))
-                        .filter { it.isNotBlank() }
-                        .joinToString(" "))
-                        .lowercase(Locale.ROOT)
-                        .split(Regex("""[^\p{L}\p{N}]+"""))
-                        .filter { tok -> tok.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(tok) && tok !in authorExcludeRend && !tok.all { it.isDigit() } }
-                        .toSet()
-                    val captionOnlyTokens = if (focalSocialCaption.isNotBlank() && !asksAboutAuthorRend) {
-                        FokkSearchAggregator.extractNamedEntityPhrases(focalSocialCaption, authorExcludeRend, maxEntities = 3)
-                            .flatMap { it.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")) }
-                            .filter { it.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(it) && it !in authorExcludeRend }
-                            .toSet()
-                            .ifEmpty {
-                                focalSocialCaption.lowercase(Locale.ROOT)
-                                    .split(Regex("""[^\p{L}\p{N}]+"""))
-                                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) && it !in authorExcludeRend && !it.all { c -> c.isDigit() } }
-                                    .toSet()
-                            }
-                    } else emptySet()
-
-                    val srcYearNow = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
-                    val relevantAll = allSources.filter { s ->
-                        val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
-                        val isActivePage = s.url == pageSourceUrl && pageSourceUrl.isNotBlank()
-                        if (!asksAboutAuthorRend && !isActivePage && FokkSearchAggregator.isBareSocialProfileUrl(s.url)) {
-                            return@filter false
-                        }
-                        if (isBreakingOrNewsQuery && !isActivePage &&
-                            FokkSearchAggregator.isStalePastYearTitledArticle(s.title, s.url, srcYearNow)
-                        ) {
-                            return@filter false
-                        }
-                        val domainAllowed = queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(d)
-                        val isEmptySocialStub = FokkSearchAggregator.isSocialDomain(d) && (
-                            (s.snippet.isBlank() && s.title.trim().length < 18) ||
-                            Regex("""^(?:facebook|instagram|reddit|x|twitter|threads|tiktok|linkedin)$""", RegexOption.IGNORE_CASE).matches(s.title.trim())
-                        )
-                        val langAllowed = !FokkSearchAggregator.isLikelyForeignLanguageResult(s.title, s.snippet, cleanIntentQuestion)
-                        val storeAllowed = queryWantsShopping || !FokkSearchAggregator.isEcommerceOrStoreResult(s.title, s.url, d)
-                        val srcHay = "${s.title} ${s.snippet}".lowercase(Locale.ROOT)
-                        val matchesFocalSocialEntity = captionOnlyTokens.isEmpty() || isActivePage || s.sourceType == "FACT_DB" ||
-                            captionOnlyTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(srcHay) || (tok.length >= 5 && srcHay.contains(tok)) }
-                        val matchesAnyDisplayAnchor = isActivePage || s.sourceType == "FACT_DB" || displayAnchorTokens.isEmpty() ||
-                            displayAnchorTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(srcHay) || (tok.length >= 5 && srcHay.contains(tok)) }
-                        val isRelevantToQuery = (s in citedSearchSet) || (
-                            matchesFocalSocialEntity && matchesAnyDisplayAnchor && (
-                                isActivePage ||
-                                    cleanIntentQuestion.length < 12 ||
-                                    s.title.contains("Entity Bio (Wikipedia)", ignoreCase = true) ||
-                                    FokkSearchAggregator.isCandidateRelevantToQuery(focalSocialCaption.ifBlank { cleanIntentQuestion }, s.title, s.snippet, s.sourceType)
-                                )
-                            )
-                        domainAllowed && !isEmptySocialStub && langAllowed && storeAllowed && isRelevantToQuery
-                    }
-                    if (citedSearchSet.isNotEmpty()) {
-                        val pageSrc = relevantAll.filter { it.url == pageSourceUrl && pageSourceUrl.isNotBlank() }
-                        val citedOrdered = relevantAll.filter { it in citedSearchSet }
-                        val extras = relevantAll.filter { it !in citedSearchSet && it.url != pageSourceUrl }
-                        (citedOrdered + pageSrc + extras).distinctBy { it.url }
-                    } else {
-                        relevantAll
-                    }
-                }
-                val distinctDisplaySources = displaySources.sortedByDescending { s ->
-                    val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
-                    (if (s in citedSearchSet) 10 else 0) +
-                        (if (FokkSearchAggregator.isReputableDomain(d)) 4 else 0) +
-                        (if (FokkSearchAggregator.isSocialDomain(d)) -1 else 0) +
-                        (if (FokkSearchAggregator.isLowAuthorityBlogDomain(d)) -3 else 0)
-                }.distinctBy {
-                    FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
-                }
-                val visibleSourceCards = distinctDisplaySources.take(6)
-                sourcesLabel.text = when {
-                    distinctDisplaySources.size > visibleSourceCards.size -> "Sources · ${visibleSourceCards.size} of ${distinctDisplaySources.size} · Swipe →"
-                    visibleSourceCards.size > 1 -> "Sources · ${visibleSourceCards.size} shown · Swipe →"
-                    visibleSourceCards.size == 1 -> "Source"
-                    else -> "Sources"
-                }
-                if (visibleSourceCards.isNotEmpty()) {
-                    sourcesContainer.visibility = View.VISIBLE
-                } else {
-                    sourcesContainer.visibility = View.GONE
-                }
-
-                for (s in visibleSourceCards) {
-                    val pillDomain = s.domain.ifBlank { s.url }.removePrefix("www.")
-                    val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
-                    val shortDate = formatShortSourceDate(s.timestamp)
-                    val sourceCard = LinearLayout(this@MediaHubActivity).apply {
-                        orientation = LinearLayout.VERTICAL
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 12 * density
-                            setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0C1220"))
-                        }
-                        setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
+                fun populateCleanSourcesRow(): Boolean {
+                    val sourcesLabel = TextView(this@MediaHubActivity).apply {
+                        text = "Sources"
+                        setTextColor(Color.parseColor("#64748B"))
+                        textSize = 11.5f
+                        setTypeface(null, Typeface.BOLD)
                         layoutParams = LinearLayout.LayoutParams(
-                            (188 * density).toInt(),
+                            ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = (8 * density).toInt() }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener { showCitationPreviewDialog(s) }
+                        ).apply { bottomMargin = (6 * density).toInt() }
                     }
-                    val metaRow = LinearLayout(this@MediaHubActivity).apply {
+                    sourcesContainer.addView(sourcesLabel)
+
+                    val sourcesScroll = HorizontalScrollView(this@MediaHubActivity).apply {
+                        layoutParams = LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.WRAP_CONTENT
+                        ).apply { bottomMargin = (4 * density).toInt() }
+                        isHorizontalScrollBarEnabled = false
+                        overScrollMode = View.OVER_SCROLL_NEVER
+                    }.also { attachHorizontalTouchGuard(it) }
+
+                    val sourcesRow = LinearLayout(this@MediaHubActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         gravity = Gravity.CENTER_VERTICAL
                     }
-                    metaRow.addView(createEpochSourceLogoView(pillDomain, sizeDp = 15, marginEndDp = 6))
-                    metaRow.addView(TextView(this@MediaHubActivity).apply {
-                        text = if (shortDate.isNotBlank()) "$pubLabel · $shortDate" else pubLabel
-                        setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
-                        textSize = 11f
-                        typeface = orynTypeface(bold = true)
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    })
-                    sourceCard.addView(metaRow)
-                    sourceCard.addView(TextView(this@MediaHubActivity).apply {
-                        text = s.title.ifBlank { pubLabel }
-                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
-                        textSize = 12.2f
-                        typeface = orynTypeface(medium = true)
-                        maxLines = 2
-                        ellipsize = TextUtils.TruncateAt.END
-                        setLineSpacing(2.0f * density, 1.15f)
-                        setPadding(0, (5 * density).toInt(), 0, 0)
-                    })
-                    sourcesRow.addView(sourceCard)
+                    sourcesScroll.addView(sourcesRow)
+                    sourcesContainer.addView(sourcesScroll)
+
+                    val displaySources = run {
+                        val asksAboutAuthorRend = Regex("""\b(?:who\s+(?:posted|wrote|runs|owns|is\s+@)|track\s+record|credib(?:le|ility)\s+of\s+(?:this\s+)?(?:account|author|poster)|source\s+reliability)\b""", RegexOption.IGNORE_CASE)
+                            .containsMatchIn(cleanIntentQuestion)
+                        val isSocialRenderHost = FokkSearchAggregator.isSocialDomain(pageSourceHost)
+                        val focalSocialCaption = if (isSocialRenderHost && lastAiPageContext.isNotBlank() &&
+                            (pageSourceUrl.isBlank() || pageSourceUrl.equals(activeUrl, ignoreCase = true))
+                        ) {
+                            FokkSearchAggregator.extractFocalSocialCaption(lastAiPageContext)
+                        } else ""
+                        val authorExcludeRend = if (isSocialRenderHost && !asksAboutAuthorRend && focalSocialCaption.isNotBlank()) {
+                            FokkSearchAggregator.extractSocialAuthorTokens(lastAiPageContext, focalSocialCaption)
+                        } else emptySet()
+                        val displayAnchorTokens = (listOf(focalSocialCaption, cleanIntentQuestion, cleanAnswerText.take(1200))
+                            .filter { it.isNotBlank() }
+                            .joinToString(" "))
+                            .lowercase(Locale.ROOT)
+                            .split(Regex("""[^\p{L}\p{N}]+"""))
+                            .filter { tok -> tok.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(tok) && tok !in authorExcludeRend && !tok.all { it.isDigit() } }
+                            .toSet()
+                        val captionOnlyTokens = if (focalSocialCaption.isNotBlank() && !asksAboutAuthorRend) {
+                            FokkSearchAggregator.extractNamedEntityPhrases(focalSocialCaption, authorExcludeRend, maxEntities = 3)
+                                .flatMap { it.lowercase(Locale.ROOT).split(Regex("""[^\p{L}\p{N}]+""")) }
+                                .filter { it.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(it) && it !in authorExcludeRend }
+                                .toSet()
+                                .ifEmpty {
+                                    focalSocialCaption.lowercase(Locale.ROOT)
+                                        .split(Regex("""[^\p{L}\p{N}]+"""))
+                                        .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) && it !in authorExcludeRend && !it.all { c -> c.isDigit() } }
+                                        .toSet()
+                                }
+                        } else emptySet()
+
+                        val srcYearNow = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+                        val relevantAll = allSources.filter { s ->
+                            val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                            val isActivePage = s.url == pageSourceUrl && pageSourceUrl.isNotBlank()
+                            if (!asksAboutAuthorRend && !isActivePage && FokkSearchAggregator.isBareSocialProfileUrl(s.url)) {
+                                return@filter false
+                            }
+                            if (isBreakingOrNewsQuery && !isActivePage &&
+                                FokkSearchAggregator.isStalePastYearTitledArticle(s.title, s.url, srcYearNow)
+                            ) {
+                                return@filter false
+                            }
+                            val domainAllowed = queryHasSportsIntent || !FokkSearchAggregator.isSportsOnlyDomain(d)
+                            val isEmptySocialStub = FokkSearchAggregator.isSocialDomain(d) && (
+                                (s.snippet.isBlank() && s.title.trim().length < 18) ||
+                                Regex("""^(?:facebook|instagram|reddit|x|twitter|threads|tiktok|linkedin)$""", RegexOption.IGNORE_CASE).matches(s.title.trim())
+                            )
+                            val langAllowed = !FokkSearchAggregator.isLikelyForeignLanguageResult(s.title, s.snippet, cleanIntentQuestion)
+                            val storeAllowed = queryWantsShopping || !FokkSearchAggregator.isEcommerceOrStoreResult(s.title, s.url, d)
+                            val srcHay = "${s.title} ${s.snippet}".lowercase(Locale.ROOT)
+                            val matchesFocalSocialEntity = captionOnlyTokens.isEmpty() || isActivePage || s.sourceType == "FACT_DB" ||
+                                captionOnlyTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(srcHay) || (tok.length >= 5 && srcHay.contains(tok)) }
+                            val matchesAnyDisplayAnchor = isActivePage || s.sourceType == "FACT_DB" || displayAnchorTokens.isEmpty() ||
+                                displayAnchorTokens.any { tok -> Regex("""\b${Regex.escape(tok)}\b""").containsMatchIn(srcHay) || (tok.length >= 5 && srcHay.contains(tok)) }
+                            val isRelevantToQuery = (s in citedSearchSet) || (
+                                matchesFocalSocialEntity && matchesAnyDisplayAnchor && (
+                                    isActivePage ||
+                                        cleanIntentQuestion.length < 12 ||
+                                        s.title.contains("Entity Bio (Wikipedia)", ignoreCase = true) ||
+                                        FokkSearchAggregator.isCandidateRelevantToQuery(focalSocialCaption.ifBlank { cleanIntentQuestion }, s.title, s.snippet, s.sourceType)
+                                    )
+                                )
+                            domainAllowed && !isEmptySocialStub && langAllowed && storeAllowed && isRelevantToQuery
+                        }
+                        if (citedSearchSet.isNotEmpty()) {
+                            val pageSrc = relevantAll.filter { it.url == pageSourceUrl && pageSourceUrl.isNotBlank() }
+                            val citedOrdered = relevantAll.filter { it in citedSearchSet }
+                            val extras = relevantAll.filter { it !in citedSearchSet && it.url != pageSourceUrl }
+                            (citedOrdered + pageSrc + extras).distinctBy { it.url }
+                        } else {
+                            relevantAll
+                        }
+                    }
+                    val distinctDisplaySources = displaySources.sortedByDescending { s ->
+                        val d = s.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                        (if (s in citedSearchSet) 10 else 0) +
+                            (if (FokkSearchAggregator.isReputableDomain(d)) 4 else 0) +
+                            (if (FokkSearchAggregator.isSocialDomain(d)) -1 else 0) +
+                            (if (FokkSearchAggregator.isLowAuthorityBlogDomain(d)) -3 else 0)
+                    }.distinctBy {
+                        FokkSearchAggregator.cleanPublisherName(it.domain.ifBlank { it.url }.removePrefix("www.")).lowercase(Locale.ROOT)
+                    }
+                    val visibleSourceCards = distinctDisplaySources.take(6)
+                    sourcesLabel.text = when {
+                        distinctDisplaySources.size > visibleSourceCards.size -> "Sources · ${visibleSourceCards.size} of ${distinctDisplaySources.size} · Swipe →"
+                        visibleSourceCards.size > 1 -> "Sources · ${visibleSourceCards.size} shown · Swipe →"
+                        visibleSourceCards.size == 1 -> "Source"
+                        else -> "Sources"
+                    }
+                    if (visibleSourceCards.isNotEmpty()) {
+                        sourcesContainer.visibility = View.VISIBLE
+                    } else {
+                        sourcesContainer.visibility = View.GONE
+                    }
+
+                    for (s in visibleSourceCards) {
+                        val pillDomain = s.domain.ifBlank { s.url }.removePrefix("www.")
+                        val pubLabel = FokkSearchAggregator.cleanPublisherName(pillDomain)
+                        val shortDate = formatShortSourceDate(s.timestamp)
+                        val sourceCard = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 12 * density
+                                setColor(Color.parseColor(if (isLight) "#F8FAFC" else "#0C1220"))
+                            }
+                            setPadding((11 * density).toInt(), (9 * density).toInt(), (11 * density).toInt(), (9 * density).toInt())
+                            layoutParams = LinearLayout.LayoutParams(
+                                (188 * density).toInt(),
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { marginEnd = (8 * density).toInt() }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener { showCitationPreviewDialog(s) }
+                        }
+                        val metaRow = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                        metaRow.addView(createEpochSourceLogoView(pillDomain, sizeDp = 15, marginEndDp = 6))
+                        metaRow.addView(TextView(this@MediaHubActivity).apply {
+                            text = if (shortDate.isNotBlank()) "$pubLabel · $shortDate" else pubLabel
+                            setTextColor(Color.parseColor(if (isLight) "#475569" else "#94A3B8"))
+                            textSize = 11f
+                            typeface = orynTypeface(bold = true)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        })
+                        sourceCard.addView(metaRow)
+                        sourceCard.addView(TextView(this@MediaHubActivity).apply {
+                            text = s.title.ifBlank { pubLabel }
+                            setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0"))
+                            textSize = 12.2f
+                            typeface = orynTypeface(medium = true)
+                            maxLines = 2
+                            ellipsize = TextUtils.TruncateAt.END
+                            setLineSpacing(2.0f * density, 1.15f)
+                            setPadding(0, (5 * density).toInt(), 0, 0)
+                        })
+                        sourcesRow.addView(sourceCard)
+                    }
+                    return visibleSourceCards.isNotEmpty()
                 }
+                val hasVisibleSourceCards = populateCleanSourcesRow()
 
                 // 5. Clean Follow-Up Questions
                 val followUpsContainer = LinearLayout(this@MediaHubActivity).apply {
@@ -36827,29 +36846,6 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { topMargin = (12 * density).toInt() }
-                }
-
-                val effectiveFollowUps = followUps.ifEmpty {
-                    FokkAiHonestyEngine.buildIntentAwareFollowUps(question, cleanAnswerText)
-                }
-                val cleanFollowUps = effectiveFollowUps.map { raw ->
-                    com.adshield.app.engine.OrynQueryRouter.stripFollowUpPlaceholders(stripEmojis(raw))
-                }.filter { it.length > 6 }.take(4)
-                if (cleanFollowUps.isNotEmpty()) {
-                    val followUpsLabel = TextView(this@MediaHubActivity).apply {
-                        text = "Related"
-                        setTextColor(Color.parseColor("#64748B"))
-                        textSize = 11.5f
-                        setTypeface(null, Typeface.BOLD)
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { bottomMargin = (6 * density).toInt() }
-                    }
-                    followUpsContainer.addView(followUpsLabel)
-                    cleanFollowUps.forEach { fq ->
-                        renderPromptCard(fq, followUpsContainer, switchToChat = false)
-                    }
                 }
 
                 val stoppedStatusRow = LinearLayout(this@MediaHubActivity).apply {
@@ -36880,65 +36876,91 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { marginEnd = (8 * density).toInt() }
                 }
-                stoppedStatusRow.addView(stoppedStatusBadge)
-                if (!onResumeFullText.isNullOrBlank()) {
-                    stoppedStatusRow.addView(TextView(this@MediaHubActivity).apply {
-                        text = "Resume"
-                        textSize = 11f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
-                        setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            cornerRadius = 999f
-                            setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#102033"))
-                            setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
+                fun populateFollowUpsAndStoppedRow() {
+                    val effectiveFollowUps = followUps.ifEmpty {
+                        FokkAiHonestyEngine.buildIntentAwareFollowUps(question, cleanAnswerText)
+                    }
+                    val cleanFollowUps = effectiveFollowUps.map { raw ->
+                        com.adshield.app.engine.OrynQueryRouter.stripFollowUpPlaceholders(stripEmojis(raw))
+                    }.filter { it.length > 6 }.take(4)
+                    if (cleanFollowUps.isNotEmpty()) {
+                        val followUpsLabel = TextView(this@MediaHubActivity).apply {
+                            text = "Related"
+                            setTextColor(Color.parseColor("#64748B"))
+                            textSize = 11.5f
+                            setTypeface(null, Typeface.BOLD)
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { bottomMargin = (6 * density).toInt() }
                         }
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { marginEnd = (8 * density).toInt() }
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener {
-                            turnRecordMap[container]?.let { prev ->
-                                turnRecordMap[container] = prev.copy(answer = onResumeFullText)
-                                syncChatHistoryFromUi()
+                        followUpsContainer.addView(followUpsLabel)
+                        cleanFollowUps.forEach { fq ->
+                            renderPromptCard(fq, followUpsContainer, switchToChat = false)
+                        }
+                    }
+
+                    stoppedStatusRow.addView(stoppedStatusBadge)
+                    if (!onResumeFullText.isNullOrBlank()) {
+                        stoppedStatusRow.addView(TextView(this@MediaHubActivity).apply {
+                            text = "Resume"
+                            textSize = 11f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.parseColor(if (isLight) "#0284C7" else "#38BDF8"))
+                            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 999f
+                                setColor(Color.parseColor(if (isLight) "#E0F2FE" else "#102033"))
+                                setStroke((1 * density).toInt(), Color.parseColor(if (isLight) "#BAE6FD" else "#1E3A5F"))
                             }
-                            renderChatAnswerCard(
-                                container = container,
-                                question = question,
-                                answer = onResumeFullText,
-                                pageSourceHost = pageSourceHost,
-                                pageSourceUrl = pageSourceUrl,
-                                searchSources = searchSources,
-                                followUps = followUps,
-                                animate = false,
-                                anchorToQuestionTop = false,
-                                isStoppedPartial = false,
-                                onRetryTurn = onRetryTurn
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply { marginEnd = (8 * density).toInt() }
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener {
+                                turnRecordMap[container]?.let { prev ->
+                                    turnRecordMap[container] = prev.copy(answer = onResumeFullText)
+                                    syncChatHistoryFromUi()
+                                }
+                                renderChatAnswerCard(
+                                    container = container,
+                                    question = question,
+                                    answer = onResumeFullText,
+                                    pageSourceHost = pageSourceHost,
+                                    pageSourceUrl = pageSourceUrl,
+                                    searchSources = searchSources,
+                                    followUps = followUps,
+                                    animate = false,
+                                    anchorToQuestionTop = false,
+                                    isStoppedPartial = false,
+                                    onRetryTurn = onRetryTurn
+                                )
+                            }
+                        })
+                    }
+                    if (onRetryTurn != null) {
+                        stoppedStatusRow.addView(TextView(this@MediaHubActivity).apply {
+                            text = "Retry"
+                            textSize = 11f
+                            setTypeface(null, Typeface.BOLD)
+                            setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+                            setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                            background = ContextCompat.getDrawable(
+                                this@MediaHubActivity,
+                                if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
                             )
-                        }
-                    })
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener { onRetryTurn.invoke() }
+                        })
+                    }
+                    if (isStoppedPartial) {
+                        stoppedStatusRow.visibility = View.VISIBLE
+                    }
                 }
-                if (onRetryTurn != null) {
-                    stoppedStatusRow.addView(TextView(this@MediaHubActivity).apply {
-                        text = "Retry"
-                        textSize = 11f
-                        setTypeface(null, Typeface.BOLD)
-                        setTextColor(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
-                        setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
-                        background = ContextCompat.getDrawable(
-                            this@MediaHubActivity,
-                            if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill
-                        )
-                        isClickable = true
-                        isFocusable = true
-                        setOnClickListener { onRetryTurn.invoke() }
-                    })
-                }
-                if (isStoppedPartial) {
-                    stoppedStatusRow.visibility = View.VISIBLE
-                }
+                populateFollowUpsAndStoppedRow()
 
                 container.addView(stoppedStatusRow)
                 container.addView(sourcesContainer)
@@ -37078,7 +37100,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     isRevealDone = true
                     applyFinalInteractiveAnswerFn?.invoke()
                     actionRow.visibility = View.VISIBLE
-                    if (visibleSourceCards.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
+                    if (hasVisibleSourceCards) sourcesContainer.visibility = View.VISIBLE
                     if (followUpsContainer.childCount > 1) followUpsContainer.visibility = View.VISIBLE
                     if (anchorToQuestionTop) scrollToTurnTop(container, smooth = true)
                 } else {
@@ -37155,7 +37177,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             isRevealDone = true
                             applyFinalInteractiveAnswerFn?.invoke()
                             actionRow.visibility = View.VISIBLE
-                            if (visibleSourceCards.isNotEmpty()) sourcesContainer.visibility = View.VISIBLE
+                            if (hasVisibleSourceCards) sourcesContainer.visibility = View.VISIBLE
                             if (followUpsContainer.childCount > 1) followUpsContainer.visibility = View.VISIBLE
                             if (anchorToQuestionTop) scrollToTurnTop(container, smooth = true)
                         }

@@ -94,9 +94,28 @@ jobs:
       - name: Log Build Failure
         if: failure()
         run: |
-          echo "### Build Failure Log" >> $GITHUB_STEP_SUMMARY
+          echo "### Build Failure Summary" >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
-          tail -n 120 build.log >> $GITHUB_STEP_SUMMARY
+          grep -E '(^e: |error:|FAILED|What went wrong|Caused by:|AssertionError|ComparisonFailure|Exception:|CompilationException)' build.log | head -n 60 >> $GITHUB_STEP_SUMMARY || true
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          if ls app/build/test-results/testDirectReleaseUnitTest/TEST-*.xml >/dev/null 2>&1; then
+            echo "### Failing Unit Tests" >> $GITHUB_STEP_SUMMARY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+            python3 - <<'PY' >> $GITHUB_STEP_SUMMARY || true
+          import glob, xml.etree.ElementTree as ET
+          for p in sorted(glob.glob("app/build/test-results/testDirectReleaseUnitTest/TEST-*.xml")):
+              root = ET.parse(p).getroot()
+              for tc in root.findall("testcase"):
+                  f = tc.find("failure")
+                  if f is not None:
+                      print(f"{tc.attrib.get('classname')}.{tc.attrib.get('name')}: {f.attrib.get('message','')}")
+                      print((f.text or "").splitlines()[0:6])
+          PY
+            echo '```' >> $GITHUB_STEP_SUMMARY
+          fi
+          echo "### Build Log Tail" >> $GITHUB_STEP_SUMMARY
+          echo '```' >> $GITHUB_STEP_SUMMARY
+          tail -n 60 build.log >> $GITHUB_STEP_SUMMARY
           echo '```' >> $GITHUB_STEP_SUMMARY
 
       - name: Post Failure Comment to Commit
@@ -104,10 +123,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          ERRS=$(grep -E '(^e: |error:|FAILED)' build.log | head -n 40 || true)
-          TAIL=$(tail -n 60 build.log)
+          ERRS=$(grep -E '(^e: |error:|FAILED|Caused by:|AssertionError|ComparisonFailure|CompilationException)' build.log | head -n 40 || true)
+          TESTS=$(python3 - <<'PY' || true
+          import glob, xml.etree.ElementTree as ET
+          for p in sorted(glob.glob("app/build/test-results/testDirectReleaseUnitTest/TEST-*.xml")):
+              root = ET.parse(p).getroot()
+              for tc in root.findall("testcase"):
+                  f = tc.find("failure")
+                  if f is not None:
+                      print(f"{tc.attrib.get('classname')}.{tc.attrib.get('name')}: {f.attrib.get('message','')}")
+          PY
+          )
+          TAIL=$(tail -n 50 build.log)
           gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" \
-            -f body="$(echo -e '### Build Failure\n```\nCompiler Errors:\n'"$ERRS"'\n\nLog Tail:\n'"$TAIL"'\n```')" || true
+            -f body="$(echo -e '### Build Failure\n```\nCompiler/Task Errors:\n'"$ERRS"'\n\nFailing Unit Tests:\n'"$TESTS"'\n\nLog Tail:\n'"$TAIL"'\n```')" || true
 
       - name: Upload Release APK
         continue-on-error: true

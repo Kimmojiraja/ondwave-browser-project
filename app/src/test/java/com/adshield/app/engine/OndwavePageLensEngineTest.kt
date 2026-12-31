@@ -202,4 +202,66 @@ class OndwavePageLensEngineTest {
         assertEquals(1, timeline.size)
         assertEquals("27 Dec 2026", timeline[0].dateLabel)
     }
+
+    @Test
+    fun `extractCitedSources excludes X comment-section replies and Real topic noise`() {
+        val postBody = """
+            BREAKING: Arsenal have entered the race to sign Amad Diallo in January.
+            [@sachavolieri]
+            7:45 PM · Dec 29, 2026 · 21.1K Views
+            Adedotun David @adenz101 Arteta cooking
+            Santoshi Pal @Santoshi_P_ Random comment reply
+        """.trimIndent()
+        val cited = OndwavePageLensEngine.extractCitedSources(
+            text = postBody,
+            host = "x.com",
+            pageUrl = "https://x.com/TheMatchdayHQ/status/999"
+        )
+        assertTrue(cited.any { it.display.equals("@TheMatchdayHQ", ignoreCase = true) })
+        assertTrue(cited.any { it.display.equals("@sachavolieri", ignoreCase = true) })
+        assertFalse(cited.any { it.display.contains("adenz101", ignoreCase = true) })
+        assertFalse(cited.any { it.display.contains("Santoshi_P_", ignoreCase = true) })
+
+        val topics = OndwavePageLensEngine.extractRelatedTopics(
+            title = "Post",
+            bodyText = "Kamal Haasan and Shruti Haasan... Real news",
+            entities = listOf("Shruti Haasan", "Real")
+        )
+        assertFalse(topics.any { it.equals("Real", ignoreCase = true) })
+
+        val v = OndwavePageVerifier.verify(
+            title = "MatchdayHQ on X: \"| BREAKING: Arsenal target Amad Diallo in January\"",
+            url = "https://x.com/TheMatchdayHQ/status/999",
+            host = "x.com",
+            bodyText = "MatchdayHQ on X: \"| BREAKING: Arsenal have entered the race to sign Manchester United winger Amad Diallo in January.\" 7:45 PM · Dec 29, 2026 · 21.1K Views\n@adenz101 Arteta cooking\n" + "x".repeat(420),
+            sources = emptyList()
+        )
+        assertFalse(v.redFlags.any { it.title.contains("No author", ignoreCase = true) })
+        assertFalse(v.checks.any { it.claimText.contains("on X:", ignoreCase = true) })
+        assertFalse(v.citationChain.any { it.label.contains("adenz101", ignoreCase = true) })
+    }
+
+    @Test
+    fun `news articles mentioning films stay NEWS_ARTICLE and detect inline byline plus strip sidebar`() {
+        val kind = OndwavePageLensEngine.detectPageKind(
+            host = "theguardian.com",
+            url = "https://www.theguardian.com/film/2026/dec/31/award-season-preview",
+            title = "Award contenders lead global box office",
+            bodyText = "The drama directed by a veteran filmmaker earned strong reviews ahead of Academy Awards nominations."
+        )
+        assertEquals(OndwavePageLensEngine.PageKind.NEWS_ARTICLE, kind)
+
+        val report = OndwavePageVerifier.verify(
+            title = "Central Bank Holds Rates Steady",
+            url = "https://example-news.org/story/central-bank-rates",
+            host = "example-news.org",
+            bodyText = "By Jane Doe\nPublished Dec 31, 2026\nPolicymakers kept rates steady at 4.5 percent after inflation cooled for three straight months.\n" +
+                "Economists expect markets to remain calm heading into the first quarter of next year.\n" +
+                "More research reports will be reviewed before the February policy meeting next month.\n".repeat(4) +
+                "\nRelated Articles\nTop celebrity vacations you must see this weekend before tickets sell out everywhere!",
+            sources = emptyList()
+        )
+        assertFalse(report.redFlags.any { it.title.contains("No author", ignoreCase = true) })
+        assertFalse(report.extractiveBullets.any { it.contains("celebrity vacations", ignoreCase = true) })
+    }
 }

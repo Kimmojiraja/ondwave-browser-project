@@ -104,7 +104,7 @@ object OndwavePageVerifier {
             .toSet()
 
     private val SECTION_CUTOFF_REGEX = Regex(
-        """(?:##\s*(?:conversation|comments|replies)|\n\s*(?:conversation|top comments|replies)\s*\n|\bview\s+quotes\b|\brelevant\s+view\b|\bshow\s+replies\b|\bread\s+more\s+comments\b|\bterms\s+of\s+service\b|\bprivacy\s+policy\b|\bcookie\s+policy\b|\ball\s+rights\s+reserved\b)""",
+        """(?:##\s*(?:conversation|comments|replies|related\s+articles?|more\s+from|read\s+next|most\s+read|trending\s+now)|\n\s*(?:conversation|top comments|replies|related\s+articles?|related\s+stories|recommended\s+for\s+you|more\s+from\b[^\n]{0,40}|read\s+next|most\s+read|trending\s+now|sign\s+up\s+for\s+(?:our\s+)?newsletter)\s*\n|\bview\s+quotes\b|\brelevant\s+view\b|\bshow\s+(?:more\s+)?replies\b|\bread\s+more\s+comments\b|\b\d{1,2}:\d{2}\s*(?:AM|PM)\s*[·•]\s*[A-Za-z]{3}\s+\d{1,2},\s*\d{4}\b|\b\d+(?:\.\d+)?[KMB]?\s+Views\b|\bterms\s+of\s+service\b|\bprivacy\s+policy\b|\bcookie\s+policy\b|\ball\s+rights\s+reserved\b)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -124,6 +124,8 @@ object OndwavePageVerifier {
             .replace(Regex("""\bview\s+keyboard\s+shortcuts\b""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\bpress\s+question\s+mark\b""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*#{1,3}\s*Post\s*#\s*[^:\n]{2,60}:\s*["“]?""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^\s*#*\s*[^:\n]{2,42}\s+on\s+(?:X|Twitter|Threads|Reddit)\s*:\s*["“]?\s*(?:\|\s*)?""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^\s*#+\s*"""), "")
             .replace(Regex("""^\s*\|\s*"""), "")
             .trim()
         val m = SECTION_CUTOFF_REGEX.find(trimmedHead)
@@ -250,9 +252,27 @@ object OndwavePageVerifier {
             )
         }
 
-        // 6. Attribution check on substantial pages
+        // 6. Attribution check on substantial pages (detect X/social handle & news byline/inline publish date)
+        val isSocialHost = normHost == "x.com" || normHost == "twitter.com" || normHost == "threads.net" || normHost == "reddit.com"
+        val effectiveAuthor = author.ifBlank {
+            if (isSocialHost) {
+                Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{2,20})(?:/status/|$|\?)""", RegexOption.IGNORE_CASE)
+                    .find(url)?.groupValues?.getOrNull(1)?.let { "@$it" }.orEmpty()
+            } else {
+                Regex("""\bBy\s+([A-Z][a-z]+(?:\s+[A-Z][a-z'-]+){1,2})\b""")
+                    .find(bodyText.take(600))?.groupValues?.getOrNull(1).orEmpty()
+            }
+        }
+        val effectivePublished = published.ifBlank {
+            val dateRx = if (isSocialHost) {
+                Regex("""\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},\s*\d{4}\b""", RegexOption.IGNORE_CASE)
+            } else {
+                Regex("""\b(?:Published|Updated|Posted)\s*:?\s+(?:[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})""", RegexOption.IGNORE_CASE)
+            }
+            dateRx.find(bodyText.take(1800))?.value.orEmpty()
+        }
         val looksSubstantial = bodyText.length >= 400 && !isLocalOrInternal
-        if (looksSubstantial && author.isBlank() && published.isBlank() && !isOwnReputable) {
+        if (looksSubstantial && effectiveAuthor.isBlank() && effectivePublished.isBlank() && !isOwnReputable) {
             flags += VerificationFlag(
                 title = "No author or publish date found",
                 detail = "Claims without named authorship or timestamps are harder to verify for currency.",
@@ -354,7 +374,7 @@ object OndwavePageVerifier {
             host = normHost,
             title = title,
             bodyText = bodyText,
-            publishedDate = published,
+            publishedDate = effectivePublished,
             sources = externalSources
         )
         verifyIntel.recycledWarning?.let { rw ->
@@ -369,8 +389,8 @@ object OndwavePageVerifier {
         var score = if (isOwnReputable) 72 else 52
         score += (reputableSources.size * 8).coerceAtMost(24)
         score += ((externalSources.size - reputableSources.size).coerceAtLeast(0) * 3).coerceAtMost(9)
-        if (author.isNotBlank()) score += 4
-        if (published.isNotBlank()) score += 3
+        if (effectiveAuthor.isNotBlank()) score += 4
+        if (effectivePublished.isNotBlank()) score += 3
         val supportedCount = checks.count { it.status == ClaimStatus.SUPPORTED }
         score += (supportedCount * 3).coerceAtMost(9)
 

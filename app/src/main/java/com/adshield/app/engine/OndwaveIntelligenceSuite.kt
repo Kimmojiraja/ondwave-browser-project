@@ -203,7 +203,8 @@ object OndwaveIntelligenceSuite {
         val seenKeys = mutableSetOf(ownLabel.lowercase(Locale.ROOT))
         if (ownXHandle.isNotBlank()) seenKeys.add("@$ownXHandle")
 
-        val citedInBody = OndwavePageLensEngine.extractCitedSources("$title\n${bodyText.take(1500)}", ownHost)
+        val postOnly = OndwavePageLensEngine.stripSocialReplies(bodyText)
+        val citedInBody = OndwavePageLensEngine.extractCitedSources("$title\n${postOnly.take(1200)}", ownHost, pageUrl = url)
         citedInBody.forEach { hint ->
             val key = hint.display.lowercase(Locale.ROOT)
             if (seenKeys.add(key) && chain.size < 3) {

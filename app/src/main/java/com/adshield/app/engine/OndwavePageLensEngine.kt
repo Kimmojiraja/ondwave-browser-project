@@ -95,7 +95,8 @@ object OndwavePageLensEngine {
         "need", "want", "episode", "season", "scene", "scenes", "don", "dont", "cant", "wont",
         "didn", "didnt", "isn", "isnt", "why", "how", "who", "what", "does", "did", "make", "love",
         "part", "show", "series", "movie", "film", "trailer", "clip", "back", "best", "good",
-        "great", "first", "last", "time", "year", "years", "day", "days", "new", "big", "old"
+        "great", "first", "last", "time", "year", "years", "day", "days", "new", "big", "old",
+        "real", "fake", "viral", "exclusive", "rumor", "rumour", "rumors", "rumours", "confirmed"
     )
 
     private val NOISE_UI_PHRASES = Regex(
@@ -156,9 +157,9 @@ object OndwavePageLensEngine {
             h == "x.com" || h.endsWith(".x.com") || h == "twitter.com" || h.endsWith(".twitter.com") -> PageKind.X_POST
             MOVIE_HOSTS.any { h == it || h.endsWith(".$it") } -> PageKind.MOVIE_OR_SHOW
             SOCIAL_HOSTS.any { h == it || h.endsWith(".$it") } -> PageKind.SOCIAL_MEDIA
-            MOVIE_TEXT_HINT.containsMatchIn("$title ${bodyText.take(600)}") &&
-                !lowUrl.contains("news") -> PageKind.MOVIE_OR_SHOW
-            NEWS_KEYWORDS.containsMatchIn(h) || lowUrl.contains("/news/") || lowUrl.contains("/article/") -> PageKind.NEWS_ARTICLE
+            NEWS_KEYWORDS.containsMatchIn(h) ||
+                Regex("""/(?:news|article|story|stories|world|politics|business|sports?|tech|science|culture|film|entertainment)/\S""").containsMatchIn(lowUrl) -> PageKind.NEWS_ARTICLE
+            MOVIE_TEXT_HINT.containsMatchIn("$title ${bodyText.take(600)}") -> PageKind.MOVIE_OR_SHOW
             else -> PageKind.GENERAL_WEB
         }
     }
@@ -214,12 +215,35 @@ object OndwavePageLensEngine {
         return left to right
     }
 
-    fun extractCitedSources(text: String, host: String): List<CitedSourceHint> {
+    private val SOCIAL_REPLY_CUT_REGEX = Regex(
+        """(?:##\s*(?:conversation|comments|replies)|\n\s*(?:conversation|top comments|replies)\s*\n|\bview\s+quotes\b|\bshow\s+(?:more\s+)?replies\b|\brelevant\s*\n|\b\d{1,2}:\d{2}\s*(?:AM|PM)\s*[·•]\s*[A-Za-z]{3}\s+\d{1,2},\s*\d{4}\b|\b\d+(?:\.\d+)?[KMB]?\s+Views\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /** Cuts off social-media comment/reply sections (and everything after X's timestamp/view-count footer). */
+    fun stripSocialReplies(text: String): String {
+        val m = SOCIAL_REPLY_CUT_REGEX.find(text)
+        return if (m != null && m.range.first > 0) text.substring(0, m.range.first) else text
+    }
+
+    fun extractCitedSources(text: String, host: String, pageUrl: String = ""): List<CitedSourceHint> {
         val out = LinkedHashMap<String, CitedSourceHint>()
         val ownHost = normalizeHost(host)
+        val isSocial = ownHost == "x.com" || ownHost == "twitter.com" || SOCIAL_HOSTS.any { ownHost == it || ownHost.endsWith(".$it") }
+        val postOnlyText = if (isSocial) stripSocialReplies(text) else text
 
-        // Handles cited in brackets or "via/@handle" (e.g. [@SamiMokbel_BBC], via @FabrizioRomano)
-        Regex("""\[?\s*@([A-Za-z0-9_]{3,30})\s*\]?""").findAll(text).forEach { m ->
+        // If on X/Twitter, optionally list the post author handle first when URL identifies it
+        if (ownHost == "x.com" || ownHost == "twitter.com") {
+            val postAuthorHandle = Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{2,20})(?:/status/|$|\?)""", RegexOption.IGNORE_CASE)
+                .find(pageUrl)?.groupValues?.getOrNull(1).orEmpty()
+            if (postAuthorHandle.isNotBlank() && postAuthorHandle.lowercase(Locale.ROOT) !in setOf("home", "explore", "search", "i", "intent")) {
+                val ah = "@$postAuthorHandle"
+                out[ah.lowercase(Locale.ROOT)] = CitedSourceHint(ah, "https://x.com/$postAuthorHandle")
+            }
+        }
+
+        // Handles cited strictly inside the post body (never comment-section replies)
+        Regex("""\[?\s*@([A-Za-z0-9_]{3,30})\s*\]?""").findAll(postOnlyText).forEach { m ->
             val handle = "@${m.groupValues[1]}"
             val key = handle.lowercase(Locale.ROOT)
             if (!out.containsKey(key)) {
@@ -228,7 +252,7 @@ object OndwavePageLensEngine {
         }
 
         // Explicit URLs inside text/caption
-        Regex("""https?://[^\s)\]"'<>]+""").findAll(text).forEach { m ->
+        Regex("""https?://[^\s)\]"'<>]+""").findAll(postOnlyText).forEach { m ->
             val rawUrl = m.value.trimEnd('.', ',', ';', ':')
             val h = normalizeHost(rawUrl)
             if (h.isNotBlank() && h != ownHost && !h.contains("t.co") && !h.contains("pbs.twimg.com")) {
@@ -243,7 +267,7 @@ object OndwavePageLensEngine {
         // Explicit journalistic attribution ("via BBC", "reporting by Reuters", "source: The Athletic")
         Regex(
             """\b(?:via|source|citing|reported\s+by|per)\s*:?\s+((?:The\s+)?[A-Z][A-Za-z0-9&]{2,}(?:\s+[A-Z][A-Za-z0-9&]{2,})?)\b"""
-        ).findAll(text).forEach { m ->
+        ).findAll(postOnlyText).forEach { m ->
             val name = m.groupValues[1].trim()
             val key = name.lowercase(Locale.ROOT)
             if (!out.containsKey(key) && name.length <= 28) {
@@ -403,7 +427,7 @@ object OndwavePageLensEngine {
         val kind = detectPageKind(host, url, title, bodyText)
         val timestamps = if (kind == PageKind.YOUTUBE_VIDEO) extractTimestamps(bodyText) else emptyList()
         val cited = if (kind == PageKind.X_POST || kind == PageKind.SOCIAL_MEDIA) {
-            extractCitedSources("$title\n$bodyText", host)
+            extractCitedSources("$title\n$bodyText", host, pageUrl = url)
         } else emptyList()
 
         val isMovie = kind == PageKind.MOVIE_OR_SHOW ||

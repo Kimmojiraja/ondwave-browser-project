@@ -240,4 +240,28 @@ class OndwavePageLensEngineTest {
         assertFalse(v.checks.any { it.claimText.contains("on X:", ignoreCase = true) })
         assertFalse(v.citationChain.any { it.label.contains("adenz101", ignoreCase = true) })
     }
+
+    @Test
+    fun `news articles mentioning films stay NEWS_ARTICLE and detect inline byline plus strip sidebar`() {
+        val kind = OndwavePageLensEngine.detectPageKind(
+            host = "theguardian.com",
+            url = "https://www.theguardian.com/film/2026/dec/31/award-season-preview",
+            title = "Award contenders lead global box office",
+            bodyText = "The drama directed by a veteran filmmaker earned strong reviews ahead of Academy Awards nominations."
+        )
+        assertEquals(OndwavePageLensEngine.PageKind.NEWS_ARTICLE, kind)
+
+        val report = OndwavePageVerifier.verify(
+            title = "Central Bank Holds Rates Steady",
+            url = "https://example-news.org/story/central-bank-rates",
+            host = "example-news.org",
+            bodyText = "By Jane Doe\nPublished Dec 31, 2026\nPolicymakers kept rates steady at 4.5 percent after inflation cooled for three straight months.\n" +
+                "Economists expect markets to remain calm heading into the first quarter of next year.\n" +
+                "More research reports will be reviewed before the February policy meeting next month.\n".repeat(4) +
+                "\nRelated Articles\nTop celebrity vacations you must see this weekend before tickets sell out everywhere!",
+            sources = emptyList()
+        )
+        assertFalse(report.redFlags.any { it.title.contains("No author", ignoreCase = true) })
+        assertFalse(report.extractiveBullets.any { it.contains("celebrity vacations", ignoreCase = true) })
+    }
 }

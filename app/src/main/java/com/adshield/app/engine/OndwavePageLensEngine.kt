@@ -157,9 +157,9 @@ object OndwavePageLensEngine {
             h == "x.com" || h.endsWith(".x.com") || h == "twitter.com" || h.endsWith(".twitter.com") -> PageKind.X_POST
             MOVIE_HOSTS.any { h == it || h.endsWith(".$it") } -> PageKind.MOVIE_OR_SHOW
             SOCIAL_HOSTS.any { h == it || h.endsWith(".$it") } -> PageKind.SOCIAL_MEDIA
-            MOVIE_TEXT_HINT.containsMatchIn("$title ${bodyText.take(600)}") &&
-                !lowUrl.contains("news") -> PageKind.MOVIE_OR_SHOW
-            NEWS_KEYWORDS.containsMatchIn(h) || lowUrl.contains("/news/") || lowUrl.contains("/article/") -> PageKind.NEWS_ARTICLE
+            NEWS_KEYWORDS.containsMatchIn(h) ||
+                Regex("""/(?:news|article|story|stories|world|politics|business|sports?|tech|science|culture|film|entertainment)/\S""").containsMatchIn(lowUrl) -> PageKind.NEWS_ARTICLE
+            MOVIE_TEXT_HINT.containsMatchIn("$title ${bodyText.take(600)}") -> PageKind.MOVIE_OR_SHOW
             else -> PageKind.GENERAL_WEB
         }
     }

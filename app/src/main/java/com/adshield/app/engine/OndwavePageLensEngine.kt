@@ -327,19 +327,25 @@ object OndwavePageLensEngine {
                 out.putIfAbsent(low, t)
             }
         }
-        // Extract capitalized proper-noun phrases (1–3 words) from clean title & opening body only
+        // Extract capitalized proper-noun phrases (1–3 words, preserving hyphenated compounds like Spider-Man or X-Men)
         val sample = "${cleanHeadline(title)}. $mainBodyOnly"
-        Regex("""\b([A-Z][a-zA-Z0-9]+(?:[ \t]+[A-Z][a-zA-Z0-9]+){0,2})\b""").findAll(sample).forEach { m ->
+        val compoundHalves = Regex("""\b([A-Za-z0-9]+)-([A-Za-z0-9]+)\b""")
+            .findAll(sample)
+            .flatMap { listOf(it.groupValues[1].lowercase(Locale.ROOT), it.groupValues[2].lowercase(Locale.ROOT)) }
+            .filter { it.length >= 2 }
+            .toSet()
+        Regex("""\b([A-Z][a-zA-Z0-9]+(?:-[A-Za-z0-9]+)*(?:[ \t]+[A-Z][a-zA-Z0-9]+(?:-[A-Za-z0-9]+)*){0,2})\b""").findAll(sample).forEach { m ->
             // Strip shouted ALL-CAPS words (e.g. "CONSIDERING", "ENQUIRIES") even inside multi-word matches so
             // "Arsenal CONSIDERING" cleanly normalizes to "Arsenal" instead of dropping the real entity.
             val cleanWords = m.groupValues[1]
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .split(' ')
-                .filterNot { w -> w.length >= 6 && w == w.uppercase(Locale.ROOT) }
+                .filterNot { w -> w.length >= 6 && w == w.uppercase(Locale.ROOT) && !w.contains('-') }
             val phrase = cleanWords.joinToString(" ").trim()
             val low = phrase.lowercase(Locale.ROOT)
-            if (phrase.length in 4..28 && !isSelfAuthorChrome(low) && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
+            val isSeveredCompoundHalf = !phrase.contains('-') && !phrase.contains(' ') && low in compoundHalves
+            if (phrase.length in 4..32 && !isSeveredCompoundHalf && !isSelfAuthorChrome(low) && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
                 val words = low.split(' ')
                 if (words.none { it in TOPIC_STOP_WORDS }) {
                     out.putIfAbsent(low, phrase)

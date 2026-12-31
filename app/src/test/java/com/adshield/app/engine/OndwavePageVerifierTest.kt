@@ -138,4 +138,66 @@ class OndwavePageVerifierTest {
         assertTrue(report.checks.none { it.claimText.contains("keyboard shortcuts", ignoreCase = true) })
         assertTrue(report.checks.any { it.claimText.contains("Arsenal", ignoreCase = true) })
     }
+
+    @Test
+    fun `splits compound sentences into separate claims and builds crisp search queries`() {
+        val claims = OndwavePageVerifier.extractVerifiableClaims(
+            title = "Quarterly report",
+            bodyText = "Revenue rose 18% to 4.2 billion dollars in Q4 2026; operating margin expanded to 24% across Europe, while hiring slowed by 12% in North America."
+        )
+        assertTrue(claims.size >= 2)
+        val q0 = OndwavePageVerifier.buildClaimSearchQuery(claims[0], "Quarterly report")
+        assertTrue(q0.isNotBlank() && q0.length <= 96)
+        assertTrue(q0.contains("18%") || q0.contains("24%") || q0.contains("12%"))
+    }
+
+    @Test
+    fun `classifies official social vs aggregator social and weights official sources higher`() {
+        val officialSocial = OndwavePageVerifier.classifySourceOrigin(
+            url = "https://x.com/NASA/status/1001",
+            host = "x.com",
+            snippet = "Astronauts completed the spacewalk outside the station."
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL, officialSocial)
+
+        val relaySocial = OndwavePageVerifier.classifySourceOrigin(
+            url = "https://x.com/DailyNewsHQ/status/2002",
+            host = "x.com",
+            snippet = "BREAKING: Rumor claims big signing soon [@randomsource]"
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL, relaySocial)
+
+        val independentAuthor = OndwavePageVerifier.classifySourceOrigin(
+            url = "https://x.com/localwriter/status/3003",
+            host = "x.com",
+            snippet = "I attended the city budget hearing this morning and reviewed the draft.",
+            author = "Maya Patel"
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.INDEPENDENT_CREATOR, independentAuthor)
+
+        val officialReport = OndwavePageVerifier.verify(
+            title = "Agency launches weather satellite",
+            url = "https://www.nasa.gov/missions/weather-sat-2026",
+            host = "nasa.gov",
+            bodyText = "The agency launched a new polar weather satellite carrying 4 atmospheric sensors on Dec 28, 2026.",
+            author = "Press Office",
+            published = "Dec 28, 2026",
+            perClaimSources = mapOf(
+                "The agency launched a new polar weather satellite carrying 4 atmospheric sensors on Dec 28, 2026." to listOf(
+                    CorroboratedSource(
+                        title = "Polar weather satellite enters orbit",
+                        url = "https://www.reuters.com/science/satellite-2026",
+                        domain = "reuters.com",
+                        snippet = "The agency launched a polar weather satellite with 4 atmospheric sensors on Dec 28, 2026.",
+                        timestamp = "Dec 28, 2026"
+                    )
+                )
+            )
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.OFFICIAL_WIRE, officialReport.ownOrigin)
+        val firstChk = officialReport.checks.first()
+        assertEquals(OndwavePageVerifier.ClaimStatus.SUPPORTED, firstChk.status)
+        assertEquals("Dec 28, 2026", firstChk.matchedDate)
+        assertTrue(firstChk.reliedSnippet.contains("4 atmospheric sensors"))
+    }
 }

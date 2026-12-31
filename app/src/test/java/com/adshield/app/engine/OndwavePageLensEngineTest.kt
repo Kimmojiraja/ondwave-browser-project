@@ -264,4 +264,15 @@ class OndwavePageLensEngineTest {
         assertFalse(report.redFlags.any { it.title.contains("No author", ignoreCase = true) })
         assertFalse(report.extractiveBullets.any { it.contains("celebrity vacations", ignoreCase = true) })
     }
+
+    @Test
+    fun `preserves hyphenated compounds like Spider-Man without emitting severed halves`() {
+        val topics = OndwavePageLensEngine.extractRelatedTopics(
+            title = "Spider-Man: Homecoming (2017) - IMDb",
+            bodyText = "Spider-Man faces the Vulture while balancing high school in Queens.",
+            entities = emptyList()
+        )
+        assertTrue(topics.any { it.contains("Spider-Man", ignoreCase = true) })
+        assertFalse(topics.any { it.equals("Spider", ignoreCase = true) })
+    }
 }

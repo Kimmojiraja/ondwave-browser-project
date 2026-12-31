@@ -16,6 +16,16 @@ object OndwavePageVerifier {
     enum class FlagSeverity { HIGH, MEDIUM, LOW }
     enum class ClaimStatus { SUPPORTED, PARTIAL, DISPUTED, UNVERIFIED }
 
+    enum class SourceOriginClass(val label: String, val shortLabel: String) {
+        OFFICIAL_WIRE("Official / Wire", "Official"),
+        TRUSTED_NEWS("Trusted News", "News"),
+        VERIFIED_SOCIAL("Official / Trusted Social", "Trusted Social"),
+        INDEPENDENT_CREATOR("Independent Author", "Author"),
+        OPINION_BLOG("Opinion / Blog", "Opinion"),
+        GENERAL_SOCIAL("Social / Unverified", "Social"),
+        UNKNOWN_WEB("Independent Web", "Web")
+    }
+
     data class VerificationFlag(
         val title: String,
         val detail: String,
@@ -27,7 +37,12 @@ object OndwavePageVerifier {
         val status: ClaimStatus,
         val matchedPublisher: String,
         val matchedUrl: String,
-        val reason: String
+        val reason: String,
+        val matchedDate: String = "",
+        val reliedSnippet: String = "",
+        val matchedOrigin: SourceOriginClass = SourceOriginClass.UNKNOWN_WEB,
+        val searchQuery: String = "",
+        val supportingSourceCount: Int = 0
     )
 
     data class PageVerificationReport(
@@ -43,7 +58,9 @@ object OndwavePageVerifier {
         val extractiveBullets: List<String>,
         val sourceTier: OndwaveIntelligenceSuite.SourceTier = OndwaveIntelligenceSuite.SourceTier.UNKNOWN_WEB,
         val citationChain: List<OndwaveIntelligenceSuite.CitationStep> = emptyList(),
-        val recycledWarning: OndwaveIntelligenceSuite.RecycledWarning? = null
+        val recycledWarning: OndwaveIntelligenceSuite.RecycledWarning? = null,
+        val ownOrigin: SourceOriginClass = SourceOriginClass.UNKNOWN_WEB,
+        val trustedSocialCount: Int = 0
     )
 
     private val SUSPICIOUS_TLDS = setOf(
@@ -141,19 +158,193 @@ object OndwavePageVerifier {
         return false
     }
 
-    private fun extractSentences(text: String): List<String> =
-        stripPeripheralSections(text)
+    private val SOCIAL_ORIGIN_HOSTS = setOf(
+        "x.com", "twitter.com", "reddit.com", "youtube.com", "youtu.be",
+        "instagram.com", "tiktok.com", "threads.net", "threads.com",
+        "facebook.com", "fb.com", "bsky.app", "linkedin.com", "mastodon.social", "t.me"
+    )
+
+    private val OFFICIAL_SOCIAL_HANDLE_TOKENS = Regex(
+        """(?i)(?:^|_)(?:gov|ministry|police|official|press|newsroom|bbc|reuters|ap|afp|nasa|who|un|esa|nih|cdc|fda|fifa|uefa|icc|nba|nfl|mlb|nhl|espn|sky|cnbc|bloomberg|nytimes|guardian|thehindu|ndtv|pti|ani|premierleague|arsenal|manutd|liverpool|chelsea|realmadrid|fcbarcelona)(?:$|_)"""
+    )
+
+    private val REPOST_AGGREGATOR_RX = Regex(
+        """(?:\[\s*@\w+\s*\]|\bvia\s+@\w+|\bh/t\s+@\w+|\bper\s+@\w+|\bbreaking\s*[:|]|\bjust\s+in\s*[:|]|\brumou?r\b|\bexclusive\s*[:|]|\b(?:daily|news|updates?|live|alerts?|scoop|central|zone|hub)\w*hq\b|\bhq\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Classifies ANY source (including social accounts) structurally without hardcoding random users:
+     * official/wire institutions, trusted newsrooms, verified/institutional social accounts,
+     * named independent authors, opinion/blogs, or unverified social relays.
+     */
+    fun classifySourceOrigin(
+        url: String,
+        host: String,
+        snippet: String = "",
+        author: String = ""
+    ): SourceOriginClass {
+        val h = normalizeHost(host.ifBlank { url })
+        if (h.isBlank()) return SourceOriginClass.UNKNOWN_WEB
+        if (OndwaveOpenDataEngine.isSatireOrParodyHost(h) || OndwaveOpenDataEngine.isSatireOrParodyHost(url)) {
+            return SourceOriginClass.OPINION_BLOG
+        }
+        val isSocial = SOCIAL_ORIGIN_HOSTS.any { h == it || h.endsWith(".$it") }
+        if (!isSocial && OndwaveOpenDataEngine.isPrimaryWireHost(h)) {
+            return SourceOriginClass.OFFICIAL_WIRE
+        }
+        if (isSocial) {
+            val handle = Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter|threads|instagram|tiktok)\.com/@?([A-Za-z0-9_.-]{2,30})(?:/|$|\?)""", RegexOption.IGNORE_CASE)
+                .find(url)?.groupValues?.getOrNull(1).orEmpty()
+                .removePrefix("@")
+                .lowercase(Locale.ROOT)
+            val isRepostRelay = REPOST_AGGREGATOR_RX.containsMatchIn(snippet) ||
+                REPOST_AGGREGATOR_RX.containsMatchIn(handle)
+            if (handle.isNotBlank() && !isRepostRelay && OFFICIAL_SOCIAL_HANDLE_TOKENS.containsMatchIn(handle)) {
+                return SourceOriginClass.VERIFIED_SOCIAL
+            }
+            val hasOfficialBioHint = Regex("""\b(?:official\s+account|verified\s+account|journalist|correspondent|reporter\s+(?:at|for)|editor\s+(?:at|for)|researcher|professor)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn("$author $snippet")
+            val hasNamedAuthor = author.trim().split(Regex("""\s+""")).size in 2..3 &&
+                author.all { it.isLetter() || it == ' ' || it == '-' || it == '\'' }
+            return when {
+                !isRepostRelay && hasOfficialBioHint -> SourceOriginClass.VERIFIED_SOCIAL
+                !isRepostRelay && (hasNamedAuthor || snippet.contains("correspondent", ignoreCase = true)) -> SourceOriginClass.INDEPENDENT_CREATOR
+                else -> SourceOriginClass.GENERAL_SOCIAL
+            }
+        }
+        if (FokkSearchAggregator.isReputableDomain(h)) {
+            return SourceOriginClass.TRUSTED_NEWS
+        }
+        val tier = OndwaveIntelligenceSuite.classifySourceTier(h, snippet)
+        return when (tier) {
+            OndwaveIntelligenceSuite.SourceTier.PRIMARY_OFFICIAL -> SourceOriginClass.OFFICIAL_WIRE
+            OndwaveIntelligenceSuite.SourceTier.NEWSROOM -> SourceOriginClass.TRUSTED_NEWS
+            OndwaveIntelligenceSuite.SourceTier.OPINION_BLOG -> SourceOriginClass.OPINION_BLOG
+            OndwaveIntelligenceSuite.SourceTier.SOCIAL_AGGREGATOR -> SourceOriginClass.GENERAL_SOCIAL
+            OndwaveIntelligenceSuite.SourceTier.UNKNOWN_WEB -> SourceOriginClass.UNKNOWN_WEB
+        }
+    }
+
+    private fun extractSentences(text: String): List<String> {
+        val raw = stripPeripheralSections(text)
             .replace(Regex("""\s+"""), " ")
             .split(Regex("""(?<=[.!?])\s+"""))
-            .map { it.trim() }
-            .filter { it.length in 45..260 && !isNoisyClaimSentence(it) }
+        val splitClauses = mutableListOf<String>()
+        raw.forEach { sent ->
+            val trimmed = sent.trim()
+            if (trimmed.length < 36) return@forEach
+            val parts = if (trimmed.length > 120) {
+                trimmed.split(Regex("""\s*[;—]\s*|\s*,\s+(?:while|whereas|and\s+(?=[A-Z]))\s*"""))
+                    .map { it.trim().trimEnd(',', ';') }
+                    .filter { it.length >= 34 }
+            } else emptyList()
+            if (parts.size >= 2) splitClauses.addAll(parts) else splitClauses.add(trimmed)
+        }
+        return splitClauses
+            .filter { it.length in 36..260 && !isNoisyClaimSentence(it) }
             .distinct()
+    }
+
+    /**
+     * Public claim extractor that splits compound news/social text into distinct verifiable
+     * factual claims (never bare headlines or UI chrome) ready for independent per-claim search.
+     */
+    fun extractVerifiableClaims(title: String, bodyText: String, maxClaims: Int = 5): List<String> {
+        val sentences = extractSentences(bodyText)
+        val ranked = sentences
+            .filterNot { it.endsWith("?") && !Regex("""\d""").containsMatchIn(it) }
+            .sortedByDescending { scoreSentenceAsClaim(it) }
+        val out = mutableListOf<String>()
+        val outTokenSets = mutableListOf<Set<String>>()
+        for (cand in ranked) {
+            val toks = contentTokens(cand)
+            if (toks.size < 3) continue
+            val isDup = outTokenSets.any { prev ->
+                val inter = prev.intersect(toks).size.toFloat()
+                val union = prev.union(toks).size.coerceAtLeast(1).toFloat()
+                (inter / union) >= 0.68f
+            }
+            if (!isDup) {
+                out.add(cand)
+                outTokenSets.add(toks)
+                if (out.size >= maxClaims) break
+            }
+        }
+        return out
+    }
+
+    /**
+     * Builds a crisp standalone search query for ONE specific claim (proper nouns, numbers,
+     * and high-signal verbs/nouns) rather than copying the page headline.
+     */
+    fun buildClaimSearchQuery(claim: String, titleAnchor: String = ""): String {
+        val cleaned = claim
+            .replace(Regex("""https?://\S+"""), " ")
+            .replace(Regex("""\[?\s*@\w+\s*\]?"""), " ")
+            .replace(Regex("""["“”'‘’()\[\]{}]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val tokens = cleaned.split(Regex("""[\s,;:!?]+""")).filter { it.isNotBlank() }
+        val properAndNums = tokens.filterIndexed { idx, w ->
+            val wl = w.lowercase(Locale.ROOT)
+            val hasDigit = w.any(Char::isDigit)
+            val isCap = idx > 0 && w.firstOrNull()?.isUpperCase() == true && w.length >= 3 && wl !in STOP_WORDS
+            hasDigit || isCap
+        }.distinctBy { it.lowercase(Locale.ROOT) }
+        val keyTerms = tokens.filter { w ->
+            val wl = w.lowercase(Locale.ROOT)
+            w.length >= 4 && wl !in STOP_WORDS && properAndNums.none { it.equals(w, true) }
+        }.distinctBy { it.lowercase(Locale.ROOT) }
+        val core = (properAndNums.take(5) + keyTerms.take(4)).distinctBy { it.lowercase(Locale.ROOT) }
+        val assembled = core.joinToString(" ").trim()
+        return if (assembled.split(Regex("""\s+""")).size >= 3) {
+            assembled.take(96)
+        } else {
+            listOf(titleAnchor.take(36), assembled).filter { it.isNotBlank() }.joinToString(" ").trim().take(96)
+        }
+    }
+
+    private fun extractBestMatchingLine(src: CorroboratedSource, cTokens: Set<String>, cNums: Set<String>): String {
+        val combined = listOf(src.snippet, src.title)
+            .filter { it.isNotBlank() }
+            .joinToString(". ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (combined.isBlank()) return ""
+        val lines = combined.split(Regex("""(?<=[.!?])\s+"""))
+            .map { it.trim() }
+            .filter { it.length >= 20 }
+        if (lines.isEmpty()) return combined.take(190)
+        return lines.maxByOrNull { line ->
+            val lToks = contentTokens(line)
+            val lNums = numericTokens(line)
+            lToks.intersect(cTokens).size + lNums.intersect(cNums).size * 2
+        }?.take(210).orEmpty()
+    }
+
+    private fun formatSourceDate(src: CorroboratedSource): String {
+        if (src.timestamp.isNotBlank()) return src.timestamp.trim().take(24)
+        val day = OndwaveIntelligenceSuite.parseDateToEpochDay("${src.title} ${src.snippet}") ?: return ""
+        val z = day + 719468
+        val era = (if (z >= 0) z else z - 146096) / 146097
+        val doe = z - era * 146097
+        val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+        var y = yoe + era * 400
+        val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        val mp = (5 * doy + 2) / 153
+        val d = doy - (153 * mp + 2) / 5 + 1
+        val m = mp + (if (mp < 10) 3 else -9)
+        if (m <= 2) y++
+        val mon = arrayOf("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        return "${mon.getOrElse(m) { "" }} $d, $y"
+    }
 
     private fun scoreSentenceAsClaim(sentence: String): Int {
         var s = 0
         if (Regex("""\d""").containsMatchIn(sentence)) s += 3
         if (Regex("""\b(?:%|percent|million|billion|thousand|crore|lakh|usd|inr|eur|gbp|\$|€|£|₹)\b""", RegexOption.IGNORE_CASE).containsMatchIn(sentence)) s += 2
-        if (Regex("""\b(?:according to|reported|announced|confirmed|claimed|study|survey|court|government|ministry|official|police|launched|banned|released|found)\b""", RegexOption.IGNORE_CASE).containsMatchIn(sentence)) s += 2
+        if (Regex("""\b(?:according to|reported|announced|confirmed|claimed|study|survey|court|government|ministry|official|police|launched|banned|released|found|signed|agreed|rejected|denied)\b""", RegexOption.IGNORE_CASE).containsMatchIn(sentence)) s += 2
         val capWords = Regex("""\b[A-Z][a-z]{2,}\b""").findAll(sentence).count()
         s += capWords.coerceAtMost(3)
         return s
@@ -167,19 +358,32 @@ object OndwavePageVerifier {
         author: String = "",
         published: String = "",
         sources: List<CorroboratedSource> = emptyList(),
-        aiGeneratedProb: Int = 10
+        aiGeneratedProb: Int = 10,
+        perClaimSources: Map<String, List<CorroboratedSource>> = emptyMap()
     ): PageVerificationReport {
         val normHost = normalizeHost(host.ifBlank { url })
         val isOwnReputable = normHost.isNotBlank() && FokkSearchAggregator.isReputableDomain(normHost)
         val isLocalOrInternal = normHost.isBlank() || normHost == "localhost" || url.startsWith("epoch://")
 
-        val externalSources = sources.filter { src ->
+        val ownOrigin = classifySourceOrigin(url = url, host = normHost, snippet = bodyText.take(600), author = author)
+
+        val mergedPool = (sources + perClaimSources.values.flatten())
+        val externalSources = mergedPool.filter { src ->
             val sh = normalizeHost(src.domain.ifBlank { src.url })
             sh.isNotBlank() && sh != normHost
         }.distinctBy { normalizeHost(it.domain.ifBlank { it.url }) }
 
+        val originByHost = externalSources.associate { src ->
+            val sh = normalizeHost(src.domain.ifBlank { src.url })
+            sh to classifySourceOrigin(src.url, sh, src.snippet)
+        }
         val reputableSources = externalSources.filter { src ->
-            FokkSearchAggregator.isReputableDomain(normalizeHost(src.domain.ifBlank { src.url }))
+            val o = originByHost[normalizeHost(src.domain.ifBlank { src.url })]
+            o == SourceOriginClass.OFFICIAL_WIRE || o == SourceOriginClass.TRUSTED_NEWS
+        }
+        val trustedSocialSources = externalSources.filter { src ->
+            val o = originByHost[normalizeHost(src.domain.ifBlank { src.url })]
+            o == SourceOriginClass.VERIFIED_SOCIAL
         }
 
         val debunkSources = externalSources.filter { src ->
@@ -298,29 +502,47 @@ object OndwavePageVerifier {
             )
         }
 
-        // Extract top verifiable sentences and cross-check against retrieved sources
+        // Extract top verifiable split claims and cross-check EACH claim against its own search hits + shared pool
         val sentences = extractSentences(bodyText)
-        val candidateClaims = sentences
-            .sortedByDescending { scoreSentenceAsClaim(it) }
-            .take(4)
+        val candidateClaims = extractVerifiableClaims(title, bodyText, maxClaims = 5)
 
         val checks = candidateClaims.map { claim ->
             val cTokens = contentTokens(claim)
             val cNums = numericTokens(claim)
+            val cQuery = buildClaimSearchQuery(claim, title)
+            val claimPool = ((perClaimSources[claim].orEmpty()) + externalSources)
+                .filter { src ->
+                    val sh = normalizeHost(src.domain.ifBlank { src.url })
+                    sh.isNotBlank() && sh != normHost
+                }
+                .distinctBy { normalizeHost(it.domain.ifBlank { it.url }) }
+
             var bestSrc: CorroboratedSource? = null
             var bestOverlap = 0
             var bestNumMatch = 0
             var bestDisputed = false
+            var bestScore = -1
+            var supportingCount = 0
 
-            for (src in externalSources) {
+            for (src in claimPool) {
                 val srcText = "${src.title} ${src.snippet}"
                 val sTokens = contentTokens(srcText)
                 val overlap = cTokens.intersect(sTokens).size
                 val numMatch = cNums.intersect(numericTokens(srcText)).size
                 val disputed = DEBUNK_PATTERNS.containsMatchIn(srcText)
-                val weighted = overlap + numMatch * 2 + if (disputed) 2 else 0
-                val bestWeighted = bestOverlap + bestNumMatch * 2 + if (bestDisputed) 2 else 0
-                if (weighted > bestWeighted) {
+                val sh = normalizeHost(src.domain.ifBlank { src.url })
+                val orig = originByHost[sh] ?: classifySourceOrigin(src.url, sh, src.snippet)
+                val tierBonus = when (orig) {
+                    SourceOriginClass.OFFICIAL_WIRE -> 3
+                    SourceOriginClass.TRUSTED_NEWS -> 2
+                    SourceOriginClass.VERIFIED_SOCIAL -> 2
+                    SourceOriginClass.INDEPENDENT_CREATOR -> 1
+                    else -> 0
+                }
+                if (!disputed && (overlap >= 4 || (overlap >= 2 && numMatch >= 1))) supportingCount++
+                val weighted = overlap + numMatch * 2 + tierBonus + if (disputed) 2 else 0
+                if (overlap >= 2 && weighted > bestScore) {
+                    bestScore = weighted
                     bestSrc = src
                     bestOverlap = overlap
                     bestNumMatch = numMatch
@@ -328,10 +550,12 @@ object OndwavePageVerifier {
                 }
             }
 
-            val pubName = bestSrc?.let {
-                FokkSearchAggregator.cleanPublisherName(normalizeHost(it.domain.ifBlank { it.url }))
-            }.orEmpty()
+            val bestHost = bestSrc?.let { normalizeHost(it.domain.ifBlank { it.url }) }.orEmpty()
+            val pubName = bestHost.takeIf { it.isNotBlank() }?.let { FokkSearchAggregator.cleanPublisherName(it) }.orEmpty()
             val matchedUrl = bestSrc?.url.orEmpty()
+            val matchedOrigin = if (bestSrc != null) originByHost[bestHost] ?: classifySourceOrigin(matchedUrl, bestHost, bestSrc.snippet) else SourceOriginClass.UNKNOWN_WEB
+            val matchedDate = bestSrc?.let(::formatSourceDate).orEmpty()
+            val reliedLine = bestSrc?.let { extractBestMatchingLine(it, cTokens, cNums) }.orEmpty()
 
             when {
                 bestSrc != null && bestDisputed && bestOverlap >= 2 -> ClaimCheck(
@@ -339,7 +563,12 @@ object OndwavePageVerifier {
                     status = ClaimStatus.DISPUTED,
                     matchedPublisher = pubName,
                     matchedUrl = matchedUrl,
-                    reason = "Conflicting or fact-check warning on $pubName"
+                    reason = "Conflicting or fact-check warning on $pubName",
+                    matchedDate = matchedDate,
+                    reliedSnippet = reliedLine,
+                    matchedOrigin = matchedOrigin,
+                    searchQuery = cQuery,
+                    supportingSourceCount = supportingCount
                 )
                 bestSrc != null && (bestOverlap >= 4 || (bestOverlap >= 2 && bestNumMatch >= 1)) -> ClaimCheck(
                     claimText = claim,
@@ -350,21 +579,36 @@ object OndwavePageVerifier {
                         "Matched on $pubName ($bestOverlap terms, $bestNumMatch number${if (bestNumMatch == 1) "" else "s"})"
                     } else {
                         "Consistent with $pubName ($bestOverlap matching terms)"
-                    }
+                    },
+                    matchedDate = matchedDate,
+                    reliedSnippet = reliedLine,
+                    matchedOrigin = matchedOrigin,
+                    searchQuery = cQuery,
+                    supportingSourceCount = supportingCount
                 )
                 bestSrc != null && bestOverlap >= 2 -> ClaimCheck(
                     claimText = claim,
                     status = ClaimStatus.PARTIAL,
                     matchedPublisher = pubName,
                     matchedUrl = matchedUrl,
-                    reason = "Partial mention on $pubName — review details"
+                    reason = "Partial mention on $pubName — review quoted line",
+                    matchedDate = matchedDate,
+                    reliedSnippet = reliedLine,
+                    matchedOrigin = matchedOrigin,
+                    searchQuery = cQuery,
+                    supportingSourceCount = supportingCount
                 )
                 else -> ClaimCheck(
                     claimText = claim,
                     status = ClaimStatus.UNVERIFIED,
                     matchedPublisher = "",
                     matchedUrl = "",
-                    reason = "No matching coverage in retrieved sources"
+                    reason = "No matching coverage found for this claim",
+                    matchedDate = "",
+                    reliedSnippet = "",
+                    matchedOrigin = SourceOriginClass.UNKNOWN_WEB,
+                    searchQuery = cQuery,
+                    supportingSourceCount = 0
                 )
             }
         }
@@ -385,14 +629,32 @@ object OndwavePageVerifier {
             )
         }
 
-        // Compute transparent deterministic score (honest — never inflates unverified claims)
-        var score = if (isOwnReputable) 72 else 52
-        score += (reputableSources.size * 8).coerceAtMost(24)
-        score += ((externalSources.size - reputableSources.size).coerceAtLeast(0) * 3).coerceAtMost(9)
+        // Origin-weighted deterministic score (official wire > newsroom > trusted social > independent author > social relay)
+        var score = when (ownOrigin) {
+            SourceOriginClass.OFFICIAL_WIRE -> 78
+            SourceOriginClass.TRUSTED_NEWS -> 72
+            SourceOriginClass.VERIFIED_SOCIAL -> 62
+            SourceOriginClass.INDEPENDENT_CREATOR -> 56
+            SourceOriginClass.OPINION_BLOG -> 48
+            SourceOriginClass.GENERAL_SOCIAL -> 44
+            SourceOriginClass.UNKNOWN_WEB -> 52
+        }
+        val officialCount = externalSources.count { originByHost[normalizeHost(it.domain.ifBlank { it.url })] == SourceOriginClass.OFFICIAL_WIRE }
+        val newsCount = externalSources.count { originByHost[normalizeHost(it.domain.ifBlank { it.url })] == SourceOriginClass.TRUSTED_NEWS }
+        val indAuthorCount = externalSources.count { originByHost[normalizeHost(it.domain.ifBlank { it.url })] == SourceOriginClass.INDEPENDENT_CREATOR }
+        val opinionCount = externalSources.count { originByHost[normalizeHost(it.domain.ifBlank { it.url })] == SourceOriginClass.OPINION_BLOG }
+        val generalSocialCount = externalSources.count { originByHost[normalizeHost(it.domain.ifBlank { it.url })] == SourceOriginClass.GENERAL_SOCIAL }
+
+        score += (officialCount * 11).coerceAtMost(24)
+        score += (newsCount * 8).coerceAtMost(20)
+        score += (trustedSocialSources.size * 6).coerceAtMost(12)
+        score += (indAuthorCount * 4).coerceAtMost(8)
+        score += (opinionCount * 2).coerceAtMost(4)
+        score += (generalSocialCount * 1).coerceAtMost(3)
         if (effectiveAuthor.isNotBlank()) score += 4
         if (effectivePublished.isNotBlank()) score += 3
         val supportedCount = checks.count { it.status == ClaimStatus.SUPPORTED }
-        score += (supportedCount * 3).coerceAtMost(9)
+        score += (supportedCount * 3).coerceAtMost(10)
 
         flags.forEach { flag ->
             score -= when (flag.severity) {
@@ -454,7 +716,9 @@ object OndwavePageVerifier {
             extractiveBullets = extractive,
             sourceTier = verifyIntel.ownTier,
             citationChain = verifyIntel.citationChain,
-            recycledWarning = verifyIntel.recycledWarning
+            recycledWarning = verifyIntel.recycledWarning,
+            ownOrigin = ownOrigin,
+            trustedSocialCount = trustedSocialSources.size
         )
     }
 }

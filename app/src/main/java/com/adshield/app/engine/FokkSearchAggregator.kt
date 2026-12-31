@@ -2555,6 +2555,18 @@ object FokkSearchAggregator {
                     if (recencyBoost == 0 && (haystack.contains("current") || haystack.contains("latest"))) {
                         recencyBoost = 15
                     }
+                } else if (!isHistoricalQuery && src.timestamp.isNotBlank()) {
+                    val parsedMs = parseSourceTimestampMs(src.timestamp)
+                    if (parsedMs != null) {
+                        val ageDays = (System.currentTimeMillis() - parsedMs) / 86_400_000L
+                        recencyBoost = when {
+                            ageDays in -1L..30L -> 28
+                            ageDays in 31L..180L -> 16
+                            ageDays in 181L..365L -> 6
+                            ageDays > 730L -> -25
+                            else -> 0
+                        }
+                    }
                 }
                 if ((isLiveTodayIntent || (explicitRequestedYear != null && explicitRequestedYear >= currentYearNow)) && !isHistoricalQuery &&
                     isStalePastYearTitledArticle(src.title, normUrl, explicitRequestedYear ?: currentYearNow)

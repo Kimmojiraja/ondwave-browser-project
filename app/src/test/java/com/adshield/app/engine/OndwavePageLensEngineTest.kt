@@ -287,4 +287,19 @@ class OndwavePageLensEngineTest {
         assertFalse(topics.any { it.equals("English", ignoreCase = true) })
         assertTrue(topics.any { it.contains("Declan Rice", ignoreCase = true) })
     }
+
+    @Test
+    fun `drops generic editorial nouns and bare month names from related topics`() {
+        val topics = OndwavePageLensEngine.extractRelatedTopics(
+            title = "Reporter Name (@ReporterHandle) on X",
+            bodyText = "Sources confirm Striker Alpha suffered an Injury. Chances of a January exit are over.",
+            entities = emptyList(),
+            pageUrl = "https://x.com/ReporterHandle/status/777"
+        )
+        assertFalse(topics.any { it.equals("Sources", ignoreCase = true) })
+        assertFalse(topics.any { it.equals("Injury", ignoreCase = true) })
+        assertFalse(topics.any { it.equals("January", ignoreCase = true) })
+        assertFalse(topics.any { it.contains("Reporter Name", ignoreCase = true) })
+        assertTrue(topics.any { it.contains("Striker Alpha", ignoreCase = true) })
+    }
 }

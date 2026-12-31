@@ -127,8 +127,8 @@ object OndwaveIntelligenceSuite {
     fun parseDateToEpochDay(raw: String): Int? {
         val s = raw.trim()
         if (s.length < 6) return null
-        // ISO YYYY-MM-DD
-        Regex("""\b(19|20)(\d{2})-(\d{1,2})-(\d{1,2})\b""").find(s)?.let { m ->
+        // ISO YYYY-MM-DD (also matches ISO timestamps like 2026-12-31T17:31:00Z where no \b sits between day and 'T')
+        Regex("""\b(19|20)(\d{2})-(\d{1,2})-(\d{1,2})(?=$|[T\s,./:;])""").find(s)?.let { m ->
             val y = (m.groupValues[1] + m.groupValues[2]).toIntOrNull() ?: return null
             val mo = m.groupValues[3].toIntOrNull() ?: return null
             val d = m.groupValues[4].toIntOrNull() ?: return null
@@ -233,7 +233,30 @@ object OndwaveIntelligenceSuite {
             if (day != null) Triple(src, day, sh) else null
         }.sortedBy { it.second }
 
-        val earliest = datedSources.firstOrNull()
+        val moneyRx = Regex("""([€£$₹])\s*(\d+(?:[.,]\d+)?\s*(?:m|mn|million|b|bn|billion|k|thousand)?)\b""", RegexOption.IGNORE_CASE)
+        val hypeStop = setOf("breaking", "major", "exclusive", "latest", "urgent", "update", "just", "report", "news")
+        val pageSample = "$title ${bodyText.take(600)}"
+        val pageMoney = moneyRx.findAll(pageSample).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
+        val pageToks = Regex("""[a-z0-9]{4,}""").findAll(pageSample.lowercase(Locale.ROOT))
+            .map { it.value }
+            .filter { it !in BRAIN_STOP && it !in hypeStop }
+            .toSet()
+
+        fun srcMatchesPageTopic(src: CorroboratedSource): Boolean {
+            if (pageToks.size < 2) return true
+            val srcText = "${src.title} ${src.snippet}"
+            val srcMoney = moneyRx.findAll(srcText).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
+            if (pageMoney.isNotEmpty() && srcMoney.isNotEmpty() && pageMoney.intersect(srcMoney).isEmpty()) {
+                return false
+            }
+            val srcToks = Regex("""[a-z0-9]{4,}""").findAll(srcText.lowercase(Locale.ROOT))
+                .map { it.value }
+                .filter { it !in BRAIN_STOP && it !in hypeStop }
+                .toSet()
+            return pageToks.intersect(srcToks).size >= 2
+        }
+
+        val earliest = datedSources.firstOrNull { srcMatchesPageTopic(it.first) }
         var earliestDateLabel = ""
         if (earliest != null) {
             earliestDateLabel = formatEpochDayLabel(earliest.second)
@@ -273,28 +296,11 @@ object OndwaveIntelligenceSuite {
             )
         } else null
         val recycledWarning = satireWarning ?: run {
-            val moneyRx = Regex("""([€£$₹])\s*(\d+(?:[.,]\d+)?\s*(?:m|mn|million|b|bn|billion|k|thousand)?)\b""", RegexOption.IGNORE_CASE)
-            val hypeStop = setOf("breaking", "major", "exclusive", "latest", "urgent", "update", "just", "report", "news")
-            val pageSample = "$title ${bodyText.take(600)}"
-            val pageMoney = moneyRx.findAll(pageSample).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
-            val pageToks = Regex("""[a-z0-9]{4,}""").findAll(pageSample.lowercase(Locale.ROOT))
-                .map { it.value }
-                .filter { it !in BRAIN_STOP && it !in hypeStop }
-                .toSet()
             val matchingOlder = datedSources.firstOrNull { (src, day, _) ->
                 val gap = ownDay - day
                 if (gap < 120 || day < toEpochDay(2005, 1, 1)) return@firstOrNull false
                 if (!(looksUrgent || ownTier == SourceTier.SOCIAL_AGGREGATOR)) return@firstOrNull false
-                val srcText = "${src.title} ${src.snippet}"
-                val srcMoney = moneyRx.findAll(srcText).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
-                if (pageMoney.isNotEmpty() && srcMoney.isNotEmpty() && pageMoney.intersect(srcMoney).isEmpty()) {
-                    return@firstOrNull false
-                }
-                val srcToks = Regex("""[a-z0-9]{4,}""").findAll(srcText.lowercase(Locale.ROOT))
-                    .map { it.value }
-                    .filter { it !in BRAIN_STOP && it !in hypeStop }
-                    .toSet()
-                pageToks.intersect(srcToks).size >= 2
+                srcMatchesPageTopic(src)
             }
             if (matchingOlder != null) {
                 val gapDays = ownDay - matchingOlder.second
@@ -860,7 +866,7 @@ object OndwaveIntelligenceSuite {
     ): TopicCluster? {
         fun cleanBrainTitle(raw: String): String = raw
             .replace(Regex("""^\(\d+\)\s*"""), "")
-            .replace(Regex("""^[^:]{2,45}\s+on\s+(?:X|Twitter|Reddit|Threads|Instagram|Facebook|YouTube)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^[^:]{2,45}(?:\s*\(@[A-Za-z0-9_.-]+\))?\s+on\s+(?:X|Twitter|Reddit|Threads|Instagram|Facebook|YouTube)(?:\s*:\s*|\s*$)""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\b(?:MAJOR|BREAKING|JUST\s+IN|EXCLUSIVE)\b""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()

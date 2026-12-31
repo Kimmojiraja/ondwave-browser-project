@@ -91,7 +91,12 @@ object OndwavePageLensEngine {
         "didn", "didnt", "isn", "isnt", "why", "how", "who", "what", "does", "did", "make", "love",
         "part", "show", "series", "movie", "film", "trailer", "clip", "back", "best", "good",
         "great", "first", "last", "time", "year", "years", "day", "days", "new", "big", "old",
-        "real", "fake", "viral", "exclusive", "rumor", "rumour", "rumors", "rumours", "confirmed"
+        "real", "fake", "viral", "exclusive", "rumor", "rumour", "rumors", "rumours", "confirmed",
+        "sources", "source", "injury", "injuries", "chances", "chance", "story", "stories",
+        "action", "issue", "issues", "months", "month", "weeks", "week", "hours", "hour",
+        "exit", "deal", "move", "transfer", "transfers", "contract", "several", "following",
+        "january", "february", "march", "april", "june", "july", "august", "september",
+        "october", "november", "december", "spring", "summer", "autumn", "winter"
     )
 
     private val NOISE_UI_PHRASES = Regex(
@@ -298,7 +303,7 @@ object OndwavePageLensEngine {
 
         val selfHandle = Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{2,20})(?:/|$|\?)""", RegexOption.IGNORE_CASE)
             .find(pageUrl)?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT).orEmpty()
-        val selfDisplayPrefix = Regex("""^([^:(@]{2,32}?)\s*(?:\(@[A-Za-z0-9_]+\))?\s+on\s+(?:X|Twitter)\s*:""", RegexOption.IGNORE_CASE)
+        val selfDisplayPrefix = Regex("""^([^:(@]{2,36}?)\s*(?:\(@[A-Za-z0-9_.-]+\))?\s+on\s+(?:X|Twitter|Threads|Reddit|Instagram|Facebook)(?:\s*:|\s*$)""", RegexOption.IGNORE_CASE)
             .find(title)?.groupValues?.getOrNull(1)?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val selfSkip = setOf(selfHandle, selfDisplayPrefix).filter { it.length >= 2 }.toSet()
         fun isSelfAuthorChrome(candidateLow: String): Boolean {

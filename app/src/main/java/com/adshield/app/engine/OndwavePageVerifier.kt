@@ -187,10 +187,99 @@ object OndwavePageVerifier {
         RegexOption.IGNORE_CASE
     )
 
+    private val SOCIAL_AUTHOR_ONLY_TITLE_RX = Regex(
+        """^\s*(?:\(\d+\)\s*)?[^:]{2,45}(?:\s*\(@[A-Za-z0-9_.-]+\))?\s+on\s+(?:X|Twitter|Threads|Reddit|Instagram|Facebook)\s*$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val SOCIAL_AUTHOR_CHROME_PREFIX_RX = Regex(
+        """^\s*(?:\(\d+\)\s*)?[^:]{2,45}(?:\s*\(@[A-Za-z0-9_.-]+\))?\s+on\s+(?:X|Twitter|Threads|Reddit|Instagram|Facebook)\s*:\s*""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Strips notification badges and social author-chrome wrappers. When a social page title is
+     * author-only (e.g. "Author (@handle) on X" with no colon/content), derives a clean search
+     * headline from the post's first substantive claim so live search never queries the author name.
+     */
+    fun deriveCleanSubjectTitle(rawTitle: String, bodyText: String, isSocialHost: Boolean): String {
+        val stripped = rawTitle
+            .replace(Regex("""^\(\d+\)\s*"""), "")
+            .replace(SOCIAL_AUTHOR_CHROME_PREFIX_RX, "")
+            .replace(Regex("""[\"'“”‘’]"""), "")
+            .replace(Regex("""\s*[-|•]\s*(?:X|Twitter|Reddit|YouTube|Google Search|Bing|Threads|Instagram)$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val isEmptyOrAuthorOnly = stripped.isBlank() ||
+            stripped.equals("Post", ignoreCase = true) ||
+            stripped.equals("X", ignoreCase = true) ||
+            (isSocialHost && (SOCIAL_AUTHOR_ONLY_TITLE_RX.matches(rawTitle.trim()) || stripped.matches(Regex("""^@[A-Za-z0-9_.-]+$"""))))
+        if (isEmptyOrAuthorOnly && bodyText.isNotBlank()) {
+            val firstClaim = extractVerifiableClaims(title = "", bodyText = bodyText, maxClaims = 1).firstOrNull()
+                ?: stripPeripheralSections(bodyText).replace(LEADING_HYPE_PREFIX_RX, "").trim().lineSequence().firstOrNull { it.trim().length >= 16 }.orEmpty()
+            if (firstClaim.isNotBlank()) return firstClaim.take(120).trim()
+        }
+        return if (isEmptyOrAuthorOnly) "" else stripped
+    }
+
+    /** Returns true when a relative or parsed date stamp is clearly stale for fresh/breaking stories. */
+    fun isStaleSourceTimestamp(raw: String, maxAgeDays: Int = 90): Boolean {
+        val s = raw.trim().lowercase(Locale.ROOT)
+        if (s.isBlank()) return false
+        Regex("""(\d+)\s+years?\s+ago""").find(s)?.let { return true }
+        Regex("""(\d+)\s+months?\s+ago""").find(s)?.let { m ->
+            return (m.groupValues[1].toIntOrNull() ?: 0) * 30 >= maxAgeDays
+        }
+        val day = OndwaveIntelligenceSuite.parseDateToEpochDay(s) ?: return false
+        val today = (System.currentTimeMillis() / 86_400_000L).toInt()
+        return (today - day) > maxAgeDays
+    }
+
+    /** Filters external hits down to sources that genuinely discuss the page's core subject (excluding author-name collisions). */
+    fun filterRelevantSources(
+        sources: List<CorroboratedSource>,
+        subjectTitle: String,
+        bodyText: String,
+        authorWordsToIgnore: Set<String> = emptySet(),
+        requireAnchorEntity: Boolean = false
+    ): List<CorroboratedSource> {
+        if (sources.isEmpty()) return emptyList()
+        val ignoreLow = authorWordsToIgnore.map { it.lowercase(Locale.ROOT) }.filter { it.length >= 3 }.toSet()
+        val baseSample = "$subjectTitle ${extractVerifiableClaims(subjectTitle, bodyText, maxClaims = 2).joinToString(" ")}".trim()
+            .ifBlank { stripPeripheralSections(bodyText).take(400) }
+        val focalEntities = extractEntityLikeTokens(baseSample)
+            .filter { it.length >= 4 && it !in ignoreLow && it !in STOP_WORDS }
+            .toSet()
+        val baseTokens = contentTokens(baseSample)
+            .filter { it.length >= 4 && it !in ignoreLow && it !in STOP_WORDS }
+            .toSet()
+        if (baseTokens.isEmpty()) return sources
+        val primaryLeadEntity = extractVerifiableClaims("", bodyText, maxClaims = 1).firstOrNull()
+            ?.let { c ->
+                c.split(Regex("""[\s,.;:!?()"'“”]+"""))
+                    .map { it.trim('\'', '.', ',', '"', '“', '”') }
+                    .firstOrNull { w -> w.length >= 4 && w.first().isUpperCase() && !w.all { it.isUpperCase() } && w.lowercase(Locale.ROOT) !in ignoreLow && w.lowercase(Locale.ROOT) !in STOP_WORDS }
+                    ?.lowercase(Locale.ROOT)
+            }.orEmpty()
+        return sources.filter { src ->
+            val srcToks = contentTokens("${src.title} ${src.snippet}")
+                .filter { it.length >= 4 && it !in ignoreLow }
+                .toSet()
+            val hits = baseTokens.intersect(srcToks).size
+            val entHits = focalEntities.intersect(srcToks).size
+            val hasPrimary = primaryLeadEntity.isNotBlank() && srcToks.contains(primaryLeadEntity)
+            when {
+                requireAnchorEntity && primaryLeadEntity.isNotBlank() -> hasPrimary || hits >= 4
+                primaryLeadEntity.isNotBlank() -> hasPrimary || (entHits >= 1 && hits >= 2) || hits >= 4
+                else -> hits >= 2 || (entHits >= 1 && hits >= 1)
+            }
+        }
+    }
+
     fun formatCleanDate(raw: String): String {
         val clean = raw.trim()
         if (clean.isBlank()) return ""
-        val day = OndwaveIntelligenceSuite.parseDateToEpochDay(clean) ?: return clean.replace(Regex("""\s+\d{1,2}:\d{2}.*$"""), "").take(16).trim()
+        val day = OndwaveIntelligenceSuite.parseDateToEpochDay(clean) ?: return clean.replace(Regex("""[T\s]+\d{1,2}:\d{2}.*$"""), "").take(16).trim()
         val z = day + 719468
         val era = (if (z >= 0) z else z - 146096) / 146097
         val doe = z - era * 146097
@@ -306,7 +395,7 @@ object OndwavePageVerifier {
      * Builds a crisp standalone search query for ONE specific claim (proper nouns, numbers,
      * and high-signal verbs/nouns) rather than copying the page headline.
      */
-    fun buildClaimSearchQuery(claim: String, titleAnchor: String = ""): String {
+    fun buildClaimSearchQuery(claim: String, titleAnchor: String = "", subjectAnchor: String = ""): String {
         val cleaned = claim
             .replace(Regex("""https?://\S+"""), " ")
             .replace(Regex("""\[?\s*@\w+\s*\]?"""), " ")
@@ -325,25 +414,45 @@ object OndwavePageVerifier {
             w.length >= 4 && wl !in STOP_WORDS && properAndNums.none { it.equals(w, true) }
         }.distinctBy { it.lowercase(Locale.ROOT) }
         val core = (properAndNums.take(5) + keyTerms.take(4)).distinctBy { it.lowercase(Locale.ROOT) }
-        val assembled = core.joinToString(" ").trim()
+        val cleanSubj = subjectAnchor.trim()
+        val hasPronoun = Regex("""\b(?:he|she|his|her|they|their|him|it|its)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)
+        val subjToks = cleanSubj.lowercase(Locale.ROOT).split(Regex("""\s+""")).filter { it.length >= 3 }
+        val needsSubj = cleanSubj.isNotBlank() && hasPronoun && subjToks.isNotEmpty() &&
+            subjToks.none { st -> core.any { it.equals(st, true) } }
+        val prefix = if (needsSubj) listOf(cleanSubj) else emptyList()
+        val assembled = (prefix + core).joinToString(" ").trim()
         return if (assembled.split(Regex("""\s+""")).size >= 3) {
             assembled.take(96)
         } else {
-            listOf(titleAnchor.take(36), assembled).filter { it.isNotBlank() }.joinToString(" ").trim().take(96)
+            listOf(cleanSubj.ifBlank { titleAnchor.take(36) }, assembled).filter { it.isNotBlank() }.joinToString(" ").trim().take(96)
         }
     }
 
+    private fun cleanSnippetText(raw: String): String = raw
+        .replace("&gt;", ">")
+        .replace("&lt;", "<")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace(Regex("""\s*(?:>{1,3}|»+)\s*"""), " ")
+        .replace(Regex("""\s+"""), " ")
+        .trim()
+        .trimStart('>', '»', '•', '|', '-', '–', '—', ' ')
+
     private fun extractBestMatchingLine(src: CorroboratedSource, cTokens: Set<String>, cNums: Set<String>): String {
-        val combined = listOf(src.snippet, src.title)
+        val cleanSnip = cleanSnippetText(src.snippet)
+        val cleanTitle = cleanSnippetText(src.title)
+        val combined = listOf(cleanSnip, cleanTitle)
             .filter { it.isNotBlank() }
             .joinToString(". ")
             .replace(Regex("""\s+"""), " ")
             .trim()
         if (combined.isBlank()) return ""
+        val danglingEndRx = Regex("""\b(?:his|her|their|its|the|a|an|to|of|in|for|with|and|or|by|at|on)\.$""", RegexOption.IGNORE_CASE)
         val lines = combined.split(Regex("""(?<=[.!?])\s+"""))
-            .map { it.trim() }
-            .filter { it.length >= 20 }
-        if (lines.isEmpty()) return combined.take(190)
+            .map { cleanSnippetText(it) }
+            .filter { it.length >= 26 && !danglingEndRx.containsMatchIn(it) }
+        if (lines.isEmpty()) return cleanSnip.ifBlank { cleanTitle }.take(190)
         return lines.maxByOrNull { line ->
             val lToks = contentTokens(line)
             val lNums = numericTokens(line)
@@ -400,10 +509,22 @@ object OndwavePageVerifier {
         val isLocalOrInternal = normHost.isBlank() || normHost == "localhost" || url.startsWith("epoch://")
 
         val mergedPool = (sources + perClaimSources.values.flatten())
-        val externalSources = mergedPool.filter { src ->
+        val rawExternalSources = mergedPool.filter { src ->
             val sh = normalizeHost(src.domain.ifBlank { src.url })
             sh.isNotBlank() && sh != normHost
         }.distinctBy { normalizeHost(it.domain.ifBlank { it.url }) }
+        val isSocialPage = SOCIAL_ORIGIN_HOSTS.any { normHost == it || normHost.endsWith(".$it") }
+        val ignoreAuthorWords = if (isSocialPage) {
+            val h = extractSocialHandle(url)
+            (author.split(Regex("""[^A-Za-z0-9]+""")) + listOf(h)).filter { it.length >= 3 }.toSet()
+        } else emptySet()
+        val externalSources = filterRelevantSources(
+            sources = rawExternalSources,
+            subjectTitle = title,
+            bodyText = bodyText,
+            authorWordsToIgnore = ignoreAuthorWords,
+            requireAnchorEntity = isSocialPage
+        )
 
         // First classify non-social external sources so we can structurally check if an official/trusted
         // source corroborates a social handle/URL (no hardcoded handle list!).
@@ -570,6 +691,7 @@ object OndwavePageVerifier {
         val sentences = extractSentences(bodyText)
         val candidateClaims = extractVerifiableClaims(title, bodyText, maxClaims = 5)
 
+        val externalHosts = externalSources.map { normalizeHost(it.domain.ifBlank { it.url }) }.toSet()
         val checks = candidateClaims.map { claim ->
             val cTokens = contentTokens(claim)
             val cEntityTokens = extractEntityLikeTokens(claim)
@@ -580,7 +702,7 @@ object OndwavePageVerifier {
             val claimPool = ((perClaimSources[claim].orEmpty()) + externalSources)
                 .filter { src ->
                     val sh = normalizeHost(src.domain.ifBlank { src.url })
-                    sh.isNotBlank() && sh != normHost && REFERENCE_WIKI_HOSTS.none { sh == it || sh.endsWith(".$it") }
+                    sh.isNotBlank() && sh != normHost && sh in externalHosts && REFERENCE_WIKI_HOSTS.none { sh == it || sh.endsWith(".$it") }
                 }
                 .distinctBy { normalizeHost(it.domain.ifBlank { it.url }) }
 

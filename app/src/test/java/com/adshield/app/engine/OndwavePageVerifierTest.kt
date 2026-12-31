@@ -1,5 +1,7 @@
 package com.adshield.app.engine
 
+import java.time.LocalDate
+import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -225,6 +227,7 @@ class OndwavePageVerifierTest {
     fun `rejects false-supported transfer rumors, wiki recycled alarms, and truncates RSS dates cleanly`() {
         assertEquals("Nov 17, 2026", OndwavePageVerifier.formatCleanDate("Tue, 17 Nov 2026 08:00:00 GMT"))
         assertEquals("Dec 30, 2026", OndwavePageVerifier.formatCleanDate("Wed, 30 Dec 2026 13:28:00 +0000"))
+        val recentSourceDate = LocalDate.now(ZoneOffset.UTC)
 
         val report = OndwavePageVerifier.verify(
             title = "MAJOR BREAKING: Club A interested in signing Player X from Club B",
@@ -244,14 +247,14 @@ class OndwavePageVerifierTest {
                     url = "https://example-sport.org/forward-deal",
                     domain = "example-sport.org",
                     snippet = "Forward Y signed a contract extension with Club A worth €470,000 a week.",
-                    timestamp = "Wed, 14 Oct 2026 10:00:00 GMT"
+                    timestamp = recentSourceDate.minusDays(10).toString()
                 ),
                 CorroboratedSource(
                     title = "Club B hail director as Player X agrees £300k-a-week contract",
                     url = "https://example-news.org/player-contract",
                     domain = "example-news.org",
                     snippet = "Player X agreed a new long-term contract extension with Club B.",
-                    timestamp = "Tue, 17 Nov 2026 08:00:00 GMT"
+                    timestamp = recentSourceDate.minusDays(5).toString()
                 )
             )
         )

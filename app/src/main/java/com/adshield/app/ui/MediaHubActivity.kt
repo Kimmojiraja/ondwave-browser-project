@@ -22296,17 +22296,19 @@ open class MediaHubActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val isLight = isAppInLightMode()
-        val bgCol = Color.parseColor(if (isLight) "#F7F8FB" else "#0A0E15")
-        val chipBg = Color.parseColor(if (isLight) "#EEF1F6" else "#1A2232")
-        val strokeCol = Color.parseColor(if (isLight) "#E1E6EF" else "#232D3F")
-        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
-        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
-        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
-
         var currentProvider = preferredProvider ?: com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
         if (currentProvider == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
             currentProvider = com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.CHATGPT
         }
+        fun resolveProviderSurface(p: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider): Int =
+            Color.parseColor(if (isLight) p.lightSurfaceHex else p.darkSurfaceHex)
+        var bgCol = resolveProviderSurface(currentProvider)
+        val chipBg = Color.parseColor(if (isLight) "#10000000" else "#18FFFFFF")
+        val strokeCol = Color.parseColor(if (isLight) "#14000000" else "#1AFFFFFF")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#9AA3B2")
+        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+
         var pendingPromptToFill = initialPrompt.trim()
         var cachedPageJson: org.json.JSONObject? = null
         val srcWebView = activeWebView
@@ -22330,32 +22332,34 @@ open class MediaHubActivity : AppCompatActivity() {
             ViewCompat.requestApplyInsets(outer)
         }
 
-        // Slim stationary header (constant WebView height eliminates 1ms position:fixed composer glitches on scroll)
+        // Ultra-slim stationary bar (36dp) — constant WebView geometry eliminates mid-scroll composer jumps across all AI web apps
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(14), dp(7), dp(14), dp(7))
+            setPadding(dp(12), dp(4), dp(12), dp(4))
         }
         header.addView(TextView(this).apply {
             text = "Oryn AI"
-            textSize = 14.5f
-            typeface = orynTypeface(bold = true)
+            textSize = 13.5f
+            typeface = orynTypeface(semibold = true)
             letterSpacing = -0.01f
-            setTextColor(titleCol)
+            setTextColor(subCol)
         })
         header.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
         })
 
         lateinit var aiWebView: WebView
+        lateinit var headerWrap: LinearLayout
+        lateinit var contentFrame: FrameLayout
         lateinit var injectOrCopyPrompt: (String) -> Unit
 
         val selectorLogoIv = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(6) }
             scaleType = ImageView.ScaleType.FIT_CENTER
         }
         val selectorNameTv = TextView(this).apply {
-            textSize = 12.6f
+            textSize = 12.2f
             typeface = orynTypeface(semibold = true)
             setTextColor(titleCol)
             maxLines = 1
@@ -22365,9 +22369,15 @@ open class MediaHubActivity : AppCompatActivity() {
             setImageResource(R.drawable.ic_expand)
             rotation = 180f
             imageTintList = ColorStateList.valueOf(subCol)
-            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15)).apply { marginStart = dp(4) }
+            layoutParams = LinearLayout.LayoutParams(dp(14), dp(14)).apply { marginStart = dp(3) }
         }
         fun syncProviderUi() {
+            bgCol = resolveProviderSurface(currentProvider)
+            outer.setBackgroundColor(bgCol)
+            if (::headerWrap.isInitialized) headerWrap.setBackgroundColor(bgCol)
+            if (::contentFrame.isInitialized) contentFrame.setBackgroundColor(bgCol)
+            if (::aiWebView.isInitialized) aiWebView.setBackgroundColor(bgCol)
+            if (dialog.isShowing) configureFullScreenAssistantDialog(dialog, bgCol, isLight)
             selectorNameTv.text = currentProvider.displayName
             loadAiProviderLogoInto(selectorLogoIv, currentProvider)
         }
@@ -22375,7 +22385,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val providerDropdown = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(9), dp(6), dp(8), dp(6))
+            setPadding(dp(9), dp(5), dp(7), dp(5))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 999f
                 setColor(chipBg)
@@ -22448,7 +22458,24 @@ open class MediaHubActivity : AppCompatActivity() {
         header.addView(providerDropdown)
 
         header.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginStart = dp(8) }
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { marginStart = dp(6) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(chipBg)
+            }
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Reload AI page"
+            setOnClickListener { aiWebView.reload() }
+            addView(ImageView(this@MediaHubActivity).apply {
+                setImageResource(R.drawable.ic_refresh)
+                imageTintList = ColorStateList.valueOf(subCol)
+                layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+            })
+        })
+
+        header.addView(FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { marginStart = dp(6) }
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(chipBg)
@@ -22460,23 +22487,18 @@ open class MediaHubActivity : AppCompatActivity() {
             addView(ImageView(this@MediaHubActivity).apply {
                 setImageResource(R.drawable.ic_close)
                 imageTintList = ColorStateList.valueOf(subCol)
-                layoutParams = FrameLayout.LayoutParams(dp(15), dp(15), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
             })
         })
-        // Overlay header in FrameLayout so aiWebView height NEVER changes (smooth GPU collapse, zero composer glitch!)
-        val contentFrame = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-            setBackgroundColor(bgCol)
-        }
-        val headerWrap = LinearLayout(this).apply {
+
+        // Fixed slim header above constant-height WebView (zero relayout flicker, zero composer jump, zero header collision)
+        headerWrap = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
-            elevation = dp(4).toFloat()
-            layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         headerWrap.addView(header)
 
-        // Slim loading indicator
         val progressBar = android.widget.ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2))
@@ -22489,69 +22511,9 @@ open class MediaHubActivity : AppCompatActivity() {
             setBackgroundColor(strokeCol)
         })
 
-        var isPanelHeaderCollapsed = false
-        var lastPanelScrollToggleAt = 0L
-        var restingPanelHdrH = 0
-        fun animatePanelHeader(collapse: Boolean) {
-            if (collapse == isPanelHeaderCollapsed) return
-            val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastPanelScrollToggleAt < 220L) return
-            val h = if (headerWrap.height > 0) headerWrap.height else restingPanelHdrH
-            if (h <= 0) return
-            isPanelHeaderCollapsed = collapse
-            lastPanelScrollToggleAt = now
-            headerWrap.animate().cancel()
-            aiWebView.animate().cancel()
-            headerWrap.animate()
-                .translationY(if (collapse) -h.toFloat() else 0f)
-                .alpha(if (collapse) 0f else 1f)
-                .setDuration(190L)
-                .setInterpolator(android.view.animation.DecelerateInterpolator())
-                .start()
-            val lp = aiWebView.layoutParams as? FrameLayout.LayoutParams
-            if (collapse) {
-                if (lp != null && lp.topMargin != 0) {
-                    val curVisualTop = lp.topMargin + aiWebView.translationY
-                    lp.topMargin = 0
-                    aiWebView.layoutParams = lp
-                    aiWebView.translationY = curVisualTop
-                }
-                aiWebView.animate()
-                    .translationY(0f)
-                    .setDuration(190L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
-                    .start()
-            } else {
-                aiWebView.animate()
-                    .translationY(h.toFloat())
-                    .setDuration(190L)
-                    .setInterpolator(android.view.animation.DecelerateInterpolator())
-                    .withEndAction {
-                        if (!isPanelHeaderCollapsed && dialog.isShowing) {
-                            val endLp = aiWebView.layoutParams as? FrameLayout.LayoutParams
-                            if (endLp != null) {
-                                endLp.topMargin = h
-                                aiWebView.layoutParams = endLp
-                            }
-                            aiWebView.translationY = 0f
-                        }
-                    }
-                    .start()
-            }
-        }
-        headerWrap.addOnLayoutChangeListener { v, _, top, _, bottom, _, _, _, _ ->
-            val h = bottom - top
-            if (h > 0 && h != restingPanelHdrH) {
-                restingPanelHdrH = h
-                if (!isPanelHeaderCollapsed) {
-                    val lp = aiWebView.layoutParams as? FrameLayout.LayoutParams
-                    if (lp != null && lp.topMargin != h) {
-                        lp.topMargin = h
-                        aiWebView.layoutParams = lp
-                        aiWebView.translationY = 0f
-                    }
-                }
-            }
+        contentFrame = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+            setBackgroundColor(bgCol)
         }
 
         val aiWebThemeRes = if (isLight) R.style.Theme_AdShield_WebLight else R.style.Theme_AdShield_WebDark
@@ -22559,28 +22521,19 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             setBackgroundColor(bgCol)
             overScrollMode = View.OVER_SCROLL_NEVER
-            setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-                val dy = scrollY - oldScrollY
-                when {
-                    scrollY <= 12 -> animatePanelHeader(false)
-                    dy > 18 && scrollY > 60 -> animatePanelHeader(true)
-                    dy < -14 -> animatePanelHeader(false)
-                }
-            }
-            addJavascriptInterface(object {
-                @android.webkit.JavascriptInterface
-                fun onDir(dir: Int) {
-                    runOnUiThread {
-                        if (dialog.isShowing) animatePanelHeader(dir > 0)
-                    }
-                }
-            }, "OndwaveAiScroll")
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             settings.apply {
                 javaScriptEnabled = true
                 domStorageEnabled = true
                 databaseEnabled = true
                 loadWithOverviewMode = true
                 useWideViewPort = true
+                setSupportZoom(false)
+                builtInZoomControls = false
+                displayZoomControls = false
+                textZoom = 100
                 setSupportMultipleWindows(false)
                 javaScriptCanOpenWindowsAutomatically = true
                 userAgentString = com.adshield.app.engine.OndwaveAiPanelEngine.sanitizeUserAgentForOAuth(userAgentString.orEmpty())
@@ -22647,36 +22600,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
+                    // Pure cosmetic app-feel polish across all external AI web apps (no brittle DOM/composer hacks)
                     view?.evaluateJavascript(
                         """
                         (function(){
                           try {
-                            var s = document.getElementById('__ondwave_no_bounce');
+                            var s = document.getElementById('__ondwave_app_feel');
                             if (!s) {
                               s = document.createElement('style');
-                              s.id = '__ondwave_no_bounce';
-                              s.textContent = 'html, body { overscroll-behavior-y: none !important; }';
+                              s.id = '__ondwave_app_feel';
+                              s.textContent = 'html, body { overscroll-behavior-y: none !important; -webkit-tap-highlight-color: transparent !important; } * { -webkit-tap-highlight-color: transparent !important; }';
                               (document.head || document.documentElement).appendChild(s);
-                            }
-                            if (!window.__ondwave_hdr_scroll && window.OndwaveAiScroll) {
-                              window.__ondwave_hdr_scroll = true;
-                              var lastMap = new WeakMap();
-                              var lastSent = 0;
-                              var acc = 0;
-                              document.addEventListener('scroll', function(ev) {
-                                var tgt = ev.target === document ? (document.scrollingElement || document.documentElement) : ev.target;
-                                if (!tgt || typeof tgt.scrollTop !== 'number') return;
-                                var cur = tgt.scrollTop;
-                                var prev = lastMap.has(tgt) ? lastMap.get(tgt) : cur;
-                                lastMap.set(tgt, cur);
-                                if (cur <= 8) { if (lastSent !== -1) { lastSent = -1; window.OndwaveAiScroll.onDir(-1); } acc = 0; return; }
-                                var d = cur - prev;
-                                if (Math.abs(d) > 260) return;
-                                if ((d > 0 && acc < 0) || (d < 0 && acc > 0)) acc = 0;
-                                acc += d;
-                                if (acc > 34 && cur > 56 && lastSent !== 1) { lastSent = 1; acc = 0; window.OndwaveAiScroll.onDir(1); }
-                                else if (acc < -24 && lastSent !== -1) { lastSent = -1; acc = 0; window.OndwaveAiScroll.onDir(-1); }
-                              }, { passive: true, capture: true });
                             }
                           } catch(_e){}
                         })();
@@ -22716,10 +22650,20 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
 
+        outer.addView(headerWrap)
         contentFrame.addView(aiWebView)
-        contentFrame.addView(headerWrap)
         outer.addView(contentFrame)
         syncProviderUi()
+
+        dialog.setOnKeyListener { _, keyCode, event ->
+            if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP) {
+                if (aiWebView.canGoBack()) {
+                    aiWebView.goBack()
+                    return@setOnKeyListener true
+                }
+            }
+            false
+        }
 
         if (pendingPromptToFill.isNotBlank()) {
             (getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager)

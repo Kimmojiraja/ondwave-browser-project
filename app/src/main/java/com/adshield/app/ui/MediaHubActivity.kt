@@ -27678,6 +27678,7 @@ open class MediaHubActivity : AppCompatActivity() {
             activeAiSummarySheetDialog = sheetDialog
             val activeStreamHandlers = mutableListOf<Pair<Handler, Runnable>>()
             var activeShimmerAnim: android.animation.ObjectAnimator? = null
+            var stopSummaryLoadingAnim: (() -> Unit)? = null
             val activeThinkingStoppers = mutableListOf<() -> Unit>()
             val activeChatListenChips = mutableMapOf<String, TextView>()
             val activeChatListenButtons = mutableMapOf<String, ImageView>()
@@ -28202,6 +28203,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 activeStreamHandlers.clear()
                 activeShimmerAnim?.cancel()
                 activeShimmerAnim = null
+                stopSummaryLoadingAnim?.invoke()
+                stopSummaryLoadingAnim = null
                 sheetBinding.layoutSummaryInnerContent.findViewWithTag<LinearLayout>("ondwave_page_lens_host")?.alpha = 1f
                 activeThinkingStoppers.forEach { runCatching { it() } }
                 activeThinkingStoppers.clear()
@@ -29185,7 +29188,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 persistSummaryFunc?.invoke(summaryFinalized)
             }
 
-            fun createInlineThinkingRow(): Pair<LinearLayout, () -> Unit> {
+            fun createInlineThinkingRow(labelText: String = "Thinking"): Pair<LinearLayout, () -> Unit> {
                 val dotCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
                 val row = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -29228,7 +29231,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     anims.add(aAlpha); anims.add(aScaleX); anims.add(aScaleY)
                 }
                 val lbl = TextView(this@MediaHubActivity).apply {
-                    text = "Thinking"
+                    text = labelText
                     textSize = 12.6f
                     typeface = orynTypeface(medium = true)
                     setTextColor(dotCol)
@@ -39253,6 +39256,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 activeStreamHandlers.clear()
                 activeShimmerAnim?.cancel()
                 activeShimmerAnim = null
+                stopSummaryLoadingAnim?.invoke()
+                stopSummaryLoadingAnim = null
                 sheetBinding.layoutSummaryInnerContent.findViewWithTag<LinearLayout>("ondwave_page_lens_host")?.alpha = 1f
                 activeThinkingStoppers.forEach { runCatching { it() } }
                 activeThinkingStoppers.clear()
@@ -39545,9 +39550,16 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 if (isRestoredFinalized) {
+                    stopSummaryLoadingAnim?.invoke()
+                    stopSummaryLoadingAnim = null
                     sheetBinding.layoutSummaryAiLoading.visibility = View.GONE
                     stopLensShimmer()
                 } else {
+                    stopSummaryLoadingAnim?.invoke()
+                    val (pulseRow, stopPulse) = createInlineThinkingRow("Preparing brief")
+                    stopSummaryLoadingAnim = stopPulse
+                    sheetBinding.layoutSummaryAiLoading.removeAllViews()
+                    sheetBinding.layoutSummaryAiLoading.addView(pulseRow)
                     sheetBinding.layoutSummaryAiLoading.visibility = View.VISIBLE
                     // Animate ONLY a disposable child shimmer wrapper — NEVER animate skHost.alpha (which left lensHost stuck dimmed!)
                     val sRoot = sheetBinding.layoutSummaryInnerContent
@@ -41583,6 +41595,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (isRestoredFinalized) {
                         withContext(Dispatchers.Main) {
                             if (sheetDialog.isShowing) {
+                                stopSummaryLoadingAnim?.invoke()
+                                stopSummaryLoadingAnim = null
                                 sheetBinding.layoutSummaryAiLoading.visibility = View.GONE
                             }
                         }
@@ -41595,6 +41609,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (!checkAndIncrementAiQuota()) {
                         withContext(Dispatchers.Main) {
                             if (sheetDialog.isShowing) {
+                                stopSummaryLoadingAnim?.invoke()
+                                stopSummaryLoadingAnim = null
                                 sheetBinding.layoutSummaryAiLoading.visibility = View.GONE
                             }
                         }
@@ -41614,6 +41630,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     withContext(Dispatchers.Main) {
                         if (!sheetDialog.isShowing) return@withContext
+                        stopSummaryLoadingAnim?.invoke()
+                        stopSummaryLoadingAnim = null
                         sheetBinding.layoutSummaryAiLoading.visibility = View.GONE
 
                         if (analysis.executiveBrief.isNotBlank()) {

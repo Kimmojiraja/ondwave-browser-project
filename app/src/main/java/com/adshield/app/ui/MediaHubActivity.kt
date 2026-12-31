@@ -39757,7 +39757,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         bodyText = pageCtx,
                         maxClaims = 4
                     )
-                    val perClaimHits: Map<String, List<CorroboratedSource>> = if (!isInternalOrHomePage && splitVerifyClaims.isNotEmpty()) {
+                    val perClaimHits: Map<String, List<CorroboratedSource>> = if (!isInternalScope && splitVerifyClaims.isNotEmpty()) {
                         coroutineScope {
                             splitVerifyClaims.map { cl ->
                                 val qClaim = com.adshield.app.engine.OndwavePageVerifier.buildClaimSearchQuery(cl, cleanSearchTitle)

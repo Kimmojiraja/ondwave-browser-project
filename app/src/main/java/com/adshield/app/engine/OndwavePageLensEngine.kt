@@ -357,18 +357,29 @@ object OndwavePageLensEngine {
         )
         val sceneVerbRx = Regex("""\b(?:finds?|meets?|kills?|tells?|asks?|gets?|goes?|reacts?|confronts?|escapes?|watches?|destroys?|explains?)\b""", RegexOption.IGNORE_CASE)
         fun stripParens(s: String) = s.replace(Regex("""\([^)]*\)|\[[^\]]*\]"""), " ").replace(Regex("""\s+"""), " ").trim()
+        val genericSingleSegRx = Regex(
+            """^(?:over|under|out|back|down|up|home|stay|open|end|run|one|two|part|full|new|lost|dead|gone|life|love|time|clip|clips|scene|scenes|intro|outro|edit|remix|live|best|top|more|watch|next|final|last|first|true|real|dark|cold|hot)$""",
+            RegexOption.IGNORE_CASE
+        )
         val chosenSeg = if (segments.size >= 2) {
             val withCue = segments.filter { cueRx.containsMatchIn(it) && !noiseOnlyRx.matches(it) }
             val nonScene = segments.filter { seg ->
                 val bare = stripParens(seg)
-                bare.length in 2..40 && !noiseOnlyRx.matches(bare) && !bare.endsWith("?") && !sceneVerbRx.containsMatchIn(bare)
+                bare.length in 2..40 &&
+                    !noiseOnlyRx.matches(bare) &&
+                    !genericSingleSegRx.matches(bare) &&
+                    !bare.endsWith("?") &&
+                    !sceneVerbRx.containsMatchIn(bare)
             }
+            val multiWordFranchise = nonScene.filter { stripParens(it).contains(' ') && stripParens(it).split(' ').size in 2..4 }
             when {
                 withCue.isNotEmpty() -> withCue.minByOrNull { seg ->
                     val stripped = stripParens(seg).replace(cueRx, " ").replace(Regex("""\s+"""), " ").trim()
                     if (stripped.length >= 2) stripped.length else 999
                 } ?: segments.first()
-                nonScene.isNotEmpty() -> nonScene.minByOrNull { stripParens(it).length } ?: segments.last()
+                // Prefer the trailing franchise segment (e.g. "Stay Out Of My Territory | Over | Breaking Bad" -> "Breaking Bad")
+                multiWordFranchise.isNotEmpty() -> multiWordFranchise.last()
+                nonScene.isNotEmpty() -> nonScene.last()
                 else -> segments.firstOrNull { !noiseOnlyRx.matches(it) && !it.endsWith("?") } ?: segments.first()
             }
         } else rawClean

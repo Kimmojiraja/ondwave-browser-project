@@ -236,9 +236,11 @@ object OndwaveSchemaLensEngine {
 
     fun buildStoryTimeline(sources: List<CorroboratedSource>, ownHost: String, max: Int = 5): List<TimelineEvent> {
         val own = normHost(ownHost)
+        val skipHosts = setOf("t.co", "bit.ly", "tinyurl.com", "giphy.com", "tenor.com")
+        val ownNorm = if (own == "twitter.com") "x.com" else own
         val candidates = sources.filter {
-            val h = normHost(it.domain.ifBlank { it.url })
-            h.isNotBlank() && h != own && it.timestamp.isNotBlank()
+            val h = normHost(it.domain.ifBlank { it.url }).let { d -> if (d == "twitter.com") "x.com" else d }
+            h.isNotBlank() && h != ownNorm && h !in skipHosts && it.timestamp.isNotBlank()
         }.distinctBy { normHost(it.domain.ifBlank { it.url }) }
 
         fun sortKey(ts: String): Long {
@@ -266,7 +268,8 @@ object OndwaveSchemaLensEngine {
             .sortedByDescending { sortKey(it.timestamp) }
             .take(max)
             .map { src ->
-                val cleanTs = src.timestamp.replace(Regex("""T.*$"""), "").trim().take(18)
+                val rfcDate = Regex("""(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),?\s+(\d{1,2}\s+[A-Za-z]{3}\s+\d{4})""").find(src.timestamp)?.groupValues?.get(1)
+                val cleanTs = (rfcDate ?: src.timestamp.replace(Regex("""T.*$"""), "").replace(Regex("""\s+\d{1,2}:\d{2}(?::\d{2})?.*$"""), "")).trim().take(16)
                 TimelineEvent(
                     dateLabel = cleanTs,
                     publisher = FokkSearchAggregator.cleanPublisherName(normHost(src.domain.ifBlank { src.url })),

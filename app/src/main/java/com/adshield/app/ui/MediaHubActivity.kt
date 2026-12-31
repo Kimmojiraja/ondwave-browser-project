@@ -28711,9 +28711,19 @@ open class MediaHubActivity : AppCompatActivity() {
                 hdr.post {
                     if (!sheetDialog.isShowing) return@post
                     val hh = hdr.height.coerceAtLeast((52 * density).toInt())
-                    listOf(sheetBinding.layoutAiSummarySection, sheetBinding.layoutAiRealityAuditSection).forEach { sv ->
+                    listOf(
+                        sheetBinding.layoutAiSummarySection,
+                        sheetBinding.layoutAiRealityAuditSection,
+                        sheetBinding.scrollAiChatResponses
+                    ).forEach { sv ->
                         sv.clipToPadding = false
                         sv.setPadding(sv.paddingLeft, hh, sv.paddingRight, sv.paddingBottom)
+                    }
+                    (sheetBinding.textAiStickyQuestion.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+                        if (lp.topMargin != hh) {
+                            lp.topMargin = hh
+                            sheetBinding.textAiStickyQuestion.layoutParams = lp
+                        }
                     }
                 }
                 val scrollCollapseListener = androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
@@ -29410,7 +29420,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                 "Saturday", "Sunday", "United States", "Prime Time", "Primetime Emmy", "Emmy Awards",
                                 "Superhero", "Super Hero", "Popular", "Subscribe", "Clips", "Channel", "Video", "Videos",
                                 "Action", "Comedy", "Drama", "Thriller", "Horror", "Romance", "Crime", "Mystery",
-                                "Fantasy", "Adventure", "Documentary", "Animation", "Anime", "Marvel", "Hollywood", "Bollywood"
+                                "Fantasy", "Adventure", "Documentary", "Animation", "Anime", "Marvel", "Hollywood", "Bollywood",
+                                "German", "French", "British", "American", "Indian", "Spanish", "Italian",
+                                "Japanese", "Korean", "Chinese", "Russian", "Norwegian", "English", "Australian", "Canadian"
                             )
                             val mentionedEntities = LinkedHashSet<String>()
                             val twoWordSurnames = Regex("""\b[A-Z][a-zA-Z'-]+\s+([A-Z][a-zA-Z'-]+)(?:'s)?\b""")
@@ -29457,9 +29469,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 val entNorm = entityName.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
                                                 val exactOrPhraseMatch = entNorm.length >= 4 && mbNorm.isNotEmpty() && (
                                                     mbNorm == entNorm ||
-                                                        mbNorm.startsWith("$entNorm ") ||
-                                                        mbNorm.endsWith(" $entNorm") ||
-                                                        (mbNorm.length >= 5 && entNorm == mbNorm)
+                                                        mbNorm.startsWith("$entNorm:") ||
+                                                        (entNorm.contains(' ') && mbNorm.startsWith("$entNorm "))
                                                     )
                                                 if (mb.posterUrl.startsWith("http") && exactOrPhraseMatch) {
                                                     val sub = listOf(mb.rating, mb.year, mb.kind).filter { it.isNotBlank() }.take(2).joinToString(" · ")
@@ -29494,7 +29505,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val desc = obj.optString("description").trim()
                                             val pageUrl = obj.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page").orEmpty()
                                             if (thumb.startsWith("http") && wTitle.isNotBlank()) {
-                                                Triple(wTitle, desc.take(36), thumb to pageUrl)
+                                                Triple(wTitle, desc.take(72), thumb to pageUrl)
                                             } else null
                                         }.getOrNull()
                                     }
@@ -30359,10 +30370,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else {
                     sheetBinding.layoutAiSummarySection.scrollY
                 }
+                persistSummaryFunc?.invoke(summaryFinalized)
                 pendingAiReturnState = AiSourceReturnState(
                     originalTabIndex = activeTabIndex,
                     openedNewTab = true,
-                    summaryJson = persistedSummaryJson,
+                    summaryJson = findCachedAiSummary(activeUrl) ?: chatSession.summaryJson.ifBlank { persistedSummaryJson },
                     activeAiTab = fromTabMode,
                     sessionKey = sessionKey,
                     scrollY = savedScrollY
@@ -31095,7 +31107,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val sLoc = IntArray(2)
                     turnView.getLocationInWindow(cLoc)
                     sv.getLocationInWindow(sLoc)
-                    val targetY = (sv.scrollY + (cLoc[1] - sLoc[1]) - (6 * density).toInt()).coerceAtLeast(0)
+                    val targetY = (sv.scrollY + (cLoc[1] - sLoc[1]) - sv.paddingTop - (6 * density).toInt()).coerceAtLeast(0)
                     isAiProgrammaticScroll = true
                     if (smooth) {
                         sv.smoothScrollTo(0, targetY)
@@ -39622,22 +39634,35 @@ open class MediaHubActivity : AppCompatActivity() {
                             maxResults = 10
                         )
                         // Require anchor proper-noun / entity overlap so generic word hits (e.g. "missing plate" -> Silver Alert)
-                        // never pollute Worth reading or follow-up citation chips.
+                        // or social poster handles (e.g. pulling unrelated transfer news just because the journalist is named)
+                        // never pollute Worth reading, Timeline, or follow-up citation chips.
+                        val preLens = com.adshield.app.engine.OndwavePageLensEngine.analyze(
+                            host = sourceHost, url = activeUrl, title = title, bodyText = pageCtx
+                        )
+                        val posterWords = cleanSearchTitle.lowercase(Locale.ROOT)
+                            .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
+                        val subjectTopics = preLens.relatedTopics.map { it.lowercase(Locale.ROOT).trim() }
+                            .filter { lt ->
+                                lt.length >= 4 && (
+                                    !lt.contains(' ') || lt.split(' ').any { it.length >= 4 && it !in posterWords }
+                                )
+                            }
                         val anchorEntities = buildList {
-                            val preLens = com.adshield.app.engine.OndwavePageLensEngine.analyze(
-                                host = sourceHost, url = activeUrl, title = title, bodyText = pageCtx
-                            )
                             if (preLens.mediaSearchHint.length >= 3) add(preLens.mediaSearchHint.lowercase(Locale.ROOT))
-                            preLens.relatedTopics.take(4).forEach { t ->
-                                val lt = t.lowercase(Locale.ROOT).trim()
-                                if (lt.length >= 4 && lt.contains(' ')) add(lt)
+                            if (isSocialPostHost && subjectTopics.isNotEmpty()) {
+                                addAll(subjectTopics.take(4))
+                            } else {
+                                preLens.relatedTopics.take(4).forEach { t ->
+                                    val lt = t.lowercase(Locale.ROOT).trim()
+                                    if (lt.length >= 4 && lt.contains(' ')) add(lt)
+                                }
                             }
                         }.distinct()
                         val filteredSources = if (anchorEntities.isNotEmpty()) {
                             rawSources.filter { src ->
                                 val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
                                 anchorEntities.any { hay.contains(it) }
-                            }.ifEmpty { rawSources }
+                            }.ifEmpty { if (isSocialPostHost) emptyList() else rawSources }
                         } else rawSources
                         // Deduplicate by normalized host so pill chips, stats, and Sources Compared counts always match
                         filteredSources.distinctBy {
@@ -40565,11 +40590,20 @@ open class MediaHubActivity : AppCompatActivity() {
                             lensHost.addView(citeScroll)
                         }
 
-                        // 3. Worth Reading (curated independent articles; compact Related Sources favicons sit quietly at the very bottom)
+                        // 3. Worth Reading (curated independent editorial articles; skip own site, shorteners, and GIF/meme hubs)
+                        val lowValueHosts = setOf("t.co", "giphy.com", "tenor.com", "knowyourmeme.com", "bit.ly", "tinyurl.com")
+                        val ownNormHost = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                            .let { if (it == "youtu.be") "youtube.com" else if (it == "twitter.com") "x.com" else it }
                         val worthReading = sources.filter {
                             val d = it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
-                            val own = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
-                            d.isNotBlank() && d != own
+                                .let { h -> if (h == "youtu.be") "youtube.com" else if (h == "twitter.com") "x.com" else h }
+                            val tLow = it.title.lowercase(Locale.ROOT)
+                            d.isNotBlank() &&
+                                d != ownNormHost &&
+                                d !in lowValueHosts &&
+                                !tLow.startsWith("explore ") &&
+                                !tLow.endsWith(" gifs") &&
+                                !(it.url.equals(activeUrl, ignoreCase = true))
                         }.take(3)
                         if (worthReading.isNotEmpty()) {
                             addLensHeader("Worth reading")
@@ -47595,7 +47629,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     closeTab(activeTabIndex)
                 }
                 mainHandler.postDelayed({
-                    showAiSummarySheet(returnState.summaryJson, initialTab = returnState.activeAiTab, initialScrollY = returnState.scrollY)
+                    val returnUrl = activeWebView?.url.orEmpty()
+                    val freshestJson = findCachedAiSummary(returnUrl)
+                        ?: aiChatSessions[returnState.sessionKey]?.summaryJson?.takeIf { it.length > 20 }
+                        ?: returnState.summaryJson
+                    showAiSummarySheet(freshestJson, initialTab = returnState.activeAiTab, initialScrollY = returnState.scrollY)
                 }, 180L)
             }
         } else if (pendingSportsDialog != null) {

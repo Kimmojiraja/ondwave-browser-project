@@ -2203,10 +2203,10 @@ object FokkAiEngine {
             append("EXECUTIVE_BRIEF:\n")
             append("Write 2-3 crisp, synthesized sentences explaining the core story, why it matters, and the main conclusion in fresh, plain English.\n\n")
             append("KEY_EVIDENCE:\n")
-            append("- **Core Finding:** Concise, rewritten takeaway sentence with specific facts, names, and figures.\n")
-            append("- **Context & Details:** Concise, rewritten takeaway sentence.\n")
-            append("- **Key Developments:** Concise, rewritten takeaway sentence.\n")
-            append("- **Implications:** Concise, rewritten takeaway sentence.\n\n")
+            append("- Direct, punchy takeaway sentence with specific facts, names, and figures (no generic prefix like 'Core Finding:' or 'Implications:').\n")
+            append("- Direct, punchy takeaway sentence.\n")
+            append("- Direct, punchy takeaway sentence.\n")
+            append("- Direct, punchy takeaway sentence (omit filler like 'No additional details').\n\n")
             append("KEY_METRICS:\n")
             append("Up to 4 concrete numbers/stats from the article, each on its own line as: VALUE :: 2-5 word label. Example: £254m :: Claimed budget savings. NEVER output standalone years like 2025 or 2026 without context. Write NONE if the page has no meaningful figures.\n\n")
             append("TRUTH_AUDIT:\n")
@@ -5273,9 +5273,18 @@ object FokkAiEngine {
                     !it.contains("SUGGESTED_FOLLOWUPS", ignoreCase = true) &&
                     !it.contains("::")
             }
-            .map { it.replace(Regex("""^[-•\d.\s]+"""), "").trim().removePrefix("* ").replace("**", "").trim() }
+            .map {
+                it.replace(Regex("""^[-•\d.\s]+"""), "")
+                    .trim()
+                    .removePrefix("* ")
+                    .replace("**", "")
+                    .replace(Regex("""^(?:Core\s+Finding|Context\s*&\s*Details|Key\s+Developments|Implications|Takeaway)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+            }
             .filter {
-                it.length > 15 && !internalTagLineRx.matches(it)
+                it.length > 15 &&
+                    !internalTagLineRx.matches(it) &&
+                    !Regex("""^(?:no\s+additional|none\s+(?:provided|specified|reported|available)|not\s+(?:specified|mentioned|provided))\b""", RegexOption.IGNORE_CASE).containsMatchIn(it)
             }
             .take(4)
 

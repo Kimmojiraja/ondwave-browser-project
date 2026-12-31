@@ -5025,7 +5025,8 @@ object FokkSearchAggregator {
 
         val titleTokens = cleanTitle.split(Regex("""[^\p{L}\p{N}]+""")).filter { tok ->
             val isCjkTok = tok.any { it.code in 0x3040..0x9FFF || it.code in 0xAC00..0xD7AF || it.code in 0x0900..0x097F }
-            tok.length >= 3 || (tok.length == 2 && (isCjkTok || shortTokenRx.matches(tok)))
+            val isStandaloneDigit = tok.length in 1..2 && tok.all { it.isDigit() }
+            tok.length >= 3 || isStandaloneDigit || (tok.length == 2 && (isCjkTok || shortTokenRx.matches(tok)))
         }.distinct()
         val titleTokenSet = titleTokens.toSet()
         val exactHits = entityTokens.count { tok ->

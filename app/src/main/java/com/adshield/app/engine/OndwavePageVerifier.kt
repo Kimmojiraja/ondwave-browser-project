@@ -21,6 +21,7 @@ object OndwavePageVerifier {
         TRUSTED_NEWS("Trusted News", "News"),
         VERIFIED_SOCIAL("Official / Trusted Social", "Trusted Social"),
         INDEPENDENT_CREATOR("Independent Author", "Author"),
+        REFERENCE_WIKI("Reference", "Ref"),
         OPINION_BLOG("Opinion / Blog", "Opinion"),
         GENERAL_SOCIAL("Social / Unverified", "Social"),
         UNKNOWN_WEB("Independent Web", "Web")
@@ -177,6 +178,33 @@ object OndwavePageVerifier {
             .takeIf { it !in setOf("home", "explore", "search", "i", "intent", "share", "watch") }
             .orEmpty()
 
+    private val REFERENCE_WIKI_HOSTS = setOf(
+        "wikipedia.org", "wikidata.org", "wikimedia.org", "britannica.com"
+    )
+
+    private val LEADING_HYPE_PREFIX_RX = Regex(
+        """^(?:["“”'\s|•\-–—]*(?:(?:major|huge|massive|urgent)\s+)?(?:breaking|just\s+in|exclusive|update|confirmed|official|developing)\s*[:|•\-–—]\s*)+""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun formatCleanDate(raw: String): String {
+        val clean = raw.trim()
+        if (clean.isBlank()) return ""
+        val day = OndwaveIntelligenceSuite.parseDateToEpochDay(clean) ?: return clean.replace(Regex("""\s+\d{1,2}:\d{2}.*$"""), "").take(16).trim()
+        val z = day + 719468
+        val era = (if (z >= 0) z else z - 146096) / 146097
+        val doe = z - era * 146097
+        val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+        var y = yoe + era * 400
+        val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        val mp = (5 * doy + 2) / 153
+        val d = doy - (153 * mp + 2) / 5 + 1
+        val m = mp + (if (mp < 10) 3 else -9)
+        if (m <= 2) y++
+        val mon = arrayOf("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+        return "${mon.getOrElse(m) { "" }} $d, $y"
+    }
+
     /**
      * Classifies ANY source (including social accounts) using structural and corroboration signals
      * only — zero hardcoded agency, club, or account-name lists that could be spoofed or go stale.
@@ -192,6 +220,9 @@ object OndwavePageVerifier {
     ): SourceOriginClass {
         val h = normalizeHost(host.ifBlank { url })
         if (h.isBlank()) return SourceOriginClass.UNKNOWN_WEB
+        if (REFERENCE_WIKI_HOSTS.any { h == it || h.endsWith(".$it") }) {
+            return SourceOriginClass.REFERENCE_WIKI
+        }
         if (OndwaveOpenDataEngine.isSatireOrParodyHost(h) || OndwaveOpenDataEngine.isSatireOrParodyHost(url)) {
             return SourceOriginClass.OPINION_BLOG
         }
@@ -238,6 +269,7 @@ object OndwavePageVerifier {
             if (parts.size >= 2) splitClauses.addAll(parts) else splitClauses.add(trimmed)
         }
         return splitClauses
+            .map { it.replace(LEADING_HYPE_PREFIX_RX, "").trim().trim('"', '“', '”', '|', ' ') }
             .filter { it.length in 36..260 && !isNoisyClaimSentence(it) }
             .distinct()
     }
@@ -320,21 +352,20 @@ object OndwavePageVerifier {
     }
 
     private fun formatSourceDate(src: CorroboratedSource): String {
-        if (src.timestamp.isNotBlank()) return src.timestamp.trim().take(24)
-        val day = OndwaveIntelligenceSuite.parseDateToEpochDay("${src.title} ${src.snippet}") ?: return ""
-        val z = day + 719468
-        val era = (if (z >= 0) z else z - 146096) / 146097
-        val doe = z - era * 146097
-        val yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
-        var y = yoe + era * 400
-        val doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
-        val mp = (5 * doy + 2) / 153
-        val d = doy - (153 * mp + 2) / 5 + 1
-        val m = mp + (if (mp < 10) 3 else -9)
-        if (m <= 2) y++
-        val mon = arrayOf("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
-        return "${mon.getOrElse(m) { "" }} $d, $y"
+        if (src.timestamp.isNotBlank()) return formatCleanDate(src.timestamp)
+        return formatCleanDate("${src.title} ${src.snippet}")
     }
+
+    private val MONEY_AMOUNT_RX = Regex("""([€£$₹])\s*(\d+(?:[.,]\d+)?\s*(?:m|mn|million|b|bn|billion|k|thousand)?)\b""", RegexOption.IGNORE_CASE)
+
+    private fun extractEntityLikeTokens(claim: String): Set<String> =
+        claim.split(Regex("""[\s,.;:!?()"'“”]+"""))
+            .mapIndexedNotNull { idx, raw ->
+                val w = raw.trim('\'', '.', ',', '"', '“', '”')
+                if (idx > 0 && w.length >= 3 && w.first().isUpperCase() && !w.all { it.isUpperCase() }) {
+                    w.lowercase(Locale.ROOT)
+                } else null
+            }.toSet()
 
     private fun scoreSentenceAsClaim(sentence: String): Int {
         var s = 0
@@ -372,7 +403,8 @@ object OndwavePageVerifier {
         val trustedNonSocialCorpus = externalSources.filter { src ->
             val sh = normalizeHost(src.domain.ifBlank { src.url })
             val isSoc = SOCIAL_ORIGIN_HOSTS.any { sh == it || sh.endsWith(".$it") }
-            !isSoc && (OndwaveOpenDataEngine.isPrimaryWireHost(sh) || FokkSearchAggregator.isReputableDomain(sh))
+            val isRef = REFERENCE_WIKI_HOSTS.any { sh == it || sh.endsWith(".$it") }
+            !isSoc && !isRef && (OndwaveOpenDataEngine.isPrimaryWireHost(sh) || FokkSearchAggregator.isReputableDomain(sh))
         }.joinToString("\n") { "${it.url} ${it.title} ${it.snippet}" }.lowercase(Locale.ROOT)
 
         fun isSocialCorroborated(targetUrl: String): Boolean {
@@ -533,18 +565,23 @@ object OndwavePageVerifier {
 
         val checks = candidateClaims.map { claim ->
             val cTokens = contentTokens(claim)
+            val cEntityTokens = extractEntityLikeTokens(claim)
+            val cPredicateTokens = cTokens - cEntityTokens
             val cNums = numericTokens(claim)
+            val cMoney = MONEY_AMOUNT_RX.findAll(claim).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
             val cQuery = buildClaimSearchQuery(claim, title)
             val claimPool = ((perClaimSources[claim].orEmpty()) + externalSources)
                 .filter { src ->
                     val sh = normalizeHost(src.domain.ifBlank { src.url })
-                    sh.isNotBlank() && sh != normHost
+                    sh.isNotBlank() && sh != normHost && REFERENCE_WIKI_HOSTS.none { sh == it || sh.endsWith(".$it") }
                 }
                 .distinctBy { normalizeHost(it.domain.ifBlank { it.url }) }
 
             var bestSrc: CorroboratedSource? = null
             var bestOverlap = 0
+            var bestPredHits = 0
             var bestNumMatch = 0
+            var bestMoneyConflict = false
             var bestDisputed = false
             var bestScore = -1
             var supportingCount = 0
@@ -552,9 +589,18 @@ object OndwavePageVerifier {
             for (src in claimPool) {
                 val srcText = "${src.title} ${src.snippet}"
                 val sTokens = contentTokens(srcText)
-                val overlap = cTokens.intersect(sTokens).size
+                val shared = cTokens.intersect(sTokens)
+                val overlap = shared.size
+                val predHits = cPredicateTokens.intersect(sTokens).size
                 val numMatch = cNums.intersect(numericTokens(srcText)).size
+                val sMoney = MONEY_AMOUNT_RX.findAll(srcText).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
+                val moneyConflict = cMoney.isNotEmpty() && sMoney.isNotEmpty() && cMoney.intersect(sMoney).isEmpty()
                 val disputed = DEBUNK_PATTERNS.containsMatchIn(srcText)
+                val overlapRatio = overlap.toFloat() / cTokens.size.coerceAtLeast(1).toFloat()
+                val isStrictSupport = !disputed && !moneyConflict &&
+                    overlapRatio >= 0.48f &&
+                    ((predHits >= 2 && overlap >= 4) || (predHits >= 1 && numMatch >= 1 && overlap >= 3))
+
                 val sh = normalizeHost(src.domain.ifBlank { src.url })
                 val orig = originByHost[sh] ?: classifySourceOrigin(src.url, sh, src.snippet)
                 val tierBonus = when (orig) {
@@ -564,13 +610,15 @@ object OndwavePageVerifier {
                     SourceOriginClass.INDEPENDENT_CREATOR -> 1
                     else -> 0
                 }
-                if (!disputed && (overlap >= 4 || (overlap >= 2 && numMatch >= 1))) supportingCount++
-                val weighted = overlap + numMatch * 2 + tierBonus + if (disputed) 2 else 0
-                if (overlap >= 2 && weighted > bestScore) {
+                if (isStrictSupport) supportingCount++
+                val weighted = predHits * 3 + overlap + numMatch * 2 + tierBonus + (if (disputed) 2 else 0) - (if (moneyConflict) 3 else 0)
+                if (overlap >= 2 && (predHits >= 1 || disputed) && weighted > bestScore) {
                     bestScore = weighted
                     bestSrc = src
                     bestOverlap = overlap
+                    bestPredHits = predHits
                     bestNumMatch = numMatch
+                    bestMoneyConflict = moneyConflict
                     bestDisputed = disputed
                 }
             }
@@ -581,6 +629,10 @@ object OndwavePageVerifier {
             val matchedOrigin = if (bestSrc != null) originByHost[bestHost] ?: classifySourceOrigin(matchedUrl, bestHost, bestSrc.snippet) else SourceOriginClass.UNKNOWN_WEB
             val matchedDate = bestSrc?.let(::formatSourceDate).orEmpty()
             val reliedLine = bestSrc?.let { extractBestMatchingLine(it, cTokens, cNums) }.orEmpty()
+            val bestRatio = bestOverlap.toFloat() / cTokens.size.coerceAtLeast(1).toFloat()
+            val strictSupported = bestSrc != null && !bestDisputed && !bestMoneyConflict &&
+                bestRatio >= 0.48f &&
+                ((bestPredHits >= 2 && bestOverlap >= 4) || (bestPredHits >= 1 && bestNumMatch >= 1 && bestOverlap >= 3))
 
             when {
                 bestSrc != null && bestDisputed && bestOverlap >= 2 -> ClaimCheck(
@@ -595,15 +647,15 @@ object OndwavePageVerifier {
                     searchQuery = cQuery,
                     supportingSourceCount = supportingCount
                 )
-                bestSrc != null && (bestOverlap >= 4 || (bestOverlap >= 2 && bestNumMatch >= 1)) -> ClaimCheck(
+                strictSupported -> ClaimCheck(
                     claimText = claim,
                     status = ClaimStatus.SUPPORTED,
                     matchedPublisher = pubName,
                     matchedUrl = matchedUrl,
                     reason = if (bestNumMatch >= 1) {
-                        "Matched on $pubName ($bestOverlap terms, $bestNumMatch number${if (bestNumMatch == 1) "" else "s"})"
+                        "Matched on $pubName ($bestPredHits key detail${if (bestPredHits == 1) "" else "s"}, $bestNumMatch number${if (bestNumMatch == 1) "" else "s"})"
                     } else {
-                        "Consistent with $pubName ($bestOverlap matching terms)"
+                        "Matched on $pubName ($bestOverlap terms, ${(bestRatio * 100).toInt()}% overlap)"
                     },
                     matchedDate = matchedDate,
                     reliedSnippet = reliedLine,
@@ -611,12 +663,16 @@ object OndwavePageVerifier {
                     searchQuery = cQuery,
                     supportingSourceCount = supportingCount
                 )
-                bestSrc != null && bestOverlap >= 2 -> ClaimCheck(
+                bestSrc != null && (bestMoneyConflict || (bestOverlap >= 3 && bestPredHits >= 1)) -> ClaimCheck(
                     claimText = claim,
                     status = ClaimStatus.PARTIAL,
                     matchedPublisher = pubName,
                     matchedUrl = matchedUrl,
-                    reason = "Partial mention on $pubName — review quoted line",
+                    reason = if (bestMoneyConflict) {
+                        "Different figure reported on $pubName — review quoted line"
+                    } else {
+                        "Related coverage on $pubName — specific claim not confirmed"
+                    },
                     matchedDate = matchedDate,
                     reliedSnippet = reliedLine,
                     matchedOrigin = matchedOrigin,
@@ -628,7 +684,7 @@ object OndwavePageVerifier {
                     status = ClaimStatus.UNVERIFIED,
                     matchedPublisher = "",
                     matchedUrl = "",
-                    reason = "No matching coverage found for this claim",
+                    reason = "No matching reporting confirms this specific claim",
                     matchedDate = "",
                     reliedSnippet = "",
                     matchedOrigin = SourceOriginClass.UNKNOWN_WEB,
@@ -679,7 +735,11 @@ object OndwavePageVerifier {
         if (effectiveAuthor.isNotBlank()) score += 4
         if (effectivePublished.isNotBlank()) score += 3
         val supportedCount = checks.count { it.status == ClaimStatus.SUPPORTED }
-        score += (supportedCount * 3).coerceAtMost(10)
+        score += (supportedCount * 5).coerceAtMost(15)
+        // Honest penalty when claims were extracted & searched yet NONE were actually confirmed
+        if (ownOrigin == SourceOriginClass.GENERAL_SOCIAL && checks.isNotEmpty() && supportedCount == 0) {
+            score -= 10
+        }
 
         flags.forEach { flag ->
             score -= when (flag.severity) {

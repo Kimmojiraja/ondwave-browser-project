@@ -275,4 +275,16 @@ class OndwavePageLensEngineTest {
         assertTrue(topics.any { it.contains("Spider-Man", ignoreCase = true) })
         assertFalse(topics.any { it.equals("Spider", ignoreCase = true) })
     }
+
+    @Test
+    fun `drops shouted 4+ letter hype words and standalone demonyms from related topics`() {
+        val topics = OndwavePageLensEngine.extractRelatedTopics(
+            title = "MAJOR BREAKING: Club A targets English midfielder Declan Rice",
+            bodyText = "LIVE report says Arsenal rejected inquiries for Declan Rice.",
+            entities = emptyList()
+        )
+        assertFalse(topics.any { it.equals("MAJOR", ignoreCase = true) })
+        assertFalse(topics.any { it.equals("English", ignoreCase = true) })
+        assertTrue(topics.any { it.contains("Declan Rice", ignoreCase = true) })
+    }
 }

@@ -28835,12 +28835,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     "eighth", "ninth", "tenth", "single", "several", "many", "multiple",
                     "few", "most", "some", "none", "various", "unknown", "n/a"
                 )
+                val socialChromeMetricLabels = Regex(
+                    """^(?:views?|likes?|retweets?|reposts?|replies?|comments?|bookmarks?|quotes?|shares?|followers?|following)$""",
+                    RegexOption.IGNORE_CASE
+                )
                 val valid = metrics.filter { m ->
                     val v = m.value.trim()
                     val low = v.lowercase(Locale.ROOT)
+                    val lblClean = m.label.replace("**", "").replace("*", "").trim()
                     val isBareYear = Regex("""^(?:19|20)\d{2}$""").matches(v)
-                    !isBareYear && v.isNotBlank() && m.label.isNotBlank() && low !in weakOrdinals &&
-                        (v.any { it.isDigit() } || v.contains('%') || v.contains('$') || v.contains('#'))
+                    val isSocialChromeCount = socialChromeMetricLabels.matches(lblClean)
+                    !isBareYear && !isSocialChromeCount && v.isNotBlank() && lblClean.isNotBlank() && low !in weakOrdinals &&
+                        (v.any { it.isDigit() } || v.contains('%') || v.contains('$') || v.contains('€') || v.contains('£') || v.contains('₹') || v.contains('#'))
                 }.take(4)
                 if (valid.isEmpty()) {
                     sheetBinding.textMetricsLabel.visibility = View.GONE
@@ -29787,8 +29793,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     true
                 }
-                // Never vanish the entire Key Takeaways section if bullets exist and merely share vocabulary with the brief
-                val unique = if (filtered.isNotEmpty()) filtered else cleanedRaw.take(4)
+                // Drop bullets that duplicate the executive brief verbatim instead of showing the same paragraph twice
+                val unique = filtered
                 sheetBinding.layoutSummaryBullets.removeAllViews()
                 if (unique.isEmpty()) {
                     sheetBinding.textAiKeyInsightsHeader.visibility = View.GONE
@@ -39892,12 +39898,13 @@ open class MediaHubActivity : AppCompatActivity() {
                         })
                         hostBox.addView(vHead)
 
-                        // Source Origin pill (Official / Wire · Trusted News · Official / Trusted Social · Independent Author · Social / Unverified)
+                        // Source Origin pill (Official / Wire · Trusted News · Official / Trusted Social · Independent Author · Reference · Social / Unverified)
                         val tierCol = Color.parseColor(when (vReport.ownOrigin) {
                             com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OFFICIAL_WIRE -> if (isLight) "#059669" else "#10B981"
                             com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.TRUSTED_NEWS -> if (isLight) "#0284C7" else "#38BDF8"
                             com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL -> if (isLight) "#0F766E" else "#2DD4BF"
                             com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.INDEPENDENT_CREATOR -> if (isLight) "#4F46E5" else "#818CF8"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.REFERENCE_WIKI -> if (isLight) "#475569" else "#94A3B8"
                             com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OPINION_BLOG -> if (isLight) "#B45309" else "#F59E0B"
                             com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL -> if (isLight) "#7C3AED" else "#A78BFA"
                             com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB -> if (isLight) "#64748B" else "#94A3B8"
@@ -40016,9 +40023,22 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         hostBox.addView(statRow)
 
-                        // Coverage Balance Bar (Primary / Wire · News · Opinion · Social — across merged per-claim sources)
-                        val cov = com.adshield.app.engine.OndwaveSchemaLensEngine.classifyCoverageBalance(verifyMergedSources.ifEmpty { sources }, sourceHost)
-                        if (cov.total >= 2) {
+                        // Unified Source Origin classification (stat strip, coverage bar & filter chips always agree 100%!)
+                        val externalCompared = verifyMergedSources
+                        val allSrcOrigins = externalCompared.map { src ->
+                            src to com.adshield.app.engine.OndwavePageVerifier.classifySourceOrigin(src.url, src.domain, src.snippet)
+                        }
+                        fun srcBucketOf(o: com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass): String = when (o) {
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OFFICIAL_WIRE -> "OFFICIAL"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.TRUSTED_NEWS -> "NEWS"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.REFERENCE_WIKI -> "REF"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL,
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.INDEPENDENT_CREATOR,
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL -> "SOCIAL"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OPINION_BLOG -> "OPINION"
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB -> "WEB"
+                        }
+                        if (allSrcOrigins.size >= 2) {
                             val covBar = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.HORIZONTAL
                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, vDp(6)).apply {
@@ -40030,10 +40050,12 @@ open class MediaHubActivity : AppCompatActivity() {
                                 }
                             }
                             val covParts = listOf(
-                                Triple("Primary", cov.primaryWire, Color.parseColor(if (isLight) "#059669" else "#10B981")),
-                                Triple("News", cov.news, Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")),
-                                Triple("Opinion", cov.opinion, Color.parseColor(if (isLight) "#D97706" else "#F59E0B")),
-                                Triple("Social", cov.social, Color.parseColor(if (isLight) "#7C3AED" else "#A78BFA"))
+                                Triple("Official", allSrcOrigins.count { srcBucketOf(it.second) == "OFFICIAL" }, Color.parseColor(if (isLight) "#059669" else "#10B981")),
+                                Triple("News", allSrcOrigins.count { srcBucketOf(it.second) == "NEWS" }, Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")),
+                                Triple("Ref", allSrcOrigins.count { srcBucketOf(it.second) == "REF" }, Color.parseColor(if (isLight) "#475569" else "#94A3B8")),
+                                Triple("Social", allSrcOrigins.count { srcBucketOf(it.second) == "SOCIAL" }, Color.parseColor(if (isLight) "#7C3AED" else "#A78BFA")),
+                                Triple("Opinion", allSrcOrigins.count { srcBucketOf(it.second) == "OPINION" }, Color.parseColor(if (isLight) "#D97706" else "#F59E0B")),
+                                Triple("Web", allSrcOrigins.count { srcBucketOf(it.second) == "WEB" }, Color.parseColor(if (isLight) "#64748B" else "#64748B"))
                             ).filter { it.second > 0 }
                             covParts.forEachIndexed { cIdx, (_, count, col) ->
                                 covBar.addView(View(this@MediaHubActivity).apply {
@@ -40062,7 +40084,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     text = "$lbl $count"
                                     textSize = 10.6f
                                     setTextColor(vSubCol)
-                                    setPadding(0, 0, vDp(12), 0)
+                                    setPadding(0, 0, vDp(11), 0)
                                 })
                             }
                             hostBox.addView(legendRow)
@@ -40288,23 +40310,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             hostBox.addView(claimsContainer)
                         }
 
-                        // Independent Sources Compared with instant Source Filter chips (keeps existing row + logo style!)
-                        val externalCompared = verifyMergedSources.take(10)
-                        if (externalCompared.isNotEmpty()) {
-                            val srcOrigins = externalCompared.map { src ->
-                                val orig = com.adshield.app.engine.OndwavePageVerifier.classifySourceOrigin(src.url, src.domain, src.snippet)
-                                src to orig
-                            }
-                            fun bucketOf(o: com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass): String = when (o) {
-                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OFFICIAL_WIRE -> "OFFICIAL"
-                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.TRUSTED_NEWS -> "NEWS"
-                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL,
-                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.INDEPENDENT_CREATOR,
-                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL -> "SOCIAL"
-                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OPINION_BLOG -> "OPINION"
-                                com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB -> "WEB"
-                            }
-                            addSectionLabel("SOURCES COMPARED (${externalCompared.size})")
+                        // Independent Sources Compared with instant Source Filter chips (uses unified allSrcOrigins & clean dates!)
+                        if (allSrcOrigins.isNotEmpty()) {
+                            addSectionLabel("SOURCES COMPARED (${allSrcOrigins.size})")
                             var selectedSrcFilter = "ALL"
                             val srcChipsRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
                             val srcChipsScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
@@ -40315,12 +40323,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             val sourcesContainer = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL }
                             val srcFilterOpts = listOf(
-                                "ALL" to "All (${srcOrigins.size})",
-                                "OFFICIAL" to "Official (${srcOrigins.count { bucketOf(it.second) == "OFFICIAL" }})",
-                                "NEWS" to "News (${srcOrigins.count { bucketOf(it.second) == "NEWS" }})",
-                                "SOCIAL" to "Social (${srcOrigins.count { bucketOf(it.second) == "SOCIAL" }})",
-                                "OPINION" to "Opinion (${srcOrigins.count { bucketOf(it.second) == "OPINION" }})",
-                                "WEB" to "Web (${srcOrigins.count { bucketOf(it.second) == "WEB" }})"
+                                "ALL" to "All (${allSrcOrigins.size})",
+                                "OFFICIAL" to "Official (${allSrcOrigins.count { srcBucketOf(it.second) == "OFFICIAL" }})",
+                                "NEWS" to "News (${allSrcOrigins.count { srcBucketOf(it.second) == "NEWS" }})",
+                                "REF" to "Ref (${allSrcOrigins.count { srcBucketOf(it.second) == "REF" }})",
+                                "SOCIAL" to "Social (${allSrcOrigins.count { srcBucketOf(it.second) == "SOCIAL" }})",
+                                "OPINION" to "Opinion (${allSrcOrigins.count { srcBucketOf(it.second) == "OPINION" }})",
+                                "WEB" to "Web (${allSrcOrigins.count { srcBucketOf(it.second) == "WEB" }})"
                             ).filter { it.first == "ALL" || !it.second.endsWith("(0)") }
 
                             lateinit var renderFilteredSources: () -> Unit
@@ -40362,7 +40371,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                             renderFilteredSources = {
                                 sourcesContainer.removeAllViews()
-                                val shown = if (selectedSrcFilter == "ALL") srcOrigins else srcOrigins.filter { bucketOf(it.second) == selectedSrcFilter }
+                                val shown = if (selectedSrcFilter == "ALL") allSrcOrigins else allSrcOrigins.filter { srcBucketOf(it.second) == selectedSrcFilter }
                                 shown.forEachIndexed { idx, (src, orig) ->
                                     val sRow = LinearLayout(this@MediaHubActivity).apply {
                                         orientation = LinearLayout.VERTICAL; setPadding(0, vDp(9), 0, vDp(9))
@@ -40375,7 +40384,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                         text = FokkSearchAggregator.cleanPublisherName(src.domain)
                                         textSize = 11.8f; typeface = orynTypeface(semibold = true); setTextColor(vSubCol)
                                     })
-                                    val sDateSuffix = if (src.timestamp.isNotBlank()) " · ${src.timestamp.take(18)}" else ""
+                                    val cleanDate = com.adshield.app.engine.OndwavePageVerifier.formatCleanDate(src.timestamp)
+                                    val sDateSuffix = if (cleanDate.isNotBlank()) " · $cleanDate" else ""
                                     sHead.addView(TextView(this@MediaHubActivity).apply {
                                         text = " · ${orig.shortLabel}$sDateSuffix"
                                         textSize = 10.6f; setTextColor(vSubCol)
@@ -42082,8 +42092,9 @@ open class MediaHubActivity : AppCompatActivity() {
                             val bMatch = com.adshield.app.engine.OndwaveIntelligenceSuite.findWebBrainMatch(activeUrl, title, brainItems)
                             if (bMatch != null && bMatch.latestJson.isNotBlank()) {
                                 val cleanLatestTitle = bMatch.latestTitle.replace(Regex("\\s+"), " ").trim().take(34)
+                                val shownVerdict = if (isSocialPostHost && bMatch.latestVerdict.contains("Human-Authored", true)) "Social post" else bMatch.latestVerdict
                                 val label = if (bMatch.count >= 2) {
-                                    "Web Brain: ${bMatch.count} pages on ${bMatch.topic} · ${bMatch.latestVerdict} · Open"
+                                    "Web Brain: ${bMatch.count} pages on ${bMatch.topic} · $shownVerdict · Open"
                                 } else {
                                     "Read before: $cleanLatestTitle · Open"
                                 }

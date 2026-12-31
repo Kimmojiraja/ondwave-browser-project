@@ -220,4 +220,47 @@ class OndwavePageVerifierTest {
         assertEquals("Dec 28, 2026", firstChk.matchedDate)
         assertTrue(firstChk.reliedSnippet.contains("4 atmospheric sensors"))
     }
+
+    @Test
+    fun `rejects false-supported transfer rumors, wiki recycled alarms, and truncates RSS dates cleanly`() {
+        assertEquals("Nov 17, 2026", OndwavePageVerifier.formatCleanDate("Tue, 17 Nov 2026 08:00:00 GMT"))
+        assertEquals("Dec 30, 2026", OndwavePageVerifier.formatCleanDate("Wed, 30 Dec 2026 13:28:00 +0000"))
+
+        val report = OndwavePageVerifier.verify(
+            title = "MAJOR BREAKING: Club A interested in signing Player X from Club B",
+            url = "https://x.com/UnverifiedRumor/status/555",
+            host = "x.com",
+            bodyText = "MAJOR BREAKING: Club A will offer Forward Y plus €10m for the midfielder in the summer. Club A have been monitoring Player X for two years now and plan to strike soon.",
+            sources = listOf(
+                CorroboratedSource(
+                    title = "2026 Cup Final - Wikipedia",
+                    url = "https://en.wikipedia.org/wiki/2026_Cup_Final",
+                    domain = "en.wikipedia.org",
+                    snippet = "The match took place on 22 March 2026 featuring Player X.",
+                    timestamp = "Mar 22, 2026"
+                ),
+                CorroboratedSource(
+                    title = "Forward Y signs new Club A deal worth €470,000 a week until 2032",
+                    url = "https://example-sport.org/forward-deal",
+                    domain = "example-sport.org",
+                    snippet = "Forward Y signed a contract extension with Club A worth €470,000 a week.",
+                    timestamp = "Wed, 14 Oct 2026 10:00:00 GMT"
+                ),
+                CorroboratedSource(
+                    title = "Club B hail director as Player X agrees £300k-a-week contract",
+                    url = "https://example-news.org/player-contract",
+                    domain = "example-news.org",
+                    snippet = "Player X agreed a new long-term contract extension with Club B.",
+                    timestamp = "Tue, 17 Nov 2026 08:00:00 GMT"
+                )
+            )
+        )
+        assertTrue(report.checks.none { it.status == OndwavePageVerifier.ClaimStatus.SUPPORTED })
+        assertTrue(report.redFlags.none { it.title.contains("recycled", ignoreCase = true) })
+        assertTrue(report.checks.none { it.claimText.startsWith("MAJOR BREAKING:", ignoreCase = true) })
+        assertEquals(
+            OndwavePageVerifier.SourceOriginClass.REFERENCE_WIKI,
+            OndwavePageVerifier.classifySourceOrigin("https://en.wikipedia.org/wiki/Example", "en.wikipedia.org")
+        )
+    }
 }

@@ -29743,10 +29743,18 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             val verifyBtnRef = TextView(this@MediaHubActivity).apply {
                 text = "Verify"
-                textSize = 12f
+                textSize = 11.8f
                 typeface = orynTypeface(semibold = true)
-                setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
-                setPadding((10 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                setTextColor(Color.parseColor(if (isLight) "#FFFFFF" else "#0A0B0E"))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10f * density
+                    setColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
+                }
+                setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginEnd = (6 * density).toInt() }
                 isClickable = true
                 isFocusable = true
                 maxLines = 1
@@ -30962,7 +30970,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (summaryFinalized && activeUrl.startsWith("http")) {
                         saveAiHistoryItem(
                             url = activeUrl,
-                            title = title,
+                            title = if (isSocialPostHost) {
+                                com.adshield.app.engine.OndwavePageVerifier.deriveCleanSubjectTitle(title, lastAiPageContext, true).ifBlank { title }
+                            } else title,
                             score = lastCredScore,
                             verdict = lastCredVerdict,
                             summary = currentExecutiveSummary,
@@ -39548,13 +39558,20 @@ open class MediaHubActivity : AppCompatActivity() {
                     title.trim().equals("Google Search", ignoreCase = true)
                 if (isSerp) (u.getQueryParameter("q") ?: u.getQueryParameter("p")).orEmpty().replace('+', ' ').replace(Regex("""\s+"""), " ").trim() else ""
             }.getOrDefault("")
-            val cleanSearchTitle = (if (serpQuery.isNotBlank()) serpQuery else title)
-                .replace(Regex("""^\(\d+\)\s*"""), "")
-                .replace(Regex("""^[^:]{2,45}\s+on\s+(?:X|Twitter|Reddit|Threads|Instagram|Facebook|YouTube)\s*:\s*""", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("""[\"'“”‘’]"""), "")
-                .replace(Regex("""\s*[-|•]\s*(?:X|Twitter|Reddit|YouTube|Google Search|Bing)$""", RegexOption.IGNORE_CASE), "")
-                .replace(Regex("""\s+"""), " ")
-                .trim()
+            val rawSocialAuthorWords = if (isSocialPostHost) {
+                val handleFromUrl = Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter|threads|instagram)\.com/@?([A-Za-z0-9_.-]{2,30})(?:/|$|\?)""", RegexOption.IGNORE_CASE)
+                    .find(activeUrl)?.groupValues?.getOrNull(1).orEmpty()
+                (title.replace(Regex("""\bon\s+(?:X|Twitter|Threads|Instagram|Facebook|Reddit)\b.*$""", RegexOption.IGNORE_CASE), "")
+                    .split(Regex("""[^A-Za-z0-9]+""")) + listOf(handleFromUrl))
+                    .map { it.lowercase(Locale.ROOT) }
+                    .filter { it.length >= 3 }
+                    .toSet()
+            } else emptySet()
+            val cleanSearchTitle = if (serpQuery.isNotBlank()) {
+                serpQuery
+            } else {
+                com.adshield.app.engine.OndwavePageVerifier.deriveCleanSubjectTitle(title, pageCtx, isSocialPostHost)
+            }
             if (serpQuery.isNotBlank() && sheetBinding.textSummaryTitle.text?.toString().equals("Search Results", ignoreCase = true)) {
                 sheetBinding.textSummaryTitle.text = serpQuery
             }
@@ -39643,10 +39660,18 @@ open class MediaHubActivity : AppCompatActivity() {
                         val preLens = com.adshield.app.engine.OndwavePageLensEngine.analyze(
                             host = sourceHost, url = activeUrl, title = title, bodyText = pageCtx
                         )
+                        val focalSocialText = if (isSocialPostHost) com.adshield.app.engine.OndwavePageLensEngine.stripSocialReplies(pageCtx).take(600) else ""
+                        val effectivePostDate = pagePublished.ifBlank {
+                            Regex("""\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},\s*\d{4}\b""", RegexOption.IGNORE_CASE)
+                                .find(pageCtx.take(1800))?.value.orEmpty()
+                        }
                         val primaryRawSources = FokkSearchAggregator.aggregate(
                             query = anchoredQuery,
                             pageTitle = cleanSearchTitle,
                             pageHost = sourceHost,
+                            pagePublished = effectivePostDate,
+                            excludeAuthorTerms = rawSocialAuthorWords,
+                            focalPostText = focalSocialText,
                             maxResults = 10
                         )
                         // Fallback for noisy/breaking/non-English X posts: retry with clean extracted subject entities!
@@ -39658,37 +39683,26 @@ open class MediaHubActivity : AppCompatActivity() {
                                 query = fallbackTopicQuery,
                                 pageTitle = fallbackTopicQuery,
                                 pageHost = sourceHost,
+                                pagePublished = effectivePostDate,
+                                excludeAuthorTerms = rawSocialAuthorWords,
+                                focalPostText = focalSocialText,
                                 maxResults = 10
                             )
                         } else primaryRawSources
-                        // Require anchor proper-noun / entity overlap so generic word hits (e.g. "missing plate" -> Silver Alert)
-                        // or social poster handles (e.g. pulling unrelated transfer news just because the journalist is named)
-                        // never pollute Worth reading, Timeline, or follow-up citation chips.
-                        val posterWords = cleanSearchTitle.lowercase(Locale.ROOT)
-                            .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }.toSet()
-                        val subjectTopics = preLens.relatedTopics.map { it.lowercase(Locale.ROOT).trim() }
-                            .filter { lt ->
-                                lt.length >= 4 && (
-                                    !lt.contains(' ') || lt.split(' ').any { it.length >= 4 && it !in posterWords }
-                                )
-                            }
-                        val anchorEntities = buildList {
-                            if (preLens.mediaSearchHint.length >= 3) add(preLens.mediaSearchHint.lowercase(Locale.ROOT))
-                            if (isSocialPostHost && subjectTopics.isNotEmpty()) {
-                                addAll(subjectTopics.take(4))
-                            } else {
-                                preLens.relatedTopics.take(4).forEach { t ->
-                                    val lt = t.lowercase(Locale.ROOT).trim()
-                                    if (lt.length >= 4 && lt.contains(' ')) add(lt)
-                                }
-                            }
-                        }.distinct()
-                        val filteredSources = if (anchorEntities.isNotEmpty()) {
-                            rawSources.filter { src ->
-                                val hay = "${src.title} ${src.snippet}".lowercase(Locale.ROOT)
-                                anchorEntities.any { hay.contains(it) }
-                            }.ifEmpty { if (isSocialPostHost) emptyList() else rawSources }
-                        } else rawSources
+                        // Require anchor proper-noun / entity overlap derived from the post/page content (never social author chrome!)
+                        val socialHostsSkip = setOf("reddit.com", "instagram.com", "x.com", "twitter.com", "tiktok.com", "facebook.com", "threads.net", "bsky.app")
+                        val relevantPrimary = com.adshield.app.engine.OndwavePageVerifier.filterRelevantSources(
+                            sources = rawSources,
+                            subjectTitle = cleanSearchTitle.ifBlank { title },
+                            bodyText = pageCtx,
+                            authorWordsToIgnore = rawSocialAuthorWords,
+                            requireAnchorEntity = isSocialPostHost
+                        )
+                        val filteredSources = relevantPrimary.filterNot { src ->
+                            val sh = src.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                            val stale = com.adshield.app.engine.OndwavePageVerifier.isStaleSourceTimestamp(src.timestamp, maxAgeDays = 120)
+                            (isSocialPostHost && socialHostsSkip.any { sh == it || sh.endsWith(".$it") }) || (isSocialPostHost && stale)
+                        }.ifEmpty { if (isSocialPostHost) emptyList() else rawSources }
                         // Deduplicate by normalized host so pill chips, stats, and Sources Compared counts always match
                         filteredSources.distinctBy {
                             it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.").ifBlank { it.url }
@@ -39785,10 +39799,20 @@ open class MediaHubActivity : AppCompatActivity() {
                         bodyText = pageCtx,
                         maxClaims = 4
                     )
+                    val verifySubjectAnchor = com.adshield.app.engine.OndwavePageLensEngine.extractRelatedTopics(
+                        title = cleanSearchTitle.ifBlank { title },
+                        bodyText = pageCtx,
+                        entities = topEntitiesFromJs,
+                        max = 4,
+                        pageUrl = activeUrl
+                    ).firstOrNull { cand ->
+                        val low = cand.lowercase(Locale.ROOT)
+                        !isSocialPostHost || rawSocialAuthorWords.none { aw -> aw.length >= 4 && low.contains(aw) }
+                    }.orEmpty()
                     val perClaimHits: Map<String, List<CorroboratedSource>> = if (!isInternalScope && splitVerifyClaims.isNotEmpty()) {
                         coroutineScope {
                             splitVerifyClaims.map { cl ->
-                                val qClaim = com.adshield.app.engine.OndwavePageVerifier.buildClaimSearchQuery(cl, cleanSearchTitle)
+                                val qClaim = com.adshield.app.engine.OndwavePageVerifier.buildClaimSearchQuery(cl, cleanSearchTitle, subjectAnchor = verifySubjectAnchor)
                                 async {
                                     val hits = if (qClaim.length >= 8) {
                                         runCatching {
@@ -39796,6 +39820,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 query = qClaim,
                                                 pageTitle = cleanSearchTitle,
                                                 pageHost = sourceHost,
+                                                pagePublished = pagePublished,
+                                                excludeAuthorTerms = rawSocialAuthorWords,
+                                                focalPostText = if (isSocialPostHost) com.adshield.app.engine.OndwavePageLensEngine.stripSocialReplies(pageCtx).take(600) else "",
                                                 maxResults = 4
                                             )
                                         }.getOrDefault(emptyList())
@@ -39817,13 +39844,20 @@ open class MediaHubActivity : AppCompatActivity() {
                         aiGeneratedProb = initAiProvenance.first,
                         perClaimSources = perClaimHits
                     )
-                    val verifyMergedSources = (sources + perClaimHits.values.flatten())
+                    val mergedUnfiltered = (sources + perClaimHits.values.flatten())
                         .filter { src ->
                             val d = src.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
                             val own = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
                             d.isNotBlank() && d != own
                         }
                         .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.").ifBlank { it.url } }
+                    val verifyMergedSources = com.adshield.app.engine.OndwavePageVerifier.filterRelevantSources(
+                        sources = mergedUnfiltered,
+                        subjectTitle = cleanSearchTitle.ifBlank { title },
+                        bodyText = pageCtx,
+                        authorWordsToIgnore = rawSocialAuthorWords,
+                        requireAnchorEntity = isSocialPostHost
+                    )
 
                     withContext(Dispatchers.Main) {
                         if (!sheetDialog.isShowing) return@withContext
@@ -39841,6 +39875,13 @@ open class MediaHubActivity : AppCompatActivity() {
                         sheetBinding.textSummaryTrustVerdict.setTextColor(vColor)
                         sheetBinding.textSummaryTrustScore.setTextColor(vColor)
                         sheetBinding.imgSummaryTrustIcon.setColorFilter(vColor)
+                        // Keep bottom Audit Breakdown ("Evidence & Corroboration") strictly consistent with Verify's merged source count
+                        sheetBinding.textAiEvidenceDensity.text = if (verifyMergedSources.isNotEmpty()) {
+                            val topPubs = verifyMergedSources.take(3).map { FokkSearchAggregator.cleanPublisherName(it.domain) }.distinct().joinToString(", ")
+                            "Cross-checked against ${verifyMergedSources.size} relevant external source${if (verifyMergedSources.size == 1) "" else "s"} including $topPubs."
+                        } else {
+                            "Analyzed from the active page text; no matching independent coverage was returned."
+                        }
 
                         if (currentBullets.isEmpty() && vReport.extractiveBullets.isNotEmpty()) {
                             currentBullets = vReport.extractiveBullets.toMutableList()
@@ -41085,17 +41126,23 @@ open class MediaHubActivity : AppCompatActivity() {
                             lensHost.addView(citeScroll)
                         }
 
-                        // 3. Worth Reading (curated independent editorial articles; skip own site, shorteners, and GIF/meme hubs)
+                        // 3. Worth Reading (fresh, relevant independent editorial articles from merged verified hits; skip social reposts, encyclopedias & stale posts)
                         val lowValueHosts = setOf("t.co", "giphy.com", "tenor.com", "knowyourmeme.com", "bit.ly", "tinyurl.com")
+                        val socialAndRefSkip = setOf("reddit.com", "instagram.com", "x.com", "twitter.com", "tiktok.com", "facebook.com", "threads.net", "bsky.app", "wikipedia.org", "wikidata.org", "wikimedia.org", "britannica.com")
                         val ownNormHost = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
                             .let { if (it == "youtu.be") "youtube.com" else if (it == "twitter.com") "x.com" else it }
-                        val worthReading = sources.filter {
+                        val editorialPool = verifyMergedSources.ifEmpty { sources }
+                        val worthReading = editorialPool.filter {
                             val d = it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
                                 .let { h -> if (h == "youtu.be") "youtube.com" else if (h == "twitter.com") "x.com" else h }
                             val tLow = it.title.lowercase(Locale.ROOT)
+                            val isSocialOrRef = socialAndRefSkip.any { s -> d == s || d.endsWith(".$s") }
+                            val isStale = com.adshield.app.engine.OndwavePageVerifier.isStaleSourceTimestamp(it.timestamp, maxAgeDays = 90)
                             d.isNotBlank() &&
                                 d != ownNormHost &&
                                 d !in lowValueHosts &&
+                                !isSocialOrRef &&
+                                !isStale &&
                                 !tLow.startsWith("explore ") &&
                                 !tLow.endsWith(" gifs") &&
                                 !(it.url.equals(activeUrl, ignoreCase = true))
@@ -41560,7 +41607,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (lensProfile.kind == com.adshield.app.engine.OndwavePageLensEngine.PageKind.NEWS_ARTICLE ||
                             lensProfile.kind == com.adshield.app.engine.OndwavePageLensEngine.PageKind.X_POST
                         ) {
-                            val timeline = com.adshield.app.engine.OndwaveSchemaLensEngine.buildStoryTimeline(sources, sourceHost, max = 4)
+                            val timelineSources = verifyMergedSources.filterNot {
+                                val d = it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                                val isSocialOrRef = d.endsWith("reddit.com") || d.endsWith("instagram.com") || d.endsWith("wikipedia.org") || d.endsWith("wikidata.org") || d.endsWith("x.com") || d.endsWith("twitter.com")
+                                isSocialOrRef || com.adshield.app.engine.OndwavePageVerifier.isStaleSourceTimestamp(it.timestamp, maxAgeDays = 120)
+                            }.ifEmpty { sources }
+                            val timeline = com.adshield.app.engine.OndwaveSchemaLensEngine.buildStoryTimeline(timelineSources, sourceHost, max = 4)
                             if (timeline.size >= 2) {
                                 addLensHeader("Timeline")
                                 timeline.forEachIndexed { tIdx, ev ->
@@ -42200,11 +42252,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
                     val analysis = FokkAiEngine.analyzeWebpage(
                         context = this@MediaHubActivity,
-                        pageTitle = title,
+                        pageTitle = cleanSearchTitle.ifBlank { title },
                         pageHost = sourceHost,
                         pageUrl = activeUrl,
                         pageContext = pageCtx,
-                        externalSources = sources,
+                        externalSources = verifyMergedSources.ifEmpty { sources },
                         pageAuthor = pageAuthor,
                         pagePublished = pagePublished
                     )
@@ -42293,9 +42345,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         lifecycleScope.launch(Dispatchers.IO) {
                             val visuals = FokkSearchAggregator.fetchVisualEvidence(
                                 entities = visualEntitiesQuery,
-                                fallbackTitle = title,
+                                fallbackTitle = cleanSearchTitle.ifBlank { title },
                                 max = 6,
-                                contextText = "$title ${currentExecutiveSummary.take(400)} ${sources.take(3).joinToString(" ") { "${it.title} ${it.snippet.take(120)}" }}"
+                                contextText = "$cleanSearchTitle ${currentExecutiveSummary.take(400)} ${verifyMergedSources.ifEmpty { sources }.take(3).joinToString(" ") { "${it.title} ${it.snippet.take(120)}" }}"
                             )
                             withContext(Dispatchers.Main) {
                                 if (sheetDialog.isShowing && visuals.isNotEmpty()) {

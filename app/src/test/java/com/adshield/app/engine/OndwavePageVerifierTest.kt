@@ -266,4 +266,60 @@ class OndwavePageVerifierTest {
             OndwavePageVerifier.classifySourceOrigin("https://en.wikipedia.org/wiki/Example", "en.wikipedia.org")
         )
     }
+
+    @Test
+    fun `parses ISO timestamps, strips author-only X titles, anchors pronoun claims, and drops off-topic hits`() {
+        assertEquals("Dec 31, 2026", OndwavePageVerifier.formatCleanDate("2026-12-31T17:31"))
+        assertEquals("Dec 21, 2026", OndwavePageVerifier.formatCleanDate("2026-12-21T09:50:12Z"))
+        assertTrue(OndwavePageVerifier.isStaleSourceTimestamp("2 years ago", maxAgeDays = 90))
+        assertTrue(OndwavePageVerifier.isStaleSourceTimestamp("3 months ago", maxAgeDays = 90))
+
+        val postBody = "BREAKING: Striker Alpha will be out for three to five months due to a foot injury. Injury also ends his chances of January exit — follows DailyWire story."
+        val derived = OndwavePageVerifier.deriveCleanSubjectTitle(
+            rawTitle = "Reporter Name (@ReporterHandle) on X",
+            bodyText = postBody,
+            isSocialHost = true
+        )
+        assertTrue(derived.contains("Striker Alpha", ignoreCase = true))
+        assertTrue(!derived.contains("Reporter Name", ignoreCase = true))
+
+        val pronounQ = OndwavePageVerifier.buildClaimSearchQuery(
+            claim = "Injury also ends his chances of January exit — follows DailyWire story.",
+            titleAnchor = derived,
+            subjectAnchor = "Striker Alpha"
+        )
+        assertTrue(pronounQ.startsWith("Striker Alpha"))
+
+        val filtered = OndwavePageVerifier.filterRelevantSources(
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Reporter Name (@ReporterHandle) on X: Veteran Star leaves City FC",
+                    url = "https://www.reddit.com/r/soccer/old",
+                    domain = "reddit.com",
+                    snippet = "Veteran Star told City FC he will not extend his contract.",
+                    timestamp = "2 years ago"
+                ),
+                CorroboratedSource(
+                    title = "DailyWire: Rival Club accelerates defender pursuit",
+                    url = "https://rival-blog.example/defender",
+                    domain = "rival-blog.example",
+                    snippet = "Rival Club needs a new centre-back in January.",
+                    timestamp = "2026-12-21T09:50"
+                ),
+                CorroboratedSource(
+                    title = "Striker Alpha faces 4-6 months out with foot injury",
+                    url = "https://sports-news.example/alpha-injury",
+                    domain = "sports-news.example",
+                    snippet = "> > Striker Alpha will be out for three to five months due to a foot injury.",
+                    timestamp = "2026-12-31T17:31"
+                )
+            ),
+            subjectTitle = derived,
+            bodyText = postBody,
+            authorWordsToIgnore = setOf("reporter", "name", "reporterhandle"),
+            requireAnchorEntity = true
+        )
+        assertEquals(1, filtered.size)
+        assertEquals("sports-news.example", filtered.first().domain)
+    }
 }

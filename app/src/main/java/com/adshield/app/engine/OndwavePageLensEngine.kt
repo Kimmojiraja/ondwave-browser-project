@@ -55,18 +55,13 @@ object OndwavePageLensEngine {
         "metacritic.com", "justwatch.com", "boxofficemojo.com"
     )
 
-    private val NEWS_KEYWORDS = Regex(
-        """\b(?:reuters|bbc|apnews|cnn|theguardian|nytimes|washingtonpost|cnbc|bloomberg|ft\.com|economist|aljazeera|thehindu|indianexpress|ndtv|timesofindia|hindustantimes|espn|skysports|theathletic|techcrunch|theverge|arstechnica|wired|npr|abcnews|cbsnews|nbcnews|foxbusiness|forbes|axios|politico)\b""",
-        RegexOption.IGNORE_CASE
-    )
-
     private val MUSIC_TITLE_HINT = Regex(
         """\b(?:official\s+(?:music\s+)?video|official\s+audio|lyric(?:s)?\s+video|music\s+video|full\s+song|ft\.|feat\.|vevo|visualizer|live\s+session|acoustic\s+version|provided\s+to\s+youtube|listen\s+on\s+spotify|apple\s+music)\b""",
         RegexOption.IGNORE_CASE
     )
 
     private val MOVIE_TEXT_HINT = Regex(
-        """\b(?:official\s+trailer|teaser\s+trailer|box[\s-]office|directed\s+by|starring|rotten\s+tomatoes|imdb(?:\s+rating)?|metacritic|tmdb|season\s+\d+|episode\s+\d+|s\d{1,2}\s*e\d{1,2}|release\s+date|in\s+theaters|in\s+cinemas|now\s+streaming|web\s+series|tv\s+series|mini[\s-]series|netflix\s+series|feature\s+film|theatrical\s+runtime|director'?s\s+cut|academy\s+awards?|screenplay|movie\s+scene(?:s)?|film\s+scene(?:s)?|movie\s+clip(?:s)?|climax\s+scene|comedy\s+scene|action\s+scene|fight\s+scene|ending\s+explained|full\s+movie|telugu\s+movie|hindi\s+movie|tamil\s+movie|\(film\)|\(movie\)|\(\d{4}\s+film\)|(?:19|20)\d{2}\s+(?:epic|drama|thriller|sci-fi|action|horror|biopic)\b)\b""",
+        """\b(?:official\s+trailer|teaser\s+trailer|box[\s-]office|directed\s+by|starring|rotten\s+tomatoes|imdb(?:\s+rating)?|metacritic|tmdb|season\s+\d+|episode\s+\d+|s\d{1,2}\s*e\d{1,2}|release\s+date|in\s+theaters|in\s+cinemas|now\s+streaming|web\s+series|tv\s+series|mini[\s-]series|netflix\s+series|feature\s+film|theatrical\s+runtime|director'?s\s+cut|academy\s+awards?|screenplay|movie\s+scene(?:s)?|film\s+scene(?:s)?|movie\s+clip(?:s)?|climax\s+scene|comedy\s+scene|action\s+scene|fight\s+scene|ending\s+explained|full\s+movie|\(film\)|\(movie\)|\(\d{4}\s+film\)|(?:19|20)\d{2}\s+(?:epic|drama|thriller|sci-fi|action|horror|biopic)\b)\b""",
         RegexOption.IGNORE_CASE
     )
 
@@ -157,7 +152,7 @@ object OndwavePageLensEngine {
             h == "x.com" || h.endsWith(".x.com") || h == "twitter.com" || h.endsWith(".twitter.com") -> PageKind.X_POST
             MOVIE_HOSTS.any { h == it || h.endsWith(".$it") } -> PageKind.MOVIE_OR_SHOW
             SOCIAL_HOSTS.any { h == it || h.endsWith(".$it") } -> PageKind.SOCIAL_MEDIA
-            NEWS_KEYWORDS.containsMatchIn(h) ||
+            FokkSearchAggregator.isReputableDomain(h) ||
                 Regex("""/(?:news|article|story|stories|world|politics|business|sports?|tech|science|culture|film|entertainment)/\S""").containsMatchIn(lowUrl) -> PageKind.NEWS_ARTICLE
             MOVIE_TEXT_HINT.containsMatchIn("$title ${bodyText.take(600)}") -> PageKind.MOVIE_OR_SHOW
             else -> PageKind.GENERAL_WEB

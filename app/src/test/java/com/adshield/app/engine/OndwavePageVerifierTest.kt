@@ -152,18 +152,38 @@ class OndwavePageVerifierTest {
     }
 
     @Test
-    fun `classifies official social vs aggregator social and weights official sources higher`() {
-        val officialSocial = OndwavePageVerifier.classifySourceOrigin(
-            url = "https://x.com/NASA/status/1001",
+    fun `classifies social origins structurally via corroboration instead of hardcoded handles`() {
+        // Spoofed/uncorroborated handle name alone must NEVER become VERIFIED_SOCIAL
+        val uncorroboratedOfficialName = OndwavePageVerifier.classifySourceOrigin(
+            url = "https://x.com/ExampleOfficialOrg/status/1000",
             host = "x.com",
-            snippet = "Astronauts completed the spacewalk outside the station."
+            snippet = "Some announcement without independent confirmation.",
+            corroboratedByTrustedSource = false
         )
-        assertEquals(OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL, officialSocial)
+        assertEquals(OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL, uncorroboratedOfficialName)
+
+        // Elevated ONLY when independently corroborated by an official/trusted source
+        val corroboratedReport = OndwavePageVerifier.verify(
+            title = "Spacewalk completed",
+            url = "https://x.com/SpaceOpsExample/status/1001",
+            host = "x.com",
+            bodyText = "Astronauts completed the 6-hour spacewalk outside the orbital station on Dec 28, 2026.",
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Agency confirms orbital spacewalk",
+                    url = "https://www.reuters.com/science/spacewalk-2026",
+                    domain = "reuters.com",
+                    snippet = "In a post from @SpaceOpsExample, astronauts completed the 6-hour spacewalk on Dec 28, 2026.",
+                    timestamp = "Dec 28, 2026"
+                )
+            )
+        )
+        assertEquals(OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL, corroboratedReport.ownOrigin)
 
         val relaySocial = OndwavePageVerifier.classifySourceOrigin(
-            url = "https://x.com/DailyNewsHQ/status/2002",
+            url = "https://x.com/RandomAggregator/status/2002",
             host = "x.com",
-            snippet = "BREAKING: Rumor claims big signing soon [@randomsource]"
+            snippet = "BREAKING: Rumor claims big signing soon [@otheraccount]"
         )
         assertEquals(OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL, relaySocial)
 
@@ -177,8 +197,8 @@ class OndwavePageVerifierTest {
 
         val officialReport = OndwavePageVerifier.verify(
             title = "Agency launches weather satellite",
-            url = "https://www.nasa.gov/missions/weather-sat-2026",
-            host = "nasa.gov",
+            url = "https://www.example-agency.gov/missions/weather-sat-2026",
+            host = "example-agency.gov",
             bodyText = "The agency launched a new polar weather satellite carrying 4 atmospheric sensors on Dec 28, 2026.",
             author = "Press Office",
             published = "Dec 28, 2026",

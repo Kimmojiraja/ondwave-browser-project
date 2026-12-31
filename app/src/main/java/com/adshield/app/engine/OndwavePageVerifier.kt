@@ -164,25 +164,31 @@ object OndwavePageVerifier {
         "facebook.com", "fb.com", "bsky.app", "linkedin.com", "mastodon.social", "t.me"
     )
 
-    private val OFFICIAL_SOCIAL_HANDLE_TOKENS = Regex(
-        """(?i)(?:^|_)(?:gov|ministry|police|official|press|newsroom|bbc|reuters|ap|afp|nasa|who|un|esa|nih|cdc|fda|fifa|uefa|icc|nba|nfl|mlb|nhl|espn|sky|cnbc|bloomberg|nytimes|guardian|thehindu|ndtv|pti|ani|premierleague|arsenal|manutd|liverpool|chelsea|realmadrid|fcbarcelona)(?:$|_)"""
-    )
-
     private val REPOST_AGGREGATOR_RX = Regex(
-        """(?:\[\s*@\w+\s*\]|\bvia\s+@\w+|\bh/t\s+@\w+|\bper\s+@\w+|\bbreaking\s*[:|]|\bjust\s+in\s*[:|]|\brumou?r\b|\bexclusive\s*[:|]|\b(?:daily|news|updates?|live|alerts?|scoop|central|zone|hub)\w*hq\b|\bhq\b)""",
+        """(?:\[\s*@\w+\s*\]|\bvia\s+@\w+|\bh/t\s+@\w+|\bper\s+@\w+|\bbreaking\s*[:|]|\bjust\s+in\s*[:|]|\brumou?r\b|\bexclusive\s*[:|])""",
         RegexOption.IGNORE_CASE
     )
 
+    private fun extractSocialHandle(url: String): String =
+        Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter|threads|instagram|tiktok)\.com/@?([A-Za-z0-9_.-]{2,30})(?:/|$|\?)""", RegexOption.IGNORE_CASE)
+            .find(url)?.groupValues?.getOrNull(1).orEmpty()
+            .removePrefix("@")
+            .lowercase(Locale.ROOT)
+            .takeIf { it !in setOf("home", "explore", "search", "i", "intent", "share", "watch") }
+            .orEmpty()
+
     /**
-     * Classifies ANY source (including social accounts) structurally without hardcoding random users:
-     * official/wire institutions, trusted newsrooms, verified/institutional social accounts,
-     * named independent authors, opinion/blogs, or unverified social relays.
+     * Classifies ANY source (including social accounts) using structural and corroboration signals
+     * only — zero hardcoded agency, club, or account-name lists that could be spoofed or go stale.
+     * A social account is elevated to [SourceOriginClass.VERIFIED_SOCIAL] only when an independent
+     * official/wire or trusted-news source explicitly links or cites it ([corroboratedByTrustedSource]).
      */
     fun classifySourceOrigin(
         url: String,
         host: String,
         snippet: String = "",
-        author: String = ""
+        author: String = "",
+        corroboratedByTrustedSource: Boolean = false
     ): SourceOriginClass {
         val h = normalizeHost(host.ifBlank { url })
         if (h.isBlank()) return SourceOriginClass.UNKNOWN_WEB
@@ -194,22 +200,12 @@ object OndwavePageVerifier {
             return SourceOriginClass.OFFICIAL_WIRE
         }
         if (isSocial) {
-            val handle = Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter|threads|instagram|tiktok)\.com/@?([A-Za-z0-9_.-]{2,30})(?:/|$|\?)""", RegexOption.IGNORE_CASE)
-                .find(url)?.groupValues?.getOrNull(1).orEmpty()
-                .removePrefix("@")
-                .lowercase(Locale.ROOT)
-            val isRepostRelay = REPOST_AGGREGATOR_RX.containsMatchIn(snippet) ||
-                REPOST_AGGREGATOR_RX.containsMatchIn(handle)
-            if (handle.isNotBlank() && !isRepostRelay && OFFICIAL_SOCIAL_HANDLE_TOKENS.containsMatchIn(handle)) {
-                return SourceOriginClass.VERIFIED_SOCIAL
-            }
-            val hasOfficialBioHint = Regex("""\b(?:official\s+account|verified\s+account|journalist|correspondent|reporter\s+(?:at|for)|editor\s+(?:at|for)|researcher|professor)\b""", RegexOption.IGNORE_CASE)
-                .containsMatchIn("$author $snippet")
+            val isRepostRelay = REPOST_AGGREGATOR_RX.containsMatchIn(snippet)
             val hasNamedAuthor = author.trim().split(Regex("""\s+""")).size in 2..3 &&
                 author.all { it.isLetter() || it == ' ' || it == '-' || it == '\'' }
             return when {
-                !isRepostRelay && hasOfficialBioHint -> SourceOriginClass.VERIFIED_SOCIAL
-                !isRepostRelay && (hasNamedAuthor || snippet.contains("correspondent", ignoreCase = true)) -> SourceOriginClass.INDEPENDENT_CREATOR
+                corroboratedByTrustedSource && !isRepostRelay -> SourceOriginClass.VERIFIED_SOCIAL
+                !isRepostRelay && hasNamedAuthor -> SourceOriginClass.INDEPENDENT_CREATOR
                 else -> SourceOriginClass.GENERAL_SOCIAL
             }
         }
@@ -365,17 +361,46 @@ object OndwavePageVerifier {
         val isOwnReputable = normHost.isNotBlank() && FokkSearchAggregator.isReputableDomain(normHost)
         val isLocalOrInternal = normHost.isBlank() || normHost == "localhost" || url.startsWith("epoch://")
 
-        val ownOrigin = classifySourceOrigin(url = url, host = normHost, snippet = bodyText.take(600), author = author)
-
         val mergedPool = (sources + perClaimSources.values.flatten())
         val externalSources = mergedPool.filter { src ->
             val sh = normalizeHost(src.domain.ifBlank { src.url })
             sh.isNotBlank() && sh != normHost
         }.distinctBy { normalizeHost(it.domain.ifBlank { it.url }) }
 
+        // First classify non-social external sources so we can structurally check if an official/trusted
+        // source corroborates a social handle/URL (no hardcoded handle list!).
+        val trustedNonSocialCorpus = externalSources.filter { src ->
+            val sh = normalizeHost(src.domain.ifBlank { src.url })
+            val isSoc = SOCIAL_ORIGIN_HOSTS.any { sh == it || sh.endsWith(".$it") }
+            !isSoc && (OndwaveOpenDataEngine.isPrimaryWireHost(sh) || FokkSearchAggregator.isReputableDomain(sh))
+        }.joinToString("\n") { "${it.url} ${it.title} ${it.snippet}" }.lowercase(Locale.ROOT)
+
+        fun isSocialCorroborated(targetUrl: String): Boolean {
+            if (trustedNonSocialCorpus.isBlank()) return false
+            val hnd = extractSocialHandle(targetUrl)
+            val normUrlLow = targetUrl.trim().trimEnd('/').lowercase(Locale.ROOT)
+            return (hnd.length >= 3 && (
+                trustedNonSocialCorpus.contains("@$hnd") ||
+                    trustedNonSocialCorpus.contains("/$hnd/status")
+                )) || (normUrlLow.length > 20 && trustedNonSocialCorpus.contains(normUrlLow))
+        }
+
+        val ownOrigin = classifySourceOrigin(
+            url = url,
+            host = normHost,
+            snippet = bodyText.take(600),
+            author = author,
+            corroboratedByTrustedSource = isSocialCorroborated(url)
+        )
+
         val originByHost = externalSources.associate { src ->
             val sh = normalizeHost(src.domain.ifBlank { src.url })
-            sh to classifySourceOrigin(src.url, sh, src.snippet)
+            sh to classifySourceOrigin(
+                url = src.url,
+                host = sh,
+                snippet = src.snippet,
+                corroboratedByTrustedSource = isSocialCorroborated(src.url)
+            )
         }
         val reputableSources = externalSources.filter { src ->
             val o = originByHost[normalizeHost(src.domain.ifBlank { src.url })]

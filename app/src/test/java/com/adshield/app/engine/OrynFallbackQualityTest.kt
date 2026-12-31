@@ -146,4 +146,21 @@ class OrynFallbackQualityTest {
             OrynQueryRouter.isBroadNewsBriefQuery("What is the latest news about Arsenal transfer rumours?")
         )
     }
+
+    @Test
+    fun `skip navigation crumbs are caught as noise and stripped from cleaned snippets`() {
+        assertTrue(FokkAiEngine.isPromoOrNavNoiseLine("Skip navigation EPL Tue Dec 29 Arsenal vs Fulham"))
+        assertTrue(FokkAiEngine.isPromoOrNavNoiseLine("Skip menu Sports Home Scores"))
+        val cleaned = FokkSearchAggregator.cleanHtmlText("Skip navigation | EPL Tue Dec 29 Arsenal defeated Fulham 2-1.")
+        assertFalse(cleaned.startsWith("Skip navigation", ignoreCase = true))
+        assertTrue(cleaned.contains("Arsenal defeated Fulham"))
+    }
+
+    @Test
+    fun `OrynWorkspaceStore ships four valid built-in reusable cards`() {
+        val cards = OrynWorkspaceStore.DEFAULT_CARDS
+        assertEquals(4, cards.size)
+        assertTrue(cards.all { it.isBuiltIn && it.id.isNotBlank() && it.title.isNotBlank() && it.prompt.length >= 16 })
+        assertEquals(4, cards.map { it.id }.toSet().size)
+    }
 }

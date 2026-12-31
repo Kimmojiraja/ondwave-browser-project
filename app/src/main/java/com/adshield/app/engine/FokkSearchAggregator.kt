@@ -2116,7 +2116,45 @@ object FokkSearchAggregator {
 
             // STAGE 1: Unlimited free browser sources first (0 API credits consumed)
             val broadHeadlinesDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isBroadNewsRoundup) {
-                async { fetchGoogleNewsHeadlines(qLower, max = 12) }
+                async {
+                    val asksGlobal = Regex("""\b(?:world|worldwide|global|international)\b""").containsMatchIn(qLower)
+                    val asksCountry = Regex("""\b(?:india|indian|usa|u\.s\.|us|america|uk|britain)\b""").containsMatchIn(qLower)
+                    val combined = if (asksGlobal && asksCountry) {
+                        val countryOnly = qLower.replace(Regex("""\b(?:world|worldwide|global|international)\b"""), " ")
+                        val (worldList, countryList) = coroutineScope {
+                            val w = async { fetchGoogleNewsHeadlines("world news", max = 8) }
+                            val c = async { fetchGoogleNewsHeadlines(countryOnly, max = 8) }
+                            w.await() to c.await()
+                        }
+                        buildList {
+                            val maxLen = maxOf(worldList.size, countryList.size)
+                            for (i in 0 until maxLen) {
+                                worldList.getOrNull(i)?.let { add(it) }
+                                countryList.getOrNull(i)?.let { add(it) }
+                            }
+                        }
+                    } else {
+                        fetchGoogleNewsHeadlines(qLower, max = 14)
+                    }
+                    // Round-robin interleave by publisher domain so one outlet never dominates all headline slots
+                    val byDomain = LinkedHashMap<String, kotlin.collections.ArrayDeque<CorroboratedSource>>()
+                    combined.forEach { src ->
+                        val dom = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                        byDomain.getOrPut(dom) { kotlin.collections.ArrayDeque() }.addLast(src)
+                    }
+                    val diversified = mutableListOf<CorroboratedSource>()
+                    var round = 0
+                    while (diversified.size < 14) {
+                        var added = false
+                        for (q in byDomain.values) {
+                            q.removeFirstOrNull()?.let { diversified.add(it); added = true }
+                            if (diversified.size >= 14) break
+                        }
+                        round++
+                        if (!added || round > 6) break
+                    }
+                    diversified
+                }
             } else null
             val googleNewsDeferreds = (listOf(effectivePrimaryQuery) + searchVariants.take(4)).distinct().map { q ->
                 async { fetchGoogleNews(q, max = 10) }
@@ -5264,6 +5302,8 @@ object FokkSearchAggregator {
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace(Regex("<.*?>", RegexOption.DOT_MATCHES_ALL), " ")
+            // Strip leading site skip-nav crumbs leaked into search snippets
+            .replace(Regex("""^\s*(?:Skip\s+(?:to\s+(?:main\s+)?content|navigation|menu)\s*[-–—|:·]*\s*)+""", RegexOption.IGNORE_CASE), "")
             // Repair words glued across stripped HTML tags (e.g. "PetersIs He" -> "Peters Is He")
             .replace(Regex("""([a-z]{3,})((?:Is|Are|Was|Were|Has|Have|Had|Will|Can|May|How|Why|What|When|Where|Who)\b)"""), "$1 $2")
             .replace(Regex("\\s+"), " ")
@@ -5368,7 +5408,8 @@ object FokkSearchAggregator {
                 if (domainI == domainJ) continue
 
                 val similarity = titleJaccard(winner.title, candidate.title)
-                if (similarity >= 0.70f) {
+                val threshold = if (winner.sourceType == "NEWS" && candidate.sourceType == "NEWS") 0.50f else 0.70f
+                if (similarity >= threshold) {
                     // Pick the higher-reputation one
                     val winnerRep = isReputableDomain(domainI)
                     val candidateRep = isReputableDomain(domainJ)

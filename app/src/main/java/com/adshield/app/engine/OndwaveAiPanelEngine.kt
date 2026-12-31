@@ -38,7 +38,9 @@ object OndwaveAiPanelEngine {
         val baseUrl: String,
         val logoDomain: String,
         val queryParamPrefix: String?,
-        val accentHex: String
+        val accentHex: String,
+        val darkSurfaceHex: String,
+        val lightSurfaceHex: String
     ) {
         ORYN(
             id = "oryn",
@@ -46,7 +48,9 @@ object OndwaveAiPanelEngine {
             baseUrl = "",
             logoDomain = "",
             queryParamPrefix = null,
-            accentHex = "#2DD4BF"
+            accentHex = "#2DD4BF",
+            darkSurfaceHex = "#08090C",
+            lightSurfaceHex = "#F9F9F8"
         ),
         CHATGPT(
             id = "chatgpt",
@@ -54,7 +58,9 @@ object OndwaveAiPanelEngine {
             baseUrl = "https://chatgpt.com/",
             logoDomain = "chatgpt.com",
             queryParamPrefix = "https://chatgpt.com/?q=",
-            accentHex = "#10A37F"
+            accentHex = "#10A37F",
+            darkSurfaceHex = "#000000",
+            lightSurfaceHex = "#FFFFFF"
         ),
         CLAUDE(
             id = "claude",
@@ -62,7 +68,9 @@ object OndwaveAiPanelEngine {
             baseUrl = "https://claude.ai/new",
             logoDomain = "claude.ai",
             queryParamPrefix = "https://claude.ai/new?q=",
-            accentHex = "#D97757"
+            accentHex = "#D97757",
+            darkSurfaceHex = "#1A1A18",
+            lightSurfaceHex = "#FAF9F5"
         ),
         GEMINI(
             id = "gemini",
@@ -70,7 +78,9 @@ object OndwaveAiPanelEngine {
             baseUrl = "https://gemini.google.com/app",
             logoDomain = "gemini.google.com",
             queryParamPrefix = null,
-            accentHex = "#4285F4"
+            accentHex = "#4285F4",
+            darkSurfaceHex = "#131314",
+            lightSurfaceHex = "#FFFFFF"
         ),
         PERPLEXITY(
             id = "perplexity",
@@ -78,7 +88,9 @@ object OndwaveAiPanelEngine {
             baseUrl = "https://www.perplexity.ai/",
             logoDomain = "perplexity.ai",
             queryParamPrefix = "https://www.perplexity.ai/search?q=",
-            accentHex = "#20808D"
+            accentHex = "#20808D",
+            darkSurfaceHex = "#191A1A",
+            lightSurfaceHex = "#FCFCF9"
         ),
         DEEPSEEK(
             id = "deepseek",
@@ -86,7 +98,9 @@ object OndwaveAiPanelEngine {
             baseUrl = "https://chat.deepseek.com/",
             logoDomain = "deepseek.com",
             queryParamPrefix = null,
-            accentHex = "#4D6BFE"
+            accentHex = "#4D6BFE",
+            darkSurfaceHex = "#0F1117",
+            lightSurfaceHex = "#FFFFFF"
         ),
         COPILOT(
             id = "copilot",
@@ -94,7 +108,9 @@ object OndwaveAiPanelEngine {
             baseUrl = "https://copilot.microsoft.com/",
             logoDomain = "copilot.microsoft.com",
             queryParamPrefix = "https://copilot.microsoft.com/?q=",
-            accentHex = "#0078D4"
+            accentHex = "#0078D4",
+            darkSurfaceHex = "#141414",
+            lightSurfaceHex = "#FFFFFF"
         ),
         MISTRAL(
             id = "mistral",
@@ -102,7 +118,9 @@ object OndwaveAiPanelEngine {
             baseUrl = "https://chat.mistral.ai/chat",
             logoDomain = "mistral.ai",
             queryParamPrefix = null,
-            accentHex = "#FA520F"
+            accentHex = "#FA520F",
+            darkSurfaceHex = "#141414",
+            lightSurfaceHex = "#FFFFFF"
         );
 
         fun officialLogoUrl(): String =

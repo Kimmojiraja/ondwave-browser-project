@@ -85,10 +85,11 @@ jobs:
             export FOKK_UPLOAD_KEYSTORE_PATH=/tmp/fokk_upload.jks
           fi
           export GRADLE_OPTS="${GRADLE_OPTS:-} -Djava.net.preferIPv4Stack=true -Dorg.gradle.internal.http.connectionTimeout=60000 -Dorg.gradle.internal.http.socketTimeout=60000"
-          if ! ./gradlew testDirectReleaseUnitTest assembleDirectRelease bundlePlayRelease --stacktrace 2>&1 | tee build.log; then
+          # Build directRelease (+ unit tests) first, then playRelease so the Kotlin daemon never holds both 53k-line variant IR trees in memory at once
+          if ! { ./gradlew testDirectReleaseUnitTest assembleDirectRelease --stacktrace 2>&1 | tee build.log && ./gradlew bundlePlayRelease --stacktrace 2>&1 | tee -a build.log; }; then
             echo "Initial Gradle run failed (possible transient Maven/Plugin Portal CDN hiccup) — retrying with --refresh-dependencies..."
             sleep 8
-            ./gradlew testDirectReleaseUnitTest assembleDirectRelease bundlePlayRelease --refresh-dependencies --stacktrace 2>&1 | tee build.log
+            ./gradlew testDirectReleaseUnitTest assembleDirectRelease --refresh-dependencies --stacktrace 2>&1 | tee build.log && ./gradlew bundlePlayRelease --refresh-dependencies --stacktrace 2>&1 | tee -a build.log
           fi
 
       - name: Log Build Failure

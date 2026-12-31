@@ -4939,8 +4939,14 @@ object FokkSearchAggregator {
         if (queries.isEmpty()) return@withContext emptyList()
 
         val normalizedHint = contextHint.trim().lowercase(Locale.ROOT)
-        val isSportsCtx = Regex("""\b(?:football|soccer|midfielder|winger|striker|defender|goalkeeper|transfer|signing|club|league|match|coach|manager|goal|cricket|basketball|tennis|season|contract)\b""", RegexOption.IGNORE_CASE)
-            .containsMatchIn("$fallbackTitle $contextText")
+        val sportCueMatch = Regex(
+            """\b(football|soccer|cricket|basketball|baseball|hockey|rugby|tennis|volleyball|badminton|boxing|mma)\b""",
+            RegexOption.IGNORE_CASE
+        ).find("$fallbackTitle $contextText")?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT).orEmpty()
+        val hasClubSportsCtx = sportCueMatch.isNotBlank() || Regex(
+            """\b(?:midfielder|winger|striker|defender|goalkeeper|footballer|transfer|club|league|match|coach|manager)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn("$fallbackTitle $contextText")
         val wikiLang = detectWikiLang("${queries.joinToString(" ")} $fallbackTitle $contextText")
         coroutineScope {
             val deferreds = queries.map { q ->
@@ -4949,9 +4955,10 @@ object FokkSearchAggregator {
                 } else q
                 async {
                     var items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)
-                    // Disambiguate bare single-word sports/club names (e.g. "Arsenal", "Chelsea", "Bath", "Reading", "Milan") that collide with military/place definitions
-                    if (items.isEmpty() && isSportsCtx && wikiLang == "en" && !q.contains(' ')) {
-                        items = fetchSingleWikipediaVisual("$q football club", originalEntity = q, contextHint = "sports", contextText = "$contextText football club", wikiLang = wikiLang)
+                    // Disambiguate bare single-word sports/club names using the actual sport term present in context (never assume one sport)
+                    if (items.isEmpty() && hasClubSportsCtx && wikiLang == "en" && !q.contains(' ')) {
+                        val qual = if (sportCueMatch.isNotBlank()) "$sportCueMatch club" else "sports club"
+                        items = fetchSingleWikipediaVisual("$q $qual", originalEntity = q, contextHint = "sports", contextText = "$contextText $qual", wikiLang = wikiLang)
                     }
                     if (items.isEmpty() && searchQ != q) {
                         items = fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)

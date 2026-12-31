@@ -358,14 +358,21 @@ object OndwavePageVerifier {
 
     private val MONEY_AMOUNT_RX = Regex("""([€£$₹])\s*(\d+(?:[.,]\d+)?\s*(?:m|mn|million|b|bn|billion|k|thousand)?)\b""", RegexOption.IGNORE_CASE)
 
-    private fun extractEntityLikeTokens(claim: String): Set<String> =
-        claim.split(Regex("""[\s,.;:!?()"'“”]+"""))
-            .mapIndexedNotNull { idx, raw ->
-                val w = raw.trim('\'', '.', ',', '"', '“', '”')
-                if (idx > 0 && w.length >= 3 && w.first().isUpperCase() && !w.all { it.isUpperCase() }) {
-                    w.lowercase(Locale.ROOT)
-                } else null
-            }.toSet()
+    private fun extractEntityLikeTokens(claim: String): Set<String> {
+        val rawTokens = claim.split(Regex("""[\s,.;:!?()"'“”]+"""))
+            .map { it.trim('\'', '.', ',', '"', '“', '”') }
+            .filter { it.isNotBlank() }
+        val out = mutableSetOf<String>()
+        rawTokens.forEachIndexed { idx, w ->
+            if (w.length < 3 || !w.first().isUpperCase() || w.all { it.isUpperCase() }) return@forEachIndexed
+            val nextIsCap = idx + 1 < rawTokens.size && rawTokens[idx + 1].length >= 2 && rawTokens[idx + 1].first().isUpperCase()
+            val prevIsCap = idx > 0 && rawTokens[idx - 1].length >= 2 && rawTokens[idx - 1].first().isUpperCase()
+            if (idx > 0 || nextIsCap || prevIsCap) {
+                out.add(w.lowercase(Locale.ROOT))
+            }
+        }
+        return out
+    }
 
     private fun scoreSentenceAsClaim(sentence: String): Int {
         var s = 0
@@ -716,6 +723,7 @@ object OndwavePageVerifier {
             SourceOriginClass.TRUSTED_NEWS -> 72
             SourceOriginClass.VERIFIED_SOCIAL -> 62
             SourceOriginClass.INDEPENDENT_CREATOR -> 56
+            SourceOriginClass.REFERENCE_WIKI -> 64
             SourceOriginClass.OPINION_BLOG -> 48
             SourceOriginClass.GENERAL_SOCIAL -> 44
             SourceOriginClass.UNKNOWN_WEB -> 52

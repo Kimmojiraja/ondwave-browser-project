@@ -272,19 +272,42 @@ object OndwaveIntelligenceSuite {
                 ageDays = 0
             )
         } else null
-        val recycledWarning = satireWarning ?: if (earliest != null) {
-            val gapDays = ownDay - earliest.second
-            val isExplicitOldDate = ownDay - earliest.second >= 60 && (looksUrgent || ownTier == SourceTier.SOCIAL_AGGREGATOR)
-            if (isExplicitOldDate && gapDays >= 60 && earliest.second >= toEpochDay(2005, 1, 1)) {
-                val months = (gapDays / 30).coerceAtLeast(2)
-                val ePub = FokkSearchAggregator.cleanPublisherName(earliest.third)
+        val recycledWarning = satireWarning ?: run {
+            val moneyRx = Regex("""([€£$₹])\s*(\d+(?:[.,]\d+)?\s*(?:m|mn|million|b|bn|billion|k|thousand)?)\b""", RegexOption.IGNORE_CASE)
+            val hypeStop = setOf("breaking", "major", "exclusive", "latest", "urgent", "update", "just", "report", "news")
+            val pageSample = "$title ${bodyText.take(600)}"
+            val pageMoney = moneyRx.findAll(pageSample).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
+            val pageToks = Regex("""[a-z0-9]{4,}""").findAll(pageSample.lowercase(Locale.ROOT))
+                .map { it.value }
+                .filter { it !in BRAIN_STOP && it !in hypeStop }
+                .toSet()
+            val matchingOlder = datedSources.firstOrNull { (src, day, _) ->
+                val gap = ownDay - day
+                if (gap < 120 || day < toEpochDay(2005, 1, 1)) return@firstOrNull false
+                if (!(looksUrgent || ownTier == SourceTier.SOCIAL_AGGREGATOR)) return@firstOrNull false
+                val srcText = "${src.title} ${src.snippet}"
+                val srcMoney = moneyRx.findAll(srcText).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
+                if (pageMoney.isNotEmpty() && srcMoney.isNotEmpty() && pageMoney.intersect(srcMoney).isEmpty()) {
+                    return@firstOrNull false
+                }
+                val srcToks = Regex("""[a-z0-9]{4,}""").findAll(srcText.lowercase(Locale.ROOT))
+                    .map { it.value }
+                    .filter { it !in BRAIN_STOP && it !in hypeStop }
+                    .toSet()
+                pageToks.intersect(srcToks).size >= 2
+            }
+            if (matchingOlder != null) {
+                val gapDays = ownDay - matchingOlder.second
+                val months = (gapDays / 30).coerceAtLeast(4)
+                val ePub = FokkSearchAggregator.cleanPublisherName(matchingOlder.third)
+                val oldDateLabel = formatEpochDayLabel(matchingOlder.second)
                 RecycledWarning(
                     title = "Possible recycled story ($months mo old)",
-                    detail = "Framed as recent/breaking, but $ePub covered matching details on $earliestDateLabel ($gapDays days earlier).",
+                    detail = "Framed as recent/breaking, but $ePub covered matching details on $oldDateLabel ($gapDays days earlier).",
                     ageDays = gapDays
                 )
             } else null
-        } else null
+        }
 
         return VerifyIntel(
             ownTier = ownTier,

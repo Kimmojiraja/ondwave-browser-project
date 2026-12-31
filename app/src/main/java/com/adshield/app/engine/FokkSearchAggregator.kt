@@ -4939,6 +4939,14 @@ object FokkSearchAggregator {
         if (queries.isEmpty()) return@withContext emptyList()
 
         val normalizedHint = contextHint.trim().lowercase(Locale.ROOT)
+        val sportCueMatch = Regex(
+            """\b(football|soccer|cricket|basketball|baseball|hockey|rugby|tennis|volleyball|badminton|boxing|mma)\b""",
+            RegexOption.IGNORE_CASE
+        ).find("$fallbackTitle $contextText")?.groupValues?.getOrNull(1)?.lowercase(Locale.ROOT).orEmpty()
+        val hasClubSportsCtx = sportCueMatch.isNotBlank() || Regex(
+            """\b(?:midfielder|winger|striker|defender|goalkeeper|footballer|transfer|club|league|match|coach|manager)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn("$fallbackTitle $contextText")
         val wikiLang = detectWikiLang("${queries.joinToString(" ")} $fallbackTitle $contextText")
         coroutineScope {
             val deferreds = queries.map { q ->
@@ -4947,6 +4955,11 @@ object FokkSearchAggregator {
                 } else q
                 async {
                     var items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)
+                    // Disambiguate bare single-word sports/club names using the actual sport term present in context (never assume one sport)
+                    if (items.isEmpty() && hasClubSportsCtx && wikiLang == "en" && !q.contains(' ')) {
+                        val qual = if (sportCueMatch.isNotBlank()) "$sportCueMatch club" else "sports club"
+                        items = fetchSingleWikipediaVisual("$q $qual", originalEntity = q, contextHint = "sports", contextText = "$contextText $qual", wikiLang = wikiLang)
+                    }
                     if (items.isEmpty() && searchQ != q) {
                         items = fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)
                     }
@@ -5078,10 +5091,10 @@ object FokkSearchAggregator {
             return false
         }
         if (!hasCjkEntity && ungroundedExtras >= 2) return false
-        // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Spider-Man" -> "Spider" arachnid)
-        val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel") ||
-            Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|cricket)\b""").containsMatchIn(contextLow)
-        if (queryIsMediaOrSports && Regex("""\b(?:software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|family of|order of|suborder of|class of|arachnid|arthropod|insect|mammal|rodent|reptile|amphibian|fungus|flowering plant|herbaceous|unit of|legal term|village in|municipality in)\b""").containsMatchIn(descLow)) {
+        // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Spider-Man" -> "Spider" arachnid, "Arsenal F.C." -> weaponry shipyard)
+        val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel", "sports") ||
+            Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|soccer|midfielder|winger|striker|transfer|signing|cricket|basketball)\b""").containsMatchIn(contextLow)
+        if (queryIsMediaOrSports && Regex("""\b(?:software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|family of|order of|suborder of|class of|arachnid|arthropod|insect|mammal|rodent|reptile|amphibian|fungus|flowering plant|herbaceous|unit of|legal term|village in|municipality in|place where|weaponry|munitions|armory|armoury|shipyard|fortress|military facility|storage facility)\b""").containsMatchIn(descLow)) {
             return false
         }
         // Guard against severed hyphenated compounds in entityQuery (e.g. "Spider-Man" never matches bare "Spider")

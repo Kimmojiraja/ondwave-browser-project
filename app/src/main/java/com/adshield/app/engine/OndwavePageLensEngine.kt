@@ -323,6 +323,12 @@ object OndwavePageLensEngine {
             }
         }
         // Extract capitalized proper-noun phrases (1–3 words, preserving hyphenated compounds like Spider-Man or X-Men)
+        val standaloneSkip = setOf(
+            "english", "french", "spanish", "german", "italian", "brazilian", "portuguese",
+            "dutch", "indian", "american", "british", "australian", "canadian", "japanese",
+            "korean", "chinese", "russian", "african", "european", "asian", "scottish", "welsh", "irish",
+            "major", "huge", "massive", "urgent", "latest", "summer", "winter", "spring", "autumn"
+        )
         val sample = "${cleanHeadline(title)}. $mainBodyOnly"
         val compoundHalves = Regex("""\b([A-Za-z0-9]+)-([A-Za-z0-9]+)\b""")
             .findAll(sample)
@@ -330,17 +336,17 @@ object OndwavePageLensEngine {
             .filter { it.length >= 2 }
             .toSet()
         Regex("""\b([A-Z][a-zA-Z0-9]+(?:-[A-Za-z0-9]+)*(?:[ \t]+[A-Z][a-zA-Z0-9]+(?:-[A-Za-z0-9]+)*){0,2})\b""").findAll(sample).forEach { m ->
-            // Strip shouted ALL-CAPS words (e.g. "CONSIDERING", "ENQUIRIES") even inside multi-word matches so
-            // "Arsenal CONSIDERING" cleanly normalizes to "Arsenal" instead of dropping the real entity.
+            // Strip shouted ALL-CAPS words >= 4 chars (e.g. "MAJOR", "BREAKING", "CONSIDERING") while preserving short acronyms (AI, US, UK, F1, NBA).
             val cleanWords = m.groupValues[1]
                 .replace(Regex("""\s+"""), " ")
                 .trim()
                 .split(' ')
-                .filterNot { w -> w.length >= 6 && w == w.uppercase(Locale.ROOT) && !w.contains('-') }
+                .filterNot { w -> w.length >= 4 && w == w.uppercase(Locale.ROOT) && !w.contains('-') }
             val phrase = cleanWords.joinToString(" ").trim()
             val low = phrase.lowercase(Locale.ROOT)
             val isSeveredCompoundHalf = !phrase.contains('-') && !phrase.contains(' ') && low in compoundHalves
-            if (phrase.length in 4..32 && !isSeveredCompoundHalf && !isSelfAuthorChrome(low) && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
+            val isStandaloneNoise = !phrase.contains(' ') && low in standaloneSkip
+            if (phrase.length in 4..32 && !isSeveredCompoundHalf && !isStandaloneNoise && !isSelfAuthorChrome(low) && low !in TOPIC_STOP_WORDS && !NOISE_UI_PHRASES.matches(phrase) && out.size < max * 2) {
                 val words = low.split(' ')
                 if (words.none { it in TOPIC_STOP_WORDS }) {
                     out.putIfAbsent(low, phrase)

@@ -224,10 +224,11 @@ object OndwaveIntelligenceSuite {
             }
         }
 
-        // Earliest corroborated external source by parsed timestamp
+        // Earliest corroborated external source by parsed timestamp (exclude encyclopedia/reference pages so background articles never trigger recycled-news alarms!)
+        val referenceSkipHosts = setOf("wikipedia.org", "wikidata.org", "wikimedia.org", "britannica.com")
         val datedSources = sources.mapNotNull { src ->
             val sh = normalizeHost(src.domain.ifBlank { src.url })
-            if (sh.isBlank() || sh == ownHost) return@mapNotNull null
+            if (sh.isBlank() || sh == ownHost || referenceSkipHosts.any { sh == it || sh.endsWith(".$it") }) return@mapNotNull null
             val day = parseDateToEpochDay(src.timestamp) ?: parseDateToEpochDay("${src.title} ${src.snippet}")
             if (day != null) Triple(src, day, sh) else null
         }.sortedBy { it.second }
@@ -834,11 +835,18 @@ object OndwaveIntelligenceSuite {
         activeTitle: String,
         history: List<BrainHistoryItem>
     ): TopicCluster? {
+        fun cleanBrainTitle(raw: String): String = raw
+            .replace(Regex("""^\(\d+\)\s*"""), "")
+            .replace(Regex("""^[^:]{2,45}\s+on\s+(?:X|Twitter|Reddit|Threads|Instagram|Facebook|YouTube)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\b(?:MAJOR|BREAKING|JUST\s+IN|EXCLUSIVE)\b""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        val cleanActive = cleanBrainTitle(activeTitle)
         val other = history.filter { it.url.isNotBlank() && it.url != activeUrl && it.title.isNotBlank() }
             .sortedByDescending { it.timestamp }
         // Prefer 2-word proper-noun bigrams first (e.g. "Breaking Bad" instead of slicing to "Breaking").
         val bigrams = Regex("""\b([A-Z][a-zA-Z0-9]{2,}\s+[A-Z][a-zA-Z0-9]{2,})\b""")
-            .findAll(activeTitle)
+            .findAll(cleanActive)
             .map { it.groupValues[1].trim() }
             .filter { bg -> bg.split(' ').none { it.lowercase(Locale.ROOT) in BRAIN_STOP } }
             .distinct()
@@ -847,7 +855,7 @@ object OndwaveIntelligenceSuite {
         var bestMatches = emptyList<BrainHistoryItem>()
         for (bg in bigrams) {
             val lowBg = bg.lowercase(Locale.ROOT)
-            val matches = other.filter { it.title.lowercase(Locale.ROOT).contains(lowBg) }
+            val matches = other.filter { cleanBrainTitle(it.title).lowercase(Locale.ROOT).contains(lowBg) }
             if (matches.size > bestMatches.size) {
                 bestMatches = matches
                 bestPhrase = bg
@@ -855,7 +863,7 @@ object OndwaveIntelligenceSuite {
         }
         if (bestMatches.isEmpty()) {
             val currentTokens = Regex("""\b[A-Za-z][A-Za-z0-9]{3,20}\b""")
-                .findAll(activeTitle)
+                .findAll(cleanActive)
                 .map { it.value.lowercase(Locale.ROOT) }
                 .filter { it !in BRAIN_STOP }
                 .toSet()

@@ -12,15 +12,35 @@ import java.util.Locale
 /**
  * 100% keyless, free, universal media spotlight engine for Oryn AI.
  *
- * Powers sleek horizontal **left-banner · right-ratings + platform links** strips for:
+ * Powers sleek horizontal **left-visual · right-ratings + platform links** strips for:
  *  - Movies & Series (IMDb suggestion + TVMaze live rating/network + verified snippet scores + JustWatch link)
  *  - Songs / Music (Apple Music live Top-100 chart RSS + iTunes Search + Deezer rank + verified Billboard mentions)
+ *  - Podcasts (iTunes Search: square artwork, host, episode count, genre, Apple Podcasts / Spotify / RSS links)
+ *  - Apps & Mobile Games (iTunes Software Search: squircle icon, App Store /5 rating + reviews, price, store links)
+ *  - PC / Console Games (Steam Store search + appdetails: wide banner, Metacritic, review count, price, store links)
  *  - Books (Open Library ratings, pages, year, cover & links via OndwaveOpenDataEngine)
  *
  * Zero API keys required, zero daily quota risk, zero fabricated ratings — a badge is shown ONLY
  * when backed by an actual live API field or an explicit figure in corroborated source snippets.
  */
 object OndwaveMediaSpotlightEngine {
+
+    enum class VisualStyle {
+        POSTER,
+        SQUARE,
+        APP_ICON,
+        WIDE_BANNER
+    }
+
+    enum class SpotlightKind {
+        NONE,
+        SONG,
+        PODCAST,
+        GAME,
+        APP,
+        MOVIE_OR_SERIES,
+        BOOK
+    }
 
     data class RatingBadge(
         val orgLabel: String,
@@ -43,7 +63,8 @@ object OndwaveMediaSpotlightEngine {
         val previewUrl: String = "",
         val primaryUrl: String = "",
         val ratings: List<RatingBadge> = emptyList(),
-        val platforms: List<PlatformBadge> = emptyList()
+        val platforms: List<PlatformBadge> = emptyList(),
+        val visualStyle: VisualStyle = if (isSquareArt) VisualStyle.SQUARE else VisualStyle.POSTER
     )
 
     @Volatile
@@ -190,10 +211,90 @@ object OndwaveMediaSpotlightEngine {
         return parsed
     }
 
-    private fun formatCompactRank(n: Int): String = when {
-        n >= 1_000_000 -> String.format(Locale.US, "%.1fM", n / 1_000_000.0)
-        n >= 1_000 -> String.format(Locale.US, "%dk", n / 1_000)
+    private fun formatCompactRank(n: Int): String = formatCompactCount(n)
+
+    fun formatCompactCount(n: Int): String = when {
+        n >= 1_000_000 -> String.format(Locale.US, "%.1fM", n / 1_000_000.0).replace(".0M", "M")
+        n >= 10_000 -> String.format(Locale.US, "%dk", n / 1_000)
+        n >= 1_000 -> String.format(Locale.US, "%.1fk", n / 1_000.0).replace(".0k", "k")
         else -> n.toString()
+    }
+
+    /**
+     * Universal classifier deciding which keyless spotlight strip (if any) belongs on a page.
+     * Avoids hijacking general news articles unless the URL is a dedicated store/media page or
+     * the headline explicitly identifies a review/work.
+     */
+    fun classifySpotlightKind(
+        url: String,
+        title: String,
+        pageKind: OndwavePageLensEngine.PageKind,
+        isLikelyMusicVideo: Boolean,
+        isMovieOrShow: Boolean,
+        mediaSearchHint: String
+    ): SpotlightKind {
+        val lowUrl = url.lowercase(Locale.ROOT)
+        val isNews = pageKind == OndwavePageLensEngine.PageKind.NEWS_ARTICLE
+        val isSocial = pageKind == OndwavePageLensEngine.PageKind.X_POST || pageKind == OndwavePageLensEngine.PageKind.SOCIAL_MEDIA
+
+        if (isLikelyMusicVideo) return SpotlightKind.SONG
+
+        val podcastHost = lowUrl.contains("podcasts.apple.com") ||
+            lowUrl.contains("open.spotify.com/show/") ||
+            lowUrl.contains("open.spotify.com/episode/") ||
+            lowUrl.contains("pocketcasts.com") ||
+            lowUrl.contains("overcast.fm") ||
+            lowUrl.contains("pca.st") ||
+            lowUrl.contains("castbox.fm")
+        val podcastTitle = !isNews && !isMovieOrShow &&
+            Regex("""\b(?:podcast|full\s+episode|podcast\s+episode)\b""", RegexOption.IGNORE_CASE).containsMatchIn(title)
+        if (podcastHost || podcastTitle) return SpotlightKind.PODCAST
+
+        val gameHost = lowUrl.contains("store.steampowered.com/app/") ||
+            lowUrl.contains("steamcommunity.com/app/") ||
+            lowUrl.contains("metacritic.com/game/") ||
+            lowUrl.contains("ign.com/games/") ||
+            lowUrl.contains("gamespot.com/games/")
+        val gameTitle = !isSocial &&
+            Regex("""\b(?:steam\s+game|pc\s+game|video\s+game|game\s+review|gameplay\s+trailer|launch\s+trailer|ps5\s+review|switch\s+review|xbox\s+review)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(title)
+        if (gameHost || gameTitle) return SpotlightKind.GAME
+
+        val appHost = lowUrl.contains("apps.apple.com/") ||
+            lowUrl.contains("play.google.com/store/apps/") ||
+            lowUrl.contains("f-droid.org/") ||
+            lowUrl.contains("apkmirror.com/apk/")
+        val appTitle = !isNews && !isSocial &&
+            Regex("""\b(?:app\s+review|ios\s+app|android\s+app|mobile\s+app|apps\s+on\s+google\s+play|on\s+the\s+app\s+store)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(title)
+        if (appHost || appTitle) return SpotlightKind.APP
+
+        if (isMovieOrShow && mediaSearchHint.length >= 2) return SpotlightKind.MOVIE_OR_SERIES
+
+        val bookHost = lowUrl.contains("goodreads.com/") ||
+            lowUrl.contains("openlibrary.org/") ||
+            lowUrl.contains("storygraph.com/") ||
+            lowUrl.contains("bookshop.org/")
+        val bookTitle = !isSocial &&
+            (!isNews || Regex("""\bbook\s+review\b""", RegexOption.IGNORE_CASE).containsMatchIn(title)) &&
+            Regex("""\b(?:book\s+review|novel|hardcover|paperback|isbn|audiobook|memoir|biography)\b""", RegexOption.IGNORE_CASE)
+                .containsMatchIn(title)
+        if (bookHost || bookTitle) return SpotlightKind.BOOK
+
+        return SpotlightKind.NONE
+    }
+
+    fun cleanStoreQuery(rawTitle: String, stripByAuthor: Boolean = false): String {
+        var stripped = rawTitle
+            .replace(Regex("""^\s*save\s+\d+%\s+on\s+""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+on\s+(?:steam|the\s+app\s+store|apple\s+podcasts?)\s*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*[-|–—:]\s*(?:apps?\s+on\s+google\s+play|google\s+play|on\s+the\s+app\s+store|app\s+store|apple\s+podcasts?|podcasts?\s+on\s+spotify|on\s+steam|steam|goodreads|open\s+library|storygraph|ign|gamespot|metacritic|f-droid|apkmirror).*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s*[\(\[](?:podcast|full\s+episode|game\s+review|app\s+review|book\s+review|novel|hardcover|paperback|official\s+trailer|gameplay|review|pc|ps5|xbox|switch)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+(?:game\s+review|app\s+review|book\s+review|review|podcast)\s*$""", RegexOption.IGNORE_CASE), "")
+        if (stripByAuthor) {
+            stripped = stripped.replace(Regex("""\s+by\s+.{2,40}$""", RegexOption.IGNORE_CASE), "")
+        }
+        return stripped.replace(Regex("""\s+"""), " ").trim().take(64).trim()
     }
 
     suspend fun fetchMovieOrSeriesSpotlight(
@@ -384,19 +485,220 @@ object OndwaveMediaSpotlightEngine {
         }
     }
 
+    fun parseItunesPodcastJson(rawJson: String, query: String): MediaSpotlight? {
+        val arr = runCatching { JSONObject(rawJson).optJSONArray("results") }.getOrNull() ?: return null
+        val qNorm = normTitle(query)
+        var best: JSONObject? = null
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val name = normTitle(o.optString("collectionName"))
+            if (qNorm.isNotBlank() && name == qNorm) { best = o; break }
+            if (best == null && (qNorm.isBlank() || name.startsWith(qNorm) || qNorm.startsWith(name) || name.contains(qNorm))) {
+                best = o
+            }
+        }
+        val pod = best ?: arr.optJSONObject(0) ?: return null
+        val title = pod.optString("collectionName").trim()
+        val art = pod.optString("artworkUrl600").takeIf { it.startsWith("http") }
+            ?: pod.optString("artworkUrl100").replace("100x100", "400x400").takeIf { it.startsWith("http") }
+            ?: return null
+        if (title.isBlank()) return null
+
+        val host = pod.optString("artistName").trim()
+        val episodes = pod.optInt("trackCount", 0)
+        val genre = pod.optString("primaryGenreName").trim()
+        val appleUrl = pod.optString("collectionViewUrl").takeIf { it.startsWith("http") }.orEmpty()
+        val feedUrl = pod.optString("feedUrl").takeIf { it.startsWith("http") }.orEmpty()
+
+        val subtitle = listOf(
+            host,
+            if (episodes > 0) "$episodes ep" else "",
+            genre
+        ).filter { it.isNotBlank() }.joinToString(" · ")
+
+        val platforms = buildList {
+            if (appleUrl.isNotBlank()) add(PlatformBadge("Apple Podcasts", "podcasts.apple.com", appleUrl))
+            add(PlatformBadge("Spotify", "open.spotify.com", "https://open.spotify.com/search/${enc(title)}/shows"))
+            if (feedUrl.isNotBlank()) add(PlatformBadge("RSS", "rss.com", feedUrl))
+        }.take(3)
+
+        return MediaSpotlight(
+            title = title,
+            subtitle = subtitle,
+            posterUrl = art,
+            isSquareArt = true,
+            primaryUrl = appleUrl.ifBlank { feedUrl },
+            ratings = emptyList(),
+            platforms = platforms,
+            visualStyle = VisualStyle.SQUARE
+        )
+    }
+
+    suspend fun fetchPodcastSpotlight(rawTitle: String): MediaSpotlight? = withContext(Dispatchers.IO) {
+        val query = cleanStoreQuery(rawTitle)
+        if (query.length < 2) return@withContext null
+        val cc = appleStoreCountry()
+        val body = OndwaveOpenDataEngine.fetchText(
+            "https://itunes.apple.com/search?term=${enc(query)}&entity=podcast&country=${cc.uppercase(Locale.US)}&limit=5"
+        ) ?: return@withContext null
+        parseItunesPodcastJson(body, query)
+    }
+
+    fun parseItunesAppJson(rawJson: String, query: String): MediaSpotlight? {
+        val arr = runCatching { JSONObject(rawJson).optJSONArray("results") }.getOrNull() ?: return null
+        val qNorm = normTitle(query)
+        var best: JSONObject? = null
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val name = normTitle(o.optString("trackName"))
+            if (qNorm.isNotBlank() && name == qNorm) { best = o; break }
+            if (best == null && (qNorm.isBlank() || name.startsWith(qNorm) || qNorm.startsWith(name))) best = o
+        }
+        val app = best ?: arr.optJSONObject(0) ?: return null
+        val title = app.optString("trackName").trim()
+        val art = app.optString("artworkUrl512").takeIf { it.startsWith("http") }
+            ?: app.optString("artworkUrl100").replace("100x100", "400x400").takeIf { it.startsWith("http") }
+            ?: return null
+        if (title.isBlank()) return null
+
+        val dev = app.optString("sellerName").trim().ifBlank { app.optString("artistName").trim() }
+        val genre = app.optString("primaryGenreName").trim()
+        val price = app.optString("formattedPrice").trim()
+        val appleUrl = app.optString("trackViewUrl").takeIf { it.startsWith("http") }.orEmpty()
+        val avg = app.optDouble("averageUserRating", 0.0)
+        val count = app.optInt("userRatingCount", 0)
+
+        val ratings = buildList {
+            if (avg > 0.0 && count > 0) {
+                val valStr = String.format(Locale.US, "%.1f/5 (%s)", avg, formatCompactCount(count))
+                add(RatingBadge("App Store", valStr, "apps.apple.com", appleUrl))
+            }
+        }
+        val subtitle = listOf(dev, genre, price).filter { it.isNotBlank() }.joinToString(" · ")
+        val platforms = buildList {
+            if (appleUrl.isNotBlank()) add(PlatformBadge("App Store", "apps.apple.com", appleUrl))
+            add(PlatformBadge("Play Store", "play.google.com", "https://play.google.com/store/search?q=${enc(title)}&c=apps"))
+        }.take(3)
+
+        return MediaSpotlight(
+            title = title,
+            subtitle = subtitle,
+            posterUrl = art,
+            isSquareArt = true,
+            primaryUrl = appleUrl,
+            ratings = ratings,
+            platforms = platforms,
+            visualStyle = VisualStyle.APP_ICON
+        )
+    }
+
+    suspend fun fetchAppSpotlight(rawTitle: String): MediaSpotlight? = withContext(Dispatchers.IO) {
+        val query = cleanStoreQuery(rawTitle)
+        if (query.length < 2) return@withContext null
+        val cc = appleStoreCountry()
+        val body = OndwaveOpenDataEngine.fetchText(
+            "https://itunes.apple.com/search?term=${enc(query)}&entity=software&country=${cc.uppercase(Locale.US)}&limit=5"
+        ) ?: return@withContext null
+        parseItunesAppJson(body, query)
+    }
+
+    fun parseSteamSearchId(rawJson: String, query: String): Int? {
+        val items = runCatching { JSONObject(rawJson).optJSONArray("items") }.getOrNull() ?: return null
+        val qNorm = normTitle(query)
+        var fallbackId: Int? = null
+        for (i in 0 until items.length()) {
+            val o = items.optJSONObject(i) ?: continue
+            val id = o.optInt("id", 0)
+            if (id <= 0) continue
+            val name = normTitle(o.optString("name"))
+            if (qNorm.isNotBlank() && name == qNorm) return id
+            if (fallbackId == null && (qNorm.isBlank() || name.startsWith(qNorm) || qNorm.startsWith(name) || name.contains(qNorm))) {
+                fallbackId = id
+            }
+        }
+        return fallbackId ?: items.optJSONObject(0)?.optInt("id", 0)?.takeIf { it > 0 }
+    }
+
+    fun parseSteamAppDetailsJson(rawJson: String, appId: Int): MediaSpotlight? {
+        val entry = runCatching { JSONObject(rawJson).optJSONObject(appId.toString()) }.getOrNull() ?: return null
+        if (!entry.optBoolean("success", false)) return null
+        val data = entry.optJSONObject("data") ?: return null
+        val title = data.optString("name").trim()
+        val banner = data.optString("header_image").takeIf { it.startsWith("http") } ?: return null
+        if (title.isBlank()) return null
+
+        val dev = data.optJSONArray("developers")?.optString(0)?.trim().orEmpty()
+        val genre = data.optJSONArray("genres")?.optJSONObject(0)?.optString("description")?.trim().orEmpty()
+        val year = Regex("""\b(19|20)\d{2}\b""").find(data.optJSONObject("release_date")?.optString("date").orEmpty())?.value.orEmpty()
+        val price = if (data.optBoolean("is_free", false)) {
+            "Free"
+        } else {
+            data.optJSONObject("price_overview")?.optString("final_formatted")?.trim().orEmpty()
+        }
+        val steamUrl = "https://store.steampowered.com/app/$appId/"
+
+        val ratings = buildList {
+            val mcObj = data.optJSONObject("metacritic")
+            val mcScore = mcObj?.optInt("score", 0) ?: 0
+            if (mcScore in 1..100) {
+                add(RatingBadge("Metacritic", "$mcScore/100", "metacritic.com", mcObj?.optString("url").orEmpty()))
+            }
+            val recTotal = data.optJSONObject("recommendations")?.optInt("total", 0) ?: 0
+            if (recTotal >= 100) {
+                add(RatingBadge("Steam", "${formatCompactCount(recTotal)} rec.", "store.steampowered.com", steamUrl))
+            }
+        }
+        val mcUrl = data.optJSONObject("metacritic")?.optString("url")?.takeIf { it.startsWith("http") }.orEmpty()
+        val platforms = buildList {
+            add(PlatformBadge("Steam", "store.steampowered.com", steamUrl))
+            if (mcUrl.isNotBlank()) add(PlatformBadge("Metacritic", "metacritic.com", mcUrl))
+        }
+        val subtitle = listOf(dev, year, genre, price).filter { it.isNotBlank() }.joinToString(" · ")
+
+        return MediaSpotlight(
+            title = title,
+            subtitle = subtitle,
+            posterUrl = banner,
+            isSquareArt = false,
+            primaryUrl = steamUrl,
+            ratings = ratings,
+            platforms = platforms,
+            visualStyle = VisualStyle.WIDE_BANNER
+        )
+    }
+
+    suspend fun fetchGameSpotlight(url: String, rawTitle: String): MediaSpotlight? = withContext(Dispatchers.IO) {
+        val cc = appleStoreCountry()
+        val directId = Regex("""store\.steampowered\.com/app/(\d+)""", RegexOption.IGNORE_CASE)
+            .find(url)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val appId = directId ?: run {
+            val q = cleanStoreQuery(rawTitle)
+            if (q.length < 2) return@withContext null
+            val sBody = OndwaveOpenDataEngine.fetchText(
+                "https://store.steampowered.com/api/storesearch/?term=${enc(q)}&l=english&cc=${cc.uppercase(Locale.US)}"
+            ) ?: return@withContext null
+            parseSteamSearchId(sBody, q)
+        } ?: return@withContext null
+        val dBody = OndwaveOpenDataEngine.fetchText(
+            "https://store.steampowered.com/api/appdetails?appids=$appId&cc=${cc.uppercase(Locale.US)}&l=english"
+        ) ?: return@withContext null
+        parseSteamAppDetailsJson(dBody, appId)
+    }
+
     suspend fun fetchBookSpotlight(query: String): MediaSpotlight? = withContext(Dispatchers.IO) {
-        val books = OndwaveOpenDataEngine.fetchBookMeta(query)
+        val cleanQ = cleanStoreQuery(query, stripByAuthor = true).ifBlank { query }
+        val books = OndwaveOpenDataEngine.fetchBookMeta(cleanQ)
         val b = books.firstOrNull { it.coverUrl.startsWith("http") } ?: return@withContext null
         val ratings = buildList {
-            if (b.rating.isNotBlank()) add(RatingBadge("Open Library", "${b.rating}/5", "openlibrary.org", b.url))
+            if (b.rating.isNotBlank()) add(RatingBadge("Open Library", "${b.rating}/5", "openlibrary.org", b.openLibraryUrl))
         }
         val subtitle = listOf(
             b.author,
-            b.year,
+            b.firstYear,
             if (b.pages > 0) "${b.pages}p" else ""
         ).filter { it.isNotBlank() }.joinToString(" · ")
         val platforms = listOf(
-            PlatformBadge("Open Library", "openlibrary.org", b.url),
+            PlatformBadge("Open Library", "openlibrary.org", b.openLibraryUrl),
             PlatformBadge("Google Books", "books.google.com", "https://www.google.com/search?tbm=bks&q=${enc("${b.title} ${b.author}")}")
         )
         MediaSpotlight(
@@ -404,9 +706,10 @@ object OndwaveMediaSpotlightEngine {
             subtitle = subtitle,
             posterUrl = b.coverUrl,
             isSquareArt = false,
-            primaryUrl = b.url,
+            primaryUrl = b.openLibraryUrl,
             ratings = ratings,
-            platforms = platforms
+            platforms = platforms,
+            visualStyle = VisualStyle.POSTER
         )
     }
 }

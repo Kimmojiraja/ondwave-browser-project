@@ -155,4 +155,51 @@ class OndwavePageLensEngineTest {
         assertEquals("Breaking Bad", bbScene.mediaSearchHint)
         assertFalse(bbScene.relatedTopics.any { it.equals("Episode", true) || it.equals("Need", true) })
     }
+
+    @Test
+    fun `extractMediaSearchHint prefers franchise over short episode word`() {
+        assertEquals(
+            "Breaking Bad",
+            OndwavePageLensEngine.extractMediaSearchHint("Stay Out Of My Territory | Over | Breaking Bad")
+        )
+        assertEquals(
+            "Stranger Things",
+            OndwavePageLensEngine.extractMediaSearchHint("Mall Scene | Lost | Stranger Things")
+        )
+    }
+
+    @Test
+    fun `numeric prefix homonym and RFC-2822 timeline dates are handled cleanly`() {
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Eleven",
+                candidateTitle = "7-Eleven",
+                candidateDesc = "American multinational convenience store chain",
+                contextText = "El & Max Shopping Scene Stranger Things 3 Eleven mall"
+            )
+        )
+        val timeline = OndwaveSchemaLensEngine.buildStoryTimeline(
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Transfer update",
+                    url = "https://www.reuters.com/sports/transfer-update-2026/",
+                    domain = "reuters.com",
+                    snippet = "Club stance confirmed.",
+                    sourceType = "NEWS",
+                    timestamp = "Sun, 27 Dec 2026 14:30:00 GMT"
+                ),
+                CorroboratedSource(
+                    title = "Shortlink noise",
+                    url = "https://t.co/abc123",
+                    domain = "t.co",
+                    snippet = "Redirect",
+                    sourceType = "WEB",
+                    timestamp = "Wed, 14 Oct 2026 09:00:00 GMT"
+                )
+            ),
+            ownHost = "x.com"
+        )
+        assertEquals(1, timeline.size)
+        assertEquals("27 Dec 2026", timeline[0].dateLabel)
+    }
 }

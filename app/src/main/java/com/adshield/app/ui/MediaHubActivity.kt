@@ -22352,6 +22352,9 @@ open class MediaHubActivity : AppCompatActivity() {
         lateinit var aiWebView: WebView
         lateinit var headerWrap: LinearLayout
         lateinit var contentFrame: FrameLayout
+        var aiWebViewRef: WebView? = null
+        var headerWrapRef: LinearLayout? = null
+        var contentFrameRef: FrameLayout? = null
         lateinit var injectOrCopyPrompt: (String) -> Unit
 
         val selectorLogoIv = ImageView(this).apply {
@@ -22374,9 +22377,9 @@ open class MediaHubActivity : AppCompatActivity() {
         fun syncProviderUi() {
             bgCol = resolveProviderSurface(currentProvider)
             outer.setBackgroundColor(bgCol)
-            if (::headerWrap.isInitialized) headerWrap.setBackgroundColor(bgCol)
-            if (::contentFrame.isInitialized) contentFrame.setBackgroundColor(bgCol)
-            if (::aiWebView.isInitialized) aiWebView.setBackgroundColor(bgCol)
+            headerWrapRef?.setBackgroundColor(bgCol)
+            contentFrameRef?.setBackgroundColor(bgCol)
+            aiWebViewRef?.setBackgroundColor(bgCol)
             if (dialog.isShowing) configureFullScreenAssistantDialog(dialog, bgCol, isLight)
             selectorNameTv.text = currentProvider.displayName
             loadAiProviderLogoInto(selectorLogoIv, currentProvider)
@@ -22653,6 +22656,9 @@ open class MediaHubActivity : AppCompatActivity() {
         outer.addView(headerWrap)
         contentFrame.addView(aiWebView)
         outer.addView(contentFrame)
+        headerWrapRef = headerWrap
+        contentFrameRef = contentFrame
+        aiWebViewRef = aiWebView
         syncProviderUi()
 
         dialog.setOnKeyListener { _, keyCode, event ->

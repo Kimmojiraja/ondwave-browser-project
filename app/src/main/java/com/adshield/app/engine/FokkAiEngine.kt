@@ -433,6 +433,42 @@ object FokkAiEngine {
         return sb.toString()
     }
 
+    private val CONTINUATION_LEAD_RX = Regex(
+        """^(?:(?:and|also|plus|but|so|wait|okay|ok|now|then|actually|btw)\b|(?:what|how)\s+else\b|anything\s+else\b|(?:what|how)\s+about\b|tell\s+me\s+more\b|go\s+deeper\b|elaborate\b|expand\s+on\b|explain\s+(?:simply|briefly|more|further|again|in\s+simple|like\s+i'?m|better)|make\s+(?:it|this|that)\b|rewrite\s+(?:it|this|that)?|shorten\s+(?:it|this|that)?|simplify\s+(?:it|this|that)?|summarize\s+(?:it|that|this|above)\b|give\s+(?:me\s+)?(?:more|a\s+table|bullets?|bullet\s+points?|pros|cons|examples?|details?|alternatives?)|show\s+(?:me\s+)?(?:more|a\s+table|bullets?|examples?|alternatives?)|list\s+(?:more|pros|cons|alternatives?)|compare\s+(?:them|all|both|these|those|the\s+two|the\s+top)|in\s+(?:simple\s+words|plain\s+english|short|brief|detail|bullets?|bullet\s+points?|points|a\s+table|a\s+list)\b|translate\s+(?:it|this|that|above)?\s*(?:to|into)\b)""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val CONTINUATION_ASPECT_RX = Regex(
+        """\b(?:pros\s+and\s+cons|pros\s*&\s*cons|advantages\s+and\s+disadvantages|what\s+happened\s+next|what\s+comes?\s+next|any\s+alternatives?|better\s+alternatives?|other\s+options?|more\s+options?|more\s+details?|more\s+examples?|more\s+info|price\s+in\s+[\p{L}]+|cost\s+in\s+[\p{L}]+|available\s+in\s+[\p{L}]+|streaming\s+in\s+[\p{L}]+|where\s+to\s+(?:watch|buy|stream|read|download|listen)|release\s+date|when\s+is\s+(?:it|that|this|he|she)\s+(?:out|back|releasing|returning|playing)|box\s+office|budget\s+and\s+cast|camera\s+quality|battery\s+(?:life|backup)|warranty\s+and\s+service|worth\s+watching|worth\s+buying|latest\s+update|any\s+update|bullet\s+points?|key\s+differences?|main\s+differences?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val SHORT_LANG_OR_STYLE_RX = Regex(
+        """^(?:in|into)\s+([\p{L}]+)(?:\s+[\p{L}]+)?\??$""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val STYLE_NON_CONTINUATION_WORDS = setOf("general", "fact", "reality", "theory", "practice", "history", "nature", "total", "case")
+
+    /**
+     * Pure structural check for elliptical follow-up / reformulation cues across ANY topic or language
+     * (zero hardcoded titles, brands, outlets, or languages).
+     */
+    internal fun hasContinuationCue(userQuery: String): Boolean {
+        val q = userQuery.trim().lowercase(Locale.ROOT)
+        if (q.isBlank()) return false
+        val qWords = q.split(Regex("""\s+""")).filter { it.isNotBlank() }
+        if (CONTINUATION_LEAD_RX.containsMatchIn(q)) return true
+        if (CONTINUATION_ASPECT_RX.containsMatchIn(q)) return true
+        if (qWords.size <= 3) {
+            val lm = SHORT_LANG_OR_STYLE_RX.find(q)
+            if (lm != null && lm.groupValues[1].lowercase(Locale.ROOT) !in STYLE_NON_CONTINUATION_WORDS) {
+                return true
+            }
+        }
+        return false
+    }
+
     internal fun isNewTopicTurn(
         userQuery: String,
         conversationHistory: List<Pair<String, String>>,
@@ -441,6 +477,7 @@ object FokkAiEngine {
         if (conversationHistory.isEmpty()) return false
         if (isContinuationOverride != null) return !isContinuationOverride
         val q = userQuery.lowercase(Locale.ROOT).trim()
+        if (hasContinuationCue(q)) return false
         // Explicit anaphoric references, ordinals, comparatives, and elliptical continuations keep the prior turn.
         // Note: bare interrogatives ("why", "when", "where") only continue the prior topic when paired with
         // a pronoun/deictic cue OR when very short — so "Why is the sky blue?" or "When did Rome fall?" cleanly
@@ -2432,7 +2469,12 @@ object FokkAiEngine {
         return ""
     }
 
-    internal fun parseQueryPlanJson(raw: String, isInternalPage: Boolean): QueryPlan? {
+    internal fun parseQueryPlanJson(
+        raw: String,
+        isInternalPage: Boolean,
+        userQuery: String = "",
+        conversationHistory: List<Pair<String, String>> = emptyList()
+    ): QueryPlan? {
         val jsonSlice = extractFirstJsonObject(raw)
         if (jsonSlice.isBlank()) return null
         val obj = runCatching { JSONObject(jsonSlice) }.getOrNull() ?: return null
@@ -2467,7 +2509,11 @@ object FokkAiEngine {
             obj.optString("anchor_title", "").replace(Regex("""\s+"""), " ").trim().take(160)
         } else ""
         val targetEntity = obj.optString("target_entity", "").replace(Regex("""\s+"""), " ").trim().take(160)
-        val isContinuation = obj.optBoolean("is_continuation", false)
+        val isContinuation = if (obj.has("is_continuation")) {
+            obj.optBoolean("is_continuation", false)
+        } else {
+            conversationHistory.isNotEmpty() && !isNewTopicTurn(userQuery, conversationHistory)
+        }
         val rawCognitive = obj.optString("cognitive_mode", "").trim().uppercase(Locale.ROOT)
         val cognitiveMode = if (rawCognitive in VALID_COGNITIVE_MODES) rawCognitive else ""
         return QueryPlan(
@@ -2686,7 +2732,7 @@ object FokkAiEngine {
             jsonMode = true
         )
         if (raw.isBlank() || requestControl?.isCancelled == true) return@withContext null
-        parseQueryPlanJson(raw, isInternalPage)
+        parseQueryPlanJson(raw, isInternalPage, userQuery = cleanQ, conversationHistory = conversationHistory)
     }
 
     /**
@@ -5525,13 +5571,65 @@ object FokkAiEngine {
         cachedSources = cachedSources
     ).answer
 
+    internal fun buildFollowUpLookupQuery(
+        question: String,
+        pageTitle: String,
+        conversationHistory: List<Pair<String, String>> = emptyList()
+    ): String {
+        val cleanQ = question.trim().take(280)
+        val qLower = cleanQ.lowercase(Locale.ROOT)
+        val stopWords = setOf(
+            "the", "and", "for", "that", "this", "with", "from", "what", "when", "where",
+            "who", "how", "why", "has", "have", "was", "were", "are", "does", "did", "many",
+            "much", "about", "into", "more", "some", "tell", "give", "show", "explain", "would",
+            "could", "should", "there", "their", "them", "they", "which", "your", "page", "article"
+        )
+        val titleAnchor = pageTitle
+            .replace(Regex("""^\(\d+\)\s*"""), "")
+            .replace(Regex("""^[^:]{2,45}(?:\s*\(@[A-Za-z0-9_.-]+\))?\s+on\s+(?:X|Twitter|Threads|Reddit|Instagram|Facebook)(?:\s*:\s*|\s*$)""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\[[^\]]*]|\([^)]*\)|[|•—–].*$"""), " ")
+            .split(Regex("""\s+"""))
+            .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in stopWords }
+            .take(4)
+            .joinToString(" ")
+            .trim()
+        val isFollowUp = conversationHistory.isNotEmpty() && (hasContinuationCue(cleanQ) || !isNewTopicTurn(cleanQ, conversationHistory))
+        val priorAnchor = if (isFollowUp) {
+            val lastTurn = conversationHistory.last()
+            val boldEntity = extractCompactTurnEntities(lastTurn.second).firstOrNull().orEmpty()
+            val prevQAnchor = lastTurn.first
+                .replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ")
+                .split(Regex("""[\s,?.!:;"']+"""))
+                .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in stopWords }
+                .take(4)
+                .joinToString(" ")
+            boldEntity.ifBlank { prevQAnchor }
+        } else ""
+        val chosenAnchor = when {
+            priorAnchor.isNotBlank() && !qLower.contains(priorAnchor.lowercase(Locale.ROOT).take(10)) -> priorAnchor
+            titleAnchor.isNotBlank() && !qLower.contains(titleAnchor.lowercase(Locale.ROOT).take(12)) -> titleAnchor
+            else -> ""
+        }
+        val needsAnchor = isFollowUp || hasContinuationCue(cleanQ) ||
+            Regex("""\b(?:this|that|it|its|he|she|they|their|his|her|him|more|else|why|how|when|where|who|update|latest|stance|confirm|price|score|release|cast|rating|review|mean)\b""").containsMatchIn(qLower)
+        return if (chosenAnchor.isNotBlank() && needsAnchor) {
+            "$chosenAnchor $cleanQ".replace(Regex("""\s+"""), " ").trim().take(120)
+        } else {
+            cleanQ
+        }
+    }
+
     suspend fun answerSimplePageFollowUpDetailed(
         context: Context,
         question: String,
         pageTitle: String,
         pageHost: String,
         pageContext: String,
-        cachedSources: List<CorroboratedSource>
+        cachedSources: List<CorroboratedSource>,
+        conversationHistory: List<Pair<String, String>> = emptyList(),
+        pagePublished: String = "",
+        excludeAuthorTerms: Set<String> = emptySet(),
+        focalPostText: String = ""
     ): FollowUpReply = withContext(Dispatchers.IO) {
         val cleanQ = question.trim().take(280)
         val cleanCtx = cleanDropCaps(pageContext).take(5400)
@@ -5626,29 +5724,28 @@ object FokkAiEngine {
 
         // Proactively run a lean live web search when the question asks for updates, context, comparisons,
         // or facts unlikely to sit verbatim on the current page (lite Perplexity grounding).
-        val titleAnchor = pageTitle
-            .replace(Regex("""\[[^\]]*]|\([^)]*\)|[|•—–].*$"""), " ")
-            .split(Regex("""\s+"""))
-            .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in stopWords }
-            .take(4)
-            .joinToString(" ")
-        val lookupQ = if (titleAnchor.isNotBlank() &&
-            !qLower.contains(titleAnchor.lowercase(Locale.ROOT).take(12)) &&
-            Regex("""\b(?:this|that|it|its|he|she|they|their|his|her|him|more|else|why|how|when|where|who|update|latest|stance|confirm|price|score|release|cast|rating|review|mean)\b""").containsMatchIn(qLower)
-        ) {
-            "$titleAnchor $cleanQ"
-        } else {
-            cleanQ
-        }
+        val lookupQ = buildFollowUpLookupQuery(cleanQ, pageTitle, conversationHistory)
+        val isPureStyleTransform = Regex(
+            """^(?:explain\s+(?:simply|briefly|in\s+simple)|make\s+(?:it|this|that)\s+(?:shorter|simpler|brief)|(?:in|into)\s+(?:bullets?|bullet\s+points?|plain\s+english|simple\s+words|a\s+table|a\s+list|short|brief|[\p{L}]+)|translate\s+(?:it|this|that)?\s*(?:to|into)\s+[\p{L}]+|summarize|tldr|tl;dr)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(qLower) && !Regex("""\b(?:latest|recent|update|news|price|score|release|verify|fact[\s-]?check)\b""").containsMatchIn(qLower)
+        val isContinuationTurn = conversationHistory.isNotEmpty() && (hasContinuationCue(cleanQ) || !isNewTopicTurn(cleanQ, conversationHistory))
+        val effectiveIsContinuationOverride: Boolean? = if (isContinuationTurn) true else null
 
-        val needsProactiveSearch = cleanCtx.length < 400 ||
-            Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|new\s+(?:movie|film|season|episode|song|album|book|game|version|model)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is)\b""").containsMatchIn(qLower)
+        val needsProactiveSearch = !isPureStyleTransform && (
+            cleanCtx.length < 400 ||
+                Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|new\s+(?:movie|film|season|episode|song|album|book|game|version|model)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is|alternatives?|where\s+to\s+(?:watch|buy)|box\s+office|available)\b""").containsMatchIn(qLower) ||
+                (isContinuationTurn && Regex("""\b(?:he|she|his|her|they|their|him|it|its|pros|cons|price|cost|release|when|who|where)\b""").containsMatchIn(qLower))
+            )
 
         suspend fun fetchWebHits(): List<CorroboratedSource> = runCatching {
             FokkSearchAggregator.aggregate(
                 query = lookupQ.take(120),
                 pageTitle = pageTitle,
                 pageHost = pageHost,
+                pagePublished = pagePublished,
+                focalPostText = focalPostText,
+                excludeAuthorTerms = excludeAuthorTerms,
                 maxResults = 6
             ).take(6)
         }.getOrDefault(emptyList())
@@ -5715,7 +5812,8 @@ object FokkAiEngine {
                     pageTitle = pageTitle,
                     pagePublisher = publisher,
                     pageExcerpt = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanCtx)).ifBlank { cleanCtx },
-                    webSnippets = webLines1
+                    webSnippets = webLines1,
+                    recentTurns = conversationHistory
                 ),
                 temperature = 0.18f,
                 maxOutputTokens = 420
@@ -5743,7 +5841,8 @@ object FokkAiEngine {
                             pageTitle = pageTitle,
                             pagePublisher = publisher,
                             pageExcerpt = cleanCtx.take(2200),
-                            webSnippets = webLines2
+                            webSnippets = webLines2,
+                            recentTurns = conversationHistory
                         ),
                         temperature = 0.18f,
                         maxOutputTokens = 420
@@ -5764,12 +5863,13 @@ object FokkAiEngine {
                     apiKey = apiKey,
                     systemPrompt = systemPrompt,
                     userQuery = if (combinedWithWeb.isNotBlank()) "$combinedWithWeb\n\nQuestion: $cleanQ" else "Question: $cleanQ",
+                    conversationHistory = conversationHistory,
                     isCustomKey = isByok,
                     explicitCustomKey = userCustomKey,
                     maxTokensOverride = 1200,
                     temperatureOverride = 0.2,
                     maxAttemptsOverride = 8,
-                    isContinuationOverride = false
+                    isContinuationOverride = effectiveIsContinuationOverride
                 )
             }.getOrDefault("")
             val cleaned = sanitizeLlmOutput(raw).trim()
@@ -5806,12 +5906,13 @@ object FokkAiEngine {
                     systemPrompt = webPrompt,
                     userQuery = "Question: $cleanQ\n\nWeb findings:\n$webEvidence" +
                         if (cleanCtx.isNotBlank()) "\n\nActive page excerpt:\n${cleanCtx.take(2000)}" else "",
+                    conversationHistory = conversationHistory,
                     isCustomKey = isByok,
                     explicitCustomKey = userCustomKey,
                     maxTokensOverride = 1200,
                     temperatureOverride = 0.2,
                     maxAttemptsOverride = 8,
-                    isContinuationOverride = false
+                    isContinuationOverride = effectiveIsContinuationOverride
                 )
             }.getOrDefault("")
             val webClean = sanitizeLlmOutput(webRaw).trim()

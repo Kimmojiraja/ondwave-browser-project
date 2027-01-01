@@ -72,9 +72,11 @@ class OrynOnDevicePolicyTest {
             pageTitle = "Major Policy Report",
             pagePublisher = "Example News",
             pageExcerpt = hugePage,
-            webSnippets = hugeSources
+            webSnippets = hugeSources,
+            recentTurns = listOf("Earlier summary?" to "Officials outlined the Q4 plan.")
         )
         assertTrue("Follow-up prompt too long: ${followUp.length}", followUp.length <= OrynOnDevicePolicy.PROMPT_MAX_INPUT_CHARS)
+        assertTrue(followUp.contains("Recent follow-up turns:"))
     }
 
     @Test

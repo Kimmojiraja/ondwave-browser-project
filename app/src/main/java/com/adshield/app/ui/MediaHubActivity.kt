@@ -28281,6 +28281,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 sourceHost.contains("threads.net", ignoreCase = true) ||
                 sourceHost.contains("bsky.app", ignoreCase = true) ||
                 sourceHost.contains("instagram.com", ignoreCase = true)
+            val rawSocialAuthorWords = if (isSocialPostHost) {
+                val handleFromUrl = Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter|threads|instagram)\.com/@?([A-Za-z0-9_.-]{2,30})(?:/|$|\?)""", RegexOption.IGNORE_CASE)
+                    .find(activeUrl)?.groupValues?.getOrNull(1).orEmpty()
+                (title.replace(Regex("""\bon\s+(?:X|Twitter|Threads|Instagram|Facebook|Reddit)\b.*$""", RegexOption.IGNORE_CASE), "")
+                    .split(Regex("""[^A-Za-z0-9]+""")) + listOf(handleFromUrl))
+                    .map { it.lowercase(Locale.ROOT) }
+                    .filter { it.length >= 3 }
+                    .toSet()
+            } else emptySet()
             val displayHeadline = stripEmojis(
                 title.replace(Regex("""^\(\d+\)\s*"""), "")
                     .replace(Regex("""^[^:]{2,45}\s+on\s+(?:X|Twitter|Reddit|Threads|Instagram|Facebook|YouTube)\s*:\s*""", RegexOption.IGNORE_CASE), "")
@@ -29321,15 +29330,31 @@ open class MediaHubActivity : AppCompatActivity() {
                         sheetBinding.layoutAiSummarySection.smoothScrollTo(0, targetY)
                     }
                 }
+                val priorInlineTurns = savedInlineRecords
+                    .filter { it.optString("question").trim().lowercase(Locale.ROOT) != qKey && it.optString("answer").isNotBlank() }
+                    .takeLast(6)
+                    .map { it.optString("question").trim() to it.optString("answer").trim() }
+                val inlineCleanTitle = com.adshield.app.engine.OndwavePageVerifier.deriveCleanSubjectTitle(title, lastAiPageContext, isSocialPostHost).ifBlank { title }
+                val inlinePageCtx = buildString {
+                    if (currentExecutiveSummary.isNotBlank() && !lastAiPageContext.contains(currentExecutiveSummary.take(60))) {
+                        append("Summary: ").append(currentExecutiveSummary).append("\n\n")
+                    }
+                    append(lastAiPageContext.ifBlank { currentExecutiveSummary })
+                }.trim()
+                val inlineFocalSocial = if (isSocialPostHost) com.adshield.app.engine.OndwavePageLensEngine.stripSocialReplies(lastAiPageContext).take(600) else ""
                 lifecycleScope.launch(Dispatchers.IO) {
                     val reply = try {
                         FokkAiEngine.answerSimplePageFollowUpDetailed(
                             context = this@MediaHubActivity,
                             question = cleanQ,
-                            pageTitle = title,
+                            pageTitle = inlineCleanTitle,
                             pageHost = sourceHost,
-                            pageContext = lastAiPageContext.ifBlank { currentExecutiveSummary },
-                            cachedSources = currentCachedSources.toList()
+                            pageContext = inlinePageCtx,
+                            cachedSources = currentCachedSources.toList(),
+                            conversationHistory = priorInlineTurns,
+                            pagePublished = pagePublished,
+                            excludeAuthorTerms = rawSocialAuthorWords,
+                            focalPostText = inlineFocalSocial
                         )
                     } catch (_: Exception) {
                         FokkAiEngine.FollowUpReply(
@@ -37692,6 +37717,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     !hasOwnStandaloneTopic &&
                     !Regex("""\b(?:between|with|vs\.?|versus)\b""").containsMatchIn(qLower) &&
                     (isShortFollowUpPattern ||
+                        FokkAiEngine.hasContinuationCue(cleanQuery) ||
                         (prevTurnWasPageAnchored && qTokens.size <= 14 && qContentTokens.size <= 4 && (qContentTokens.isEmpty() || qContentTokens.any { pageHayLower.contains(it) })) ||
                         (isSocialOrMediaPage && qTokens.size <= 14 && Regex("""\b(?:who|what|where|when|why|how|lyrics?|story|narrate|retell|scene|ending|plot|explain|character|happened|mean|means|meaning|going|went|context)\b""").containsMatchIn(qLower)))
                 val isPageLocalCue = !isInternalOrHomePage &&
@@ -37840,7 +37866,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     // A query with 2+ real substantive words (e.g. "Puspa 2 trailer video", "Allu arjun top 5 songs",
                     // "Best ram charan songs", "Top crime movies in Hollywood") is a brand-new self-contained topic!
                     val looksIncomplete = history.isNotEmpty() && substantiveWords.size <= 1
-                    val isAnaphoric = hasExplicitPronounOrCorrection || hasLooseDeictic || hasDefiniteFollowUpRef || isUltraShortAspectFollowUp || looksIncomplete
+                    val isAnaphoric = hasExplicitPronounOrCorrection || hasLooseDeictic || hasDefiniteFollowUpRef || isUltraShortAspectFollowUp || looksIncomplete || (history.isNotEmpty() && FokkAiEngine.hasContinuationCue(clean))
 
                     if (!isAnaphoric) {
                         // Only anchor a non-anaphoric query to the active page when it shares 2+ specific
@@ -38564,6 +38590,21 @@ open class MediaHubActivity : AppCompatActivity() {
                                 anchorTitle = rawQueryPlan.anchorTitle.ifBlank { searchTopic.ifBlank { title } },
                                 needsPageMedia = true
                             )
+                        }
+                        historySnapshot.isNotEmpty() &&
+                            !rawQueryPlan.isContinuation &&
+                            !hasUnrelatedExternalEntities &&
+                            FokkAiEngine.hasContinuationCue(cleanQuery) -> {
+                            val anchoredContQueries = if (
+                                rawQueryPlan.scope == "WEB_ONLY" &&
+                                resolvedQuery.isNotBlank() &&
+                                !resolvedQuery.equals(cleanQuery, ignoreCase = true) &&
+                                rawQueryPlan.searchQueries.none { sq -> sq.lowercase(Locale.ROOT).contains(resolvedQuery.split(' ').first().lowercase(Locale.ROOT)) }
+                            ) {
+                                (listOf(resolvedQuery.take(120)) + rawQueryPlan.searchQueries).distinctBy { it.lowercase(Locale.ROOT) }.take(3)
+                            } else rawQueryPlan.searchQueries
+                            val contScope = if (!isInternalOrHomePage && rawQueryPlan.scope == "WEB_ONLY" && cleanPageCtxForSearch.isNotBlank()) "PAGE_AND_WEB" else rawQueryPlan.scope
+                            rawQueryPlan.copy(scope = contScope, searchQueries = anchoredContQueries, isContinuation = true)
                         }
                         else -> rawQueryPlan
                     }
@@ -39558,15 +39599,6 @@ open class MediaHubActivity : AppCompatActivity() {
                     title.trim().equals("Google Search", ignoreCase = true)
                 if (isSerp) (u.getQueryParameter("q") ?: u.getQueryParameter("p")).orEmpty().replace('+', ' ').replace(Regex("""\s+"""), " ").trim() else ""
             }.getOrDefault("")
-            val rawSocialAuthorWords = if (isSocialPostHost) {
-                val handleFromUrl = Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter|threads|instagram)\.com/@?([A-Za-z0-9_.-]{2,30})(?:/|$|\?)""", RegexOption.IGNORE_CASE)
-                    .find(activeUrl)?.groupValues?.getOrNull(1).orEmpty()
-                (title.replace(Regex("""\bon\s+(?:X|Twitter|Threads|Instagram|Facebook|Reddit)\b.*$""", RegexOption.IGNORE_CASE), "")
-                    .split(Regex("""[^A-Za-z0-9]+""")) + listOf(handleFromUrl))
-                    .map { it.lowercase(Locale.ROOT) }
-                    .filter { it.length >= 3 }
-                    .toSet()
-            } else emptySet()
             val cleanSearchTitle = if (serpQuery.isNotBlank()) {
                 serpQuery
             } else {

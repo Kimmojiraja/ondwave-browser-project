@@ -30814,7 +30814,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 buildDarkFooterVisualCard(imgUrl, cardTitle, cardCaption, sourceUrl, widthDp, imgHeightDp, fromTabMode, hideUntilLoaded, useCurvedFooter)
             }
 
-            // Summary horizontal visual strip with dark obsidian footer panel & relevant info below every image
+            // Summary visual presentation:
+            // - Focused/SERP/subject pages with 3+ crisp photos (no single explicit post image): flagship 2×2 rounded Photo Mosaic
+            // - News/X/YouTube posts or 1–2 images: horizontal alternating card strip
             fun renderSummaryInlineImageStrip(visuals: List<VisualEvidenceItem>) {
                 val collected = mutableListOf<VisualEvidenceItem>()
                 if (hasExplicitPageLeadImage) {
@@ -30856,46 +30858,174 @@ open class MediaHubActivity : AppCompatActivity() {
                 val stripItems = collected.take(6)
                 if (stripItems.isEmpty()) return
                 val sumRoot = sheetBinding.layoutSummaryInnerContent
-                val existing = sumRoot.findViewWithTag<android.widget.HorizontalScrollView>("ondwave_summary_image_strip")
-                val hScroll = existing ?: android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
-                    tag = "ondwave_summary_image_strip"
-                    isHorizontalScrollBarEnabled = false
-                    overScrollMode = View.OVER_SCROLL_NEVER
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = (14 * density).toInt()
-                        bottomMargin = (16 * density).toInt()
+                val useMosaic = !hasExplicitPageLeadImage && !isSocialPostHost && activeYtId.isBlank() && stripItems.size >= 3
+                val existingStrip = sumRoot.findViewWithTag<View>("ondwave_summary_image_strip")
+                val mosaicHost: View = if (useMosaic) {
+                    val existingMosaic = existingStrip as? androidx.cardview.widget.CardView
+                    val cardRoot = existingMosaic ?: run {
+                        existingStrip?.let { sumRoot.removeView(it) }
+                        androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
+                            tag = "ondwave_summary_image_strip"
+                            radius = 16f * density
+                            cardElevation = 0f
+                            setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0A0D12"))
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                (228 * density).toInt()
+                            ).apply {
+                                topMargin = (14 * density).toInt()
+                                bottomMargin = (16 * density).toInt()
+                            }
+                            visibility = View.GONE
+                        }.also { view ->
+                            val execIdx = sumRoot.indexOfChild(sheetBinding.textAiExecutiveSummary)
+                            val insertIdx = if (execIdx >= 0 && currentExecutiveSummary.length >= 120) execIdx + 1 else {
+                                (sumRoot.indexOfChild(sheetBinding.textSummaryTitle) + 1).coerceAtLeast(0)
+                            }
+                            sumRoot.addView(view, insertIdx.coerceAtMost(sumRoot.childCount))
+                        }
                     }
-                }.also { view ->
+                    cardRoot.removeAllViews()
+                    val gapPx = (2.5f * density).toInt().coerceAtLeast(2)
+                    val tiles = stripItems.take(4)
+                    val frame = FrameLayout(this@MediaHubActivity).apply {
+                        layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
+                    val gridCol = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    }
+                    fun makeTile(item: VisualEvidenceItem): ImageView {
+                        val iv = ImageView(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#161B24"))
+                            isClickable = true
+                            isFocusable = true
+                        }
+                        var loadedBmp: Bitmap? = null
+                        iv.setOnClickListener {
+                            val bmp = loadedBmp
+                            if (bmp != null) {
+                                showAiImagePreviewDialog(
+                                    bitmap = bmp,
+                                    title = item.caption.ifBlank { item.title },
+                                    sourceUrl = item.sourceUrl.takeIf { it.startsWith("http") },
+                                    sourceDomain = runCatching { Uri.parse(item.sourceUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { sourceHost.ifBlank { "Web" } },
+                                    onOpenSource = { u -> openFromAiTab(u, 0) }
+                                )
+                            } else {
+                                openFromAiTab(item.sourceUrl, 0)
+                            }
+                        }
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            val bmp = fetchFastBitmap(item.imageUrl, maxDim = 760)
+                            withContext(Dispatchers.Main) {
+                                if (!sheetDialog.isShowing) return@withContext
+                                if (bmp != null) {
+                                    loadedBmp = bmp
+                                    applyFaceSafeCrop(iv, bmp, biasY = 0.22f)
+                                    cardRoot.visibility = View.VISIBLE
+                                }
+                            }
+                        }
+                        return iv
+                    }
+                    val topRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                    }
+                    topRow.addView(makeTile(tiles[0]))
+                    topRow.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(gapPx, ViewGroup.LayoutParams.MATCH_PARENT) })
+                    topRow.addView(makeTile(tiles[1]))
+                    gridCol.addView(topRow)
+                    gridCol.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gapPx) })
+                    val botRow = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                    }
+                    if (tiles.size >= 4) {
+                        botRow.addView(makeTile(tiles[2]))
+                        botRow.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(gapPx, ViewGroup.LayoutParams.MATCH_PARENT) })
+                        botRow.addView(makeTile(tiles[3]))
+                    } else {
+                        botRow.addView(makeTile(tiles[2]))
+                    }
+                    gridCol.addView(botRow)
+                    frame.addView(gridCol)
+                    if (stripItems.size > 4) {
+                        frame.addView(TextView(this@MediaHubActivity).apply {
+                            text = "${stripItems.size}"
+                            textSize = 11.2f
+                            typeface = orynTypeface(semibold = true)
+                            setTextColor(Color.WHITE)
+                            setPadding((9 * density).toInt(), (3 * density).toInt(), (9 * density).toInt(), (3 * density).toInt())
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                cornerRadius = 999f
+                                setColor(Color.parseColor("#B30A0D12"))
+                            }
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                Gravity.BOTTOM or Gravity.END
+                            ).apply {
+                                marginEnd = (10 * density).toInt()
+                                bottomMargin = (10 * density).toInt()
+                            }
+                        })
+                    }
+                    cardRoot.addView(frame)
+                    cardRoot
+                } else {
+                    val existingScroll = existingStrip as? android.widget.HorizontalScrollView
+                    val hScroll = existingScroll ?: run {
+                        existingStrip?.let { sumRoot.removeView(it) }
+                        android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                            tag = "ondwave_summary_image_strip"
+                            isHorizontalScrollBarEnabled = false
+                            overScrollMode = View.OVER_SCROLL_NEVER
+                            layoutParams = LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT
+                            ).apply {
+                                topMargin = (14 * density).toInt()
+                                bottomMargin = (16 * density).toInt()
+                            }
+                        }.also { view ->
+                            val execIdx = sumRoot.indexOfChild(sheetBinding.textAiExecutiveSummary)
+                            val insertIdx = if (execIdx >= 0 && currentExecutiveSummary.length >= 120) execIdx + 1 else {
+                                (sumRoot.indexOfChild(sheetBinding.textSummaryTitle) + 1).coerceAtLeast(0)
+                            }
+                            sumRoot.addView(view, insertIdx.coerceAtMost(sumRoot.childCount))
+                        }
+                    }
+                    hScroll.removeAllViews()
+                    val row = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
+                    hScroll.addView(row)
+                    stripItems.forEachIndexed { idx, item ->
+                        val useCurved = idx % 2 == 1
+                        row.addView(
+                            buildDarkFooterVisualCard(
+                                imgUrl = item.imageUrl,
+                                cardTitle = item.title,
+                                cardCaption = item.caption,
+                                sourceUrl = item.sourceUrl,
+                                widthDp = 172,
+                                imgHeightDp = if (useCurved) 124 else 178,
+                                fromTabMode = 0,
+                                hideUntilLoaded = true,
+                                useCurvedFooter = useCurved
+                            )
+                        )
+                    }
+                    hScroll
+                }
+                if (mosaicHost.parent == null) {
                     val execIdx = sumRoot.indexOfChild(sheetBinding.textAiExecutiveSummary)
                     val insertIdx = if (execIdx >= 0 && currentExecutiveSummary.length >= 120) execIdx + 1 else {
                         (sumRoot.indexOfChild(sheetBinding.textSummaryTitle) + 1).coerceAtLeast(0)
                     }
-                    sumRoot.addView(view, insertIdx.coerceAtMost(sumRoot.childCount))
-                }
-                hScroll.removeAllViews()
-                val row = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
-                hScroll.addView(row)
-                // Alternating magazine mix at IDENTICAL outer dimensions (172 × 196dp):
-                // - Even slots (0, 2, 4...): borderless full-bleed photo with crisp text overlay ON the image
-                // - Odd slots (1, 3, 5...): signature curved-dark scoop Entity Card
-                stripItems.forEachIndexed { idx, item ->
-                    val useCurved = idx % 2 == 1
-                    row.addView(
-                        buildDarkFooterVisualCard(
-                            imgUrl = item.imageUrl,
-                            cardTitle = item.title,
-                            cardCaption = item.caption,
-                            sourceUrl = item.sourceUrl,
-                            widthDp = 172,
-                            imgHeightDp = if (useCurved) 124 else 178,
-                            fromTabMode = 0,
-                            hideUntilLoaded = true,
-                            useCurvedFooter = useCurved
-                        )
-                    )
+                    sumRoot.addView(mosaicHost, insertIdx.coerceAtMost(sumRoot.childCount))
                 }
             }
 
@@ -31276,17 +31406,33 @@ open class MediaHubActivity : AppCompatActivity() {
             // Pre-populate saved Visual Context & Entities immediately (zero flicker on reopen!), otherwise fetch quickly
             if (currentVisualEvidence.isNotEmpty()) {
                 renderVisualEvidenceGallery(currentVisualEvidence.toList())
-            } else if (topEntitiesFromJs.isNotEmpty()) {
+            } else if (isSerpPageNow && displayHeadline.isNotBlank()) {
                 lifecycleScope.launch(Dispatchers.IO) {
-                    val quickVisuals = FokkSearchAggregator.fetchVisualEvidence(
-                        entities = topEntitiesFromJs,
-                        fallbackTitle = title,
-                        max = 4,
-                        contextText = "$title ${currentExecutiveSummary.ifBlank { lastAiPageContext }.take(420)}"
+                    val quickSubject = FokkSearchAggregator.fetchSubjectPhotoGallery(
+                        subject = displayHeadline,
+                        contextText = "$displayHeadline ${currentExecutiveSummary.ifBlank { lastAiPageContext }.take(600)}",
+                        max = 4
                     )
                     withContext(Dispatchers.Main) {
-                        if (sheetDialog.isShowing && quickVisuals.isNotEmpty() && sheetBinding.layoutAuditVisualList.childCount == 0) {
-                            renderVisualEvidenceGallery(quickVisuals)
+                        if (sheetDialog.isShowing && quickSubject.isNotEmpty() && sheetBinding.layoutAuditVisualList.childCount == 0) {
+                            renderVisualEvidenceGallery(quickSubject)
+                        }
+                    }
+                }
+            } else if (topEntitiesFromJs.isNotEmpty()) {
+                val filteredQuick = topEntitiesFromJs.filter { it.trim().lowercase(Locale.ROOT) !in serpPublisherIgnore }
+                if (filteredQuick.isNotEmpty()) {
+                    lifecycleScope.launch(Dispatchers.IO) {
+                        val quickVisuals = FokkSearchAggregator.fetchVisualEvidence(
+                            entities = filteredQuick,
+                            fallbackTitle = displayHeadline.ifBlank { title },
+                            max = 4,
+                            contextText = "$displayHeadline ${currentExecutiveSummary.ifBlank { lastAiPageContext }.take(420)}"
+                        )
+                        withContext(Dispatchers.Main) {
+                            if (sheetDialog.isShowing && quickVisuals.isNotEmpty() && sheetBinding.layoutAuditVisualList.childCount == 0) {
+                                renderVisualEvidenceGallery(quickVisuals)
+                            }
                         }
                     }
                 }
@@ -42429,12 +42575,23 @@ open class MediaHubActivity : AppCompatActivity() {
                         .take(6)
                     if (currentVisualEvidence.isEmpty()) {
                         lifecycleScope.launch(Dispatchers.IO) {
-                            val baseVisuals = FokkSearchAggregator.fetchVisualEvidence(
-                                entities = baseVisualEntities,
-                                fallbackTitle = cleanSearchTitle.ifBlank { title },
-                                max = 6,
-                                contextText = "$cleanSearchTitle ${pageCtx.take(350)} ${sources.take(3).joinToString(" ") { it.title }}"
-                            )
+                            val focalSubject = cleanSearchTitle.ifBlank { title }
+                            val isSingleSubjectMode = isSerpPageNow || (!isSocialPostHost && activeYtId.isBlank() && focalSubject.split(Regex("""\s+""")).size <= 5)
+                            val galleryCtx = "$focalSubject ${pageCtx.take(500)} ${sources.take(3).joinToString(" ") { it.title }}"
+                            val subjectPhotos = if (isSingleSubjectMode) {
+                                FokkSearchAggregator.fetchSubjectPhotoGallery(subject = focalSubject, contextText = galleryCtx, max = 4)
+                            } else emptyList()
+                            val baseVisuals = if (subjectPhotos.size >= 3) {
+                                subjectPhotos
+                            } else {
+                                val fallbackEnts = FokkSearchAggregator.fetchVisualEvidence(
+                                    entities = baseVisualEntities,
+                                    fallbackTitle = focalSubject,
+                                    max = 6,
+                                    contextText = galleryCtx
+                                )
+                                (subjectPhotos + fallbackEnts).distinctBy { it.imageUrl.substringBefore('?').lowercase(Locale.ROOT) }.take(6)
+                            }
                             withContext(Dispatchers.Main) {
                                 if (sheetDialog.isShowing && baseVisuals.isNotEmpty()) {
                                     renderVisualEvidenceGallery(baseVisuals)
@@ -42476,16 +42633,35 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
 
                     val mergedForAnalysis = verifyMergedSources.ifEmpty { sources }
-                    val effectiveAnalysisCtx = if (isSerpPageNow && mergedForAnalysis.isNotEmpty()) {
+                    val effectiveAnalysisCtx = if (isSerpPageNow) {
+                        val serpChromeRx = Regex(
+                            """(?i)^(?:ai\s+overview|ai\s+mode|all|shopping|images|videos|short\s+videos|news|web\s+results|more|tools|filters?|settings|feedback|where\s+to\s+watch|cast|reviews?|people\s+also\s+ask|people\s+also\s+search\s+for|related\s+searches|sign\s+in|see\s+more|show\s+more)$"""
+                        )
+                        val cleanPageExcerpt = pageCtx.lines()
+                            .map { it.trim() }
+                            .filter { ln ->
+                                ln.length >= 24 &&
+                                    !serpChromeRx.matches(ln) &&
+                                    !ln.equals(cleanSearchTitle, ignoreCase = true)
+                            }
+                            .distinct()
+                            .joinToString("\n")
+                            .take(2400)
                         buildString {
-                            append("Topic query: ").append(cleanSearchTitle.ifBlank { title }).append("\n")
-                            append("Synthesize a direct, factual overview of this topic using the corroborated sources below. Do NOT describe a search-results page or say it contains no narrative content.\n\n")
-                            mergedForAnalysis.take(6).forEachIndexed { idx, s ->
-                                val cleanTitle = stripEmojis(s.title).trim()
-                                val cleanSnip = s.snippet.replace(Regex("""\s+"""), " ").trim().take(260)
-                                append(idx + 1).append(". ").append(cleanTitle)
-                                if (cleanSnip.isNotBlank()) append(" — ").append(cleanSnip)
-                                append("\n")
+                            append("Primary topic: ").append(cleanSearchTitle.ifBlank { title }).append("\n")
+                            append("Summarize the PRIMARY topic directly as an authoritative overview (what it is, key facts, creators/release/context). Do NOT describe a search-results page, and do NOT let tangential sequel gossip or unrelated listicles replace the main topic.\n\n")
+                            if (cleanPageExcerpt.isNotBlank()) {
+                                append("Page overview:\n").append(cleanPageExcerpt).append("\n\n")
+                            }
+                            if (mergedForAnalysis.isNotEmpty()) {
+                                append("Corroborating sources:\n")
+                                mergedForAnalysis.take(6).forEachIndexed { idx, s ->
+                                    val cleanTitle = stripEmojis(s.title).trim()
+                                    val cleanSnip = s.snippet.replace(Regex("""\s+"""), " ").trim().take(260)
+                                    append(idx + 1).append(". ").append(cleanTitle)
+                                    if (cleanSnip.isNotBlank()) append(" — ").append(cleanSnip)
+                                    append("\n")
+                                }
                             }
                         }.trim()
                     } else pageCtx
@@ -42583,12 +42759,23 @@ open class MediaHubActivity : AppCompatActivity() {
                             .distinct()
                             .take(6)
                         lifecycleScope.launch(Dispatchers.IO) {
-                            val visuals = FokkSearchAggregator.fetchVisualEvidence(
-                                entities = visualEntitiesQuery,
-                                fallbackTitle = cleanSearchTitle.ifBlank { title },
-                                max = 6,
-                                contextText = "$cleanSearchTitle ${currentExecutiveSummary.take(400)} ${verifyMergedSources.ifEmpty { sources }.take(3).joinToString(" ") { "${it.title} ${it.snippet.take(120)}" }}"
-                            )
+                            val focalSubject = cleanSearchTitle.ifBlank { title }
+                            val isSingleSubjectMode = isSerpPageNow || (!isSocialPostHost && activeYtId.isBlank() && focalSubject.split(Regex("""\s+""")).size <= 5)
+                            val finalCtx = "$focalSubject ${currentExecutiveSummary.take(500)} ${verifyMergedSources.ifEmpty { sources }.take(3).joinToString(" ") { "${it.title} ${it.snippet.take(120)}" }}"
+                            val subjectPhotos = if (isSingleSubjectMode) {
+                                FokkSearchAggregator.fetchSubjectPhotoGallery(subject = focalSubject, contextText = finalCtx, max = 4)
+                            } else emptyList()
+                            val visuals = if (subjectPhotos.size >= 3) {
+                                subjectPhotos
+                            } else {
+                                val entityVisuals = FokkSearchAggregator.fetchVisualEvidence(
+                                    entities = visualEntitiesQuery,
+                                    fallbackTitle = focalSubject,
+                                    max = 6,
+                                    contextText = finalCtx
+                                )
+                                (subjectPhotos + entityVisuals).distinctBy { it.imageUrl.substringBefore('?').lowercase(Locale.ROOT) }.take(6)
+                            }
                             withContext(Dispatchers.Main) {
                                 if (sheetDialog.isShowing && visuals.isNotEmpty()) {
                                     renderVisualEvidenceGallery(visuals)

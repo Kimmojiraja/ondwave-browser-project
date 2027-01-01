@@ -2077,6 +2077,11 @@ object FokkSearchAggregator {
             val isReferenceFactQuery = Regex("""\b(?:capital(?:\s+of)?|first\s+(?:cricket\s+)?world\s+cup|what\s+year|when\s+did\s+.+\s+first|who\s+was\s+the\s+captain)\b""")
                 .containsMatchIn(qLower)
             val isSportsQuery = isMatchupQuery || isSportsIntentQuery(qLower)
+            val isTimelessEntityQuery = !isNewsIntent && !isLiveTodayIntent && !isMatchupQuery &&
+                !isBroadNewsRoundup && !isCurrentSocialPost && !isHistoricalQuery &&
+                explicitRequestedYear == null && !isSongOrAlbumQuery && !isLyricsIntent &&
+                !isVideoOrStoryExplainIntent && !isMovieCatalogQuery && !isGuideOrListIntent &&
+                !isSportsQuery && !isComparisonQuery
             val isEntertainmentQuery = isSongOrAlbumQuery || isMovieCatalogQuery || isLyricsIntent || isVideoOrStoryExplainIntent ||
                 Regex("""\b(?:actor|actress|director|singer|celebrity|box\s+office|oscar|grammy|emmy|netflix|disney|hollywood|bollywood|tollywood|anime|manga|album|concert|billboard|cast)\b""").containsMatchIn(qLower)
             val isSportsSeasonRecordQuery = Regex("""\b(?:premier\s+league|epl)\b.*\b(?:last\s+season|champion|winner|won|titles?)\b|\b(?:last\s+season|champion|winner|won|titles?)\b.*\b(?:premier\s+league|epl)\b""")
@@ -2555,7 +2560,7 @@ object FokkSearchAggregator {
                     if (recencyBoost == 0 && (haystack.contains("current") || haystack.contains("latest"))) {
                         recencyBoost = 15
                     }
-                } else if (!isHistoricalQuery && src.timestamp.isNotBlank()) {
+                } else if (!isHistoricalQuery && !isTimelessEntityQuery && src.timestamp.isNotBlank()) {
                     val parsedMs = parseSourceTimestampMs(src.timestamp)
                     if (parsedMs != null) {
                         val ageDays = (System.currentTimeMillis() - parsedMs) / 86_400_000L
@@ -2566,6 +2571,16 @@ object FokkSearchAggregator {
                             ageDays > 730L -> -25
                             else -> 0
                         }
+                    }
+                }
+                if (isTimelessEntityQuery) {
+                    val qTrim = cleanQuery.trim().lowercase(Locale.ROOT)
+                    val tTrim = src.title.trim().lowercase(Locale.ROOT)
+                    if (qTrim.length >= 3 && (tTrim == qTrim || tTrim.startsWith("$qTrim ") || tTrim.startsWith("$qTrim(") || tTrim.startsWith("$qTrim:"))) {
+                        score += 38
+                    }
+                    if (Regex("""^\d+\s+.+\b(?:dumb|shocking|insane|crazy|worst|weird|hilarious|never knew|you won't believe)\b""", RegexOption.IGNORE_CASE).containsMatchIn(src.title)) {
+                        score -= 35
                     }
                 }
                 if ((isLiveTodayIntent || (explicitRequestedYear != null && explicitRequestedYear >= currentYearNow)) && !isHistoricalQuery &&
@@ -2616,6 +2631,13 @@ object FokkSearchAggregator {
                     bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 35, strictRelevance = true) }
                     googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 25, strictRelevance = true) }
                 }
+            } else if (isTimelessEntityQuery) {
+                ddgInstantResults.forEach { evaluateAndAdd(it, baseScore = 76, strictRelevance = true) }
+                ddgHtmlResults.forEach { evaluateAndAdd(it, baseScore = 72, strictRelevance = true) }
+                wikiResults.forEach { evaluateAndAdd(it, baseScore = 88, strictRelevance = false) }
+                wikidataResults.forEach { evaluateAndAdd(it, baseScore = 66, strictRelevance = false) }
+                googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 26, strictRelevance = true) }
+                bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 24, strictRelevance = true) }
             } else {
                 googleNewsResults.forEach { evaluateAndAdd(it, baseScore = 55, strictRelevance = !isBroadNewsRoundup) }
                 bingNewsResults.forEach { evaluateAndAdd(it, baseScore = 52, strictRelevance = !isBroadNewsRoundup) }
@@ -4965,15 +4987,18 @@ object FokkSearchAggregator {
                 val searchQ = if (normalizedHint.isNotBlank() && wikiLang == "en" && !q.lowercase(Locale.ROOT).contains(normalizedHint)) {
                     "$q $normalizedHint"
                 } else q
+                val isPrimaryEntity = fallbackTitle.isNotBlank() && q.equals(fallbackTitle.trim(), ignoreCase = true)
+                val skipCorp = !isPrimaryEntity &&
+                    Regex("""\b(?:film|movie|series|tv\s*show|superhero|comic|character|season|episode|song|album|novel|book)\b""", RegexOption.IGNORE_CASE).containsMatchIn("$fallbackTitle $contextText")
                 async {
-                    var items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)
+                    var items = fetchSingleWikipediaVisual(searchQ, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang, skipCorporateEntities = skipCorp)
                     // Disambiguate bare single-word sports/club names using the actual sport term present in context (never assume one sport)
                     if (items.isEmpty() && hasClubSportsCtx && wikiLang == "en" && !q.contains(' ')) {
                         val qual = if (sportCueMatch.isNotBlank()) "$sportCueMatch club" else "sports club"
-                        items = fetchSingleWikipediaVisual("$q $qual", originalEntity = q, contextHint = "sports", contextText = "$contextText $qual", wikiLang = wikiLang)
+                        items = fetchSingleWikipediaVisual("$q $qual", originalEntity = q, contextHint = "sports", contextText = "$contextText $qual", wikiLang = wikiLang, skipCorporateEntities = skipCorp)
                     }
                     if (items.isEmpty() && searchQ != q) {
-                        items = fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang)
+                        items = fetchSingleWikipediaVisual(q, originalEntity = q, contextHint = normalizedHint, contextText = contextText, wikiLang = wikiLang, skipCorporateEntities = skipCorp)
                     }
                     // If a query carried a stale/wrong 4-digit year (e.g. "Oppenheimer (2025)") and returned empty,
                     // retry cleanly without the year qualifier so real artwork is recovered instead of a blank monogram.
@@ -5103,6 +5128,24 @@ object FokkSearchAggregator {
             return false
         }
         if (!hasCjkEntity && ungroundedExtras >= 2) return false
+        // Universal crime/felony homonym guard across ALL name lengths (e.g. fictional character sharing a name with a real-life criminal)
+        val parenDisambigLow = Regex("""\(([^)]+)\)\s*$""").find(candidateTitle)?.groupValues?.get(1).orEmpty().lowercase(Locale.ROOT)
+        val crimeDisambigRx = Regex("""\b(?:criminal|murderer|serial\s+killer|felon|convict(?:ed)?|rapist|terrorist|gangster|mobster|assassin|massacre|sex\s+offender|drug\s+lord|fugitive|outlaw|inmate|executed\s+for|sentenced\s+to|killer)\b""")
+        val crimeCtxRx = Regex("""\b(?:murder|crime|criminal|killer|arrest(?:ed)?|trial|convict(?:ed)?|prison|jail|police|fbi|court|sentenc(?:e|ed)|guilty|lawsuit|indicted|homicide|terrorist|shooting|true\s+crime|victim|mugshot|incarcerat(?:e|ed))\b""")
+        if ((crimeDisambigRx.containsMatchIn(parenDisambigLow) || crimeDisambigRx.containsMatchIn(descLow)) && !crimeCtxRx.containsMatchIn(contextLow)) {
+            return false
+        }
+        // Reject unrelated parenthetical role disambiguators for 1–2 word names in creative/media contexts
+        if (!hasCjkEntity && entityTokens.size <= 2 && parenDisambigLow.isNotBlank() &&
+            Regex("""\b(?:film|movie|series|superhero|comic|character|anti-hero|novel|video\s+game|anime|manga|animated)\b""").containsMatchIn(contextLow)
+        ) {
+            val unrelatedRoleRx = Regex("""\b(?:politician|footballer|soccer|basketball|baseball|cricketer|athlete|boxer|lawyer|attorney|doctor|surgeon|professor|chemist|physicist|bishop|pastor|priest|banker|company|bank|town|city|village|river|lake|mountain|county|district)\b""")
+            if (unrelatedRoleRx.containsMatchIn(parenDisambigLow) &&
+                parenDisambigLow.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 }.none { tok -> contextLow.contains(tok) }
+            ) {
+                return false
+            }
+        }
         // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Spider-Man" -> "Spider" arachnid, "Arsenal F.C." -> weaponry shipyard)
         val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel", "sports") ||
             Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|soccer|midfielder|winger|striker|transfer|signing|cricket|basketball)\b""").containsMatchIn(contextLow)
@@ -5214,14 +5257,233 @@ object FokkSearchAggregator {
         else -> "en"
     }
 
+    /**
+     * Free, zero-API-key high-resolution photo gallery focused on the SINGLE primary subject
+     * (for clean 2×2 photo mosaics like flagship AI answers — zero random office buildings or homonyms).
+     * Combines: (1) IMDb HD poster when media-relevant, (2) TVMaze images for series, and
+     * (3) curated photographs embedded on the canonical Wikipedia article via `prop=images` + `imageinfo`.
+     */
+    suspend fun fetchSubjectPhotoGallery(
+        subject: String,
+        contextText: String = "",
+        max: Int = 4,
+        contextHint: String = ""
+    ): List<VisualEvidenceItem> = withContext(Dispatchers.IO) {
+        val cleanSubj = subject
+            .replace(Regex("""\s*\([^)]*\)\s*$"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleanSubj.length < 2) return@withContext emptyList()
+
+        val ctxLow = "$cleanSubj $contextText $contextHint".lowercase(Locale.ROOT)
+        val wantsFilmOrSeries = contextHint.lowercase(Locale.ROOT) in setOf("film", "movie", "series", "tv") ||
+            Regex("""\b(?:film|movie|movies|series|tv\s*show|season|episode|superhero|actor|actress|directed\s+by|starring|cinema|trailer|box\s+office|imdb|rotten\s+tomatoes|metacritic|watch|comic|character|anti-hero|sequel|trilogy|franchise|streaming|netflix|disney|hbo|prime\s+video|animated|anime)\b""").containsMatchIn(ctxLow)
+        val wantsSeriesOnly = Regex("""\b(?:tv\s*series|television\s*series|tv\s*show|season\s+\d+|episodes?|sitcom|miniseries|anime)\b""").containsMatchIn(ctxLow) &&
+            !Regex("""\b(?:feature\s+film|movie|theatrical|box\s+office|directed\s+by)\b""").containsMatchIn(ctxLow)
+        val targetYears = Regex("""\b(19\d\d|20[0-2]\d)\b""").findAll(ctxLow).mapNotNull { it.groupValues[1].toIntOrNull() }.toSet()
+
+        fun httpGet(url: String, timeoutMs: Int = 3800): String {
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                } else ""
+            } catch (_: Exception) {
+                ""
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        val normSubj = cleanSubj.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+        val wikiLang = detectWikiLang("$cleanSubj $contextText")
+        val host = "$wikiLang.wikipedia.org"
+
+        val out = mutableListOf<VisualEvidenceItem>()
+        val seenUrls = mutableSetOf<String>()
+        val seenNames = mutableSetOf<String>()
+
+        fun addItem(item: VisualEvidenceItem) {
+            if (out.size >= max || !item.imageUrl.startsWith("http")) return
+            val urlKey = item.imageUrl.substringBefore('?').lowercase(Locale.ROOT)
+            val nameKey = urlKey.substringAfterLast('/')
+            if (seenUrls.add(urlKey) && seenNames.add(nameKey)) {
+                out.add(item)
+            }
+        }
+
+        coroutineScope {
+            val imdbDef = if (wantsFilmOrSeries) async {
+                runCatching {
+                    val qClean = cleanSubj.replace(Regex("""[:/\\]+"""), " ").trim()
+                    val fc = qClean.lowercase(Locale.ROOT).firstOrNull { it.isLetterOrDigit() } ?: return@runCatching null
+                    val body = httpGet("https://v3.sg.media-imdb.com/suggestion/$fc/${Uri.encode(qClean)}.json", 3500)
+                    if (body.isBlank()) return@runCatching null
+                    val arr = JSONObject(body).optJSONArray("d") ?: return@runCatching null
+                    val exactHits = mutableListOf<Triple<Int, String, VisualEvidenceItem>>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        val id = o.optString("id").trim()
+                        if (!id.startsWith("tt")) continue
+                        val name = o.optString("l").trim()
+                        val nameNorm = name.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                        if (nameNorm != normSubj) continue
+                        val rawImg = o.optJSONObject("i")?.optString("imageUrl").orEmpty().trim()
+                        if (!rawImg.startsWith("http")) continue
+                        val qid = o.optString("qid").lowercase(Locale.ROOT)
+                        if (wantsSeriesOnly && !(qid.contains("series") || qid.contains("tv"))) continue
+                        val yr = o.optInt("y", 0)
+                        val hdImg = rawImg.replace(Regex("""\._V1_[^.]*\.jpg$""", RegexOption.IGNORE_CASE), "._V1_UX720_.jpg")
+                        val yearPenalty = when {
+                            targetYears.isNotEmpty() && yr in targetYears -> 0
+                            targetYears.isNotEmpty() && yr > 0 -> 100 + yr
+                            yr in 1920..2035 -> yr
+                            else -> 3000
+                        }
+                        val kindLbl = if (qid.contains("series") || (qid.contains("tv") && !qid.contains("movie"))) "Series" else "Film"
+                        val cap = listOfNotNull(yr.takeIf { it in 1900..2035 }?.toString(), kindLbl).joinToString(" · ")
+                        exactHits.add(Triple(yearPenalty, id, VisualEvidenceItem(name, cap, hdImg, "https://www.imdb.com/title/$id/")))
+                    }
+                    exactHits.minByOrNull { it.first }?.third
+                }.getOrNull()
+            } else null
+
+            // 2. Canonical Wikipedia article lead image + curated embedded photographs (`prop=images` + batched `imageinfo`)
+            val wikiDef = async {
+                runCatching {
+                    val searchHint = when {
+                        wantsSeriesOnly && !normSubj.contains("series") -> "$cleanSubj TV series"
+                        wantsFilmOrSeries && !normSubj.contains("film") && !normSubj.contains("movie") -> "$cleanSubj film"
+                        else -> cleanSubj
+                    }
+                    var searchBody = httpGet("https://$host/w/api.php?action=query&generator=search&gsrsearch=${Uri.encode(searchHint)}&gsrlimit=5&prop=pageimages|description|images&piprop=thumbnail&pilicense=any&pithumbsize=960&imlimit=24&format=json")
+                    var pagesObj = JSONObject(searchBody.ifBlank { "{}" }).optJSONObject("query")?.optJSONObject("pages")
+                    fun pickBestPage(pages: JSONObject?): JSONObject? {
+                        if (pages == null) return null
+                        val list = mutableListOf<JSONObject>()
+                        val keys = pages.keys()
+                        while (keys.hasNext()) pages.optJSONObject(keys.next())?.let { list.add(it) }
+                        list.sortBy { it.optInt("index", 99) }
+                        return list.firstOrNull { pg ->
+                            val pTitle = pg.optString("title", "").trim()
+                            val pDesc = pg.optString("description", "").trim()
+                            val pLow = pDesc.lowercase(Locale.ROOT)
+                            !pLow.contains("disambiguation") &&
+                                !pLow.contains("wikimedia list article") &&
+                                !pLow.contains("topics referred to by") &&
+                                isWikipediaVisualTitleRelevant(
+                                    entityQuery = cleanSubj,
+                                    candidateTitle = pTitle,
+                                    candidateDesc = pDesc,
+                                    contextHint = if (wantsSeriesOnly) "series" else if (wantsFilmOrSeries) "film" else contextHint,
+                                    contextText = contextText
+                                )
+                        }
+                    }
+                    var bestPage = pickBestPage(pagesObj)
+                    if (bestPage == null && searchHint != cleanSubj) {
+                        searchBody = httpGet("https://$host/w/api.php?action=query&generator=search&gsrsearch=${Uri.encode(cleanSubj)}&gsrlimit=5&prop=pageimages|description|images&piprop=thumbnail&pilicense=any&pithumbsize=960&imlimit=24&format=json")
+                        pagesObj = JSONObject(searchBody.ifBlank { "{}" }).optJSONObject("query")?.optJSONObject("pages")
+                        bestPage = pickBestPage(pagesObj)
+                    }
+                    if (bestPage == null) return@runCatching emptyList<VisualEvidenceItem>()
+
+                    val pageTitle = bestPage.optString("title", cleanSubj).trim()
+                    val pageDesc = bestPage.optString("description", "").trim()
+                    val pageUrl = "https://$host/wiki/" + Uri.encode(pageTitle.replace(' ', '_'))
+                    val found = mutableListOf<VisualEvidenceItem>()
+
+                    val leadThumb = bestPage.optJSONObject("thumbnail")?.optString("source", "").orEmpty().trim()
+                    if (leadThumb.startsWith("http") && !leadThumb.lowercase(Locale.ROOT).endsWith(".svg")) {
+                        found.add(VisualEvidenceItem(pageTitle, pageDesc.ifBlank { cleanSubj }, leadThumb, pageUrl))
+                    }
+
+                    val skipFileRx = Regex(
+                        """(?i)(?:commons-logo|ambox|flag[_\s]of|symbol[_\s]|icon|edit-ltr|noun-|map[_\s]of|locator|coat[_\s]of[_\s]arms|seal[_\s]of|signature|autograph|chart|graph|diagram|wordmark|lock-|star[_\s]|question[_\s]|placeholder|disambig|blue[_\s]pencil|wikiquote|wiktionary|wikisource|wikinews|red[_\s]pog|blank|logo\.|logo_|poster[_\s]logo|soundtrack|rating|tv-ma|pg-13|mpaa|certificate|warning|arrow|button|badge|emblem|stamp|coin|banknote|medal|trophy[_\s]icon|qr[_\s]code|screenshot|webpage)"""
+                    )
+                    val skipCorpBuildingRx = Regex("""(?i)\b(?:headquarters|office[_\s]building|hq|studios?[_\s]lot|campus)\b""")
+                    val wantsCorpBuilding = Regex("""(?i)\b(?:headquarters|building|office|campus|architecture|tower|stadium|studio\s+lot)\b""").containsMatchIn(ctxLow)
+                    val candidateFiles = mutableListOf<String>()
+                    val imgsArr = bestPage.optJSONArray("images")
+                    if (imgsArr != null) {
+                        for (i in 0 until imgsArr.length()) {
+                            val fTitle = imgsArr.optJSONObject(i)?.optString("title", "").orEmpty().trim()
+                            val fLow = fTitle.lowercase(Locale.ROOT)
+                            if (!fTitle.startsWith("File:", ignoreCase = true)) continue
+                            if (!(fLow.endsWith(".jpg") || fLow.endsWith(".jpeg") || fLow.endsWith(".png") || fLow.endsWith(".webp"))) continue
+                            if (skipFileRx.containsMatchIn(fTitle)) continue
+                            if (!wantsCorpBuilding && skipCorpBuildingRx.containsMatchIn(fTitle)) continue
+                            candidateFiles.add(fTitle)
+                            if (candidateFiles.size >= 14) break
+                        }
+                    }
+                    if (candidateFiles.isNotEmpty()) {
+                        val titlesParam = candidateFiles.joinToString("|")
+                        val infoBody = httpGet("https://$host/w/api.php?action=query&titles=${Uri.encode(titlesParam)}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=800&format=json", 4000)
+                        val infoPages = JSONObject(infoBody.ifBlank { "{}" }).optJSONObject("query")?.optJSONObject("pages")
+                        if (infoPages != null) {
+                            val scoredFiles = mutableListOf<Pair<Int, VisualEvidenceItem>>()
+                            val keys = infoPages.keys()
+                            while (keys.hasNext()) {
+                                val fp = infoPages.optJSONObject(keys.next()) ?: continue
+                                val rawFTitle = fp.optString("title", "").trim()
+                                val ii = fp.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                                val mime = ii.optString("mime", "").lowercase(Locale.ROOT)
+                                if (!mime.startsWith("image/") || mime.contains("svg") || mime.contains("gif")) continue
+                                val w = ii.optInt("width", 0)
+                                val h = ii.optInt("height", 0)
+                                if (w < 240 || h < 200) continue
+                                val ratio = w.toFloat() / h.toFloat().coerceAtLeast(1f)
+                                if (ratio > 2.15f || ratio < 0.52f) continue
+                                val imgUrl = ii.optString("thumburl", "").ifBlank { ii.optString("url", "") }.trim()
+                                if (!imgUrl.startsWith("http")) continue
+                                val cleanCap = rawFTitle
+                                    .replace(Regex("""^File:""", RegexOption.IGNORE_CASE), "")
+                                    .replace(Regex("""\.[a-z0-9]{2,5}$""", RegexOption.IGNORE_CASE), "")
+                                    .replace(Regex("""[_\-]+"""), " ")
+                                    .replace(Regex("""\s*\([^)]*(?:cropped|luigi novi|wikimedia|\d{6,})[^)]*\)""", RegexOption.IGNORE_CASE), "")
+                                    .replace(Regex("""\s+"""), " ")
+                                    .trim()
+                                    .take(58)
+                                val resScore = when {
+                                    w >= 800 && h >= 500 -> 40
+                                    w >= 480 && h >= 320 -> 25
+                                    else -> 10
+                                }
+                                val subjHitBonus = if (cleanCap.lowercase(Locale.ROOT).contains(normSubj.substringBefore(' '))) 20 else 0
+                                val posterBonus = if (Regex("""(?i)\b(?:poster|cast|still|scene|mocap|premiere|cover)\b""").containsMatchIn(cleanCap)) 15 else 0
+                                val aspectBonus = if (ratio in 0.65f..1.85f) 10 else 0
+                                val captionText = if (cleanCap.length in 4..58) cleanCap else pageDesc.ifBlank { pageTitle }
+                                scoredFiles.add((resScore + subjHitBonus + posterBonus + aspectBonus) to VisualEvidenceItem(pageTitle, captionText, imgUrl, pageUrl))
+                            }
+                            scoredFiles.sortByDescending { it.first }
+                            found.addAll(scoredFiles.map { it.second })
+                        }
+                    }
+                    found
+                }.getOrDefault(emptyList())
+            }
+
+            imdbDef?.await()?.let { addItem(it) }
+            wikiDef.await().forEach { addItem(it) }
+        }
+        out
+    }
+
     private fun fetchSingleWikipediaVisual(
         query: String,
         originalEntity: String = query,
         contextHint: String = "",
         contextText: String = "",
-        wikiLang: String = "en"
+        wikiLang: String = "en",
+        skipCorporateEntities: Boolean = false
     ): List<VisualEvidenceItem> {
-        val cacheKey = "$wikiLang|${query.lowercase(Locale.ROOT)}|${contextHint.lowercase(Locale.ROOT)}"
+        val cacheKey = "$wikiLang|${query.lowercase(Locale.ROOT)}|${contextHint.lowercase(Locale.ROOT)}|$skipCorporateEntities"
         wikiVisualCache[cacheKey]?.let { cached ->
             if (cached.isEmpty()) return emptyList()
             val verifiedCached = cached.filter {
@@ -5240,7 +5502,7 @@ object FokkSearchAggregator {
         try {
             val encoded = Uri.encode(query)
             val host = "$wikiLang.wikipedia.org"
-            val apiUrl = "https://$host/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=5&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=720&format=json"
+            val apiUrl = "https://$host/w/api.php?action=query&generator=search&gsrsearch=$encoded&gsrlimit=5&prop=pageimages|description&piprop=thumbnail&pilicense=any&pithumbsize=960&format=json"
             conn = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
                 setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
                 connectTimeout = 2800
@@ -5264,6 +5526,7 @@ object FokkSearchAggregator {
                     val lowerThumb = thumb.lowercase(Locale.ROOT)
                     val lowerDesc = desc.lowercase(Locale.ROOT)
                     val wrongSense = (wantsFilmOrSeries && (lowerDesc.contains("epic poem") || lowerDesc.contains("ancient greek") || lowerDesc.contains("poem attributed"))) ||
+                        (skipCorporateEntities && Regex("""\b(?:entertainment company|film studio|production company|record label|publisher|subsidiary|conglomerate|corporation|media company|media franchise)\b""").containsMatchIn(lowerDesc)) ||
                         lowerDesc.contains("definite article") ||
                         lowerDesc.contains("english determiner") ||
                         lowerDesc.contains("letter of the") ||
@@ -5949,7 +6212,7 @@ object FokkSearchAggregator {
                 val name = o.optString("l").trim()
                 val rawImg = o.optJSONObject("i")?.optString("imageUrl").orEmpty().trim()
                 if (name.isBlank() || !rawImg.startsWith("http")) continue
-                val fastImg = rawImg.replace(Regex("""\._V1_[^.]*\.jpg$""", RegexOption.IGNORE_CASE), "._V1_UX380_.jpg")
+                val fastImg = rawImg.replace(Regex("""\._V1_[^.]*\.jpg$""", RegexOption.IGNORE_CASE), "._V1_UX720_.jpg")
                 val yearInt = o.optInt("y", 0)
                 val yearStr = if (yearInt in 1900..2035) yearInt.toString() else ""
                 val qid = o.optString("qid").lowercase(Locale.ROOT)

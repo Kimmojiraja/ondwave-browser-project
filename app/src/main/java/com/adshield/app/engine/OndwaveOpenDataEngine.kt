@@ -280,7 +280,7 @@ object OndwaveOpenDataEngine {
             val ratingRaw = d.optDouble("ratings_average", 0.0)
             val rating = if (ratingRaw > 0.5) String.format(Locale.US, "%.1f", ratingRaw) else ""
             val coverId = d.optInt("cover_i", 0)
-            val coverUrl = if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-M.jpg" else ""
+            val coverUrl = if (coverId > 0) "https://covers.openlibrary.org/b/id/$coverId-L.jpg" else ""
             val key = d.optString("key", "").trim()
             val url = if (key.startsWith("/")) "https://openlibrary.org$key" else "https://openlibrary.org/search?q=${enc(title)}"
             out.add(BookMeta(title, author, year, pages, rating, coverUrl, url))

@@ -305,31 +305,50 @@ object OndwaveMediaSpotlightEngine {
         val cleanQ = query.replace(Regex("""\b(?:19|20)\d{2}\b"""), " ").replace(Regex("""\s+"""), " ").trim()
         if (cleanQ.length < 2) return@withContext null
         val qNorm = normTitle(cleanQ)
+        val qNormBase = qNorm.replace(Regex("""\s+1$"""), "").trim()
+
+        fun pickBestImdb(rawBody: String?): JSONObject? {
+            if (rawBody.isNullOrBlank()) return null
+            val arr = runCatching { JSONObject(rawBody).optJSONArray("d") }.getOrNull() ?: return null
+            val eligible = mutableListOf<Pair<Int, JSONObject>>()
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                if (!o.optString("id").startsWith("tt")) continue
+                val qid = o.optString("qid").lowercase(Locale.ROOT).trim()
+                if (!FokkSearchAggregator.isAllowedImdbMediaQid(qid)) continue
+                val rank = o.optInt("rank", 9_999_999).let { if (it <= 0) 9_999_999 else it }
+                val nameNorm = normTitle(o.optString("l"))
+                val matchTier = when {
+                    nameNorm == qNorm || (qNormBase.length >= 2 && nameNorm == qNormBase) -> 0
+                    nameNorm.startsWith(qNorm) || (qNormBase.length >= 3 && nameNorm.startsWith(qNormBase)) -> 1
+                    qNorm.length >= 3 && qNorm.startsWith(nameNorm) -> 2
+                    else -> continue
+                }
+                eligible.add((matchTier * 10_000_000 + rank) to o)
+            }
+            return eligible.minByOrNull { it.first }?.second
+        }
 
         coroutineScope {
             val imdbDef = async {
-                val fc = cleanQ.lowercase(Locale.ROOT).firstOrNull { it.isLetterOrDigit() } ?: return@async null
-                val body = OndwaveOpenDataEngine.fetchText("https://v3.sg.media-imdb.com/suggestion/$fc/${enc(cleanQ)}.json") ?: return@async null
-                val arr = runCatching { JSONObject(body).optJSONArray("d") }.getOrNull() ?: return@async null
-                var best: JSONObject? = null
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    if (!o.optString("id").startsWith("tt")) continue
-                    val nameNorm = normTitle(o.optString("l"))
-                    if (nameNorm == qNorm) { best = o; break }
-                    if (best == null && (nameNorm.startsWith(qNorm) || qNorm.startsWith(nameNorm))) best = o
-                }
-                best
+                val lookupTerm = if (qNormBase.length >= 2 && qNormBase != qNorm) qNormBase else cleanQ
+                val fc = lookupTerm.lowercase(Locale.ROOT).firstOrNull { it.isLetterOrDigit() } ?: return@async null
+                val body = OndwaveOpenDataEngine.fetchText("https://v3.sg.media-imdb.com/suggestion/$fc/${enc(lookupTerm)}.json")
+                pickBestImdb(body) ?: if (lookupTerm != cleanQ) {
+                    val fc2 = cleanQ.lowercase(Locale.ROOT).firstOrNull { it.isLetterOrDigit() } ?: return@async null
+                    pickBestImdb(OndwaveOpenDataEngine.fetchText("https://v3.sg.media-imdb.com/suggestion/$fc2/${enc(cleanQ)}.json"))
+                } else null
             }
             val tvDef = async {
-                val body = OndwaveOpenDataEngine.fetchText("https://api.tvmaze.com/search/shows?q=${enc(cleanQ)}") ?: return@async null
+                val lookupTerm = if (qNormBase.length >= 2 && qNormBase != qNorm) qNormBase else cleanQ
+                val body = OndwaveOpenDataEngine.fetchText("https://api.tvmaze.com/search/shows?q=${enc(lookupTerm)}") ?: return@async null
                 val arr = runCatching { JSONArray(body) }.getOrNull() ?: return@async null
                 var best: JSONObject? = null
                 for (i in 0 until arr.length()) {
                     val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
                     val nameNorm = normTitle(show.optString("name"))
-                    if (nameNorm == qNorm) { best = show; break }
-                    if (best == null && nameNorm.startsWith(qNorm)) best = show
+                    if (nameNorm == qNorm || (qNormBase.length >= 2 && nameNorm == qNormBase)) { best = show; break }
+                    if (best == null && (nameNorm.startsWith(qNorm) || (qNormBase.length >= 3 && nameNorm.startsWith(qNormBase)))) best = show
                 }
                 best
             }
@@ -347,8 +366,11 @@ object OndwaveMediaSpotlightEngine {
             val tvUrl = tv?.optString("url").orEmpty()
 
             val posterRaw = imdb?.optJSONObject("i")?.optString("imageUrl").orEmpty()
-                .replace(Regex("""\._V1_[^.]*\.jpg$""", RegexOption.IGNORE_CASE), "._V1_UX380_.jpg")
-                .ifBlank { tv?.optJSONObject("image")?.optString("medium").orEmpty() }
+                .replace(Regex("""\._V1_[^.]*\.jpg$""", RegexOption.IGNORE_CASE), "._V1_UX720_.jpg")
+                .ifBlank {
+                    tv?.optJSONObject("image")?.optString("original").orEmpty()
+                        .ifBlank { tv?.optJSONObject("image")?.optString("medium").orEmpty() }
+                }
             if (!posterRaw.startsWith("http")) return@coroutineScope null
 
             val year = imdb?.optInt("y", 0)?.takeIf { it in 1900..2035 }?.toString()
@@ -410,22 +432,38 @@ object OndwaveMediaSpotlightEngine {
         val cc = appleStoreCountry()
 
         coroutineScope {
+            val artistNorm = normTitle(artistName)
             val itunesDef = async {
-                val body = OndwaveOpenDataEngine.fetchText("https://itunes.apple.com/search?term=${enc(term)}&entity=song&country=${cc.uppercase(Locale.US)}&limit=5") ?: return@async null
+                val body = OndwaveOpenDataEngine.fetchText("https://itunes.apple.com/search?term=${enc(term)}&entity=song&country=${cc.uppercase(Locale.US)}&limit=8") ?: return@async null
                 val arr = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull() ?: return@async null
                 var best: JSONObject? = null
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
                     val tn = normTitle(o.optString("trackName"))
-                    if (songNorm.isNotBlank() && tn == songNorm) { best = o; break }
-                    if (best == null) best = o
+                    val an = normTitle(o.optString("artistName"))
+                    if (FokkSearchAggregator.isDerivativeRecording(o.optString("trackName"), o.optString("artistName"), o.optString("collectionName"))) continue
+                    val titleExact = songNorm.isNotBlank() && tn == songNorm
+                    val titleMatch = songNorm.isBlank() || tn.startsWith(songNorm) || tn.contains(songNorm) || songNorm.contains(tn)
+                    val artistMatch = artistNorm.isBlank() || an.contains(artistNorm) || artistNorm.contains(an)
+                    if (titleExact && artistMatch) { best = o; break }
+                    if (best == null && titleMatch && artistMatch) best = o
                 }
                 best
             }
             val deezerDef = async {
-                val body = OndwaveOpenDataEngine.fetchText("https://api.deezer.com/search?q=${enc(term)}&limit=3") ?: return@async null
+                val body = OndwaveOpenDataEngine.fetchText("https://api.deezer.com/search?q=${enc(term)}&limit=6") ?: return@async null
                 val arr = runCatching { JSONObject(body).optJSONArray("data") }.getOrNull() ?: return@async null
-                arr.optJSONObject(0)
+                var best: JSONObject? = null
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val tn = normTitle(o.optString("title"))
+                    val an = normTitle(o.optJSONObject("artist")?.optString("name").orEmpty())
+                    val titleMatch = songNorm.isBlank() || tn == songNorm || tn.startsWith(songNorm) || tn.contains(songNorm) || songNorm.contains(tn)
+                    val artistMatch = artistNorm.isBlank() || an.contains(artistNorm) || artistNorm.contains(an)
+                    if (tn == songNorm && artistMatch) { best = o; break }
+                    if (best == null && titleMatch && artistMatch) best = o
+                }
+                best
             }
             val chartDef = async { getAppleMusicTopChart(cc) }
 
@@ -445,7 +483,8 @@ object OndwaveMediaSpotlightEngine {
                 val secs = (durMs / 1000L).toInt()
                 "${secs / 60}:${String.format(Locale.US, "%02d", secs % 60)}"
             } else ""
-            val art = itunes?.optString("artworkUrl100")?.replace("100x100", "400x400")?.takeIf { it.startsWith("http") }
+            val art = itunes?.optString("artworkUrl100")?.replace("100x100", "600x600")?.takeIf { it.startsWith("http") }
+                ?: deezer?.optJSONObject("album")?.optString("cover_big")?.takeIf { it.startsWith("http") }
                 ?: deezer?.optJSONObject("album")?.optString("cover_medium").orEmpty()
             if (title.isBlank() || !art.startsWith("http")) return@coroutineScope null
 
@@ -497,10 +536,11 @@ object OndwaveMediaSpotlightEngine {
                 best = o
             }
         }
-        val pod = best ?: arr.optJSONObject(0) ?: return null
+        val pod = best ?: if (qNorm.length < 3) arr.optJSONObject(0) else null
+        if (pod == null) return null
         val title = pod.optString("collectionName").trim()
         val art = pod.optString("artworkUrl600").takeIf { it.startsWith("http") }
-            ?: pod.optString("artworkUrl100").replace("100x100", "400x400").takeIf { it.startsWith("http") }
+            ?: pod.optString("artworkUrl100").replace("100x100", "600x600").takeIf { it.startsWith("http") }
             ?: return null
         if (title.isBlank()) return null
 
@@ -552,12 +592,13 @@ object OndwaveMediaSpotlightEngine {
             val o = arr.optJSONObject(i) ?: continue
             val name = normTitle(o.optString("trackName"))
             if (qNorm.isNotBlank() && name == qNorm) { best = o; break }
-            if (best == null && (qNorm.isBlank() || name.startsWith(qNorm) || qNorm.startsWith(name))) best = o
+            if (best == null && (qNorm.isBlank() || name.startsWith(qNorm) || qNorm.startsWith(name) || name.contains(qNorm))) best = o
         }
-        val app = best ?: arr.optJSONObject(0) ?: return null
+        val app = best ?: if (qNorm.length < 3) arr.optJSONObject(0) else null
+        if (app == null) return null
         val title = app.optString("trackName").trim()
         val art = app.optString("artworkUrl512").takeIf { it.startsWith("http") }
-            ?: app.optString("artworkUrl100").replace("100x100", "400x400").takeIf { it.startsWith("http") }
+            ?: app.optString("artworkUrl100").replace("100x100", "600x600").takeIf { it.startsWith("http") }
             ?: return null
         if (title.isBlank()) return null
 
@@ -616,7 +657,7 @@ object OndwaveMediaSpotlightEngine {
                 fallbackId = id
             }
         }
-        return fallbackId ?: items.optJSONObject(0)?.optInt("id", 0)?.takeIf { it > 0 }
+        return fallbackId ?: if (qNorm.length < 3) items.optJSONObject(0)?.optInt("id", 0)?.takeIf { it > 0 } else null
     }
 
     fun parseSteamAppDetailsJson(rawJson: String, appId: Int): MediaSpotlight? {
@@ -687,8 +728,16 @@ object OndwaveMediaSpotlightEngine {
 
     suspend fun fetchBookSpotlight(query: String): MediaSpotlight? = withContext(Dispatchers.IO) {
         val cleanQ = cleanStoreQuery(query, stripByAuthor = true).ifBlank { query }
+        val qNorm = normTitle(cleanQ)
+        val qTokens = qNorm.split(' ').filter { it.length >= 3 }.toSet()
         val books = OndwaveOpenDataEngine.fetchBookMeta(cleanQ)
-        val b = books.firstOrNull { it.coverUrl.startsWith("http") } ?: return@withContext null
+        val b = books.firstOrNull { cand ->
+            if (!cand.coverUrl.startsWith("http")) return@firstOrNull false
+            if (qNorm.length < 3) return@firstOrNull true
+            val tNorm = normTitle(cand.title)
+            tNorm == qNorm || tNorm.startsWith(qNorm) || qNorm.startsWith(tNorm) ||
+                (qTokens.isNotEmpty() && qTokens.count { tok -> tNorm.contains(tok) } >= minOf(2, qTokens.size))
+        } ?: return@withContext null
         val ratings = buildList {
             if (b.rating.isNotBlank()) add(RatingBadge("Open Library", "${b.rating}/5", "openlibrary.org", b.openLibraryUrl))
         }

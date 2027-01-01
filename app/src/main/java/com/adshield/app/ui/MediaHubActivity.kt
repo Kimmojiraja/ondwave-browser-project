@@ -32387,7 +32387,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val isSingleSongAboutQ = (isSiteYouTube || queryIsAboutSong) && visualContextHint == "song" &&
                                             !Regex("""\b(?:other|more|all|list|best|top|discography|albums?|songs|tracks|hits)\b""").containsMatchIn(qModeLower)
                                         val capitalizedTopicNames = if (isSingleSongAboutQ) {
-                                            Regex("""\b([A-Z][a-zA-Z0-9'’\-]{2,}(?:\s+(?:of|the|and|vs\.?|[A-Z][a-zA-Z0-9'’\-]{2,})){0,3})\b""")
+                                            Regex("""\b([A-Z][a-zA-Z0-9'’\-]{2,}(?:\s+(?:\d+|of|the|and|vs\.?|[A-Z][a-zA-Z0-9'’\-]{2,})){0,3})\b""")
                                                 .findAll(answer.take(420))
                                                 .map { it.groupValues[1].trim() }
                                                 .filter { cand ->
@@ -32397,7 +32397,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                                         !(words.size == 1 && (visualStopTokens.contains(words[0]) || FokkSearchAggregator.isFunctionalStopWord(words[0])))
                                                 }.toList()
                                         } else {
-                                            Regex("""\b((?:The\s+)?[A-Z][a-zA-Z0-9'’\-]{2,}(?:\s+(?:of|the|and|vs\.?|[A-Z][a-zA-Z0-9'’\-]{2,})){0,3})\b""")
+                                            Regex("""\b((?:The\s+)?[A-Z][a-zA-Z0-9'’\-]{2,}(?:\s+(?:\d+|of|the|and|vs\.?|[A-Z][a-zA-Z0-9'’\-]{2,})){0,3})\b""")
                                                 .findAll("$cleanIntentQuestion ${if (visualContextHint == "song") title else answer.take(320)}")
                                                 .map { it.groupValues[1].trim() }
                                                 .filter { cand ->
@@ -38608,9 +38608,13 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
-                    val asksMovieOrAlbum = Regex("""\b(?:this|that|the|same)\s+(?:movie|film|cinema|flick|album|soundtrack|ost)\b""").containsMatchIn(qLow) ||
+                    val asksMovieOrAlbum = Regex("""\b(?:this|that|the|same)\s+(?:[a-z]+\s+){0,2}(?:movie|film|cinema|flick|album|soundtrack|ost)\b""").containsMatchIn(qLow) ||
                         Regex("""\b(?:other|more|all|best|top)\s+(?:songs?|tracks?|hits?)\s+(?:from|in|of)\s+(?:this|that|the)\b""").containsMatchIn(qLow)
                     if (asksMovieOrAlbum) {
+                        val segsClean = segs.map { it.trim(' ', '(', ')', '[', ']', '-', '–', '—') }.filter { it.length >= 2 }
+                        val explicitMovieSeg = segsClean.firstOrNull {
+                            Regex("""\b(?:the\s+)?(?:movie|film|album|soundtrack|ost)\b""", RegexOption.IGNORE_CASE).containsMatchIn(it)
+                        }
                         val movieFromProse = listOfNotNull(
                             Regex("""\b(?:from|in|for|of)\s+(?:the\s+)?(?:\d{4}\s+)?(?:[A-Z][a-z]{2,14}\s+){0,2}(?:movie|film|album|soundtrack)\s+["“*_]{0,2}([A-Z0-9][^\n.,;:"”*()\[\]]{1,42})""")
                                 .find(combinedSearchText)?.groupValues?.get(1),
@@ -38620,9 +38624,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 .find(combinedSearchText)?.groupValues?.get(1)
                         ).map(::cleanCandName).firstOrNull { it.length >= 2 }
                         val movieFromTitle = when {
+                            !explicitMovieSeg.isNullOrBlank() -> explicitMovieSeg
                             !movieFromProse.isNullOrBlank() -> movieFromProse
-                            segs.size >= 2 && Regex("""\b(songs?|tracks?|hits?|music|soundtrack|cast|director|actors?|budget)\b""").containsMatchIn(qLow) -> segs[1]
-                            segs.isNotEmpty() -> segs[0]
+                            segsClean.size >= 2 && Regex("""\b(songs?|tracks?|hits?|music|soundtrack|cast|director|actors?|budget|worth|watch|review|rating)\b""").containsMatchIn(qLow) -> segsClean[1]
+                            segsClean.isNotEmpty() -> segsClean[0]
                             else -> ""
                         }
                         if (movieFromTitle.isNotBlank()) {
@@ -38634,7 +38639,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                         .replace(Regex("""(?i)\b(?:what|who|which|tell|me|give|show|is|are|was|were|the|this|that|same|from|of|in|about|other|more|all|movie|film|cinema|album|soundtrack|please)\b"""), " ")
                                         .replace(Regex("""\s+"""), " ")
                                         .trim()
-                                    if (aspect.isNotBlank()) "$movieFromTitle movie $aspect".take(160) else "$movieFromTitle movie".take(160)
+                                    val hasMovieWord = Regex("""\b(?:movie|film)\b""", RegexOption.IGNORE_CASE).containsMatchIn(movieFromTitle)
+                                    val baseTitle = if (hasMovieWord) movieFromTitle else "$movieFromTitle movie"
+                                    if (aspect.isNotBlank()) "$baseTitle $aspect".take(160) else baseTitle.take(160)
                                 }
                             }
                         }

@@ -1105,6 +1105,37 @@ class FokkAiQualityTest {
     }
 
     @Test
+    fun wikipediaVisualRejectsCriminalHomonymInFictionalContext() {
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Wade Wilson",
+                candidateTitle = "Wade Wilson (criminal)",
+                candidateDesc = "American murderer (born 1994)",
+                contextHint = "film",
+                contextText = "Deadpool (2016) superhero action-comedy film starring Ryan Reynolds as mercenary Wade Wilson"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Wade Wilson",
+                candidateTitle = "Wade Wilson (criminal)",
+                candidateDesc = "American murderer (born 1994)",
+                contextHint = "",
+                contextText = "Florida murder trial sentencing of convicted killer Wade Wilson"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Deadpool",
+                candidateTitle = "Deadpool (film)",
+                candidateDesc = "2016 American superhero film",
+                contextHint = "film",
+                contextText = "Deadpool (2016) superhero film starring Ryan Reynolds"
+            )
+        )
+    }
+
+    @Test
     fun `parseQueryPlanJson defaults omitted is_continuation via conversation context and buildFollowUpLookupQuery anchors follow-ups`() {
         val history = listOf(
             "Tell me about Alpha Satellite" to "1. **Alpha Satellite** — polar weather orbiter launched in 2026."

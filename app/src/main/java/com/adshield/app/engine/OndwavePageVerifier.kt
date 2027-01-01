@@ -15,6 +15,13 @@ object OndwavePageVerifier {
     enum class VerdictTone { GOOD, NEUTRAL, CAUTION, RISK }
     enum class FlagSeverity { HIGH, MEDIUM, LOW }
     enum class ClaimStatus { SUPPORTED, PARTIAL, DISPUTED, UNVERIFIED }
+    enum class VerificationMode(val label: String) {
+        OFFICIAL_MEDIA("Official Media"),
+        REFERENCE_DOC("Reference Source"),
+        NEWS_REPORT("News & Reporting"),
+        SOCIAL_PUBLIC_POST("Social / Public Post"),
+        GENERAL_WEB("Web Page")
+    }
 
     enum class SourceOriginClass(val label: String, val shortLabel: String) {
         OFFICIAL_WIRE("Official / Wire", "Official"),
@@ -61,7 +68,12 @@ object OndwavePageVerifier {
         val citationChain: List<OndwaveIntelligenceSuite.CitationStep> = emptyList(),
         val recycledWarning: OndwaveIntelligenceSuite.RecycledWarning? = null,
         val ownOrigin: SourceOriginClass = SourceOriginClass.UNKNOWN_WEB,
-        val trustedSocialCount: Int = 0
+        val trustedSocialCount: Int = 0,
+        val mode: VerificationMode = VerificationMode.GENERAL_WEB,
+        val originByHost: Map<String, SourceOriginClass> = emptyMap(),
+        val verifiedClaimCount: Int = 0,
+        val partialClaimCount: Int = 0,
+        val disputedClaimCount: Int = 0
     )
 
     private val SUSPICIOUS_TLDS = setOf(
@@ -235,7 +247,61 @@ object OndwavePageVerifier {
         return (today - day) > maxAgeDays
     }
 
-    /** Filters external hits down to sources that genuinely discuss the page's core subject (excluding author-name collisions). */
+    private val OFFICIAL_MEDIA_HOSTS = setOf(
+        "imdb.com", "rottentomatoes.com", "metacritic.com", "themoviedb.org", "tvmaze.com",
+        "music.apple.com", "podcasts.apple.com", "open.spotify.com", "deezer.com",
+        "store.steampowered.com", "apps.apple.com", "play.google.com", "goodreads.com",
+        "openlibrary.org", "netflix.com", "primevideo.com", "tv.apple.com", "disneyplus.com",
+        "max.com", "hulu.com", "crunchyroll.com", "bandcamp.com", "soundcloud.com"
+    )
+
+    private val OFFICIAL_RELEASE_TITLE_RX = Regex(
+        """\b(?:official\s+(?:music\s+)?video|official\s+audio|official\s+(?:teaser|final|launch|gameplay|theatrical)?\s*trailer|official\s+teaser|lyric(?:s)?\s+video|music\s+video|visualizer|provided\s+to\s+youtube|vevo|full\s+album|original\s+soundtrack|original\s+score|\bost\b)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val UNOFFICIAL_MEDIA_RX = Regex(
+        """\b(?:fan[- ]made|concept\s+trailer|fake\s+trailer|parody|spoof|reaction|reacts\s+to|review|breakdown|ending\s+explained|leaked|leak\b|rumou?r)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    fun classifyVerificationMode(
+        url: String,
+        host: String,
+        title: String,
+        bodyText: String,
+        ownOrigin: SourceOriginClass
+    ): VerificationMode {
+        val h = normalizeHost(host.ifBlank { url })
+        val lowUrl = url.lowercase(Locale.ROOT)
+        val headText = "$title\n${bodyText.take(650)}"
+        val isMediaPlatform = OFFICIAL_MEDIA_HOSTS.any { h == it || h.endsWith(".$it") }
+        val isYoutube = h == "youtube.com" || h.endsWith(".youtube.com") || h == "youtu.be"
+        val isOfficialRelease = OFFICIAL_RELEASE_TITLE_RX.containsMatchIn(title) ||
+            (isYoutube && Regex("""\bprovided\s+to\s+youtube\s+by\b|\bofficial\s+(?:music\s+video|audio|trailer|teaser)\b""", RegexOption.IGNORE_CASE).containsMatchIn(bodyText.take(500)))
+        if ((isMediaPlatform || (isYoutube && isOfficialRelease)) && !UNOFFICIAL_MEDIA_RX.containsMatchIn(title)) {
+            return VerificationMode.OFFICIAL_MEDIA
+        }
+        val isDocOrPaper = ownOrigin == SourceOriginClass.REFERENCE_WIKI ||
+            h.endsWith(".gov") || h.endsWith(".edu") ||
+            h == "arxiv.org" || h.endsWith(".arxiv.org") ||
+            h == "github.com" || h.startsWith("docs.") || h.startsWith("developer.") ||
+            h.contains("pubmed.") || h.contains("doi.org")
+        if (isDocOrPaper || (ownOrigin == SourceOriginClass.OFFICIAL_WIRE && !SOCIAL_ORIGIN_HOSTS.any { h == it || h.endsWith(".$it") })) {
+            return VerificationMode.REFERENCE_DOC
+        }
+        if (SOCIAL_ORIGIN_HOSTS.any { h == it || h.endsWith(".$it") }) {
+            return VerificationMode.SOCIAL_PUBLIC_POST
+        }
+        if (ownOrigin == SourceOriginClass.TRUSTED_NEWS ||
+            Regex("""/(?:news|article|story|stories|politics|business|sports?|world|tech|science|finance|economy)/\S""").containsMatchIn(lowUrl)
+        ) {
+            return VerificationMode.NEWS_REPORT
+        }
+        return VerificationMode.GENERAL_WEB
+    }
+
+    /** Filters external hits down to sources that genuinely discuss the page's core subject (excluding author-name and bare club/city collisions). */
     fun filterRelevantSources(
         sources: List<CorroboratedSource>,
         subjectTitle: String,
@@ -245,7 +311,8 @@ object OndwavePageVerifier {
     ): List<CorroboratedSource> {
         if (sources.isEmpty()) return emptyList()
         val ignoreLow = authorWordsToIgnore.map { it.lowercase(Locale.ROOT) }.filter { it.length >= 3 }.toSet()
-        val baseSample = "$subjectTitle ${extractVerifiableClaims(subjectTitle, bodyText, maxClaims = 2).joinToString(" ")}".trim()
+        val claimSample = extractVerifiableClaims(subjectTitle, bodyText, maxClaims = 2).joinToString(" ")
+        val baseSample = "$subjectTitle $claimSample".trim()
             .ifBlank { stripPeripheralSections(bodyText).take(400) }
         val focalEntities = extractEntityLikeTokens(baseSample)
             .filter { it.length >= 4 && it !in ignoreLow && it !in STOP_WORDS }
@@ -254,23 +321,43 @@ object OndwavePageVerifier {
             .filter { it.length >= 4 && it !in ignoreLow && it !in STOP_WORDS }
             .toSet()
         if (baseTokens.isEmpty()) return sources
-        val primaryLeadEntity = extractVerifiableClaims("", bodyText, maxClaims = 1).firstOrNull()
-            ?.let { c ->
-                c.split(Regex("""[\s,.;:!?()"'“”]+"""))
-                    .map { it.trim('\'', '.', ',', '"', '“', '”') }
-                    .firstOrNull { w -> w.length >= 4 && w.first().isUpperCase() && !w.all { it.isUpperCase() } && w.lowercase(Locale.ROOT) !in ignoreLow && w.lowercase(Locale.ROOT) !in STOP_WORDS }
-                    ?.lowercase(Locale.ROOT)
-            }.orEmpty()
+        val firstClaim = extractVerifiableClaims("", bodyText, maxClaims = 1).firstOrNull().orEmpty()
+        val openingWords = firstClaim.split(Regex("""[\s,.;:!?()"'“”\-–—]+"""))
+            .map { it.trim('\'', '.', ',', '"', '“', '”') }
+            .filter { it.isNotBlank() }
+        // Group the opening subject phrase (e.g. "Paris Saint-Germain") so matching only the club/city name never admits unrelated articles
+        val openingSubjectTokens = mutableSetOf<String>()
+        for (w in openingWords.take(5)) {
+            if (w.length >= 3 && w.first().isUpperCase() && !w.all { it.isUpperCase() } && w.lowercase(Locale.ROOT) !in ignoreLow && w.lowercase(Locale.ROOT) !in STOP_WORDS) {
+                openingSubjectTokens.add(w.lowercase(Locale.ROOT))
+            } else if (openingSubjectTokens.isNotEmpty()) {
+                break
+            }
+        }
+        val primaryLeadEntity = openingWords
+            .firstOrNull { w -> w.length >= 4 && w.first().isUpperCase() && !w.all { it.isUpperCase() } && w.lowercase(Locale.ROOT) !in ignoreLow && w.lowercase(Locale.ROOT) !in STOP_WORDS }
+            ?.lowercase(Locale.ROOT).orEmpty()
+        val nonSubjectTokens = (baseTokens - openingSubjectTokens)
         return sources.filter { src ->
             val srcToks = contentTokens("${src.title} ${src.snippet}")
                 .filter { it.length >= 4 && it !in ignoreLow }
                 .toSet()
             val hits = baseTokens.intersect(srcToks).size
             val entHits = focalEntities.intersect(srcToks).size
+            val nonSubjHits = nonSubjectTokens.intersect(srcToks).size
             val hasPrimary = primaryLeadEntity.isNotBlank() && srcToks.contains(primaryLeadEntity)
+            val requiredNonSubj = when {
+                nonSubjectTokens.size >= 4 -> 2
+                nonSubjectTokens.isNotEmpty() -> 1
+                else -> 0
+            }
+            val onlyClubPrefixOverlap = openingSubjectTokens.size >= 2 && nonSubjectTokens.size >= 2 && nonSubjHits < requiredNonSubj
+            if (onlyClubPrefixOverlap) return@filter false
             when {
-                requireAnchorEntity && primaryLeadEntity.isNotBlank() -> hasPrimary || hits >= 4
-                primaryLeadEntity.isNotBlank() -> hasPrimary || (entHits >= 1 && hits >= 2) || hits >= 4
+                requireAnchorEntity && primaryLeadEntity.isNotBlank() ->
+                    (hasPrimary && nonSubjHits >= requiredNonSubj) || (nonSubjHits >= 2 && hits >= 3)
+                primaryLeadEntity.isNotBlank() ->
+                    (hasPrimary && nonSubjHits >= requiredNonSubj) || (entHits >= 1 && hits >= 2 && nonSubjHits >= requiredNonSubj) || hits >= 4
                 else -> hits >= 2 || (entHits >= 1 && hits >= 1)
             }
         }
@@ -552,6 +639,8 @@ object OndwavePageVerifier {
             author = author,
             corroboratedByTrustedSource = isSocialCorroborated(url)
         )
+        val verificationMode = classifyVerificationMode(url, normHost, title, bodyText, ownOrigin)
+        val isMediaOrRefMode = verificationMode == VerificationMode.OFFICIAL_MEDIA || verificationMode == VerificationMode.REFERENCE_DOC
 
         val originByHost = externalSources.associate { src ->
             val sh = normalizeHost(src.domain.ifBlank { src.url })
@@ -661,7 +750,7 @@ object OndwavePageVerifier {
             dateRx.find(bodyText.take(1800))?.value.orEmpty()
         }
         val looksSubstantial = bodyText.length >= 400 && !isLocalOrInternal
-        if (looksSubstantial && effectiveAuthor.isBlank() && effectivePublished.isBlank() && !isOwnReputable) {
+        if (looksSubstantial && effectiveAuthor.isBlank() && effectivePublished.isBlank() && !isOwnReputable && !isMediaOrRefMode) {
             flags += VerificationFlag(
                 title = "No author or publish date found",
                 detail = "Claims without named authorship or timestamps are harder to verify for currency.",
@@ -669,8 +758,8 @@ object OndwavePageVerifier {
             )
         }
 
-        // 7. Synthetic / AI-written cadence check
-        if (aiGeneratedProb >= 65) {
+        // 7. Synthetic / AI-written cadence check (skip on official media descriptions & structured reference docs)
+        if (aiGeneratedProb >= 65 && !isMediaOrRefMode) {
             flags += VerificationFlag(
                 title = "Likely AI-generated text ($aiGeneratedProb%)",
                 detail = "Uniform phrasing patterns suggest synthetic writing — verify facts with primary sources.",
@@ -678,8 +767,8 @@ object OndwavePageVerifier {
             )
         }
 
-        // 8. Independent corroboration check
-        if (externalSources.isEmpty() && title.trim().length >= 16 && !isLocalOrInternal) {
+        // 8. Independent corroboration check (only meaningful for news & social claim pages, never official media/trailers/wikis)
+        if (externalSources.isEmpty() && title.trim().length >= 16 && !isLocalOrInternal && !isMediaOrRefMode) {
             flags += VerificationFlag(
                 title = "No independent corroboration found yet",
                 detail = "Live search did not find other publishers confirming this exact headline.",
@@ -792,7 +881,7 @@ object OndwavePageVerifier {
                     searchQuery = cQuery,
                     supportingSourceCount = supportingCount
                 )
-                bestSrc != null && (bestMoneyConflict || (bestOverlap >= 3 && bestPredHits >= 1)) -> ClaimCheck(
+                bestSrc != null && (bestMoneyConflict || (bestOverlap >= 4 && bestPredHits >= 2) || (bestOverlap >= 3 && bestPredHits >= 1 && bestNumMatch >= 1)) -> ClaimCheck(
                     claimText = claim,
                     status = ClaimStatus.PARTIAL,
                     matchedPublisher = pubName,
@@ -839,16 +928,18 @@ object OndwavePageVerifier {
             )
         }
 
-        // Origin-weighted deterministic score (official wire > newsroom > trusted social > independent author > social relay)
-        var score = when (ownOrigin) {
-            SourceOriginClass.OFFICIAL_WIRE -> 78
-            SourceOriginClass.TRUSTED_NEWS -> 72
-            SourceOriginClass.VERIFIED_SOCIAL -> 62
-            SourceOriginClass.INDEPENDENT_CREATOR -> 56
-            SourceOriginClass.REFERENCE_WIKI -> 64
-            SourceOriginClass.OPINION_BLOG -> 48
-            SourceOriginClass.GENERAL_SOCIAL -> 44
-            SourceOriginClass.UNKNOWN_WEB -> 52
+        // Origin & mode-aware deterministic score
+        var score = when {
+            verificationMode == VerificationMode.OFFICIAL_MEDIA -> 78
+            verificationMode == VerificationMode.REFERENCE_DOC -> 78
+            ownOrigin == SourceOriginClass.OFFICIAL_WIRE -> 78
+            ownOrigin == SourceOriginClass.TRUSTED_NEWS -> 72
+            ownOrigin == SourceOriginClass.VERIFIED_SOCIAL -> 64
+            ownOrigin == SourceOriginClass.INDEPENDENT_CREATOR -> 58
+            ownOrigin == SourceOriginClass.REFERENCE_WIKI -> 68
+            ownOrigin == SourceOriginClass.OPINION_BLOG -> 50
+            ownOrigin == SourceOriginClass.GENERAL_SOCIAL -> 48
+            else -> 54
         }
         val officialCount = externalSources.count { originByHost[normalizeHost(it.domain.ifBlank { it.url })] == SourceOriginClass.OFFICIAL_WIRE }
         val newsCount = externalSources.count { originByHost[normalizeHost(it.domain.ifBlank { it.url })] == SourceOriginClass.TRUSTED_NEWS }
@@ -862,13 +953,20 @@ object OndwavePageVerifier {
         score += (indAuthorCount * 4).coerceAtMost(8)
         score += (opinionCount * 2).coerceAtMost(4)
         score += (generalSocialCount * 1).coerceAtMost(3)
+        if (verificationMode == VerificationMode.OFFICIAL_MEDIA && url.startsWith("https://", ignoreCase = true)) score += 6
+        if (verificationMode == VerificationMode.REFERENCE_DOC && url.startsWith("https://", ignoreCase = true)) score += 4
         if (effectiveAuthor.isNotBlank()) score += 4
         if (effectivePublished.isNotBlank()) score += 3
         val supportedCount = checks.count { it.status == ClaimStatus.SUPPORTED }
+        val partialCount = checks.count { it.status == ClaimStatus.PARTIAL }
+        val disputedCount = checks.count { it.status == ClaimStatus.DISPUTED }
         score += (supportedCount * 5).coerceAtMost(15)
-        // Honest penalty when claims were extracted & searched yet NONE were actually confirmed
-        if (ownOrigin == SourceOriginClass.GENERAL_SOCIAL && checks.isNotEmpty() && supportedCount == 0) {
-            score -= 10
+        // Mild honesty adjustment on social factual claims only — never penalize official media releases or wikis
+        if (verificationMode == VerificationMode.SOCIAL_PUBLIC_POST &&
+            ownOrigin == SourceOriginClass.GENERAL_SOCIAL &&
+            checks.isNotEmpty() && supportedCount == 0 && partialCount == 0
+        ) {
+            score -= 6
         }
 
         flags.forEach { flag ->
@@ -879,37 +977,61 @@ object OndwavePageVerifier {
             }
         }
         val finalScore = score.coerceIn(8, 96)
+        val highFlagCount = flags.count { it.severity == FlagSeverity.HIGH }
 
         val (verdict, tone) = when {
-            debunkSources.isNotEmpty() || flags.count { it.severity == FlagSeverity.HIGH } >= 2 ->
+            debunkSources.isNotEmpty() || highFlagCount >= 2 || (highFlagCount >= 1 && finalScore < 50) ->
                 "Needs Caution" to VerdictTone.RISK
+            verificationMode == VerificationMode.OFFICIAL_MEDIA && highFlagCount == 0 ->
+                "Official Media" to VerdictTone.GOOD
+            verificationMode == VerificationMode.REFERENCE_DOC && highFlagCount == 0 ->
+                "Reference Source" to VerdictTone.GOOD
             finalScore >= 80 && (reputableSources.isNotEmpty() || isOwnReputable) ->
                 "Corroborated" to VerdictTone.GOOD
-            finalScore >= 65 ->
+            finalScore >= 66 && (supportedCount > 0 || reputableSources.isNotEmpty() || ownOrigin == SourceOriginClass.VERIFIED_SOCIAL) ->
                 "Mostly Consistent" to VerdictTone.GOOD
-            finalScore >= 46 ->
+            verificationMode == VerificationMode.SOCIAL_PUBLIC_POST && checks.isEmpty() && flags.isEmpty() ->
+                "Discussion" to VerdictTone.NEUTRAL
+            supportedCount == 0 && partialCount == 0 && debunkSources.isEmpty() && highFlagCount == 0 && !isOwnReputable ->
+                "Unverified" to VerdictTone.NEUTRAL
+            partialCount > 0 || flags.any { it.severity == FlagSeverity.MEDIUM } || finalScore in 46..65 ->
                 "Mixed Signals" to VerdictTone.CAUTION
             else ->
-                "Needs Caution" to VerdictTone.RISK
-        }.let { (v, t) ->
-            if (externalSources.isEmpty() && flags.none { it.severity == FlagSeverity.HIGH } && !isOwnReputable) {
                 "Unverified" to VerdictTone.NEUTRAL
-            } else {
-                v to t
-            }
         }
 
         val summaryLine = when {
             debunkSources.isNotEmpty() ->
-                "Independent results include fact-check or misleading-claim warnings — read carefully before trusting."
+                "Independent coverage flags fact-check, satire, or misleading warnings — check sources before sharing."
+            verificationMode == VerificationMode.OFFICIAL_MEDIA && highFlagCount == 0 ->
+                "Official release or media catalog page on ${FokkSearchAggregator.cleanPublisherName(normHost).ifBlank { normHost }}. Security and link hygiene passed."
+            verificationMode == VerificationMode.REFERENCE_DOC && highFlagCount == 0 ->
+                "Reference or institutional source on ${FokkSearchAggregator.cleanPublisherName(normHost).ifBlank { normHost }}. Best used alongside primary citations."
             reputableSources.size >= 2 ->
-                "Backed by ${reputableSources.size} recognized publishers across ${externalSources.size} independent sources."
+                "Backed by ${reputableSources.size} recognized publishers across ${externalSources.size} relevant sources."
+            supportedCount > 0 ->
+                "$supportedCount of ${checks.size} extracted claim${if (checks.size == 1) "" else "s"} matched independent reporting."
+            partialCount > 0 ->
+                "$partialCount partial match${if (partialCount == 1) "" else "es"} found across ${externalSources.size} relevant source${if (externalSources.size == 1) "" else "s"} — key details remain unconfirmed."
             externalSources.isNotEmpty() ->
-                "Found ${externalSources.size} independent source${if (externalSources.size == 1) "" else "s"} covering this topic${if (reputableSources.isEmpty()) " (none major newsrooms)" else ""}."
+                "Related background found on ${externalSources.size} source${if (externalSources.size == 1) "" else "s"}, with no direct confirmation of these specific claims yet."
             isOwnReputable ->
                 "Published on a recognized outlet; no additional cross-source matches retrieved yet."
             else ->
-                "Could not independently corroborate this page from live search results."
+                "Single-source post with no independent confirmation retrieved yet."
+        }
+
+        // Only keep citation-chain steps that are the viewed page itself, explicitly cited inside the post,
+        // or actually matched to a SUPPORTED / PARTIAL / DISPUTED claim (prevents unrelated X → Livescore arrows).
+        val matchedClaimUrls = checks
+            .filter { it.status != ClaimStatus.UNVERIFIED && it.matchedUrl.isNotBlank() }
+            .map { it.matchedUrl.trim().trimEnd('/').lowercase(Locale.ROOT) }
+            .toSet()
+        val cleanChain = verifyIntel.citationChain.filterIndexed { idx, step ->
+            idx == 0 ||
+                step.role.equals("Cited", ignoreCase = true) ||
+                step.role.equals("Primary source", ignoreCase = true) ||
+                step.url.trim().trimEnd('/').lowercase(Locale.ROOT) in matchedClaimUrls
         }
 
         // Clean extractive summary bullets (zero LLM tokens, zero duplicate/noisy lines)
@@ -930,10 +1052,15 @@ object OndwavePageVerifier {
             checks = checks,
             extractiveBullets = extractive,
             sourceTier = verifyIntel.ownTier,
-            citationChain = verifyIntel.citationChain,
+            citationChain = cleanChain,
             recycledWarning = verifyIntel.recycledWarning,
             ownOrigin = ownOrigin,
-            trustedSocialCount = trustedSocialSources.size
+            trustedSocialCount = trustedSocialSources.size,
+            mode = verificationMode,
+            originByHost = originByHost,
+            verifiedClaimCount = supportedCount,
+            partialClaimCount = partialCount,
+            disputedClaimCount = disputedCount
         )
     }
 }

@@ -41184,7 +41184,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     })
                                     lensHost.addView(spotWrap, 0)
                                     lifecycleScope.launch(Dispatchers.IO) {
-                                        val bmp = fetchFastBitmap(spot.posterUrl, maxDim = 360)
+                                        val bmp = fetchFastBitmap(spot.posterUrl, maxDim = 600)
                                         if (bmp != null) withContext(Dispatchers.Main) {
                                             if (sheetDialog.isShowing) {
                                                 if (vStyle == com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.POSTER) {

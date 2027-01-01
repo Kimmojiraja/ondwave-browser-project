@@ -5841,6 +5841,16 @@ object FokkSearchAggregator {
         RegexOption.IGNORE_CASE
     )
 
+    internal fun isAllowedImdbMediaQid(qid: String): Boolean {
+        val q = qid.lowercase(Locale.ROOT).trim()
+        return q in setOf("movie", "tvseries", "tvminiseries", "tvmovie", "tvspecial")
+    }
+
+    private fun itunesStoreCountryUpper(): String {
+        val cc = Locale.getDefault().country.uppercase(Locale.US)
+        return if (cc.length == 2 && cc.all { it in 'A'..'Z' }) cc else "US"
+    }
+
     internal fun isDerivativeRecording(title: String, artist: String = "", album: String = ""): Boolean =
         COVER_VERSION_WORDS.containsMatchIn("$title $album") || COVER_PERFORMER_WORDS.containsMatchIn("$artist $album")
 
@@ -5883,7 +5893,7 @@ object FokkSearchAggregator {
             var detectedYear = 0
             try {
                 val attrParam = if (attribute.isNotBlank()) "&attribute=$attribute" else ""
-                val url = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=song$attrParam&country=US&limit=$limit"
+                val url = "https://itunes.apple.com/search?term=${Uri.encode(term)}&entity=song$attrParam&country=${itunesStoreCountryUpper()}&limit=$limit"
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
                     connectTimeout = 2600
@@ -6074,19 +6084,32 @@ object FokkSearchAggregator {
         val seedQuery = listOf(cleanArtist, cleanSong).filter { it.isNotBlank() }.joinToString(" ").trim()
         if (seedQuery.isBlank()) return@withContext "" to emptyList()
 
-        val seedBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(seedQuery)}&entity=song&country=US&limit=6")
+        val storeCc = itunesStoreCountryUpper()
+        val seedBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(seedQuery)}&entity=song&country=$storeCc&limit=8")
         var genre = ""
         var seedYear = 0
         if (seedBody.isNotBlank()) {
             val arr = runCatching { JSONObject(seedBody).optJSONArray("results") }.getOrNull()
             if (arr != null) {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val g = o.optString("primaryGenreName").trim()
-                    val y = o.optString("releaseDate").take(4).toIntOrNull() ?: 0
-                    if (genre.isBlank() && g.isNotBlank()) genre = g
-                    if (seedYear == 0 && y in 1950..2030) seedYear = y
-                    if (genre.isNotBlank() && seedYear > 0) break
+                val songNorm = cleanSong.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                val candidates = (0 until arr.length()).mapNotNull { arr.optJSONObject(it) }.filter { o ->
+                    !isDerivativeRecording(o.optString("trackName"), o.optString("artistName"), o.optString("collectionName"))
+                }
+                val matched = candidates.firstOrNull { o ->
+                    val tn = o.optString("trackName").replace(Regex("""\([^)]*\)|\[[^\]]*]"""), "")
+                        .lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                    val ar = o.optString("artistName").trim()
+                    val songOk = songNorm.length < 2 || tn == songNorm || tn.startsWith("$songNorm ") || tn.contains(songNorm)
+                    val artistOk = artistNorm.length < 2 || ar.lowercase(Locale.ROOT).contains(artistNorm) || isSameMusicArtist(cleanArtist, ar)
+                    songOk && artistOk
+                } ?: candidates.firstOrNull { o ->
+                    val ar = o.optString("artistName").trim()
+                    artistNorm.length >= 2 && (ar.lowercase(Locale.ROOT).contains(artistNorm) || isSameMusicArtist(cleanArtist, ar))
+                }
+                if (matched != null) {
+                    genre = matched.optString("primaryGenreName").trim()
+                    val y = matched.optString("releaseDate").take(4).toIntOrNull() ?: 0
+                    if (y in 1950..2030) seedYear = y
                 }
             }
         }
@@ -6107,7 +6130,7 @@ object FokkSearchAggregator {
             vibeGenre.equals("Dance", ignoreCase = true) -> "electronic pop"
             else -> "$vibeGenre $decade"
         }
-        val peerBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(peerQueryTerm)}&entity=song&country=US&limit=30")
+        val peerBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(peerQueryTerm)}&entity=song&country=$storeCc&limit=30")
         if (peerBody.isNotBlank()) {
             val arr = runCatching { JSONObject(peerBody).optJSONArray("results") }.getOrNull()
             if (arr != null) {
@@ -6134,7 +6157,7 @@ object FokkSearchAggregator {
 
         // Also pull related albums from the artist & genre for richer discovery
         val albumTerm = cleanArtist.ifBlank { "$vibeGenre album" }
-        val albumBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(albumTerm)}&entity=album&country=US&limit=8")
+        val albumBody = httpGet("https://itunes.apple.com/search?term=${Uri.encode(albumTerm)}&entity=album&country=$storeCc&limit=8")
         var albumsAdded = 0
         if (albumBody.isNotBlank()) {
             val arr = runCatching { JSONObject(albumBody).optJSONArray("results") }.getOrNull()
@@ -6196,50 +6219,61 @@ object FokkSearchAggregator {
             }
         }
 
-        fun fetchImdbSuggestions(term: String): Pair<List<MediaBannerItem>, String> {
+        fun fetchImdbSuggestions(term: String, requireDatedPopular: Boolean = false): Pair<List<MediaBannerItem>, String> {
             val t = term.replace(Regex("""[:/\\]+"""), " ").replace(Regex("""\s+"""), " ").trim()
             if (t.isBlank()) return emptyList<MediaBannerItem>() to ""
             val firstChar = t.lowercase(Locale.ROOT).firstOrNull { it.isLetterOrDigit() } ?: return emptyList<MediaBannerItem>() to ""
             val body = httpGet("https://v3.sg.media-imdb.com/suggestion/$firstChar/${Uri.encode(t)}.json")
             if (body.isBlank()) return emptyList<MediaBannerItem>() to ""
             val arr = runCatching { JSONObject(body).optJSONArray("d") }.getOrNull() ?: return emptyList<MediaBannerItem>() to ""
-            val out = mutableListOf<MediaBannerItem>()
-            var leadCast = ""
+            data class RankedImdb(val rank: Int, val item: MediaBannerItem, val firstCast: String)
+            val ranked = mutableListOf<RankedImdb>()
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
                 val id = o.optString("id").trim()
                 if (!id.startsWith("tt")) continue
+                val qid = o.optString("qid").lowercase(Locale.ROOT).trim()
+                // Strictly keep real feature films & TV series (exclude YouTube promos, shorts, parodies, podcasts, games)
+                if (!isAllowedImdbMediaQid(qid)) continue
                 val name = o.optString("l").trim()
                 val rawImg = o.optJSONObject("i")?.optString("imageUrl").orEmpty().trim()
                 if (name.isBlank() || !rawImg.startsWith("http")) continue
-                val fastImg = rawImg.replace(Regex("""\._V1_[^.]*\.jpg$""", RegexOption.IGNORE_CASE), "._V1_UX720_.jpg")
+                val rank = o.optInt("rank", 9_999_999).let { if (it <= 0) 9_999_999 else it }
                 val yearInt = o.optInt("y", 0)
                 val yearStr = if (yearInt in 1900..2035) yearInt.toString() else ""
-                val qid = o.optString("qid").lowercase(Locale.ROOT)
-                val kindLbl = when {
-                    qid.contains("series") || qid.contains("tv") && !qid.contains("movie") -> "Series"
-                    else -> "Film"
-                }
+                if (requireDatedPopular && (yearStr.isBlank() || rank > 250_000)) continue
+                val fastImg = rawImg.replace(Regex("""\._V1_[^.]*\.jpg$""", RegexOption.IGNORE_CASE), "._V1_UX720_.jpg")
+                val kindLbl = if (qid.contains("series") || qid == "tvminiseries" || (qid.contains("tv") && !qid.contains("movie"))) "Series" else "Film"
                 val stars = o.optString("s").trim()
-                if (leadCast.isBlank() && stars.isNotBlank()) {
-                    leadCast = stars.substringBefore(',').trim()
-                }
+                val firstCast = stars.substringBefore(',').trim()
                 val open = "https://www.imdb.com/title/$id/"
-                out.add(MediaBannerItem(name, yearStr, stars.take(36), "", "", kindLbl, fastImg, open))
+                ranked.add(RankedImdb(rank, MediaBannerItem(name, yearStr, stars.take(36), "", "", kindLbl, fastImg, open), firstCast))
             }
-            return out to leadCast
+            ranked.sortWith(
+                compareBy<RankedImdb>(
+                    { if (preferredKind.isNotBlank() && !it.item.kind.equals(preferredKind, ignoreCase = true)) 1 else 0 },
+                    { it.rank }
+                )
+            )
+            val leadCast = ranked.firstOrNull { it.firstCast.length >= 3 }?.firstCast.orEmpty()
+            return ranked.map { it.item } to leadCast
         }
 
         val all = mutableListOf<MediaBannerItem>()
         val seen = mutableSetOf<String>()
         var detectedGenre = ""
 
-        // 1. Free IMDb public suggestion endpoint (primary for Movies & Series — fast CDN posters, exact IMDb links)
-        val (imdbHits, leadActor) = fetchImdbSuggestions(cleanQ)
-        val orderedImdb = if (preferredKind.isNotBlank()) {
-            imdbHits.sortedByDescending { it.kind.equals(preferredKind, ignoreCase = true) }
+        // 1. Free IMDb public suggestion endpoint (primary for Movies & Series — filtered strictly to movies/series, sorted by popularity rank)
+        val (imdbHits, rawLeadActor) = fetchImdbSuggestions(cleanQ)
+        var leadActor = rawLeadActor
+        // If user searched a first-installment shorthand like "<Title> 1", also merge the canonical base title results
+        val baseTitleMatch = Regex("""^(.{3,})\s+1$""").find(cleanQ)
+        val baseHitsPair = if (baseTitleMatch != null) fetchImdbSuggestions(baseTitleMatch.groupValues[1].trim()) else null
+        val mergedImdbHits = if (baseHitsPair != null) {
+            (baseHitsPair.first + imdbHits).distinctBy { it.openUrl }
         } else imdbHits
-        for (item in orderedImdb) {
+        if (leadActor.isBlank() && baseHitsPair != null) leadActor = baseHitsPair.second
+        for (item in mergedImdbHits) {
             if (all.size >= maxPrimary + maxMore) break
             if (seen.add(item.title.lowercase(Locale.ROOT))) all.add(item)
         }
@@ -6279,7 +6313,7 @@ object FokkSearchAggregator {
 
         // 3. Free Apple iTunes TV Season search (active globally; Apple retired entity=movie which returns 0)
         if (all.size < maxPrimary + maxMore) {
-            val body = httpGet("https://itunes.apple.com/search?term=${Uri.encode(cleanQ)}&entity=tvSeason&country=US&limit=6")
+            val body = httpGet("https://itunes.apple.com/search?term=${Uri.encode(cleanQ)}&entity=tvSeason&country=${itunesStoreCountryUpper()}&limit=6")
             if (body.isNotBlank()) {
                 val arr = runCatching { JSONObject(body).optJSONArray("results") }.getOrNull()
                 if (arr != null) {
@@ -6304,7 +6338,7 @@ object FokkSearchAggregator {
 
         // 4. Cast-linked peer titles & TVMaze genre fallback so expanded "More similar titles" stays rich
         if ((primary.size < maxPrimary || morePool.size < maxMore) && leadActor.length >= 3) {
-            val (castMovies, _) = fetchImdbSuggestions(leadActor)
+            val (castMovies, _) = fetchImdbSuggestions(leadActor, requireDatedPopular = true)
             for (cm in castMovies) {
                 if (!seen.add(cm.title.lowercase(Locale.ROOT))) continue
                 if (primary.size < maxPrimary) primary.add(cm)

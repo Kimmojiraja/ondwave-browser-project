@@ -1136,6 +1136,34 @@ class FokkAiQualityTest {
     }
 
     @Test
+    fun mediaSpotlightAndImdbRejectNonMatchingAndNonFeatureEntries() {
+        assertTrue(FokkSearchAggregator.isAllowedImdbMediaQid("movie"))
+        assertTrue(FokkSearchAggregator.isAllowedImdbMediaQid("tvSeries"))
+        assertTrue(FokkSearchAggregator.isAllowedImdbMediaQid("tvMiniSeries"))
+        assertFalse(FokkSearchAggregator.isAllowedImdbMediaQid("video"))
+        assertFalse(FokkSearchAggregator.isAllowedImdbMediaQid("short"))
+        assertFalse(FokkSearchAggregator.isAllowedImdbMediaQid("videoGame"))
+        assertFalse(FokkSearchAggregator.isAllowedImdbMediaQid("podcastEpisode"))
+
+        val badPodJson = """{"results":[{"collectionName":"Totally Unrelated Show","artistName":"Host","artworkUrl100":"https://example.com/100x100bb.jpg"}]}"""
+        assertTrue(OndwaveMediaSpotlightEngine.parseItunesPodcastJson(badPodJson, "Lex Fridman") == null)
+
+        val badAppJson = """{"results":[{"trackName":"Random Calculator","sellerName":"Dev","artworkUrl100":"https://example.com/100x100bb.jpg"}]}"""
+        assertTrue(OndwaveMediaSpotlightEngine.parseItunesAppJson(badAppJson, "Signal Messenger") == null)
+
+        val goodAppJson = """{"results":[{"trackName":"Signal - Private Messenger","sellerName":"Signal","artworkUrl100":"https://example.com/100x100bb.jpg","averageUserRating":4.7,"userRatingCount":12000}]}"""
+        val goodApp = OndwaveMediaSpotlightEngine.parseItunesAppJson(goodAppJson, "Signal")
+        assertTrue(goodApp != null && goodApp.posterUrl.contains("600x600"))
+
+        val badSteamJson = """{"items":[{"id":999,"name":"Unrelated Puzzle Game"}]}"""
+        assertTrue(OndwaveMediaSpotlightEngine.parseSteamSearchId(badSteamJson, "Elden Ring") == null)
+
+        val olJson = """{"docs":[{"title":"Dune","author_name":["Frank Herbert"],"first_publish_year":1965,"cover_i":12345,"key":"/works/OL893415W"}]}"""
+        val books = OndwaveOpenDataEngine.parseOpenLibraryJson(olJson)
+        assertTrue(books.size == 1 && books[0].coverUrl.endsWith("-L.jpg"))
+    }
+
+    @Test
     fun `parseQueryPlanJson defaults omitted is_continuation via conversation context and buildFollowUpLookupQuery anchors follow-ups`() {
         val history = listOf(
             "Tell me about Alpha Satellite" to "1. **Alpha Satellite** — polar weather orbiter launched in 2026."

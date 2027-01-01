@@ -29598,10 +29598,18 @@ open class MediaHubActivity : AppCompatActivity() {
                                     """\b(?:search engine|web browser|review aggregator|streaming service|social media|social networking|online database|internet company|subscription service|video-on-demand|website|web application|mobile app)\b""",
                                     RegexOption.IGNORE_CASE
                                 )
+                                fun isMentionedAsPersonInAnswer(entityName: String): Boolean {
+                                    val esc = Regex.escape(entityName)
+                                    val personRx = Regex(
+                                        """(?i)(?:\b(?:directed|written|produced|created|composed|performed|sung|starring|stars|featuring|features|voiced|played)\s+(?:by\s+)?$esc\b|\b(?:director|actor|actress|writer|producer|creator|composer|singer|rapper|footballer|player|coach|manager|ceo|founder|author)\s+$esc\b|\b(?:bring(?:s|ing)?|casts?|casting|hires?|joins?|taps?)\s+$esc\b|\b$esc(?:'s|\s+back\s+as|\s+returns?\s+as|\s+plays?|\s+stars?\s+as|\s+portrays?|\s+voices?))"""
+                                    )
+                                    return personRx.containsMatchIn(colonNormalizedAns)
+                                }
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     suspend fun fetchUniversalCard(entityName: String): Pair<Triple<String, String, Pair<String, String>>, Boolean>? {
                                         // Returns ((title, subtitle, imageUrl to openUrl), isPortraitPoster)
-                                        if (isMediaIntent) {
+                                        // Only match EXACT film/series titles — never turn actor/director names into "<Name>: Documentary" banners.
+                                        if (isMediaIntent && !isMentionedAsPersonInAnswer(entityName)) {
                                             val entNorm = entityName.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
                                             val candidates = runCatching {
                                                 FokkSearchAggregator.fetchRelatedMediaWithRatings(
@@ -29613,15 +29621,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }.getOrDefault(emptyList())
                                             candidates.firstOrNull { mb ->
                                                 val mbNorm = mb.title.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
-                                                val exactOrPhraseMatch = entNorm.length >= 4 && mbNorm.isNotEmpty() && (
-                                                    mbNorm == entNorm ||
-                                                        mbNorm.startsWith("$entNorm:") ||
-                                                        (entNorm.contains(' ') && mbNorm.startsWith("$entNorm "))
-                                                    )
+                                                val exactTitleMatch = entNorm.length >= 3 && mbNorm.isNotEmpty() && mbNorm == entNorm
                                                 val kindOk = preferredKind.isBlank() ||
                                                     mb.kind.equals(preferredKind, ignoreCase = true) ||
                                                     entNorm.contains(' ')
-                                                mb.posterUrl.startsWith("http") && exactOrPhraseMatch && kindOk
+                                                mb.posterUrl.startsWith("http") && exactTitleMatch && kindOk
                                             }?.let { mb ->
                                                 val sub = listOf(mb.rating, mb.year, mb.kind).filter { it.isNotBlank() }.take(2).joinToString(" · ")
                                                 return Triple(mb.title, sub, mb.posterUrl to mb.openUrl) to true
@@ -29657,6 +29661,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val wTitle = obj.optString("title").trim()
                                             val desc = obj.optString("description").trim()
                                             if (utilityDescRx.containsMatchIn(desc)) return@runCatching null
+                                            if (FokkSearchAggregator.isLowValueGeoOrFlagVisual(wTitle, desc, thumb, contextQuery = "$cleanQ $title")) return@runCatching null
                                             val pageUrl = obj.optJSONObject("content_urls")?.optJSONObject("desktop")?.optString("page").orEmpty()
                                             val wikiHint = when {
                                                 preferredKind == "Series" -> "series"
@@ -30633,6 +30638,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     urlLow.contains("youtube.com/") || urlLow.contains("youtu.be/") ||
                     urlLow.equals(activeUrl.lowercase(Locale.ROOT))
                 ) return false
+                if (FokkSearchAggregator.isLowValueGeoOrFlagVisual(item.title, item.caption, item.imageUrl, contextQuery = "$displayHeadline $title")) {
+                    return false
+                }
                 val cap = item.caption.trim()
                 if (cap.isBlank() || cap.equals(item.title.trim(), ignoreCase = true) || cap.startsWith("YouTube ·")) return false
                 if (Regex("""^(?:19|20)\d{2}\b|★|\b(?:cast\s+of|viaduct|locations?|mocap|premiere|cropped|photo|filming|on\s+set|scene|still|bridge|poster|cover|wallpaper|stadium\s+view)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cap)) {
@@ -30876,11 +30884,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     ))
                 }
                 visuals.forEach { v ->
-                    if (v.imageUrl.startsWith("http") && collected.none { entry -> entry.imageUrl == v.imageUrl }) {
+                    if (v.imageUrl.startsWith("http") &&
+                        !FokkSearchAggregator.isLowValueGeoOrFlagVisual(v.title, v.caption, v.imageUrl, contextQuery = "$displayHeadline $title") &&
+                        collected.none { entry -> entry.imageUrl.substringBefore('?').equals(v.imageUrl.substringBefore('?'), ignoreCase = true) }
+                    ) {
                         collected.add(v)
                     }
                 }
-                val stripItems = collected.take(8)
+                val stripItems = collected.take(10)
                 if (stripItems.isEmpty()) return
                 val sumRoot = sheetBinding.layoutSummaryInnerContent
                 val useMosaic = !hasExplicitPageLeadImage && !isSocialPostHost && activeYtId.isBlank() && stripItems.size >= 3
@@ -30920,20 +30931,46 @@ open class MediaHubActivity : AppCompatActivity() {
                     } else {
                         (resources.displayMetrics.widthPixels - (36 * density).toInt()).coerceAtLeast((240 * density).toInt())
                     }
+                    // Strictly clean full-width 2x2 grid — zero peeking 3rd column.
+                    // Tapping ANY tile (or the big '+' watermark on tile 4 when 4+ images exist)
+                    // opens the full-screen swipeable gallery covering all images.
+                    val visibleCount = minOf(stripItems.size, 4)
                     val hasOverflow = stripItems.size > 4
-                    val peekPx = if (hasOverflow) (22 * density).toInt() else 0
-                    val page1W = (availW - peekPx).coerceAtLeast((220 * density).toInt())
+                    val displayedHashes = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+                    val loadedGalleryBitmaps = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
+                    val usedIndices = java.util.Collections.synchronizedSet(mutableSetOf<Int>().apply {
+                        for (k in 0 until visibleCount) add(k)
+                    })
+
+                    fun computeDHash(bmp: Bitmap): Long {
+                        return try {
+                            val tiny = Bitmap.createScaledBitmap(bmp, 9, 8, true)
+                            var hash = 0L
+                            var bit = 0
+                            for (y in 0 until 8) {
+                                for (x in 0 until 8) {
+                                    val p1 = tiny.getPixel(x, y)
+                                    val p2 = tiny.getPixel(x + 1, y)
+                                    val l1 = (Color.red(p1) * 3 + Color.green(p1) * 6 + Color.blue(p1))
+                                    val l2 = (Color.red(p2) * 3 + Color.green(p2) * 6 + Color.blue(p2))
+                                    if (l1 > l2) hash = hash or (1L shl bit)
+                                    bit++
+                                }
+                            }
+                            if (tiny !== bmp) tiny.recycle()
+                            hash
+                        } catch (_: Exception) {
+                            0L
+                        }
+                    }
 
                     fun makeMosaicTile(
-                        item: VisualEvidenceItem,
+                        slotIdx: Int,
+                        initialItem: VisualEvidenceItem,
                         showPlusWatermark: Boolean = false,
                         tileLp: LinearLayout.LayoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
                     ): FrameLayout {
-                        val cleanTitle = item.title.replace(
-                            Regex("""\s*\((?:singer|actor|actress|film|movie|song|band|musician|tv series|television series|american|british|indian)[^)]*\)\s*$""", RegexOption.IGNORE_CASE),
-                            ""
-                        ).trim()
-                        val isCardTile = shouldUseEntityCard(item)
+                        var boundItem = initialItem
                         val tile = FrameLayout(this@MediaHubActivity).apply {
                             layoutParams = tileLp
                             setBackgroundColor(Color.parseColor(if (isLight) "#CBD5E1" else "#161B24"))
@@ -30945,75 +30982,109 @@ open class MediaHubActivity : AppCompatActivity() {
                             scaleType = ImageView.ScaleType.CENTER_CROP
                         }
                         tile.addView(iv)
-                        if (isCardTile && !showPlusWatermark) {
-                            val labelWrap = LinearLayout(this@MediaHubActivity).apply {
-                                orientation = LinearLayout.VERTICAL
-                                layoutParams = FrameLayout.LayoutParams(
-                                    ViewGroup.LayoutParams.MATCH_PARENT,
-                                    ViewGroup.LayoutParams.WRAP_CONTENT,
-                                    Gravity.BOTTOM
-                                )
-                                setBackgroundColor(Color.parseColor("#E60D1118"))
-                                setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
-                            }
-                            labelWrap.addView(TextView(this@MediaHubActivity).apply {
-                                text = cleanTitle.ifBlank { item.title }
-                                textSize = 11.2f
-                                typeface = orynTypeface(bold = true)
-                                setTextColor(Color.parseColor("#F8FAFC"))
-                                maxLines = 1
-                                ellipsize = TextUtils.TruncateAt.END
-                            })
-                            if (item.caption.isNotBlank()) {
-                                labelWrap.addView(TextView(this@MediaHubActivity).apply {
-                                    text = item.caption
-                                    textSize = 9.4f
-                                    setTextColor(Color.parseColor("#94A3B8"))
-                                    maxLines = 1
-                                    ellipsize = TextUtils.TruncateAt.END
-                                })
-                            }
-                            tile.addView(labelWrap)
+                        val labelWrap = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT,
+                                Gravity.BOTTOM
+                            )
+                            setBackgroundColor(Color.parseColor("#E60D1118"))
+                            setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
+                            visibility = View.GONE
                         }
+                        val labelTitleTv = TextView(this@MediaHubActivity).apply {
+                            textSize = 11.2f
+                            typeface = orynTypeface(bold = true)
+                            setTextColor(Color.parseColor("#F8FAFC"))
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        }
+                        val labelCapTv = TextView(this@MediaHubActivity).apply {
+                            textSize = 9.4f
+                            setTextColor(Color.parseColor("#94A3B8"))
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        }
+                        labelWrap.addView(labelTitleTv)
+                        labelWrap.addView(labelCapTv)
+                        tile.addView(labelWrap)
+
+                        fun bindOverlayLabel(it: VisualEvidenceItem) {
+                            val cleanT = it.title.replace(
+                                Regex("""\s*\((?:singer|actor|actress|film|movie|song|band|musician|tv series|television series|american|british|indian)[^)]*\)\s*$""", RegexOption.IGNORE_CASE),
+                                ""
+                            ).trim()
+                            if (shouldUseEntityCard(it) && !showPlusWatermark) {
+                                labelTitleTv.text = cleanT.ifBlank { it.title }
+                                labelCapTv.text = it.caption
+                                labelCapTv.visibility = if (it.caption.isNotBlank()) View.VISIBLE else View.GONE
+                                labelWrap.visibility = View.VISIBLE
+                            } else {
+                                labelWrap.visibility = View.GONE
+                            }
+                        }
+                        bindOverlayLabel(boundItem)
+
                         if (showPlusWatermark) {
                             tile.addView(View(this@MediaHubActivity).apply {
                                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                setBackgroundColor(Color.parseColor("#7A06080D"))
+                                setBackgroundColor(Color.parseColor("#8A06080D"))
                             })
                             tile.addView(TextView(this@MediaHubActivity).apply {
                                 text = "+"
-                                textSize = 40f
+                                textSize = 42f
                                 typeface = orynTypeface(medium = true)
-                                setTextColor(Color.parseColor("#F2FFFFFF"))
+                                setTextColor(Color.parseColor("#F5FFFFFF"))
                                 gravity = Gravity.CENTER
                                 layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
                             })
                         }
-                        var loadedBmp: Bitmap? = null
                         tile.setOnClickListener {
-                            if (showPlusWatermark) {
-                                hScroll.smoothScrollTo(page1W + gapPx, 0)
-                                return@setOnClickListener
-                            }
-                            val bmp = loadedBmp
-                            if (bmp != null) {
-                                showAiImagePreviewDialog(
-                                    bitmap = bmp,
-                                    title = item.caption.ifBlank { cleanTitle.ifBlank { item.title } },
-                                    sourceUrl = item.sourceUrl.takeIf { it.startsWith("http") },
-                                    sourceDomain = runCatching { Uri.parse(item.sourceUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { sourceHost.ifBlank { "Web" } },
-                                    onOpenSource = { u -> openFromAiTab(u, 0) }
-                                )
-                            } else {
-                                openFromAiTab(item.sourceUrl, 0)
-                            }
+                            val openIdx = stripItems.indexOfFirst { it.imageUrl == boundItem.imageUrl }.takeIf { it >= 0 } ?: slotIdx
+                            showAiGalleryPreviewDialog(
+                                items = stripItems,
+                                initialIndex = openIdx,
+                                preloadedBitmaps = loadedGalleryBitmaps,
+                                fallbackHost = sourceHost.ifBlank { "Web" },
+                                onOpenSource = { u -> openFromAiTab(u, 0) }
+                            )
                         }
                         lifecycleScope.launch(Dispatchers.IO) {
-                            val bmp = fetchFastBitmap(item.imageUrl, maxDim = 760)
+                            var candidateItem = initialItem
+                            var bmp = fetchFastBitmap(candidateItem.imageUrl, maxDim = 760)
+                            if (bmp != null) {
+                                var h = computeDHash(bmp)
+                                var isDup = h != 0L && displayedHashes.entries.any { (otherSlot, otherH) ->
+                                    otherSlot != slotIdx && otherH != 0L && java.lang.Long.bitCount(h xor otherH) <= 8
+                                }
+                                // Automatically swap visually identical posters (e.g. IMDb + Wikipedia copy) for the next distinct image
+                                if (isDup) {
+                                    for (altIdx in visibleCount until stripItems.size) {
+                                        if (!usedIndices.add(altIdx)) continue
+                                        val alt = stripItems[altIdx]
+                                        val altBmp = fetchFastBitmap(alt.imageUrl, maxDim = 760) ?: continue
+                                        val altH = computeDHash(altBmp)
+                                        val altDup = altH != 0L && displayedHashes.entries.any { (otherSlot, otherH) ->
+                                            otherSlot != slotIdx && otherH != 0L && java.lang.Long.bitCount(altH xor otherH) <= 8
+                                        }
+                                        if (!altDup) {
+                                            candidateItem = alt
+                                            bmp = altBmp
+                                            h = altH
+                                            isDup = false
+                                            break
+                                        }
+                                    }
+                                }
+                                if (!isDup && h != 0L) displayedHashes[slotIdx] = h
+                                loadedGalleryBitmaps[candidateItem.imageUrl] = bmp
+                            }
                             withContext(Dispatchers.Main) {
                                 if (!sheetDialog.isShowing) return@withContext
                                 if (bmp != null) {
-                                    loadedBmp = bmp
+                                    boundItem = candidateItem
+                                    bindOverlayLabel(boundItem)
                                     applyFaceSafeCrop(iv, bmp, biasY = 0.22f)
                                     hScroll.visibility = View.VISIBLE
                                 }
@@ -31022,74 +31093,50 @@ open class MediaHubActivity : AppCompatActivity() {
                         return tile
                     }
 
-                    fun buildMosaicPage(pageItems: List<VisualEvidenceItem>, pageW: Int, markFourthPlus: Boolean): LinearLayout {
-                        val gridCol = LinearLayout(this@MediaHubActivity).apply {
-                            orientation = LinearLayout.VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(pageW, mosaicH)
-                        }
-                        when (pageItems.size) {
-                            1 -> {
-                                gridCol.addView(
-                                    makeMosaicTile(
-                                        pageItems[0],
-                                        tileLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-                                    )
-                                )
-                            }
-                            2 -> {
-                                gridCol.addView(
-                                    makeMosaicTile(
-                                        pageItems[0],
-                                        tileLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                                    )
-                                )
-                                gridCol.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gapPx) })
-                                gridCol.addView(
-                                    makeMosaicTile(
-                                        pageItems[1],
-                                        tileLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                                    )
-                                )
-                            }
-                            else -> {
-                                val topRow = LinearLayout(this@MediaHubActivity).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                                }
-                                topRow.addView(makeMosaicTile(pageItems[0]))
-                                topRow.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(gapPx, ViewGroup.LayoutParams.MATCH_PARENT) })
-                                topRow.addView(makeMosaicTile(pageItems[1]))
-                                gridCol.addView(topRow)
-                                gridCol.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gapPx) })
-                                val botRow = LinearLayout(this@MediaHubActivity).apply {
-                                    orientation = LinearLayout.HORIZONTAL
-                                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-                                }
-                                if (pageItems.size >= 4) {
-                                    botRow.addView(makeMosaicTile(pageItems[2]))
-                                    botRow.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(gapPx, ViewGroup.LayoutParams.MATCH_PARENT) })
-                                    botRow.addView(makeMosaicTile(pageItems[3], showPlusWatermark = markFourthPlus))
-                                } else {
-                                    botRow.addView(makeMosaicTile(pageItems[2]))
-                                }
-                                gridCol.addView(botRow)
-                            }
-                        }
-                        return gridCol
+                    val gridCol = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(availW, mosaicH)
                     }
-
-                    val chunks = stripItems.chunked(4)
-                    chunks.forEachIndexed { cIdx, chunk ->
-                        if (cIdx > 0) {
-                            row.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(gapPx, mosaicH) })
+                    when (visibleCount) {
+                        1 -> {
+                            gridCol.addView(
+                                makeMosaicTile(0, stripItems[0], tileLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                            )
                         }
-                        val chunkW = when {
-                            cIdx == 0 -> page1W
-                            chunk.size <= 2 -> (page1W * 0.56f).toInt()
-                            else -> page1W
+                        2 -> {
+                            gridCol.addView(
+                                makeMosaicTile(0, stripItems[0], tileLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                            )
+                            gridCol.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gapPx) })
+                            gridCol.addView(
+                                makeMosaicTile(1, stripItems[1], tileLp = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+                            )
                         }
-                        row.addView(buildMosaicPage(chunk, chunkW, markFourthPlus = cIdx == 0 && hasOverflow))
+                        else -> {
+                            val topRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                            }
+                            topRow.addView(makeMosaicTile(0, stripItems[0]))
+                            topRow.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(gapPx, ViewGroup.LayoutParams.MATCH_PARENT) })
+                            topRow.addView(makeMosaicTile(1, stripItems[1]))
+                            gridCol.addView(topRow)
+                            gridCol.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gapPx) })
+                            val botRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                            }
+                            if (visibleCount >= 4) {
+                                botRow.addView(makeMosaicTile(2, stripItems[2]))
+                                botRow.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(gapPx, ViewGroup.LayoutParams.MATCH_PARENT) })
+                                botRow.addView(makeMosaicTile(3, stripItems[3], showPlusWatermark = hasOverflow))
+                            } else {
+                                botRow.addView(makeMosaicTile(2, stripItems[2]))
+                            }
+                            gridCol.addView(botRow)
+                        }
                     }
+                    row.addView(gridCol)
                 } else {
                     stripItems.forEach { item ->
                         val useCurved = shouldUseEntityCard(item)
@@ -43364,6 +43411,306 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         previewDialog.show()
         androidx.core.view.ViewCompat.requestApplyInsets(root)
+    }
+
+    /**
+     * Full-screen swipeable image gallery (right ↔ left paging with crisp snap-to-page)
+     * opened when tapping any tile or the `+` watermark on the Summary 2×2 mosaic.
+     */
+    private fun showAiGalleryPreviewDialog(
+        items: List<VisualEvidenceItem>,
+        initialIndex: Int = 0,
+        preloadedBitmaps: Map<String, Bitmap> = emptyMap(),
+        fallbackHost: String = "Web",
+        onOpenSource: ((String) -> Unit)? = null
+    ) {
+        if (items.isEmpty()) return
+        val density = resources.displayMetrics.density
+        val pageW = resources.displayMetrics.widthPixels.coerceAtLeast(1)
+        val isLight = isAppInLightMode()
+        val galleryDialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val bgCol = Color.parseColor(if (isLight) "#F8FAFC" else "#07090E")
+        val fgCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
+        val mutedCol = Color.parseColor(if (isLight) "#475569" else "#94A3B8")
+        val cardCol = Color.parseColor(if (isLight) "#E9EEF5" else "#141821")
+        val borderCol = Color.parseColor(if (isLight) "#CBD5E1" else "#232833")
+        val primaryBgCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
+        val primaryFgCol = Color.parseColor(if (isLight) "#FFFFFF" else "#0A0B0E")
+
+        val bitmapCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>().apply { putAll(preloadedBitmaps) }
+        var activeIdx = initialIndex.coerceIn(0, items.lastIndex)
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bgCol)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding((16 * density).toInt(), (12 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+        }
+        val titleCol = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (10 * density).toInt()
+            }
+        }
+        val titleTv = TextView(this).apply {
+            setTextColor(fgCol)
+            textSize = 15f
+            typeface = orynTypeface(bold = true)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+        }
+        val countTv = TextView(this).apply {
+            setTextColor(mutedCol)
+            textSize = 11.5f
+            typeface = orynTypeface(medium = true)
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                fontFeatureSettings = "tnum"
+            }
+        }
+        titleCol.addView(titleTv)
+        titleCol.addView(countTv)
+        val closeBtn = ImageButton(this).apply {
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(fgCol)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(cardCol)
+            }
+            layoutParams = LinearLayout.LayoutParams((36 * density).toInt(), (36 * density).toInt())
+            setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+            setOnClickListener { galleryDialog.dismiss() }
+        }
+        header.addView(titleCol)
+        header.addView(closeBtn)
+        root.addView(header)
+
+        // Smooth full-width horizontal pager with page snapping on release
+        val pager = android.widget.HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        pager.addView(track)
+        root.addView(pager)
+
+        val bottomBar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding((16 * density).toInt(), (8 * density).toInt(), (16 * density).toInt(), (14 * density).toInt())
+        }
+        val sourceLinkRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 10f * density
+                setColor(cardCol)
+                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+            }
+            setPadding((12 * density).toInt(), (9 * density).toInt(), (12 * density).toInt(), (9 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (8 * density).toInt()
+            }
+            isClickable = true
+            isFocusable = true
+        }
+        val srcText = TextView(this).apply {
+            setTextColor(fgCol)
+            textSize = 12.6f
+            typeface = orynTypeface(semibold = true)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val openIcon = TextView(this).apply {
+            text = "Open ↗"
+            setTextColor(mutedCol)
+            textSize = 12f
+            typeface = orynTypeface(medium = true)
+            setPadding((8 * density).toInt(), 0, 0, 0)
+        }
+        sourceLinkRow.addView(srcText)
+        sourceLinkRow.addView(openIcon)
+        bottomBar.addView(sourceLinkRow)
+
+        val actionsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val btnDownload = TextView(this).apply {
+            text = "Save"
+            setTextColor(primaryFgCol)
+            textSize = 13f
+            typeface = orynTypeface(semibold = true)
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 10f * density
+                setColor(primaryBgCol)
+            }
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginEnd = (8 * density).toInt()
+            }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val bmp = bitmapCache[items[activeIdx].imageUrl]
+                if (bmp != null) saveBitmapToGallery(bmp)
+                else Toast.makeText(this@MediaHubActivity, "Image still loading", Toast.LENGTH_SHORT).show()
+            }
+        }
+        val btnShare = TextView(this).apply {
+            text = "Share"
+            setTextColor(fgCol)
+            textSize = 13f
+            typeface = orynTypeface(semibold = true)
+            gravity = Gravity.CENTER
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 10f * density
+                setColor(cardCol)
+                setStroke((1 * density).toInt().coerceAtLeast(1), borderCol)
+            }
+            setPadding((14 * density).toInt(), (10 * density).toInt(), (14 * density).toInt(), (10 * density).toInt())
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                val activeItem = items[activeIdx]
+                val bmp = bitmapCache[activeItem.imageUrl]
+                if (bmp == null) {
+                    Toast.makeText(this@MediaHubActivity, "Image still loading", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                runCatching {
+                    val dir = File(cacheDir, "shared_images").apply { mkdirs() }
+                    val f = File(dir, "fokk_share_${System.currentTimeMillis()}.jpg")
+                    FileOutputStream(f).use { fos -> bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos) }
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this@MediaHubActivity, "${packageName}.provider", f)
+                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                        type = "image/jpeg"
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        if (activeItem.sourceUrl.startsWith("http")) putExtra(Intent.EXTRA_TEXT, activeItem.sourceUrl)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                    startActivity(Intent.createChooser(shareIntent, "Share Image"))
+                }.onFailure {
+                    Toast.makeText(this@MediaHubActivity, "Could not share image", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+        actionsRow.addView(btnDownload)
+        actionsRow.addView(btnShare)
+        bottomBar.addView(actionsRow)
+        root.addView(bottomBar)
+
+        fun updateChrome(idx: Int) {
+            activeIdx = idx.coerceIn(0, items.lastIndex)
+            val it = items[activeIdx]
+            val cleanT = it.title.replace(
+                Regex("""\s*\((?:singer|actor|actress|film|movie|song|band|musician|tv series|television series|american|british|indian)[^)]*\)\s*$""", RegexOption.IGNORE_CASE),
+                ""
+            ).trim()
+            titleTv.text = it.caption.ifBlank { cleanT.ifBlank { "Image Preview" } }
+            countTv.text = "${activeIdx + 1} / ${items.size}"
+            if (it.sourceUrl.startsWith("http")) {
+                val dom = runCatching { Uri.parse(it.sourceUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { fallbackHost }
+                srcText.text = FokkSearchAggregator.cleanPublisherName(dom).ifBlank { dom }
+                sourceLinkRow.visibility = View.VISIBLE
+                sourceLinkRow.setOnClickListener {
+                    galleryDialog.dismiss()
+                    if (onOpenSource != null) onOpenSource(it.sourceUrl)
+                    else addNewTab(it.sourceUrl, isPrivate = activeTab?.isPrivate == true)
+                }
+            } else {
+                sourceLinkRow.visibility = View.GONE
+            }
+        }
+
+        items.forEach { item ->
+            val pageWrap = FrameLayout(this).apply {
+                layoutParams = LinearLayout.LayoutParams(pageW, ViewGroup.LayoutParams.MATCH_PARENT)
+                setPadding((12 * density).toInt(), (6 * density).toInt(), (12 * density).toInt(), (6 * density).toInt())
+            }
+            val spinner = android.widget.ProgressBar(this).apply {
+                layoutParams = FrameLayout.LayoutParams((28 * density).toInt(), (28 * density).toInt(), Gravity.CENTER)
+                indeterminateTintList = ColorStateList.valueOf(mutedCol)
+            }
+            val iv = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            pageWrap.addView(spinner)
+            pageWrap.addView(iv)
+            track.addView(pageWrap)
+
+            val existingBmp = bitmapCache[item.imageUrl]
+            if (existingBmp != null) {
+                iv.setImageBitmap(existingBmp)
+                spinner.visibility = View.GONE
+            } else {
+                lifecycleScope.launch(Dispatchers.IO) {
+                    val fetched = fetchFastBitmap(item.imageUrl, maxDim = 1080)
+                    if (fetched != null) {
+                        bitmapCache[item.imageUrl] = fetched
+                        withContext(Dispatchers.Main) {
+                            if (galleryDialog.isShowing) {
+                                iv.setImageBitmap(fetched)
+                                spinner.visibility = View.GONE
+                            }
+                        }
+                    } else {
+                        withContext(Dispatchers.Main) {
+                            if (galleryDialog.isShowing) spinner.visibility = View.GONE
+                        }
+                    }
+                }
+            }
+        }
+
+        pager.setOnScrollChangeListener { _, scrollX, _, _, _ ->
+            val nearest = ((scrollX + pageW / 2f) / pageW.toFloat()).toInt().coerceIn(0, items.lastIndex)
+            if (nearest != activeIdx) updateChrome(nearest)
+        }
+        val snapRunnable = Runnable {
+            val targetIdx = ((pager.scrollX + pageW / 2f) / pageW.toFloat()).toInt().coerceIn(0, items.lastIndex)
+            pager.smoothScrollTo(targetIdx * pageW, 0)
+            updateChrome(targetIdx)
+        }
+        pager.setOnTouchListener { _, ev ->
+            if (ev.action == MotionEvent.ACTION_UP || ev.action == MotionEvent.ACTION_CANCEL) {
+                pager.removeCallbacks(snapRunnable)
+                pager.postDelayed(snapRunnable, 90L)
+            }
+            false
+        }
+
+        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            header.setPadding((16 * density).toInt(), bars.top + (10 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
+            bottomBar.setPadding((16 * density).toInt(), (8 * density).toInt(), (16 * density).toInt(), bars.bottom + (12 * density).toInt())
+            insets
+        }
+        updateChrome(activeIdx)
+        galleryDialog.setContentView(root)
+        galleryDialog.window?.let { win ->
+            androidx.core.view.WindowCompat.setDecorFitsSystemWindows(win, false)
+            win.statusBarColor = Color.TRANSPARENT
+            win.navigationBarColor = bgCol
+            androidx.core.view.WindowInsetsControllerCompat(win, root).apply {
+                isAppearanceLightStatusBars = isLight
+                isAppearanceLightNavigationBars = isLight
+            }
+        }
+        galleryDialog.show()
+        androidx.core.view.ViewCompat.requestApplyInsets(root)
+        pager.post { pager.scrollTo(activeIdx * pageW, 0) }
     }
 
     private fun stripEmojis(text: String): String {

@@ -31083,9 +31083,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             withContext(Dispatchers.Main) {
                                 if (!sheetDialog.isShowing) return@withContext
                                 if (bmp != null) {
+                                    val shownBmp = bmp
                                     boundItem = candidateItem
                                     bindOverlayLabel(boundItem)
-                                    applyFaceSafeCrop(iv, bmp, biasY = 0.22f)
+                                    applyFaceSafeCrop(iv, shownBmp, biasY = 0.22f)
                                     hScroll.visibility = View.VISIBLE
                                 }
                             }
@@ -43417,6 +43418,14 @@ open class MediaHubActivity : AppCompatActivity() {
      * Full-screen swipeable image gallery (right ↔ left paging with crisp snap-to-page)
      * opened when tapping any tile or the `+` watermark on the Summary 2×2 mosaic.
      */
+    private fun fetchFastBitmap(url: String, maxDim: Int = 480): Bitmap? {
+        return com.adshield.app.engine.OndwaveOpenDataEngine.fetchBitmapSync(
+            url = url,
+            referer = activeUrl,
+            maxDim = maxDim
+        )
+    }
+
     private fun showAiGalleryPreviewDialog(
         items: List<VisualEvidenceItem>,
         initialIndex: Int = 0,
@@ -43623,7 +43632,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val dom = runCatching { Uri.parse(it.sourceUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { fallbackHost }
                 srcText.text = FokkSearchAggregator.cleanPublisherName(dom).ifBlank { dom }
                 sourceLinkRow.visibility = View.VISIBLE
-                sourceLinkRow.setOnClickListener {
+                sourceLinkRow.setOnClickListener { _ ->
                     galleryDialog.dismiss()
                     if (onOpenSource != null) onOpenSource(it.sourceUrl)
                     else addNewTab(it.sourceUrl, isPrivate = activeTab?.isPrivate == true)

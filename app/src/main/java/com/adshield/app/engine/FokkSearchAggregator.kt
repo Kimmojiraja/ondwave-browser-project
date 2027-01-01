@@ -6122,7 +6122,7 @@ object FokkSearchAggregator {
                     if (trLow == vibeGenre.lowercase(Locale.ROOT) || trLow.startsWith("${vibeGenre.lowercase(Locale.ROOT)} ")) continue
                     if (artistNorm.length >= 2 && (ar.lowercase(Locale.ROOT).contains(artistNorm) || isSameMusicArtist(cleanArtist, ar))) continue
                     if (trLow in excluded || !seenPeer.add("$trLow|${ar.lowercase(Locale.ROOT)}")) continue
-                    val art = o.optString("artworkUrl100").trim().replace("100x100bb", "500x500bb")
+                    val art = o.optString("artworkUrl100").trim().replace("100x100bb", "600x600bb")
                     if (!art.startsWith("http")) continue
                     val year = o.optString("releaseDate").take(4)
                     val preview = o.optString("previewUrl").trim()
@@ -6147,7 +6147,7 @@ object FokkSearchAggregator {
                     if (alTitle.isBlank() || alArtist.isBlank() || isDerivativeRecording(alTitle, alArtist)) continue
                     if (alTitle.lowercase(Locale.ROOT).contains("single")) continue
                     if (!seenPeer.add("alb|${alTitle.lowercase(Locale.ROOT)}")) continue
-                    val art = o.optString("artworkUrl100").trim().replace("100x100bb", "500x500bb")
+                    val art = o.optString("artworkUrl100").trim().replace("100x100bb", "600x600bb")
                     if (!art.startsWith("http")) continue
                     val year = o.optString("releaseDate").take(4)
                     val sub = if (year.isNotBlank()) "Album · $year" else "Album"
@@ -6260,8 +6260,8 @@ object FokkSearchAggregator {
                     if (all.size >= maxPrimary + maxMore) break
                     val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
                     val name = show.optString("name").trim()
-                    val img = show.optJSONObject("image")?.optString("medium").orEmpty()
-                        .ifBlank { show.optJSONObject("image")?.optString("original").orEmpty() }
+                    val img = show.optJSONObject("image")?.optString("original").orEmpty()
+                        .ifBlank { show.optJSONObject("image")?.optString("medium").orEmpty() }
                     if (name.isBlank() || !img.startsWith("http") || !seen.add(name.lowercase(Locale.ROOT))) continue
                     val year = show.optString("premiered").take(4)
                     val avgRating = show.optJSONObject("rating")?.optDouble("average", Double.NaN) ?: Double.NaN
@@ -6287,7 +6287,7 @@ object FokkSearchAggregator {
                         if (all.size >= maxPrimary + maxMore) break
                         val o = arr.optJSONObject(i) ?: continue
                         val t = o.optString("trackName").ifBlank { o.optString("collectionName") }.trim()
-                        val art = o.optString("artworkUrl100").replace("100x100", "400x600")
+                        val art = o.optString("artworkUrl100").replace("100x100", "600x900")
                         if (t.isBlank() || !art.startsWith("http") || !seen.add(t.lowercase(Locale.ROOT))) continue
                         val year = o.optString("releaseDate").take(4)
                         val g = o.optString("primaryGenreName").trim()
@@ -6320,7 +6320,8 @@ object FokkSearchAggregator {
                         if (morePool.size >= maxMore) break
                         val show = arr.optJSONObject(i)?.optJSONObject("show") ?: continue
                         val name = show.optString("name").trim()
-                        val img = show.optJSONObject("image")?.optString("medium").orEmpty()
+                        val img = show.optJSONObject("image")?.optString("original").orEmpty()
+                            .ifBlank { show.optJSONObject("image")?.optString("medium").orEmpty() }
                         if (name.isBlank() || !img.startsWith("http") || !seen.add(name.lowercase(Locale.ROOT))) continue
                         val year = show.optString("premiered").take(4)
                         val avgRating = show.optJSONObject("rating")?.optDouble("average", Double.NaN) ?: Double.NaN

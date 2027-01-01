@@ -29309,6 +29309,38 @@ open class MediaHubActivity : AppCompatActivity() {
                 qaBlock.addView(userBubbleWrap)
             }
 
+            fun formatReadableParagraphs(raw: String): String {
+                val t = raw.trim()
+                if (t.length < 300 || t.contains("\n\n") || Regex("""(?m)^\s*(?:[-*•#]|\d+\.)\s+""").containsMatchIn(t)) {
+                    return raw
+                }
+                val abbrevs = setOf("mr", "mrs", "ms", "dr", "prof", "sr", "jr", "st", "vs", "no", "etc", "e.g", "i.e", "u.s", "u.k")
+                val splits = mutableListOf<Int>()
+                var idx = 0
+                while (idx < t.length - 2) {
+                    val ch = t[idx]
+                    if ((ch == '.' || ch == '!' || ch == '?') && t[idx + 1].isWhitespace()) {
+                        var next = idx + 1
+                        while (next < t.length && t[next].isWhitespace()) next++
+                        if (next < t.length && (t[next].isUpperCase() || t[next].isDigit() || t[next] == '"' || t[next] == '“' || t[next] == '\'' || t[next] == '*')) {
+                            val wordStart = t.lastIndexOf(' ', (idx - 1).coerceAtLeast(0)) + 1
+                            val tokenBefore = t.substring(wordStart, idx).trimStart('(', '"', '“', '\'', '*').lowercase(Locale.ROOT)
+                            val isSingleInitial = ch == '.' && tokenBefore.length == 1 && tokenBefore[0].isLetter()
+                            if (tokenBefore !in abbrevs && !isSingleInitial) {
+                                splits.add(idx + 1)
+                            }
+                        }
+                    }
+                    idx++
+                }
+                if (splits.size < 2 && !(splits.size == 1 && t.length >= 340)) return raw
+                val target = t.length / 2
+                val bestSplit = splits.minByOrNull { kotlin.math.abs(it - target) } ?: return raw
+                val first = t.substring(0, bestSplit).trim()
+                val second = t.substring(bestSplit).trim()
+                return if (first.length >= 80 && second.length >= 80) "$first\n\n$second" else raw
+            }
+
             fun askInlineFollowUp(question: String) {
                 val cleanQ = question.trim()
                 if (cleanQ.isBlank()) return
@@ -29337,9 +29369,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
                 val ansTv = TextView(this@MediaHubActivity).apply {
                     visibility = View.GONE
-                    textSize = 13.8f
-                    setLineSpacing(4f * density, 1.1f)
-                    setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E5E7EB"))
+                    textSize = 14.5f
+                    setLineSpacing(5f * density, 1.08f)
+                    setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
                     setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
                 }
                 qaBlock.addView(ansTv)
@@ -29415,9 +29447,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             "Couldn't pull a clear answer for that just now — try rephrasing or tapping Verify."
                         }
                         ansTv.visibility = View.VISIBLE
-                        ansTv.setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E5E7EB"))
-                        runCatching { orynMarkwon.setMarkdown(ansTv, cleanAns) }
-                            .onFailure { ansTv.text = formatMarkdownToSpanned(cleanAns) }
+                        ansTv.setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
+                        val spacedAns = formatReadableParagraphs(cleanAns)
+                        runCatching { orynMarkwon.setMarkdown(ansTv, spacedAns) }
+                            .onFailure { ansTv.text = formatMarkdownToSpanned(spacedAns) }
                         renderInlineSourceChipsInto(inlineSourcesRow, inlineSourcesScroll, reply.sources)
                         upsertInlineRecord(cleanQ, cleanAns, reply.sources, emptyList())
                         // Also tuck away the detached bottom SOURCES bar once inline sources are attached to an answer
@@ -29784,7 +29817,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val words = fullText.split(" ")
                 if (words.size <= 6) {
                     if (sheetDialog.isShowing && activeDepthMode == expectedMode) {
-                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(fullText)
+                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(formatReadableParagraphs(fullText))
                     }
                     return
                 }
@@ -29805,7 +29838,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (currentWordIndex < words.size) {
                         handler.postDelayed(runnable, 20L)
                     } else {
-                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(fullText)
+                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(formatReadableParagraphs(fullText))
                     }
                 }
                 activeStreamHandlers.add(Pair(handler, runnable))
@@ -29817,12 +29850,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 styleDepthButtons(mode)
                 when (mode) {
                     "BRIEF" -> {
-                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(currentExecutiveSummary)
+                        sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(formatReadableParagraphs(currentExecutiveSummary))
                     }
                     "ELI5" -> {
                         val cached = eli5CachedText
                         if (!cached.isNullOrBlank()) {
-                            sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(cached)
+                            sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(formatReadableParagraphs(cached))
                         } else {
                             sheetBinding.textAiExecutiveSummary.text = "Simplifying into plain English..."
                             lifecycleScope.launch(Dispatchers.IO) {
@@ -29845,7 +29878,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     "DEEP" -> {
                         val cached = deepCachedText
                         if (!cached.isNullOrBlank()) {
-                            sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(cached)
+                            sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(formatReadableParagraphs(cached))
                         } else {
                             sheetBinding.textAiExecutiveSummary.text = "Analyzing deeper implications..."
                             lifecycleScope.launch(Dispatchers.IO) {
@@ -29877,7 +29910,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.layoutOverviewHeaderRow.visibility = View.GONE
             if (currentExecutiveSummary.isNotBlank()) {
                 sheetBinding.textAiExecutiveSummary.visibility = View.VISIBLE
-                sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(currentExecutiveSummary)
+                sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(formatReadableParagraphs(currentExecutiveSummary))
             }
 
             // Append sleek unboxed Verify & Deeper actions right beside Listen · Copy · Share in the bottom row
@@ -30833,7 +30866,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply {
                         topMargin = (14 * density).toInt()
-                        bottomMargin = (6 * density).toInt()
+                        bottomMargin = (16 * density).toInt()
                     }
                 }.also { view ->
                     val execIdx = sumRoot.indexOfChild(sheetBinding.textAiExecutiveSummary)
@@ -31168,13 +31201,14 @@ open class MediaHubActivity : AppCompatActivity() {
                     inlineAnswerViews[qKey] = qaBlock
                     appendInlineUserBubble(qaBlock, q)
                     val ansTv = TextView(this@MediaHubActivity).apply {
-                        textSize = 13.8f
-                        setLineSpacing(4f * density, 1.1f)
-                        setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E5E7EB"))
+                        textSize = 14.5f
+                        setLineSpacing(5f * density, 1.08f)
+                        setTextColor(Color.parseColor(if (isLight) "#1E293B" else "#E2E8F0"))
                         setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
                     }
-                    runCatching { orynMarkwon.setMarkdown(ansTv, a) }
-                        .onFailure { ansTv.text = formatMarkdownToSpanned(a) }
+                    val spacedRestoredAns = formatReadableParagraphs(a)
+                    runCatching { orynMarkwon.setMarkdown(ansTv, spacedRestoredAns) }
+                        .onFailure { ansTv.text = formatMarkdownToSpanned(spacedRestoredAns) }
                     qaBlock.addView(ansTv)
                     val restoredCards = mutableListOf<Pair<Triple<String, String, Pair<String, String>>, Boolean>>()
                     rec.optJSONArray("mediaCards")?.let { cArr ->
@@ -42117,8 +42151,24 @@ open class MediaHubActivity : AppCompatActivity() {
                                 var outOpen = false
                                 val outBox = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
                                 sectionHeadingsFromJs.forEach { hd ->
-                                    outBox.addView(TextView(this@MediaHubActivity).apply {
-                                        text = "· $hd"; textSize = 12.2f; setTextColor(vSubCol); setPadding(0, vDp(4), 0, vDp(4))
+                                    outBox.addView(LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                        setPadding(0, vDp(4), 0, vDp(4))
+                                        addView(View(this@MediaHubActivity).apply {
+                                            layoutParams = LinearLayout.LayoutParams(vDp(2), vDp(14)).apply {
+                                                marginEnd = vDp(10)
+                                            }
+                                            setBackgroundColor(vDivCol)
+                                        })
+                                        addView(TextView(this@MediaHubActivity).apply {
+                                            text = hd
+                                            textSize = 12.6f
+                                            setTextColor(vSubCol)
+                                            maxLines = 2
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                                        })
                                     })
                                 }
                                 val outToggle = TextView(this@MediaHubActivity).apply {
@@ -42463,7 +42513,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             sheetBinding.textAiExecutiveSummary.visibility = View.VISIBLE
                             if (isSocialPostHost) sheetBinding.textSummaryTitle.visibility = View.GONE
                             if (activeDepthMode == "BRIEF") {
-                                sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(currentExecutiveSummary)
+                                sheetBinding.textAiExecutiveSummary.text = formatMarkdownToSpanned(formatReadableParagraphs(currentExecutiveSummary))
                             }
                         }
 

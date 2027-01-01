@@ -30624,9 +30624,34 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
 
+            // Content-driven card picker (zero rigid image/card alternation):
+            // Pure photos, posters, thumbnails, and file captions render as sharp full-bleed images;
+            // distinct named entities with a role/descriptor render inside the curved dark-footer Entity Card.
+            fun shouldUseEntityCard(item: VisualEvidenceItem): Boolean {
+                val urlLow = item.sourceUrl.lowercase(Locale.ROOT)
+                if (urlLow.contains("imdb.com/title/") || urlLow.contains("tvmaze.com/") ||
+                    urlLow.contains("youtube.com/") || urlLow.contains("youtu.be/") ||
+                    urlLow.equals(activeUrl.lowercase(Locale.ROOT))
+                ) return false
+                val cap = item.caption.trim()
+                if (cap.isBlank() || cap.equals(item.title.trim(), ignoreCase = true) || cap.startsWith("YouTube ·")) return false
+                if (Regex("""^(?:19|20)\d{2}\b|★|\b(?:cast\s+of|viaduct|locations?|mocap|premiere|cropped|photo|filming|on\s+set|scene|still|bridge|poster|cover|wallpaper|stadium\s+view)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cap)) {
+                    return false
+                }
+                if (Regex("""^(?:19|20)\d{2}\s*[·\-]|\b(?:Film|Series)\s*$""").containsMatchIn(cap) && cap.split(Regex("""\s+""")).size <= 4) {
+                    return false
+                }
+                val words = cap.split(Regex("""\s+""")).filter { it.isNotBlank() }
+                if (words.size < 2) return false
+                return Regex(
+                    """\b(?:born\s+\d{4}|footballer|player|actor|actress|director|filmmaker|creator|writer|author|journalist|reporter|singer|musician|composer|rapper|band|artist|politician|president|minister|scientist|entrepreneur|executive|ceo|company|corporation|studio|club|team|character|franchise|city|country|capital|island|mountain|river|novel|book|album|television\s+series|tv\s+series|animated\s+series|university|organization|institution|brand|manufacturer|software|browser|operating\s+system)\b""",
+                    RegexOption.IGNORE_CASE
+                ).containsMatchIn(cap)
+            }
+
             // Signature visual cards:
-            // - useCurvedFooter = true: exact curved black/obsidian scoop hugging the rounded bottom of the photo (Entities & Verify)
-            // - useCurvedFooter = false: borderless full-bleed photo with subtle bottom gradient text (Movie/Video Lead)
+            // - useCurvedFooter = true: exact curved black/obsidian scoop hugging the bottom of the photo (Entities)
+            // - useCurvedFooter = false: sharp straight-edge full-bleed photo with subtle bottom gradient text
             fun buildDarkFooterVisualCard(
                 imgUrl: String,
                 cardTitle: String,
@@ -30641,7 +30666,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val cleanCardTitle = cardTitle.replace(Regex("""\s*\((?:singer|actor|actress|film|movie|song|band|musician|tv series|television series|american|british|indian)[^)]*\)\s*$""", RegexOption.IGNORE_CASE), "").trim()
                 val totalH = if (useCurvedFooter) (imgHeightDp + 72) else (imgHeightDp + 18)
                 val cardWrap = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                    radius = (if (useCurvedFooter) 18f else 14f) * density
+                    radius = if (useCurvedFooter) 18f * density else 0f
                     cardElevation = 0f
                     setCardBackgroundColor(
                         if (useCurvedFooter) Color.parseColor(if (isLight) "#0E1117" else "#12161F")
@@ -30866,7 +30891,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         existingStrip?.let { sumRoot.removeView(it) }
                         androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
                             tag = "ondwave_summary_image_strip"
-                            radius = 16f * density
+                            radius = 0f
                             cardElevation = 0f
                             setCardBackgroundColor(Color.parseColor(if (isLight) "#E2E8F0" else "#0A0D12"))
                             layoutParams = LinearLayout.LayoutParams(
@@ -31002,8 +31027,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     hScroll.removeAllViews()
                     val row = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
                     hScroll.addView(row)
-                    stripItems.forEachIndexed { idx, item ->
-                        val useCurved = idx % 2 == 1
+                    stripItems.forEach { item ->
+                        val useCurved = shouldUseEntityCard(item)
                         row.addView(
                             buildDarkFooterVisualCard(
                                 imgUrl = item.imageUrl,
@@ -31047,8 +31072,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     return
                 }
                 sheetBinding.layoutAuditVisualSection.visibility = View.VISIBLE
-                items.forEachIndexed { idx, item ->
-                    val useCurved = idx % 2 == 1
+                items.forEach { item ->
+                    val useCurved = shouldUseEntityCard(item)
                     sheetBinding.layoutAuditVisualList.addView(
                         buildDarkFooterVisualCard(
                             imgUrl = item.imageUrl,
@@ -40927,10 +40952,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     val vStyle = spot.visualStyle
                                     val (artW, artH, artRadiusDp) = when (vStyle) {
-                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.SQUARE -> Triple(88, 88, 10f)
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.SQUARE -> Triple(88, 88, 0f)
                                         com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.APP_ICON -> Triple(76, 76, 18f)
-                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.WIDE_BANNER -> Triple(118, 66, 10f)
-                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.POSTER -> Triple(78, 114, 10f)
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.WIDE_BANNER -> Triple(118, 66, 0f)
+                                        com.adshield.app.engine.OndwaveMediaSpotlightEngine.VisualStyle.POSTER -> Triple(78, 114, 0f)
                                     }
                                     val artCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
                                         radius = artRadiusDp * density
@@ -41257,7 +41282,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                                 val pCard = androidx.cardview.widget.CardView(this@MediaHubActivity).apply {
-                                    radius = 10f * density
+                                    radius = 0f
                                     cardElevation = 0f
                                     setCardBackgroundColor(vSoftBg)
                                     layoutParams = LinearLayout.LayoutParams(vDp(108), vDp(156))

@@ -5744,7 +5744,7 @@ object FokkAiEngine {
 
         val needsProactiveSearch = !isPureStyleTransform && !isShortReactionToLastTurn && (
             cleanCtx.length < 400 ||
-                Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|new\s+(?:movie|film|season|episode|song|album|book|game|version|model)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is|alternatives?|where\s+to\s+(?:watch|buy)|box\s+office|available)\b""").containsMatchIn(qLower) ||
+                Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|new\s+(?:\w+\s+){0,2}(?:movie|film|season|episode|song|album|book|game|version|model|show|series)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|better|best|worst|worth|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is|alternatives?|where\s+to\s+(?:watch|buy)|box\s+office|available|(?:19|20)\d{2})\b""").containsMatchIn(qLower) ||
                 (isContinuationTurn && Regex("""\b(?:he|she|his|her|they|their|him|it|its|pros|cons|price|cost|release|when|who|where)\b""").containsMatchIn(qLower))
             )
 
@@ -5777,7 +5777,7 @@ object FokkAiEngine {
 
         // Only keep source chips that genuinely relate to THIS follow-up question or its answer (never recycle stale page links).
         fun filterRelevantSourcesForReply(candidates: List<CorroboratedSource>, answerText: String): List<CorroboratedSource> {
-            val genericFollowUpWords = setOf("better", "best", "worst", "more", "most", "good", "bad", "compare", "versus", "vs")
+            val genericFollowUpWords = setOf("better", "best", "worst", "worth", "more", "most", "good", "bad", "compare", "versus", "vs")
             val matchTokens = "$qLower ${answerText.lowercase(Locale.ROOT)}"
                 .split(Regex("""[^a-z0-9]+"""))
                 .filter { it.length >= 4 && it !in stopWords && it !in genericFollowUpWords }
@@ -5806,7 +5806,7 @@ object FokkAiEngine {
             - For background, conceptual, or follow-up questions not fully answered by the excerpt, draw cleanly on well-established general knowledge alongside the sources so the answer is genuinely helpful.
             - When recommending or comparing multiple shows, movies, books, or products, keep each title's own real-world premise strictly accurate — never blend the current page's plot, character occupation, or specs onto a different title.
             - Never invent fake live scores, breaking events, exact quotes, or unverified numbers; if a specific live confirmation truly has no public update yet, say that plainly in one sentence and share the verified context you do have.
-            - NEVER mention "snippets", "provided text", "reference facts", or "context" in your answer. Zero emojis, zero markdown headings.
+            - NEVER mention "snippets", "provided text", "sources you provided", "reference facts", or "context" in your answer, and never tell the user to supply a source. Zero emojis, zero markdown headings.
             - Reply with exactly __NEED_WEB__ only if the question strictly requires fresh current facts that are missing from your input.
         """.trimIndent()
 

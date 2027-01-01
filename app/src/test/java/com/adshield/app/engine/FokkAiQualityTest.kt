@@ -1078,9 +1078,40 @@ class FokkAiQualityTest {
         assertFalse(FokkAiEngine.isNewTopicTurn("Which one won an Oscar?", history))
         assertFalse(FokkAiEngine.isNewTopicTurn("Compare #2 and #3", history))
         assertFalse(FokkAiEngine.isNewTopicTurn("Tell me about Interstellar", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Pros and cons?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Price in India?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Explain simply", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("In bullet points", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("In Hindi", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("And the release date?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Any alternatives?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Whoa 720! That's a lot", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Really? Wait why", history))
         assertTrue(FokkAiEngine.isNewTopicTurn("How do I bake sourdough bread from scratch?", history))
         assertFalse(FokkAiEngine.isNewTopicTurn("Completely different phrasing", history, isContinuationOverride = true))
         assertTrue(FokkAiEngine.isNewTopicTurn("Which one won?", history, isContinuationOverride = false))
+    }
+
+    @Test
+    fun `parseQueryPlanJson defaults omitted is_continuation via conversation context and buildFollowUpLookupQuery anchors follow-ups`() {
+        val history = listOf(
+            "Tell me about Alpha Satellite" to "1. **Alpha Satellite** — polar weather orbiter launched in 2026."
+        )
+        val missingCont = FokkAiEngine.parseQueryPlanJson(
+            raw = """{"scope":"WEB_ONLY","search_queries":["Alpha Satellite launch cost"],"answer_kind":"FACT"}""",
+            isInternalPage = true,
+            userQuery = "Pros and cons?",
+            conversationHistory = history
+        )
+        assertTrue(missingCont != null && missingCont.isContinuation)
+
+        val anchored = FokkAiEngine.buildFollowUpLookupQuery(
+            question = "When is it releasing?",
+            pageTitle = "Reporter Name (@ReporterHandle) on X",
+            conversationHistory = history
+        )
+        assertTrue(anchored.contains("Alpha Satellite", ignoreCase = true))
+        assertFalse(anchored.contains("Reporter Name", ignoreCase = true))
     }
 
     @Test

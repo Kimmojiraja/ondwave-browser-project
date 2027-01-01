@@ -256,12 +256,13 @@ object OrynOnDevicePolicy {
         pageTitle: String,
         pagePublisher: String,
         pageExcerpt: String,
-        webSnippets: List<String>
+        webSnippets: List<String>,
+        recentTurns: List<Pair<String, String>> = emptyList()
     ): String {
         val cleanQ = question.replace(Regex("""\s+"""), " ").trim().take(280)
         val header = buildString {
             append("Answer the question directly in 2 to 4 clear, factual sentences.\n")
-            append("Rules: Use ONLY facts supported by the page excerpt and web results below. ")
+            append("Rules: Use the page text, web findings, and recent follow-up turns naturally. When the user reacts to or follows up on the last turn, stay on that last turn's subject instead of resetting to the page title. ")
             append("Do not invent scores, dates, quotes, or plot details. Never blend one title's facts onto another. ")
             append("If an exact live detail is missing from the notes, state plainly what is known and what is unconfirmed. ")
             append("Never mention 'snippets' or 'provided text'. Zero emojis, zero markdown headings.\n\n")
@@ -271,10 +272,26 @@ object OrynOnDevicePolicy {
         }
         val footer = "\nQuestion: $cleanQ"
         val budget = (PROMPT_MAX_INPUT_CHARS - header.length - footer.length - 64).coerceAtLeast(800)
-        val webBudget = if (webSnippets.isNotEmpty()) (budget * 0.55).toInt() else 0
-        val pageBudget = (budget - webBudget).coerceAtLeast(400)
+        val histBudget = if (recentTurns.isNotEmpty()) (budget * 0.16).toInt().coerceAtMost(900) else 0
+        val webBudget = if (webSnippets.isNotEmpty()) ((budget - histBudget) * 0.55).toInt() else 0
+        val pageBudget = (budget - histBudget - webBudget).coerceAtLeast(400)
 
         val body = buildString {
+            if (recentTurns.isNotEmpty() && histBudget > 100) {
+                var used = 0
+                val histLines = mutableListOf<String>()
+                for ((u, a) in recentTurns.takeLast(2)) {
+                    val line = "U: ${u.replace(Regex("""\s+"""), " ").take(140)}\nA: ${a.replace(Regex("""\s+"""), " ").take(240)}\n"
+                    if (used + line.length > histBudget) break
+                    histLines.add(line)
+                    used += line.length
+                }
+                if (histLines.isNotEmpty()) {
+                    append("Recent follow-up turns:\n")
+                    histLines.forEach { append(it) }
+                    append('\n')
+                }
+            }
             val cleanPage = pageExcerpt.replace(Regex("""\s+"""), " ").trim().take(pageBudget)
             if (cleanPage.isNotBlank()) {
                 append("Page text:\n").append(cleanPage).append("\n\n")

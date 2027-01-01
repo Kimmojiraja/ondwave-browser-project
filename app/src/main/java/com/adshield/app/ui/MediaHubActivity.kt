@@ -27904,7 +27904,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.dividerCounterPerspective.setBackgroundColor(divColor)
                 sheetBinding.dividerGhostAi.setBackgroundColor(divColor)
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#0F172A"))
-                sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#0284C7"))
+                sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#475569"))
             } else {
                 val darkSheetBg = Color.parseColor("#08090C")
                 sheetBinding.root.setBackgroundColor(darkSheetBg)
@@ -27923,7 +27923,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.layoutAiTabsContainer.setBackgroundColor(Color.TRANSPARENT)
                 sheetBinding.dividerAiTabs.setBackgroundColor(Color.parseColor("#1E222B"))
                 sheetBinding.textAiHeaderTitle.setTextColor(Color.parseColor("#F4F5F7"))
-                sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#38BDF8"))
+                sheetBinding.textAiHeaderModeSubtitle.setTextColor(Color.parseColor("#94A3B8"))
                 sheetBinding.btnAiInputOptions.background = null
                 sheetBinding.btnAiInputOptions.imageTintList = ColorStateList.valueOf(Color.parseColor("#9DA3AF"))
                 sheetBinding.btnAiVoiceInput.backgroundTintList = null
@@ -31163,15 +31163,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     biasPos in 61..75 -> "Leans Center-Right"
                     else -> "Right-Leaning"
                 }
-                val leaningColor = when {
-                    biasPos in 40..60 -> "#38BDF8"
-                    biasPos in 25..39 -> "#818CF8"
-                    biasPos < 25 -> "#A78BFA"
-                    biasPos in 61..75 -> "#F59E0B"
-                    else -> "#FB923C"
-                }
+                val neutralBadgeCol = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
                 sheetBinding.textBiasLeaningBadge.text = leaningLabel
-                sheetBinding.textBiasLeaningBadge.setTextColor(Color.parseColor(leaningColor))
+                sheetBinding.textBiasLeaningBadge.setTextColor(neutralBadgeCol)
 
                 val sensLevel = when {
                     sensationalism >= 60 -> "High"
@@ -31180,13 +31174,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 sheetBinding.textSensationalismLabel.text = "$sensLevel ($sensationalism%)"
                 sheetBinding.textSensationalismLabel.setTextColor(
-                    Color.parseColor(
-                        when {
-                            sensationalism >= 60 -> "#F87171"
-                            sensationalism >= 30 -> "#FBBF24"
-                            else -> "#34D399"
-                        }
-                    )
+                    Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0")
                 )
 
                 val total = claims.size.coerceAtLeast(1)
@@ -31196,9 +31184,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 val fPct = (factCount * 100) / total
 
                 sheetBinding.textFactDensityPill.text = "$fPct% Verified"
-                sheetBinding.textFactDensityPill.setTextColor(Color.parseColor(if (fPct >= 70) "#34D399" else if (fPct >= 40) "#FBBF24" else "#F87171"))
+                sheetBinding.textFactDensityPill.setTextColor(
+                    Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0")
+                )
 
                 sheetBinding.textRatioSummary.text = "$factCount Fact · $claimCount Claim"
+                sheetBinding.textRatioSummary.setTextColor(
+                    Color.parseColor(if (isLight) "#0F172A" else "#E2E8F0")
+                )
 
                 sheetBinding.textBiasAssessment.text = when {
                     sensationalism < 30 && biasPos in 35..65 -> "High factual density with calm, objective editorial framing."
@@ -31218,9 +31211,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 // Ghost AI Content & Provenance Detection
                 val clampedAiProb = aiProb.coerceIn(0, 100)
                 val aiColor = when {
-                    clampedAiProb >= 65 -> "#A78BFA" // Purple for synthetic content
-                    clampedAiProb >= 35 -> "#FBBF24" // Amber for mixed/hybrid
-                    else -> "#34D399"                // Emerald for human journalism
+                    clampedAiProb >= 65 -> if (isLight) "#64748B" else "#94A3B8"
+                    clampedAiProb >= 35 -> if (isLight) "#8A6D3B" else "#C4AE82"
+                    else -> if (isLight) "#3F6254" else "#84A596"
                 }
                 val parsedAiColor = Color.parseColor(aiColor)
                 val humanPct = 100 - clampedAiProb
@@ -31229,9 +31222,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     clampedAiProb >= 35 -> "Mixed (AI Assisted)"
                     else -> "$humanPct% Human Journalism"
                 }
-                sheetBinding.textGhostAiBadge.setTextColor(parsedAiColor)
+                sheetBinding.textGhostAiBadge.setTextColor(neutralBadgeCol)
                 sheetBinding.progressGhostAiScore.progress = clampedAiProb
                 sheetBinding.progressGhostAiScore.progressTintList = ColorStateList.valueOf(parsedAiColor)
+                sheetBinding.progressGhostAiScore.progressBackgroundTintList = ColorStateList.valueOf(
+                    Color.parseColor(if (isLight) "#E2E6EC" else "#1E2430")
+                )
                 sheetBinding.textGhostAiExplanation.text = aiExplanation.ifBlank {
                     if (clampedAiProb >= 65) "Repetitive transition templates and uniform sentence cadence detected."
                     else "High syntactic burstiness, authentic investigative phrasing, and primary quotes detected."
@@ -31253,25 +31249,29 @@ open class MediaHubActivity : AppCompatActivity() {
                 whatsMissing: String
             ) {
                 val scoreColor = when {
-                    score >= 82 -> "#34D399"
-                    score >= 68 -> "#38BDF8"
-                    score >= 50 -> "#FBBF24"
-                    else -> "#F87171"
+                    score >= 82 -> if (isLight) "#3F6254" else "#84A596"
+                    score >= 68 -> if (isLight) "#475569" else "#94A3B8"
+                    score >= 50 -> if (isLight) "#8A6D3B" else "#C4AE82"
+                    else -> if (isLight) "#8F4A4A" else "#C68B8B"
                 }
                 val parsedColor = Color.parseColor(scoreColor)
+                val baseInkCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
 
                 if (!hasAuthoritativeVerifyReport) {
                     sheetBinding.textSummaryTrustVerdict.text = verdict
                     sheetBinding.textSummaryTrustScore.text = "$score%"
-                    sheetBinding.textSummaryTrustVerdict.setTextColor(parsedColor)
-                    sheetBinding.textSummaryTrustScore.setTextColor(parsedColor)
+                    sheetBinding.textSummaryTrustVerdict.setTextColor(baseInkCol)
+                    sheetBinding.textSummaryTrustScore.setTextColor(baseInkCol)
                     sheetBinding.imgSummaryTrustIcon.setColorFilter(parsedColor)
                 }
 
                 sheetBinding.textAiCredibilityScore.text = "$score% · $verdict"
-                sheetBinding.textAiCredibilityScore.setTextColor(parsedColor)
+                sheetBinding.textAiCredibilityScore.setTextColor(baseInkCol)
                 sheetBinding.progressCredibilityScore.progress = score
                 sheetBinding.progressCredibilityScore.progressTintList = ColorStateList.valueOf(parsedColor)
+                sheetBinding.progressCredibilityScore.progressBackgroundTintList = ColorStateList.valueOf(
+                    Color.parseColor(if (isLight) "#E2E6EC" else "#1E2430")
+                )
                 sheetBinding.textAiCredibilityReason.text = reason
                 sheetBinding.textAiBiasRating.text = bias
                 sheetBinding.textAiSourceReputation.text = l1
@@ -40299,17 +40299,24 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (!sheetDialog.isShowing) return@withContext
                         hasAuthoritativeVerifyReport = true
                         // Always update Summary trust pill & fallback extractive bullets (zero LLM tokens, single source of truth)
+                        // Restrained editorial tones for thin gauge arc & tiny indicator dots only (zero loud blue/green/red text or cards)
                         val vColorHex = when (vReport.verdictTone) {
-                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.GOOD -> if (isLight) "#059669" else "#10B981"
-                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.CAUTION -> if (isLight) "#B45309" else "#F59E0B"
-                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.RISK -> if (isLight) "#DC2626" else "#EF4444"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.GOOD -> if (isLight) "#3F6254" else "#84A596"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.CAUTION -> if (isLight) "#8A6D3B" else "#C4AE82"
+                            com.adshield.app.engine.OndwavePageVerifier.VerdictTone.RISK -> if (isLight) "#8F4A4A" else "#C68B8B"
                             com.adshield.app.engine.OndwavePageVerifier.VerdictTone.NEUTRAL -> if (isLight) "#475569" else "#94A3B8"
                         }
                         val vColor = Color.parseColor(vColorHex)
+                        val vTitleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
+                        val vSubCol = Color.parseColor(if (isLight) "#5B6577" else "#98A1B3")
+                        val vDivCol = Color.parseColor(if (isLight) "#E2E6EC" else "#1F242D")
+                        val vSoftBg = Color.parseColor(if (isLight) "#ECEFF3" else "#151922")
+                        val vChipStroke = Color.parseColor(if (isLight) "#D8DEE6" else "#252C38")
+
                         sheetBinding.textSummaryTrustVerdict.text = vReport.verdict
                         sheetBinding.textSummaryTrustScore.text = "${vReport.trustScore}%"
-                        sheetBinding.textSummaryTrustVerdict.setTextColor(vColor)
-                        sheetBinding.textSummaryTrustScore.setTextColor(vColor)
+                        sheetBinding.textSummaryTrustVerdict.setTextColor(vTitleCol)
+                        sheetBinding.textSummaryTrustScore.setTextColor(vTitleCol)
                         sheetBinding.imgSummaryTrustIcon.setColorFilter(vColor)
                         // Keep bottom Audit Breakdown ("Evidence & Corroboration") strictly consistent with Verify's merged source count
                         sheetBinding.textAiEvidenceDensity.text = if (verifyMergedSources.isNotEmpty()) {
@@ -40326,10 +40333,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         // Render crisp, solid, unboxed Verify report inside layoutAuditInnerContent
                         val vDp = { v: Int -> (v * density).toInt() }
-                        val vTitleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
-                        val vSubCol = Color.parseColor(if (isLight) "#64748B" else "#98A1B3")
-                        val vDivCol = Color.parseColor(if (isLight) "#E4E7EC" else "#1F242D")
-                        val vSoftBg = Color.parseColor(if (isLight) "#ECEFF3" else "#171B24")
 
                         val auditRoot = sheetBinding.layoutAuditInnerContent
                         val existingHost = auditRoot.findViewWithTag<LinearLayout>("ondwave_verify_report_host")
@@ -40363,7 +40366,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
                         // Editorial Verify Hero: calm Verdict + minimal single-line context on the left,
                         // razor-clean circular arc score gauge on the right (no heavy horizontal bars or loud pills).
-                        val heroTrackCol = Color.parseColor(if (isLight) "#E2E8F0" else "#202736")
+                        val heroTrackCol = Color.parseColor(if (isLight) "#DCE2EA" else "#202736")
                         val heroRow = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.HORIZONTAL
                             gravity = Gravity.CENTER_VERTICAL
@@ -40473,7 +40476,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 text = "Satire / parody domain — verify claims independently"
                                 textSize = 11.4f
                                 typeface = orynTypeface(semibold = true)
-                                setTextColor(Color.parseColor(if (isLight) "#B45309" else "#FBBF24"))
+                                setTextColor(Color.parseColor(if (isLight) "#8A6D3B" else "#C4AE82"))
                                 setPadding(0, vDp(8), 0, 0)
                             })
                         }
@@ -40592,13 +40595,14 @@ open class MediaHubActivity : AppCompatActivity() {
                             com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB -> "WEB"
                         }
                         if (allSrcOrigins.size >= 2) {
+                            // Restrained stepped monochrome slate ramp (no loud rainbow bars in light or dark mode)
                             val covParts = listOf(
-                                Triple("Official", allSrcOrigins.count { srcBucketOf(it.second) == "OFFICIAL" }, Color.parseColor(if (isLight) "#059669" else "#10B981")),
+                                Triple("Official", allSrcOrigins.count { srcBucketOf(it.second) == "OFFICIAL" }, Color.parseColor(if (isLight) "#0F172A" else "#F1F5F9")),
                                 Triple("News", allSrcOrigins.count { srcBucketOf(it.second) == "NEWS" }, Color.parseColor(if (isLight) "#334155" else "#CBD5E1")),
                                 Triple("Ref", allSrcOrigins.count { srcBucketOf(it.second) == "REF" }, Color.parseColor(if (isLight) "#64748B" else "#94A3B8")),
-                                Triple("Social", allSrcOrigins.count { srcBucketOf(it.second) == "SOCIAL" }, Color.parseColor(if (isLight) "#6D28D9" else "#A78BFA")),
-                                Triple("Opinion", allSrcOrigins.count { srcBucketOf(it.second) == "OPINION" }, Color.parseColor(if (isLight) "#B45309" else "#D97706")),
-                                Triple("Web", allSrcOrigins.count { srcBucketOf(it.second) == "WEB" }, Color.parseColor(if (isLight) "#94A3B8" else "#475569"))
+                                Triple("Social", allSrcOrigins.count { srcBucketOf(it.second) == "SOCIAL" }, Color.parseColor(if (isLight) "#94A3B8" else "#64748B")),
+                                Triple("Opinion", allSrcOrigins.count { srcBucketOf(it.second) == "OPINION" }, Color.parseColor(if (isLight) "#B0B7C3" else "#475569")),
+                                Triple("Web", allSrcOrigins.count { srcBucketOf(it.second) == "WEB" }, Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
                             ).filter { it.second > 0 }
                             val covBar = LinearLayout(this@MediaHubActivity).apply {
                                 orientation = LinearLayout.HORIZONTAL
@@ -40616,12 +40620,16 @@ open class MediaHubActivity : AppCompatActivity() {
                                 })
                             }
                             hostBox.addView(covBar)
-                            val legendRow = LinearLayout(this@MediaHubActivity).apply {
-                                orientation = LinearLayout.HORIZONTAL
-                                gravity = Gravity.CENTER_VERTICAL
+                            val legendScroll = android.widget.HorizontalScrollView(this@MediaHubActivity).apply {
+                                isHorizontalScrollBarEnabled = false
+                                overScrollMode = View.OVER_SCROLL_NEVER
                                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                     topMargin = vDp(7)
                                 }
+                            }
+                            val legendRow = LinearLayout(this@MediaHubActivity).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
                             }
                             covParts.forEach { (lbl, count, col) ->
                                 legendRow.addView(View(this@MediaHubActivity).apply {
@@ -40637,7 +40645,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                     setPadding(0, 0, vDp(12), 0)
                                 })
                             }
-                            hostBox.addView(legendRow)
+                            legendScroll.addView(legendRow)
+                            hostBox.addView(legendScroll)
                         }
 
                         // Verified Citation Chain flow (shown ONLY for real in-post citations or claim-matched external sources)
@@ -40663,7 +40672,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     background = android.graphics.drawable.GradientDrawable().apply {
                                         cornerRadius = 0f
                                         setColor(vSoftBg)
-                                        setStroke(1, vDivCol)
+                                        setStroke(1, vChipStroke)
                                     }
                                     if (step.url.startsWith("http") && idx > 0) {
                                         isClickable = true; isFocusable = true
@@ -40704,8 +40713,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         } else {
                             vReport.redFlags.forEachIndexed { idx, flag ->
                                 val fCol = Color.parseColor(when (flag.severity) {
-                                    com.adshield.app.engine.OndwavePageVerifier.FlagSeverity.HIGH -> if (isLight) "#DC2626" else "#EF4444"
-                                    com.adshield.app.engine.OndwavePageVerifier.FlagSeverity.MEDIUM -> if (isLight) "#B45309" else "#F59E0B"
+                                    com.adshield.app.engine.OndwavePageVerifier.FlagSeverity.HIGH -> if (isLight) "#8F4A4A" else "#C68B8B"
+                                    com.adshield.app.engine.OndwavePageVerifier.FlagSeverity.MEDIUM -> if (isLight) "#8A6D3B" else "#C4AE82"
                                     com.adshield.app.engine.OndwavePageVerifier.FlagSeverity.LOW -> if (isLight) "#64748B" else "#94A3B8"
                                 })
                                 val fRow = LinearLayout(this@MediaHubActivity).apply {
@@ -40767,9 +40776,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                             setColor(Color.parseColor(when {
                                                 active && isLight -> "#0F172A"
                                                 active -> "#F4F5F7"
-                                                isLight -> "#EEF2F6"
-                                                else -> "#171C26"
+                                                isLight -> "#ECEFF3"
+                                                else -> "#151922"
                                             }))
+                                            if (!active) setStroke(1, vChipStroke)
                                         }
                                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                             if (ci < claimFilterOpts.lastIndex) marginEnd = vDp(6)
@@ -40787,13 +40797,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                 claimsContainer.removeAllViews()
                                 val shown = if (selectedClaimFilter == "ALL") vReport.checks else vReport.checks.filter { it.status.name == selectedClaimFilter }
                                 shown.forEachIndexed { idx, chk ->
-                                    val (cLbl, cHex) = when (chk.status) {
-                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.SUPPORTED -> "Supported" to (if (isLight) "#059669" else "#10B981")
-                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.PARTIAL -> "Partial" to (if (isLight) "#0284C7" else "#38BDF8")
-                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.DISPUTED -> "Disputed" to (if (isLight) "#DC2626" else "#EF4444")
-                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.UNVERIFIED -> "Unverified" to (if (isLight) "#64748B" else "#8A92A2")
+                                    val (cLbl, dotHex) = when (chk.status) {
+                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.SUPPORTED -> "Supported" to (if (isLight) "#3F6254" else "#84A596")
+                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.PARTIAL -> "Partial" to (if (isLight) "#64748B" else "#94A3B8")
+                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.DISPUTED -> "Disputed" to (if (isLight) "#8F4A4A" else "#C68B8B")
+                                        com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.UNVERIFIED -> "Unverified" to (if (isLight) "#CBD5E1" else "#3B4454")
                                     }
-                                    val accentCol = Color.parseColor(cHex)
+                                    val accentCol = Color.parseColor(dotHex)
                                     val cRow = LinearLayout(this@MediaHubActivity).apply {
                                         orientation = LinearLayout.VERTICAL; setPadding(0, vDp(10), 0, vDp(10))
                                         isClickable = true; isFocusable = true
@@ -40805,20 +40815,42 @@ open class MediaHubActivity : AppCompatActivity() {
                                             }
                                         }
                                     }
-                                    val metaHead = buildList {
-                                        add(cLbl)
+                                    val metaHeadRow = LinearLayout(this@MediaHubActivity).apply {
+                                        orientation = LinearLayout.HORIZONTAL
+                                        gravity = Gravity.CENTER_VERTICAL
+                                    }
+                                    metaHeadRow.addView(View(this@MediaHubActivity).apply {
+                                        layoutParams = LinearLayout.LayoutParams(vDp(5), vDp(5)).apply { marginEnd = vDp(6) }
+                                        background = android.graphics.drawable.GradientDrawable().apply {
+                                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                                            setColor(accentCol)
+                                        }
+                                    })
+                                    metaHeadRow.addView(TextView(this@MediaHubActivity).apply {
+                                        text = cLbl
+                                        textSize = 11.0f
+                                        typeface = orynTypeface(semibold = true)
+                                        setTextColor(
+                                            if (chk.status == com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.UNVERIFIED) vSubCol else vTitleCol
+                                        )
+                                    })
+                                    val metaTail = buildList {
                                         if (chk.matchedPublisher.isNotBlank()) add(chk.matchedPublisher)
                                         if (chk.matchedPublisher.isNotBlank() && chk.matchedOrigin != com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB) {
                                             add(chk.matchedOrigin.shortLabel)
                                         }
                                         if (chk.matchedDate.isNotBlank()) add(chk.matchedDate)
                                     }.joinToString(" · ")
-                                    cRow.addView(TextView(this@MediaHubActivity).apply {
-                                        text = metaHead
-                                        textSize = 10.9f
-                                        typeface = orynTypeface(bold = true)
-                                        setTextColor(accentCol)
-                                    })
+                                    if (metaTail.isNotBlank()) {
+                                        metaHeadRow.addView(TextView(this@MediaHubActivity).apply {
+                                            text = " · $metaTail"
+                                            textSize = 10.8f
+                                            maxLines = 1
+                                            ellipsize = TextUtils.TruncateAt.END
+                                            setTextColor(vSubCol)
+                                        })
+                                    }
+                                    cRow.addView(metaHeadRow)
                                     cRow.addView(TextView(this@MediaHubActivity).apply {
                                         text = chk.claimText; textSize = 13.4f; setTextColor(vTitleCol); setLineSpacing(2.5f * density, 1.05f); setPadding(0, vDp(3), 0, vDp(4))
                                     })
@@ -40905,9 +40937,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                             setColor(Color.parseColor(when {
                                                 active && isLight -> "#0F172A"
                                                 active -> "#F4F5F7"
-                                                isLight -> "#EEF2F6"
-                                                else -> "#171C26"
+                                                isLight -> "#ECEFF3"
+                                                else -> "#151922"
                                             }))
+                                            if (!active) setStroke(1, vChipStroke)
                                         }
                                         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                                             if (si < srcFilterOpts.lastIndex) marginEnd = vDp(6)

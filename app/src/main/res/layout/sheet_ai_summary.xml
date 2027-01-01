@@ -477,6 +477,7 @@
                     android:textColor="#F8FAFC"
                     android:textSize="19.5sp"
                     android:textStyle="bold"
+                    android:letterSpacing="-0.015"
                     android:lineSpacingExtra="4dp"
                     android:maxLines="4"
                     android:ellipsize="end" />
@@ -575,9 +576,11 @@
                     android:id="@+id/textAiExecutiveSummary"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
                     android:textColor="#E2E8F0"
                     android:textSize="14.5sp"
                     android:lineSpacingExtra="5dp"
+                    android:lineSpacingMultiplier="1.08"
                     android:visibility="gone" />
 
                 <!-- Key Takeaways Section -->

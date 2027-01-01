@@ -891,15 +891,23 @@ object OndwaveIntelligenceSuite {
             }
         }
         if (bestMatches.isEmpty()) {
+            val genericCommonWords = setOf(
+                "mind", "lose", "lost", "love", "life", "time", "home", "world", "story", "part",
+                "full", "official", "live", "best", "good", "real", "free", "high", "back", "open",
+                "more", "most", "some", "very", "just", "like", "know", "over", "down", "here",
+                "work", "play", "read", "watch", "make", "take", "give", "find", "show", "movie",
+                "film", "song", "music", "track", "video", "news", "update", "review", "guide"
+            )
             val currentTokens = Regex("""\b[A-Za-z][A-Za-z0-9]{3,20}\b""")
                 .findAll(cleanActive)
                 .map { it.value.lowercase(Locale.ROOT) }
-                .filter { it !in BRAIN_STOP }
+                .filter { it !in BRAIN_STOP && it !in genericCommonWords }
                 .toSet()
             if (currentTokens.isEmpty()) return null
             var bestTok = ""
             for (tok in currentTokens) {
-                val matches = other.filter { it.title.lowercase(Locale.ROOT).contains(tok) }
+                val tokRx = Regex("""\b${Regex.escape(tok)}\b""", RegexOption.IGNORE_CASE)
+                val matches = other.filter { tokRx.containsMatchIn(it.title) }
                 if (matches.size > bestMatches.size) {
                     bestMatches = matches
                     bestTok = tok

@@ -155,5 +155,12 @@ class OndwaveIntelligenceSuiteTest {
         val match = OndwaveIntelligenceSuite.findWebBrainMatch("https://d.com/4", "Arsenal match preview", history)
         assertNotNull(match)
         assertEquals(2, match!!.count)
+
+        val genericHistory = listOf(
+            OndwaveIntelligenceSuite.BrainHistoryItem("https://e.com/1", "Mindfulness tips for work", "Neutral", 2000L, "{}"),
+            OndwaveIntelligenceSuite.BrainHistoryItem("https://e.com/2", "Lost keys guide", "Neutral", 1000L, "{}")
+        )
+        val noGenericMatch = OndwaveIntelligenceSuite.findWebBrainMatch("https://e.com/3", "Lose My Mind - (F1: The Movie)", genericHistory)
+        assertTrue(noGenericMatch == null)
     }
 }

@@ -5159,8 +5159,24 @@ object FokkSearchAggregator {
         // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Spider-Man" -> "Spider" arachnid, "Arsenal F.C." -> weaponry shipyard)
         val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel", "sports") ||
             Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|soccer|midfielder|winger|striker|transfer|signing|cricket|basketball)\b""").containsMatchIn(contextLow)
-        if (queryIsMediaOrSports && Regex("""\b(?:search engine|web browser|review aggregator|streaming service|social media|social networking|online database|internet company|subscription service|video-on-demand|software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|family of|order of|suborder of|class of|arachnid|arthropod|insect|mammal|rodent|reptile|amphibian|fungus|flowering plant|herbaceous|unit of|legal term|village in|municipality in|place where|weaponry|munitions|armory|armoury|shipyard|fortress|military facility|storage facility)\b""").containsMatchIn(descLow)) {
+        if (queryIsMediaOrSports && Regex("""\b(?:search engine|web browser|review aggregator|streaming service|social media|social networking|online database|internet company|subscription service|video-on-demand|software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|expression of symbolic|symbolic information|mathematical expression|mathematical formula|chemical formula|algebraic|scientific notation|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|family of|order of|suborder of|class of|arachnid|arthropod|insect|mammal|rodent|reptile|amphibian|fungus|flowering plant|herbaceous|unit of|legal term|village in|municipality in|place where|weaponry|munitions|armory|armoury|shipyard|fortress|military facility|storage facility)\b""").containsMatchIn(descLow)) {
             return false
+        }
+        // Reject unrelated real-world profession homonyms (e.g. a fictional character sharing a name
+        // with an "American engineer" or "politician") in creative/media contexts unless that role
+        // actually appears in the surrounding context or the person also has a media/creative role.
+        val isCreativeMediaContext = hintLow in setOf("film", "movie", "series", "tv", "song", "novel") ||
+            Regex("""\b(?:film|movie|series|tv\s*show|season|episode|soundtrack|song|singer|album|novel|comic|character|superhero|animated|fictional)\b""").containsMatchIn(contextLow)
+        if (!hasCjkEntity && isCreativeMediaContext && descLow.isNotBlank()) {
+            val nonMediaProfessionRx = Regex("""\b(?:engineer|professor|chemist|physicist|biologist|geologist|scientist|mathematician|astronomer|physician|surgeon|lawyer|attorney|judge|politician|senator|congressman|diplomat|bishop|pastor|priest|clergyman|banker|economist|accountant|entrepreneur|businessman|researcher|academic|architect|dentist|pharmacist)\b""")
+            val mediaOrSportsRoleRx = Regex("""\b(?:actor|actress|filmmaker|director|producer|screenwriter|writer|author|singer|songwrit|musician|composer|rapper|band|vocalist|artist|performer|comedian|host|animator|character|fictional|film|movie|series|television|soundtrack|album|racing|driver|athlete|player|coach)\b""")
+            val profMatch = nonMediaProfessionRx.find(descLow)
+            if (profMatch != null && !mediaOrSportsRoleRx.containsMatchIn(descLow)) {
+                val profWord = profMatch.value
+                if (!Regex("""\b${Regex.escape(profWord)}""").containsMatchIn(contextLow)) {
+                    return false
+                }
+            }
         }
         // Guard against severed hyphenated compounds in entityQuery (e.g. "Spider-Man" never matches bare "Spider")
         if (!hasCjkEntity && entityQuery.contains('-')) {

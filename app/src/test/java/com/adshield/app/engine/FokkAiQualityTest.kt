@@ -1309,6 +1309,33 @@ class FokkAiQualityTest {
                 contextText = "Leading performer in a stage drama"
             )
         )
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Joshua Pearce",
+                candidateTitle = "Joshua Pearce",
+                candidateDesc = "American engineer",
+                contextHint = "film",
+                contextText = "F1 The Movie starring Brad Pitt and Damson Idris as Joshua Pearce"
+            )
+        )
+        assertTrue(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Joshua Pearce",
+                candidateTitle = "Joshua Pearce",
+                candidateDesc = "American engineer",
+                contextHint = "",
+                contextText = "Open source 3D printing research by engineer Joshua Pearce"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isWikipediaVisualTitleRelevant(
+                entityQuery = "Formula",
+                candidateTitle = "Formula",
+                candidateDesc = "Expression of symbolic information",
+                contextHint = "film",
+                contextText = "F1 The Movie Formula 1 racing film"
+            )
+        )
     }
 
     @Test

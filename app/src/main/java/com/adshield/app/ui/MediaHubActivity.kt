@@ -31078,7 +31078,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                                 if (!isDup && h != 0L) displayedHashes[slotIdx] = h
-                                loadedGalleryBitmaps[candidateItem.imageUrl] = bmp
+                                bmp?.let { loadedGalleryBitmaps[candidateItem.imageUrl] = it }
                             }
                             withContext(Dispatchers.Main) {
                                 if (!sheetDialog.isShowing) return@withContext

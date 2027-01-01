@@ -31083,7 +31083,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             withContext(Dispatchers.Main) {
                                 if (!sheetDialog.isShowing) return@withContext
                                 if (bmp != null) {
-                                    val shownBmp = bmp
+                                    val shownBmp = bmp ?: return@withContext
                                     boundItem = candidateItem
                                     bindOverlayLabel(boundItem)
                                     applyFaceSafeCrop(iv, shownBmp, biasY = 0.22f)
@@ -43421,7 +43421,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun fetchFastBitmap(url: String, maxDim: Int = 480): Bitmap? {
         return com.adshield.app.engine.OndwaveOpenDataEngine.fetchBitmapSync(
             url = url,
-            referer = activeUrl,
+            referer = activeTab?.url.orEmpty(),
             maxDim = maxDim
         )
     }

@@ -40108,9 +40108,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             pagePublished = effectivePostDate,
                             excludeAuthorTerms = rawSocialAuthorWords,
                             focalPostText = focalSocialText,
-                            maxResults = 10
+                            maxResults = 8,
+                            allowTinyFishFallback = true
                         )
-                        // Fallback for noisy/breaking/non-English X posts: retry with clean extracted subject entities!
+                        // Fallback for noisy/breaking/non-English X posts: retry with free search only (zero TinyFish spend)
                         val fallbackTopicQuery = if (isSocialPostHost && primaryRawSources.isEmpty() && preLens.relatedTopics.isNotEmpty()) {
                             preLens.relatedTopics.take(3).joinToString(" ")
                         } else ""
@@ -40122,7 +40123,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 pagePublished = effectivePostDate,
                                 excludeAuthorTerms = rawSocialAuthorWords,
                                 focalPostText = focalSocialText,
-                                maxResults = 10
+                                maxResults = 8,
+                                allowTinyFishFallback = false
                             )
                         } else primaryRawSources
                         // Require anchor proper-noun / entity overlap derived from the post/page content (never social author chrome!)
@@ -40229,11 +40231,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
-                    // Split into distinct verifiable claims and search EACH claim separately in parallel (never just the headline!)
+                    // Split into distinct verifiable claims (cap 3) and search EACH claim via FREE search only
+                    // so TinyFish (30 RPM backup) is never burned on multi-claim Verify fans.
                     val splitVerifyClaims = com.adshield.app.engine.OndwavePageVerifier.extractVerifiableClaims(
                         title = cleanSearchTitle.ifBlank { title },
                         bodyText = pageCtx,
-                        maxClaims = 4
+                        maxClaims = 3
                     )
                     val verifySubjectAnchor = com.adshield.app.engine.OndwavePageLensEngine.extractRelatedTopics(
                         title = cleanSearchTitle.ifBlank { title },
@@ -40259,7 +40262,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                                 pagePublished = pagePublished,
                                                 excludeAuthorTerms = rawSocialAuthorWords,
                                                 focalPostText = if (isSocialPostHost) com.adshield.app.engine.OndwavePageLensEngine.stripSocialReplies(pageCtx).take(600) else "",
-                                                maxResults = 4
+                                                maxResults = 3,
+                                                allowTinyFishFallback = false
                                             )
                                         }.getOrDefault(emptyList())
                                     } else emptyList()
@@ -40280,20 +40284,32 @@ open class MediaHubActivity : AppCompatActivity() {
                         aiGeneratedProb = initAiProvenance.first,
                         perClaimSources = perClaimHits
                     )
+                    val ownHostNorm = com.adshield.app.engine.OndwavePageVerifier.resolveSourceHost(sourceHost, activeUrl)
                     val mergedUnfiltered = (sources + perClaimHits.values.flatten())
                         .filter { src ->
-                            val d = src.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
-                            val own = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
-                            d.isNotBlank() && d != own
+                            val d = com.adshield.app.engine.OndwavePageVerifier.resolveSourceHost(src.domain, src.url)
+                            d.isNotBlank() && d != ownHostNorm
                         }
-                        .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.").ifBlank { it.url } }
+                        .distinctBy { com.adshield.app.engine.OndwavePageVerifier.resolveSourceHost(it.domain, it.url) }
                     val verifyMergedSources = com.adshield.app.engine.OndwavePageVerifier.filterRelevantSources(
                         sources = mergedUnfiltered,
                         subjectTitle = cleanSearchTitle.ifBlank { title },
                         bodyText = pageCtx,
                         authorWordsToIgnore = rawSocialAuthorWords,
                         requireAnchorEntity = isSocialPostHost
-                    )
+                    ).sortedByDescending { src ->
+                        val sh = com.adshield.app.engine.OndwavePageVerifier.resolveSourceHost(src.domain, src.url)
+                        when (vReport.originByHost[sh] ?: com.adshield.app.engine.OndwavePageVerifier.classifySourceOrigin(src.url, sh, src.snippet)) {
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OFFICIAL_WIRE -> 8
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.TRUSTED_NEWS -> 7
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.REFERENCE_WIKI -> 6
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.VERIFIED_SOCIAL -> 5
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.INDEPENDENT_CREATOR -> 4
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.UNKNOWN_WEB -> 3
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.OPINION_BLOG -> 2
+                            com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass.GENERAL_SOCIAL -> 1
+                        }
+                    }.take(10)
 
                     withContext(Dispatchers.Main) {
                         if (!sheetDialog.isShowing) return@withContext
@@ -40580,8 +40596,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         // Unified Source Origin classification from vReport.originByHost (stats, legend & filter chips always agree 100%)
                         val externalCompared = verifyMergedSources
                         val allSrcOrigins = externalCompared.map { src ->
-                            val sh = src.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
-                                .ifBlank { runCatching { Uri.parse(src.url).host.orEmpty().lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.") }.getOrDefault("") }
+                            val sh = com.adshield.app.engine.OndwavePageVerifier.resolveSourceHost(src.domain, src.url)
                             src to (vReport.originByHost[sh] ?: com.adshield.app.engine.OndwavePageVerifier.classifySourceOrigin(src.url, sh, src.snippet))
                         }
                         fun srcBucketOf(o: com.adshield.app.engine.OndwavePageVerifier.SourceOriginClass): String = when (o) {
@@ -40981,10 +40996,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                         maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, vDp(3), 0, vDp(2))
                                     })
                                     if (src.snippet.isNotBlank()) {
-                                        sRow.addView(TextView(this@MediaHubActivity).apply {
-                                            text = src.snippet.replace(Regex("""\s+"""), " ").trim()
-                                            textSize = 12f; setTextColor(vSubCol); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
-                                        })
+                                        val cleanSrcSnip = src.snippet
+                                            .replace(Regex("""\[\s*TABLE\s*\]\s*"""), "")
+                                            .replace(Regex("""\btitles?\s+are\s+generated\s+by\s+ai(?:\s+from\s+\w+)?\b""", RegexOption.IGNORE_CASE), "")
+                                            .replace(Regex("""\s+"""), " ")
+                                            .trim()
+                                        if (cleanSrcSnip.isNotBlank()) {
+                                            sRow.addView(TextView(this@MediaHubActivity).apply {
+                                                text = cleanSrcSnip
+                                                textSize = 12f; setTextColor(vSubCol); maxLines = 2; ellipsize = TextUtils.TruncateAt.END
+                                            })
+                                        }
                                     }
                                     sourcesContainer.addView(sRow)
                                     if (idx < shown.lastIndex) sourcesContainer.addView(View(this@MediaHubActivity).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(vDivCol) })

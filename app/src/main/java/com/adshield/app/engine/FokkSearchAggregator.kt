@@ -143,6 +143,19 @@ object FokkSearchAggregator {
 
     private val providerCooldownUntil = ConcurrentHashMap<String, Long>()
     private val gnewsCursor = AtomicInteger(0)
+    // Conservative sliding-window guards so TinyFish (30 RPM limit) stays strictly a rare backup.
+    private val tinyFishSearchHitsMs = Collections.synchronizedList(mutableListOf<Long>())
+    private val tinyFishFetchHitsMs = Collections.synchronizedList(mutableListOf<Long>())
+
+    private fun tryAcquireTinyFishSlot(bucket: MutableList<Long>, maxPerMinute: Int): Boolean {
+        val now = System.currentTimeMillis()
+        synchronized(bucket) {
+            bucket.removeAll { now - it >= 60_000L }
+            if (bucket.size >= maxPerMinute) return false
+            bucket.add(now)
+            return true
+        }
+    }
 
     private fun isProviderReady(providerId: String): Boolean {
         val until = providerCooldownUntil[providerId] ?: return true
@@ -1850,7 +1863,8 @@ object FokkSearchAggregator {
         maxResults: Int = 6,
         plannedQueries: List<String> = emptyList(),
         focalPostText: String = "",
-        excludeAuthorTerms: Set<String> = emptySet()
+        excludeAuthorTerms: Set<String> = emptySet(),
+        allowTinyFishFallback: Boolean = true
     ): List<CorroboratedSource> = withContext(Dispatchers.IO) {
         val cleanPlannedQueries = plannedQueries
             .map { normalizeHinglishSearchQuery(it).take(160) }
@@ -2809,21 +2823,14 @@ object FokkSearchAggregator {
                     paidNews.forEach { evaluateAndAdd(it, baseScore = 60, strictRelevance = true) }
                 }
 
-                // TinyFish Search fallback (unlimited search quota): fires whenever Stage 1 + news APIs have < 4 strong matches
+                // TinyFish Search fallback (rare backup only — 30 RPM cap!):
+                // Only fire when allowed, free Stage 1 + news APIs found < 2 strong hits, and within our 6/min sliding window.
                 val afterNewsCount = countStrongCandidates()
-                if (afterNewsCount < minNeeded && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish")) {
+                if (allowTinyFishFallback && afterNewsCount < minOf(maxResults, 2) && BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() && isProviderReady("tinyfish")) {
                     val tinyQuery = if (primaryQuery.length >= 6) primaryQuery else cleanQuery
-                    var tinyResults = runCatching {
+                    val tinyResults = runCatching {
                         fetchTinyFishSearch(tinyQuery, max = maxResults)
                     }.getOrDefault(emptyList())
-                    if (tinyResults.isEmpty() && searchVariants.size > 1) {
-                        val fallbackVariant = searchVariants.last()
-                        if (fallbackVariant != tinyQuery) {
-                            tinyResults = runCatching {
-                                fetchTinyFishSearch(fallbackVariant, max = maxResults)
-                            }.getOrDefault(emptyList())
-                        }
-                    }
                     tinyResults.forEach { evaluateAndAdd(it, baseScore = 68, strictRelevance = true) }
                 }
             }
@@ -3046,7 +3053,8 @@ object FokkSearchAggregator {
                         val missingNeededTable = isTabularOrStatsQuery && !localExcerpt.contains("[TABLE]")
                         if (localExcerpt.isNotBlank() && !missingNeededTable) {
                             localExcerpt
-                        } else if (BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() &&
+                        } else if (allowTinyFishFallback &&
+                            BuildConfig.FOKK_AI_TINYFISH_KEY.isNotBlank() &&
                             isProviderReady("tinyfish_fetch") &&
                             tinyFetchRemaining.getAndDecrement() > 0
                         ) {
@@ -3095,6 +3103,7 @@ object FokkSearchAggregator {
     fun fetchTinyFishSearch(query: String, max: Int = 6): List<CorroboratedSource> {
         val apiKey = BuildConfig.FOKK_AI_TINYFISH_KEY.trim()
         if (apiKey.isBlank() || !isProviderReady("tinyfish")) return emptyList()
+        if (!tryAcquireTinyFishSlot(tinyFishSearchHitsMs, maxPerMinute = 6)) return emptyList()
         val results = mutableListOf<CorroboratedSource>()
         var conn: HttpURLConnection? = null
         try {
@@ -3151,6 +3160,7 @@ object FokkSearchAggregator {
     fun fetchTinyFishContent(url: String, focusKeywords: List<String> = emptyList()): String {
         val apiKey = BuildConfig.FOKK_AI_TINYFISH_KEY.trim()
         if (apiKey.isBlank() || !url.startsWith("http") || !isProviderReady("tinyfish_fetch")) return ""
+        if (!tryAcquireTinyFishSlot(tinyFishFetchHitsMs, maxPerMinute = 4)) return ""
         var conn: HttpURLConnection? = null
         return try {
             val payload = JSONObject().apply {
@@ -5531,7 +5541,13 @@ object FokkSearchAggregator {
                         lowerDesc.contains("english determiner") ||
                         lowerDesc.contains("letter of the") ||
                         lowerTitle in setOf("the", "a", "an")
+                    val isGenericHomeTitle = lowerTitle in setOf(
+                        "search engine results page", "web search engine", "google search",
+                        "bing", "list of search engines", "search results", "ai mode",
+                        "home page", "landing page", "web page", "website", "screenshot"
+                    )
                     val isGenericIconOrDisambig =
+                        isGenericHomeTitle ||
                         lowerThumb.endsWith(".svg") ||
                         lowerThumb.contains("flag_of_") ||
                         lowerThumb.contains("commons-logo") ||

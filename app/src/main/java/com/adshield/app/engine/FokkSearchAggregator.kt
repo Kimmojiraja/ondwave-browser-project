@@ -5208,8 +5208,8 @@ object FokkSearchAggregator {
         text.any { it.code in 0x3040..0x30FF } -> "ja"
         text.any { it.code in 0xAC00..0xD7AF } -> "ko"
         text.any { it.code in 0x0900..0x097F } -> "hi"
-        Regex("""[¿¡ñ]|(?i)\b(?:compara|arquitectura|cu[aá]l|conviene|d[oó]nde|c[oó]mo|viaje|ciudad|palacio)\b""").containsMatchIn(text) -> "es"
-        Regex("""(?i)\b(?:explique|diff[eé]rence|entre|fran[cç]aise|cin[eé]ma|courant|pourquoi|comment|histoire|voyage)\b""").containsMatchIn(text) -> "fr"
+        Regex("""[¿¡ñ]|(?i)\b(?:compara|arquitectura|cu[aá]l|conviene|d[oó]nde|c[oó]mo|viaje|ciudad|palacio|pel[ií]cula|temporada)\b""").containsMatchIn(text) -> "es"
+        Regex("""(?i)\b(?:explique|diff[eé]rence\s+entre|fran[cç]aise?|cin[eé]ma\s+fran[cç]ais|r[eé]alisateur|pourquoi|aujourd'hui|quelqu'un|histoire|comment\s+(?:faire|fonctionne|est|se|[cç]a)|c'est|est-ce|qu'il|qu'elle|d'un|d'une|entre\s+(?:le|la|les|des|un|une))\b|cinéma|différence|série|écrit""").containsMatchIn(text) -> "fr"
         Regex("""[äöüß]|(?i)\b(?:warum|erkl[aä]re|zwischen|deutschland|punkte|vorteil|nachteil|heizung)\b""").containsMatchIn(text) -> "de"
         else -> "en"
     }
@@ -5920,8 +5920,8 @@ object FokkSearchAggregator {
             return try {
                 conn = (URL(url).openConnection() as HttpURLConnection).apply {
                     setRequestProperty("User-Agent", "ondwaveBrowser/3.3")
-                    connectTimeout = 3200
-                    readTimeout = 3200
+                    connectTimeout = 4200
+                    readTimeout = 4200
                 }
                 if (conn.responseCode == HttpURLConnection.HTTP_OK) {
                     conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
@@ -5979,6 +5979,13 @@ object FokkSearchAggregator {
         for (item in orderedImdb) {
             if (all.size >= maxPrimary + maxMore) break
             if (seen.add(item.title.lowercase(Locale.ROOT))) all.add(item)
+        }
+        // Fast path: when looking up a single Film card (e.g. inline follow-up shelf) and IMDb already returned an exact Film match,
+        // skip slower TV-only TVMaze/iTunes calls so concurrent multi-film lookups don't time out into Wikipedia fallbacks.
+        if (maxMore == 0 && preferredKind.equals("Film", ignoreCase = true) &&
+            all.any { it.kind.equals("Film", ignoreCase = true) && it.title.equals(cleanQ, ignoreCase = true) }
+        ) {
+            return@withContext all.take(maxPrimary) to emptyList()
         }
 
         // 2. Free TVMaze search (year-stripped — real critic/user ratings, premiere year, genres, runtime)

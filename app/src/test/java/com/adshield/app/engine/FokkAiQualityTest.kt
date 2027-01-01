@@ -1093,6 +1093,18 @@ class FokkAiQualityTest {
     }
 
     @Test
+    fun detectWikiLangAvoidsEnglishCognates() {
+        assertEquals("en", FokkSearchAggregator.detectWikiLang("Christopher Nolan's trilogy elevated superhero cinema"))
+        assertEquals("en", FokkSearchAggregator.detectWikiLang("Leave a comment about the difference between both films"))
+        assertEquals("en", FokkSearchAggregator.detectWikiLang("A thrilling voyage through deep space"))
+        assertEquals("fr", FokkSearchAggregator.detectWikiLang("Pourquoi le ciel est bleu ?"))
+        assertEquals("fr", FokkSearchAggregator.detectWikiLang("Quelle est la différence entre les deux modèles ?"))
+        assertEquals("fr", FokkSearchAggregator.detectWikiLang("Le cinéma français des années 1960"))
+        assertEquals("es", FokkSearchAggregator.detectWikiLang("¿Cuál es la mejor película del año?"))
+        assertEquals("de", FokkSearchAggregator.detectWikiLang("Warum ist der Himmel blau?"))
+    }
+
+    @Test
     fun `parseQueryPlanJson defaults omitted is_continuation via conversation context and buildFollowUpLookupQuery anchors follow-ups`() {
         val history = listOf(
             "Tell me about Alpha Satellite" to "1. **Alpha Satellite** — polar weather orbiter launched in 2026."

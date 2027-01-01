@@ -265,7 +265,7 @@ object OrynOnDevicePolicy {
             append("Rules: Use the page text, web findings, and recent follow-up turns naturally. When the user reacts to or follows up on the last turn, stay on that last turn's subject instead of resetting to the page title. ")
             append("Do not invent scores, dates, quotes, or plot details. Never blend one title's facts onto another. ")
             append("If an exact live detail is missing from the notes, state plainly what is known and what is unconfirmed. ")
-            append("Never mention 'snippets' or 'provided text'. Zero emojis, zero markdown headings.\n\n")
+            append("Never mention 'snippets', 'provided text', or 'sources you provided', and never tell the user to supply a source. Zero emojis, zero markdown headings.\n\n")
             if (pageTitle.isNotBlank()) append("Page: ").append(pageTitle.take(140))
             if (pagePublisher.isNotBlank()) append(" (").append(pagePublisher.take(60)).append(")")
             append("\n\n")

@@ -28322,7 +28322,17 @@ open class MediaHubActivity : AppCompatActivity() {
                     .filter { it.length >= 3 }
                     .toSet()
             } else emptySet()
-            val displayHeadline = stripEmojis(
+            fun formatSerpDisplayTitle(raw: String): String {
+                val cleaned = raw.trim()
+                if (cleaned.isBlank() || cleaned != cleaned.lowercase(Locale.ROOT)) return cleaned
+                val minorWords = setOf("a", "an", "and", "at", "by", "for", "in", "of", "on", "or", "the", "to", "vs")
+                return cleaned.split(Regex("""\s+""")).mapIndexed { idx, w ->
+                    val low = w.lowercase(Locale.ROOT)
+                    if (idx > 0 && low in minorWords) low
+                    else w.replaceFirstChar { ch -> if (ch.isLowerCase()) ch.titlecase(Locale.ROOT) else ch.toString() }
+                }.joinToString(" ")
+            }
+            val rawDisplayHeadline = stripEmojis(
                 title.replace(Regex("""^\(\d+\)\s*"""), "")
                     .replace(Regex("""^[^:]{2,45}\s+on\s+(?:X|Twitter|Reddit|Threads|Instagram|Facebook|YouTube)\s*:\s*""", RegexOption.IGNORE_CASE), "")
                     .replace(Regex("""[\"'“”‘’]"""), "")
@@ -28330,6 +28340,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     .replace(Regex("""\s+"""), " ")
                     .trim()
             )
+            val displayHeadline = if (isSerpPageNow) formatSerpDisplayTitle(rawDisplayHeadline) else rawDisplayHeadline
             if (isSocialPostHost && explicitSummary.isNotBlank()) {
                 sheetBinding.textSummaryTitle.visibility = View.GONE
             } else if (displayHeadline.isNotBlank()) {
@@ -29129,11 +29140,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 val pRow = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.HORIZONTAL }
                 hScroll.addView(pRow)
+                // Keep a multi-poster row visually cohesive if at least two cards are portrait media posters
+                val rowIsPosterShelf = cards.count { it.second } >= 2
                 cards.forEachIndexed { mIdx, (triple, isMediaCard) ->
                     val (cTitle, cSub, imgPair) = triple
                     val (imgUrl, openUrl) = imgPair
-                    val cardW = if (isMediaCard) 114 else 168
-                    val cardH = if (isMediaCard) 164 else 132
+                    val usePosterStyle = isMediaCard || rowIsPosterShelf
+                    val cardW = if (usePosterStyle) 114 else 168
+                    val cardH = if (usePosterStyle) 164 else 132
                     val dest = if (openUrl.startsWith("http")) openUrl else currentSearchEngine.searchUrl + Uri.encode(cTitle)
                     val cardWrap = buildVisualCardFunc?.invoke(
                         imgUrl,
@@ -29144,7 +29158,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         cardH - 18,
                         0,
                         true,
-                        !isMediaCard
+                        !usePosterStyle
                     ) ?: return@forEachIndexed
                     (cardWrap.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
                         lp.marginEnd = if (mIdx < cards.lastIndex) (10 * density).toInt() else 0
@@ -39734,7 +39748,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 com.adshield.app.engine.OndwavePageVerifier.deriveCleanSubjectTitle(title, pageCtx, isSocialPostHost)
             }
             if (serpQuery.isNotBlank() && sheetBinding.textSummaryTitle.text?.toString().equals("Search Results", ignoreCase = true)) {
-                sheetBinding.textSummaryTitle.text = serpQuery
+                sheetBinding.textSummaryTitle.text = formatSerpDisplayTitle(serpQuery)
             }
             val anchoredQuery = if (cleanSearchTitle.isNotBlank() && !cleanSearchTitle.equals("Oryn AI", ignoreCase = true) && !cleanSearchTitle.equals("TMB AI", ignoreCase = true)) {
                 cleanSearchTitle.take(120)
@@ -42038,7 +42052,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             title = title, author = pageAuthor, publishedDate = pagePublished,
                             url = activeUrl, doi = pageDoiFromJs, arxivId = pageArxivFromJs
                         )
-                        if (paperMeta != null || sectionHeadingsFromJs.size >= 3) {
+                        if (paperMeta != null || (!isSerpPageNow && sectionHeadingsFromJs.size >= 3)) {
                             addLensHeader(if (paperMeta != null) "Paper tools & outline" else "Outline", topGapDp = 12)
                             if (paperMeta != null) {
                                 val citeRow = LinearLayout(this@MediaHubActivity).apply {
@@ -42099,7 +42113,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                 }
                             }
-                            if (sectionHeadingsFromJs.size >= 3) {
+                            if (!isSerpPageNow && sectionHeadingsFromJs.size >= 3) {
                                 var outOpen = false
                                 val outBox = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
                                 sectionHeadingsFromJs.forEach { hd ->

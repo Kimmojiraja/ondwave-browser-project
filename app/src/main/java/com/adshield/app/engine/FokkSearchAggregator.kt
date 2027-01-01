@@ -5065,6 +5065,40 @@ object FokkSearchAggregator {
         }
     }
 
+    private val GEO_FLAG_ASSET_RX = Regex(
+        """(?i)(?:flag[_\s]of[_\s]|coat[_\s]of[_\s]arms|seal[_\s]of[_\s]|emblem[_\s]of[_\s]|locator[_\s]map|orthographic[_\s]projection|map[_\s]of[_\s])"""
+    )
+
+    private val GENERIC_GEO_DESC_RX = Regex(
+        """(?i)\b(?:country\s+in|sovereign\s+state|federal\s+republic|republic\s+in|constitutional\s+monarchy|island\s+country|landlocked\s+country|continent\s+(?:in|of)|state\s+(?:in|of)\s+(?:the\s+)?[a-z]|province\s+(?:in|of)|district\s+(?:in|of)|county\s+(?:in|of)|municipality\s+in|administrative\s+region|capital\s+(?:and\s+largest\s+city\s+)?of|city\s+in|town\s+in|village\s+in|autonomous\s+region)\b"""
+    )
+
+    private val GEO_QUERY_INTENT_RX = Regex(
+        """(?i)\b(?:geography|travel|tourism|tourist|visit|itinerary|capital|population|demographics|flag|map|border|borders|climate|weather|timezone|visa|currency|continent|languages?\s+spoken|history\s+of|economy\s+of|culture\s+of|facts\s+about|guide\s+to|where\s+is)\b"""
+    )
+
+    /**
+     * Universally suppresses decorative country/state/city flags and locator maps when a place name
+     * appears incidentally in a tech, business, sports, or entertainment query/article. Keeps them
+     * only when the query or page is genuinely about that place (geography, travel, flag, history, etc.).
+     */
+    fun isLowValueGeoOrFlagVisual(
+        title: String,
+        caption: String,
+        imageUrl: String = "",
+        contextQuery: String = ""
+    ): Boolean {
+        val urlLow = imageUrl.lowercase(Locale.ROOT)
+        val hasFlagOrMapAsset = GEO_FLAG_ASSET_RX.containsMatchIn(urlLow)
+        val isGenericGeoDesc = GENERIC_GEO_DESC_RX.containsMatchIn(caption.trim())
+        if (!hasFlagOrMapAsset && !isGenericGeoDesc) return false
+        val cleanT = title.replace(Regex("""\s*\([^)]+\)\s*$"""), "").trim().lowercase(Locale.ROOT)
+        val cleanQ = contextQuery.replace(Regex("""\s*\([^)]+\)\s*$"""), "").trim().lowercase(Locale.ROOT)
+        if (cleanT.isNotBlank() && (cleanQ == cleanT || cleanQ.equals("about $cleanT"))) return false
+        if (GEO_QUERY_INTENT_RX.containsMatchIn(contextQuery)) return false
+        return true
+    }
+
     /**
      * Validates that a Wikipedia page title & description genuinely correspond to the requested
      * entity rather than an unrelated pop-culture hit sharing generic context words like "song" or a year.
@@ -5425,9 +5459,12 @@ object FokkSearchAggregator {
                     val found = mutableListOf<VisualEvidenceItem>()
 
                     val leadThumb = bestPage.optJSONObject("thumbnail")?.optString("source", "").orEmpty().trim()
-                    if (leadThumb.startsWith("http") && !leadThumb.lowercase(Locale.ROOT).endsWith(".svg")) {
-                        found.add(VisualEvidenceItem(pageTitle, pageDesc.ifBlank { cleanSubj }, leadThumb, pageUrl))
-                    }
+                    val hasValidLeadThumb = leadThumb.startsWith("http") && !leadThumb.lowercase(Locale.ROOT).endsWith(".svg") &&
+                        !isLowValueGeoOrFlagVisual(pageTitle, pageDesc, leadThumb, contextQuery = cleanSubj)
+                    // When IMDb already supplied the movie/series theatrical poster, prefer Wikipedia's distinct
+                    // embedded scene/cast/premiere photographs first and only fall back to leadThumb if sparse
+                    // (prevents identical theatrical posters appearing side-by-side in the 2x2 mosaic).
+                    val deferLeadThumb = hasValidLeadThumb && wantsFilmOrSeries && imdbDef != null
 
                     val skipFileRx = Regex(
                         """(?i)(?:commons-logo|ambox|flag[_\s]of|symbol[_\s]|icon|edit-ltr|noun-|map[_\s]of|locator|coat[_\s]of[_\s]arms|seal[_\s]of|signature|autograph|chart|graph|diagram|wordmark|lock-|star[_\s]|question[_\s]|placeholder|disambig|blue[_\s]pencil|wikiquote|wiktionary|wikisource|wikinews|red[_\s]pog|blank|logo\.|logo_|poster[_\s]logo|soundtrack|rating|tv-ma|pg-13|mpaa|certificate|warning|arrow|button|badge|emblem|stamp|coin|banknote|medal|trophy[_\s]icon|qr[_\s]code|screenshot|webpage)"""
@@ -5448,6 +5485,7 @@ object FokkSearchAggregator {
                             if (candidateFiles.size >= 14) break
                         }
                     }
+                    val foundEmbedded = mutableListOf<VisualEvidenceItem>()
                     if (candidateFiles.isNotEmpty()) {
                         val titlesParam = candidateFiles.joinToString("|")
                         val infoBody = httpGet("https://$host/w/api.php?action=query&titles=${Uri.encode(titlesParam)}&prop=imageinfo&iiprop=url|size|mime&iiurlwidth=800&format=json", 4000)
@@ -5488,15 +5526,41 @@ object FokkSearchAggregator {
                                 scoredFiles.add((resScore + subjHitBonus + posterBonus + aspectBonus) to VisualEvidenceItem(pageTitle, captionText, imgUrl, pageUrl))
                             }
                             scoredFiles.sortByDescending { it.first }
-                            found.addAll(scoredFiles.map { it.second })
+                            foundEmbedded.addAll(scoredFiles.map { it.second })
                         }
+                    }
+                    if (!deferLeadThumb && hasValidLeadThumb) {
+                        found.add(VisualEvidenceItem(pageTitle, pageDesc.ifBlank { cleanSubj }, leadThumb, pageUrl))
+                    }
+                    found.addAll(foundEmbedded)
+                    if (deferLeadThumb && foundEmbedded.size < (max - 1).coerceAtLeast(1)) {
+                        found.add(VisualEvidenceItem(pageTitle, pageDesc.ifBlank { cleanSubj }, leadThumb, pageUrl))
                     }
                     found
                 }.getOrDefault(emptyList())
             }
 
-            imdbDef?.await()?.let { addItem(it) }
-            wikiDef.await().forEach { addItem(it) }
+            val imdbItem = imdbDef?.await()
+            val wikiItems = wikiDef.await()
+            imdbItem?.let { addItem(it) }
+            val imdbNormTitle = imdbItem?.title?.lowercase(Locale.ROOT)?.replace(Regex("""[^a-z0-9]+"""), " ")?.trim().orEmpty()
+            wikiItems.forEach { item ->
+                // Skip Wikipedia's identical theatrical poster thumbnail when IMDb already gave the exact movie/series poster
+                val isWikiPosterThumb = imdbItem != null &&
+                    item.imageUrl.contains("upload.wikimedia.org", ignoreCase = true) &&
+                    item.title.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim() == imdbNormTitle &&
+                    !item.caption.contains("cast", true) && !item.caption.contains("premiere", true) && !item.caption.contains("scene", true)
+                val looksLikeGenericPoster = isWikiPosterThumb && (
+                    item.imageUrl.contains("poster", true) ||
+                        item.caption.contains("film", true) ||
+                        item.caption.contains("series", true) ||
+                        item.caption.equals(item.title, true)
+                    )
+                if (!looksLikeGenericPoster) addItem(item)
+            }
+            if (out.size < 2 && imdbItem != null) {
+                wikiItems.forEach { addItem(it) }
+            }
         }
         out
     }
@@ -5513,6 +5577,7 @@ object FokkSearchAggregator {
         wikiVisualCache[cacheKey]?.let { cached ->
             if (cached.isEmpty()) return emptyList()
             val verifiedCached = cached.filter {
+                !isLowValueGeoOrFlagVisual(it.title, it.caption, it.imageUrl, contextQuery = "$originalEntity $contextText") &&
                 isWikipediaVisualTitleRelevant(
                     entityQuery = originalEntity,
                     candidateTitle = it.title,
@@ -5585,7 +5650,8 @@ object FokkSearchAggregator {
                         lowerDesc == "literary genre" ||
                         lowerDesc == "music genre" ||
                         lowerDesc == "category of creative works"
-                    val titleMatches = isWikipediaVisualTitleRelevant(
+                    val titleMatches = !isLowValueGeoOrFlagVisual(title, desc, thumb, contextQuery = "$originalEntity $contextText") &&
+                        isWikipediaVisualTitleRelevant(
                         entityQuery = originalEntity,
                         candidateTitle = title,
                         candidateDesc = desc,

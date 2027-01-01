@@ -302,4 +302,41 @@ class OndwavePageLensEngineTest {
         assertFalse(topics.any { it.contains("Reporter Name", ignoreCase = true) })
         assertTrue(topics.any { it.contains("Striker Alpha", ignoreCase = true) })
     }
+
+    @Test
+    fun `suppresses decorative country flags on non-geo queries and strips copyright boilerplate topics`() {
+        assertTrue(
+            FokkSearchAggregator.isLowValueGeoOrFlagVisual(
+                title = "India",
+                caption = "Country in South Asia",
+                imageUrl = "https://upload.wikimedia.org/wikipedia/en/thumb/4/41/Flag_of_India.svg/960px-Flag_of_India.svg.png",
+                contextQuery = "Is Starlink accepted in India"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isLowValueGeoOrFlagVisual(
+                title = "India",
+                caption = "Country in South Asia",
+                imageUrl = "https://upload.wikimedia.org/wikipedia/en/thumb/4/41/Flag_of_India.svg/960px-Flag_of_India.svg.png",
+                contextQuery = "India"
+            )
+        )
+        assertFalse(
+            FokkSearchAggregator.isLowValueGeoOrFlagVisual(
+                title = "France",
+                caption = "Country in Western Europe",
+                imageUrl = "https://upload.wikimedia.org/wikipedia/en/thumb/c/c3/Flag_of_France.svg/960px-Flag_of_France.svg.png",
+                contextQuery = "Best travel itinerary and map of France"
+            )
+        )
+        val topics = OndwavePageLensEngine.extractRelatedTopics(
+            title = "Highway Scene Clip",
+            bodyText = "Uploader claims Fair Use material for Educational commentary and basic Copyright Disclaimer.",
+            entities = listOf("Fair", "Educational", "Copyright", "Highway Scene")
+        )
+        assertFalse(topics.any { it.equals("Fair", ignoreCase = true) })
+        assertFalse(topics.any { it.equals("Educational", ignoreCase = true) })
+        assertFalse(topics.any { it.equals("Copyright", ignoreCase = true) })
+        assertTrue(topics.any { it.equals("Highway Scene", ignoreCase = true) })
+    }
 }

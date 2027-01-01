@@ -5745,9 +5745,20 @@ object FokkAiEngine {
 
         val needsProactiveSearch = !isPureStyleTransform && !isShortReactionToLastTurn && (
             cleanCtx.length < 400 ||
-                Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|new\s+(?:\w+\s+){0,2}(?:movie|film|season|episode|song|album|book|game|version|model|show|series)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|better|best|worst|worth|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is|alternatives?|where\s+to\s+(?:watch|buy)|box\s+office|available|(?:19|20)\d{2})\b""").containsMatchIn(qLower) ||
+                Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|part\s+\d+|new\s+(?:\w+\s+){0,2}(?:movie|film|season|episode|song|album|book|game|version|model|show|series)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|better|best|worst|worth|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is|what\s+about|how\s+about|alternatives?|where\s+to\s+(?:watch|buy)|box\s+office|available|(?:19|20)\d{2}|\b[2-9]\b)\b""").containsMatchIn(qLower) ||
                 (isContinuationTurn && Regex("""\b(?:he|she|his|her|they|their|him|it|its|pros|cons|price|cost|release|when|who|where)\b""").containsMatchIn(qLower))
             )
+
+        val todayFollowUpDate = java.text.SimpleDateFormat("EEEE, MMMM d, yyyy", Locale.US).format(java.util.Date())
+        val currentFollowUpYear = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+        fun formatDatedSourceLine(s: CorroboratedSource, maxSnip: Int): String {
+            val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(maxSnip)
+            val yrOrDate = s.timestamp.trim().take(24).takeIf { it.isNotBlank() }
+                ?: Regex("""\b(19|20)\d{2}\b""").find(s.title)?.value.orEmpty()
+            val pub = FokkSearchAggregator.cleanPublisherName(s.domain)
+            val dateTag = if (yrOrDate.isNotBlank()) " ($yrOrDate)" else ""
+            return "- $pub$dateTag: ${s.title.take(110)} — $sn"
+        }
 
         suspend fun fetchWebHits(): List<CorroboratedSource> = runCatching {
             FokkSearchAggregator.aggregate(
@@ -5770,8 +5781,7 @@ object FokkAiEngine {
             if (initialWebHits.isNotEmpty()) {
                 append("\n\nLive web results:\n")
                 initialWebHits.forEach { s ->
-                    val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(420)
-                    append("- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(110)} — $sn\n")
+                    append(formatDatedSourceLine(s, 420)).append("\n")
                 }
             }
         }.trim()
@@ -5801,7 +5811,9 @@ object FokkAiEngine {
 
         val systemPrompt = """
             You are Oryn AI, a fast, grounded Perplexity-style browser assistant.
+            Today's date is $todayFollowUpDate (current year: $currentFollowUpYear).
             Answer the user's question directly in 2 to 5 clear, natural, factual sentences.
+            - Always respect today's date: treat any year/date earlier than today as already PAST (use past tense — never call a past release "upcoming", "slated for", "still in production", or "not yet released"), and prefer the newest dated facts over older pre-release previews.
             - When recent follow-up turns are present and the user reacts to, clarifies, or follows up on the last turn, respond directly to THAT last turn's subject (do NOT reset back to a different title on the active page).
             - Prioritize the active page excerpt and live web results, attributing publishers naturally when helpful.
             - For background, conceptual, or follow-up questions not fully answered by the excerpt, draw cleanly on well-established general knowledge alongside the sources so the answer is genuinely helpful.
@@ -5900,13 +5912,12 @@ object FokkAiEngine {
             .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.").ifBlank { it.url } }
             .take(5)
         if (hasAnyKey && webHits.isNotEmpty()) {
-            val webEvidence = webHits.joinToString("\n") { s ->
-                val sn = s.snippet.replace(Regex("""\s+"""), " ").trim().take(420)
-                "- ${FokkSearchAggregator.cleanPublisherName(s.domain)}: ${s.title.take(110)} — $sn"
-            }
+            val webEvidence = webHits.joinToString("\n") { s -> formatDatedSourceLine(s, 420) }
             val webPrompt = """
                 You are Oryn AI, a concise Perplexity-style answer engine.
+                Today's date is $todayFollowUpDate (current year: $currentFollowUpYear).
                 Answer clearly in 2 to 5 natural, factual sentences using the web findings and established knowledge.
+                - Always respect today's date: treat any year/date earlier than today as already PAST (use past tense — never call a past release "upcoming", "slated for", "still in production", or "not yet released"), and prefer the newest dated facts over older pre-release previews.
                 - Attribute publishers naturally where relevant.
                 - When recommending or comparing multiple works, keep each title's own premise/occupation/specs strictly accurate — never blend attributes from the active page onto another title.
                 - Do not fabricate unverified breaking claims, dates, or quotes; if no official update exists yet, state the current reported status plainly and usefully.

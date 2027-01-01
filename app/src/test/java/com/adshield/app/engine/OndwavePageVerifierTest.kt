@@ -322,4 +322,66 @@ class OndwavePageVerifierTest {
         assertEquals(1, filtered.size)
         assertEquals("sports-news.example", filtered.first().domain)
     }
+
+    @Test
+    fun `scores official media and reference pages calmly and drops club-prefix-only collisions`() {
+        val officialMusic = OndwavePageVerifier.verify(
+            title = "Artist Name - Sample Track [Official Music Video]",
+            url = "https://www.youtube.com/watch?v=abc123def45",
+            host = "youtube.com",
+            bodyText = "Official music video for Sample Track. Stream on digital platforms worldwide.",
+            sources = emptyList(),
+            aiGeneratedProb = 10
+        )
+        assertEquals(OndwavePageVerifier.VerificationMode.OFFICIAL_MEDIA, officialMusic.mode)
+        assertEquals("Official Media", officialMusic.verdict)
+        assertEquals(OndwavePageVerifier.VerdictTone.GOOD, officialMusic.verdictTone)
+        assertTrue(officialMusic.trustScore >= 80)
+
+        val officialTrailer = OndwavePageVerifier.verify(
+            title = "Example Film | Official Trailer",
+            url = "https://www.youtube.com/watch?v=xyz987uvw65",
+            host = "youtube.com",
+            bodyText = "Watch the official trailer for Example Film arriving in theaters next summer.",
+            sources = emptyList(),
+            aiGeneratedProb = 10
+        )
+        assertEquals(OndwavePageVerifier.VerificationMode.OFFICIAL_MEDIA, officialTrailer.mode)
+        assertEquals(OndwavePageVerifier.VerdictTone.GOOD, officialTrailer.verdictTone)
+
+        val unconfirmedSocial = OndwavePageVerifier.verify(
+            title = "Club Gamma contract update",
+            url = "https://x.com/SomeAccount/status/999",
+            host = "x.com",
+            bodyText = "Club Gamma United prepare new long term deals for both Player One and Player Two with higher salaries.",
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Club Gamma United find Veteran Defender successor",
+                    url = "https://livescore.example/gamma-defender",
+                    domain = "livescore.example",
+                    snippet = "A surprise name: Club Gamma United find Veteran Defender's successor for next window.",
+                    timestamp = "Nov 30, 2026"
+                ),
+                CorroboratedSource(
+                    title = "Ambitious Club Gamma FC prepare for capital derby",
+                    url = "https://citizen.example/gamma-derby",
+                    domain = "citizen.example",
+                    snippet = "Ambitious Club Gamma FC prepare to measure up in the capital derby.",
+                    timestamp = "Dec 12, 2026"
+                ),
+                CorroboratedSource(
+                    title = "FC Rival 6-1 Club Gamma United - Wikipedia",
+                    url = "https://en.wikipedia.org/wiki/Rival_vs_Gamma",
+                    domain = "en.wikipedia.org",
+                    snippet = "The 2017 match ended 6-1 between FC Rival and Club Gamma United."
+                )
+            )
+        )
+        assertEquals(OndwavePageVerifier.VerificationMode.SOCIAL_PUBLIC_POST, unconfirmedSocial.mode)
+        assertEquals(0, unconfirmedSocial.independentSourceCount)
+        assertEquals(OndwavePageVerifier.VerdictTone.NEUTRAL, unconfirmedSocial.verdictTone)
+        assertEquals("Unverified", unconfirmedSocial.verdict)
+        assertTrue(unconfirmedSocial.checks.none { it.status == OndwavePageVerifier.ClaimStatus.PARTIAL })
+        assertTrue(unconfirmedSocial.citationChain.size <= 1)
+    }
 }

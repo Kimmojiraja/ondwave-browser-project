@@ -41,7 +41,7 @@ class OndwaveOpenDataEngineTest {
         assertEquals("Dune", books[0].title)
         assertEquals("Frank Herbert", books[0].author)
         assertEquals("4.4", books[0].rating)
-        assertEquals("https://covers.openlibrary.org/b/id/12345-M.jpg", books[0].coverUrl)
+        assertEquals("https://covers.openlibrary.org/b/id/12345-L.jpg", books[0].coverUrl)
 
         val paper = OndwaveOpenDataEngine.parseOpenAlexJson(
             """{"display_name":"Attention Is All You Need","cited_by_count":120000,"publication_year":2017,"primary_location":{"source":{"display_name":"NeurIPS"}},"best_oa_location":{"pdf_url":"https://arxiv.org/pdf/1706.03762"}}"""

@@ -5106,7 +5106,7 @@ object FokkSearchAggregator {
         // Reject wrong-domain Wikipedia concepts during media / sports queries (e.g. "Power dynamics" -> "Microsoft software", "Spider-Man" -> "Spider" arachnid, "Arsenal F.C." -> weaponry shipyard)
         val queryIsMediaOrSports = hintLow in setOf("film", "movie", "series", "tv", "song", "novel", "sports") ||
             Regex("""\b(?:film|movie|series|tv\s*show|season|episode|watch|imdb|netflix|disney|hotstar|prime\s+video|soundtrack|song|singer|album|match|league|football|soccer|midfielder|winger|striker|transfer|signing|cricket|basketball)\b""").containsMatchIn(contextLow)
-        if (queryIsMediaOrSports && Regex("""\b(?:software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|family of|order of|suborder of|class of|arachnid|arthropod|insect|mammal|rodent|reptile|amphibian|fungus|flowering plant|herbaceous|unit of|legal term|village in|municipality in|place where|weaponry|munitions|armory|armoury|shipyard|fortress|military facility|storage facility)\b""").containsMatchIn(descLow)) {
+        if (queryIsMediaOrSports && Regex("""\b(?:search engine|web browser|review aggregator|streaming service|social media|social networking|online database|internet company|subscription service|video-on-demand|software product|software suite|application software|software company|computer program|programming language|sentences of the form|grammatical|propositional|theorem|chemical compound|chemical element|transition metal|alkali metal|post-transition metal|metalloid|mineral|isotope|enzyme|species of|genus of|family of|order of|suborder of|class of|arachnid|arthropod|insect|mammal|rodent|reptile|amphibian|fungus|flowering plant|herbaceous|unit of|legal term|village in|municipality in|place where|weaponry|munitions|armory|armoury|shipyard|fortress|military facility|storage facility)\b""").containsMatchIn(descLow)) {
             return false
         }
         // Guard against severed hyphenated compounds in entityQuery (e.g. "Spider-Man" never matches bare "Spider")
@@ -5906,7 +5906,8 @@ object FokkSearchAggregator {
     suspend fun fetchRelatedMediaWithRatings(
         query: String,
         maxPrimary: Int = 5,
-        maxMore: Int = 6
+        maxMore: Int = 6,
+        preferredKind: String = ""
     ): Pair<List<MediaBannerItem>, List<MediaBannerItem>> = withContext(Dispatchers.IO) {
         val cleanQ = query
             .replace(Regex("""\b(?:19|20)\d{2}\b"""), " ")
@@ -5933,7 +5934,7 @@ object FokkSearchAggregator {
         }
 
         fun fetchImdbSuggestions(term: String): Pair<List<MediaBannerItem>, String> {
-            val t = term.trim()
+            val t = term.replace(Regex("""[:/\\]+"""), " ").replace(Regex("""\s+"""), " ").trim()
             if (t.isBlank()) return emptyList<MediaBannerItem>() to ""
             val firstChar = t.lowercase(Locale.ROOT).firstOrNull { it.isLetterOrDigit() } ?: return emptyList<MediaBannerItem>() to ""
             val body = httpGet("https://v3.sg.media-imdb.com/suggestion/$firstChar/${Uri.encode(t)}.json")
@@ -5972,7 +5973,10 @@ object FokkSearchAggregator {
 
         // 1. Free IMDb public suggestion endpoint (primary for Movies & Series — fast CDN posters, exact IMDb links)
         val (imdbHits, leadActor) = fetchImdbSuggestions(cleanQ)
-        for (item in imdbHits) {
+        val orderedImdb = if (preferredKind.isNotBlank()) {
+            imdbHits.sortedByDescending { it.kind.equals(preferredKind, ignoreCase = true) }
+        } else imdbHits
+        for (item in orderedImdb) {
             if (all.size >= maxPrimary + maxMore) break
             if (seen.add(item.title.lowercase(Locale.ROOT))) all.add(item)
         }

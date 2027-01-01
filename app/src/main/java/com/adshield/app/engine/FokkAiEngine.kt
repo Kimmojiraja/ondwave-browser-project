@@ -448,6 +448,11 @@ object FokkAiEngine {
         RegexOption.IGNORE_CASE
     )
 
+    private val REACTION_LEAD_RX = Regex(
+        """^(?:oh+|whoa+|wow+|damn+|yikes|crazy|insane|really|seriously|wait|no\s+way|unbelievable)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val STYLE_NON_CONTINUATION_WORDS = setOf("general", "fact", "reality", "theory", "practice", "history", "nature", "total", "case")
 
     /**
@@ -460,6 +465,7 @@ object FokkAiEngine {
         val qWords = q.split(Regex("""\s+""")).filter { it.isNotBlank() }
         if (CONTINUATION_LEAD_RX.containsMatchIn(q)) return true
         if (CONTINUATION_ASPECT_RX.containsMatchIn(q)) return true
+        if (qWords.size <= 8 && REACTION_LEAD_RX.containsMatchIn(q)) return true
         if (qWords.size <= 3) {
             val lm = SHORT_LANG_OR_STYLE_RX.find(q)
             if (lm != null && lm.groupValues[1].lowercase(Locale.ROOT) !in STYLE_NON_CONTINUATION_WORDS) {
@@ -5731,8 +5737,12 @@ object FokkAiEngine {
         ).containsMatchIn(qLower) && !Regex("""\b(?:latest|recent|update|news|price|score|release|verify|fact[\s-]?check)\b""").containsMatchIn(qLower)
         val isContinuationTurn = conversationHistory.isNotEmpty() && (hasContinuationCue(cleanQ) || !isNewTopicTurn(cleanQ, conversationHistory))
         val effectiveIsContinuationOverride: Boolean? = if (isContinuationTurn) true else null
+        val isShortReactionToLastTurn = isContinuationTurn &&
+            cleanQ.split(Regex("""\s+""")).size <= 8 &&
+            REACTION_LEAD_RX.containsMatchIn(qLower) &&
+            !Regex("""\b(?:latest|recent|update|news|price|score|release|verify|fact[\s-]?check|when|where|who)\b""").containsMatchIn(qLower)
 
-        val needsProactiveSearch = !isPureStyleTransform && (
+        val needsProactiveSearch = !isPureStyleTransform && !isShortReactionToLastTurn && (
             cleanCtx.length < 400 ||
                 Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|new\s+(?:movie|film|season|episode|song|album|book|game|version|model)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is|alternatives?|where\s+to\s+(?:watch|buy)|box\s+office|available)\b""").containsMatchIn(qLower) ||
                 (isContinuationTurn && Regex("""\b(?:he|she|his|her|they|their|him|it|its|pros|cons|price|cost|release|when|who|where)\b""").containsMatchIn(qLower))
@@ -5791,6 +5801,7 @@ object FokkAiEngine {
         val systemPrompt = """
             You are Oryn AI, a fast, grounded Perplexity-style browser assistant.
             Answer the user's question directly in 2 to 5 clear, natural, factual sentences.
+            - When recent follow-up turns are present and the user reacts to, clarifies, or follows up on the last turn, respond directly to THAT last turn's subject (do NOT reset back to a different title on the active page).
             - Prioritize the active page excerpt and live web results, attributing publishers naturally when helpful.
             - For background, conceptual, or follow-up questions not fully answered by the excerpt, draw cleanly on well-established general knowledge alongside the sources so the answer is genuinely helpful.
             - When recommending or comparing multiple shows, movies, books, or products, keep each title's own real-world premise strictly accurate — never blend the current page's plot, character occupation, or specs onto a different title.

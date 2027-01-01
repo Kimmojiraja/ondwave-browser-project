@@ -262,7 +262,7 @@ object OrynOnDevicePolicy {
         val cleanQ = question.replace(Regex("""\s+"""), " ").trim().take(280)
         val header = buildString {
             append("Answer the question directly in 2 to 4 clear, factual sentences.\n")
-            append("Rules: Use the page text, web findings, and recent follow-up turns (to resolve pronouns and continue the thread) naturally. ")
+            append("Rules: Use the page text, web findings, and recent follow-up turns naturally. When the user reacts to or follows up on the last turn, stay on that last turn's subject instead of resetting to the page title. ")
             append("Do not invent scores, dates, quotes, or plot details. Never blend one title's facts onto another. ")
             append("If an exact live detail is missing from the notes, state plainly what is known and what is unconfirmed. ")
             append("Never mention 'snippets' or 'provided text'. Zero emojis, zero markdown headings.\n\n")

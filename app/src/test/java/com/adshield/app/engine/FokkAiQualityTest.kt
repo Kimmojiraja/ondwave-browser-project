@@ -1085,6 +1085,8 @@ class FokkAiQualityTest {
         assertFalse(FokkAiEngine.isNewTopicTurn("In Hindi", history))
         assertFalse(FokkAiEngine.isNewTopicTurn("And the release date?", history))
         assertFalse(FokkAiEngine.isNewTopicTurn("Any alternatives?", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Whoa 720! That's a lot", history))
+        assertFalse(FokkAiEngine.isNewTopicTurn("Really? Wait why", history))
         assertTrue(FokkAiEngine.isNewTopicTurn("How do I bake sourdough bread from scratch?", history))
         assertFalse(FokkAiEngine.isNewTopicTurn("Completely different phrasing", history, isContinuationOverride = true))
         assertTrue(FokkAiEngine.isNewTopicTurn("Which one won?", history, isContinuationOverride = false))

@@ -39126,29 +39126,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 } else null
 
-                // Retain active webpage context or document context for grounded research (purge stale YouTube SPA DOM)
+                // Retain active webpage context or document context for grounded research (purge stale YouTube SPA DOM synchronously; hydrate inside IO coroutine)
                 val chatYtId = if (activeUrl.contains("youtube.com", true) || activeUrl.contains("youtu.be", true)) {
                     com.adshield.app.engine.OndwaveOpenDataEngine.extractYouTubeVideoId(activeUrl)
                 } else ""
                 val rawScopedCtx = if (lastAiPageContextUrl.isBlank() || lastAiPageContextUrl == activeUrl || lastAiPageContextUrl == sessionKey) lastAiPageContext else ""
-                val scopedAiPageContext = if (chatYtId.isNotBlank() && !isYouTubeContextCoherent(rawScopedCtx, chatYtId, title)) {
-                    val freshMeta = fetchFreshYouTubeVideoMeta(chatYtId)
-                    if (freshMeta != null) {
-                        buildString {
-                            append("VideoId: ").append(chatYtId).append("\n")
-                            if (freshMeta.title.isNotBlank()) append("Video Title: ").append(freshMeta.title).append("\n")
-                            if (freshMeta.author.isNotBlank()) append("Channel: ").append(freshMeta.author).append("\n")
-                            if (freshMeta.description.isNotBlank()) append("Description:\n").append(freshMeta.description)
-                        }.trim().also { rebuilt ->
-                            lastAiPageContext = rebuilt
-                            lastAiPageContextUrl = activeUrl
-                            if (freshMeta.captionUrl.isNotBlank()) {
-                                lastAiYouTubeCaptionUrl = freshMeta.captionUrl
-                                lastAiYouTubeCaptionPageUrl = activeUrl
-                            }
-                        }
-                    } else ""
-                } else rawScopedCtx
+                val isStaleChatYt = chatYtId.isNotBlank() && !isYouTubeContextCoherent(rawScopedCtx, chatYtId, title)
+                val scopedAiPageContext = if (isStaleChatYt) "" else rawScopedCtx
                 val pageCtx = when {
                     !attachedDoc.isNullOrBlank() && !isInternalOrHomePage -> {
                         "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(5000)}\n\nACTIVE PAGE CONTEXT:\n${scopedAiPageContext.take(5000)}"
@@ -39907,6 +39891,25 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else ""
 
                 lifecycleScope.launch(Dispatchers.IO) {
+                    val resolvedTurnPageCtx = if (isStaleChatYt && !isInternalOrHomePage) {
+                        val freshMeta = fetchFreshYouTubeVideoMeta(chatYtId)
+                        if (freshMeta != null) {
+                            buildString {
+                                append("VideoId: ").append(chatYtId).append("\n")
+                                if (freshMeta.title.isNotBlank()) append("Video Title: ").append(freshMeta.title).append("\n")
+                                if (freshMeta.author.isNotBlank()) append("Channel: ").append(freshMeta.author).append("\n")
+                                if (freshMeta.description.isNotBlank()) append("Description:\n").append(freshMeta.description)
+                            }.trim().also { rebuilt ->
+                                lastAiPageContext = rebuilt
+                                lastAiPageContextUrl = activeUrl
+                                if (freshMeta.captionUrl.isNotBlank()) {
+                                    lastAiYouTubeCaptionUrl = freshMeta.captionUrl
+                                    lastAiYouTubeCaptionPageUrl = activeUrl
+                                }
+                            }
+                        } else pageCtx
+                    } else pageCtx
+                    val resolvedCleanPageCtx = FokkAiEngine.sanitizeWebpageNoise(resolvedTurnPageCtx)
                     val isMultiComparison = Regex("""\b(compare|comparison|compared|vs\.?|versus|statistically|fact[\s-]?check|verify|real\s+or\s+fake)\b""").containsMatchIn(qLower)
                     val maxSearchResults = if (isMultiComparison) 20 else 16
                     val genericSearchNoise = setOf(
@@ -39957,7 +39960,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             pageTitle = title,
                             pageHost = sourceHost,
                             pageUrl = activeUrl,
-                            pageSnippet = cleanPageCtxForSearch.take(450),
+                            pageSnippet = resolvedCleanPageCtx.take(450),
                             hasPageImage = !base64Img.isNullOrBlank(),
                             conversationHistory = historySnapshot,
                             requestControl = requestControl
@@ -39968,7 +39971,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val queryPlan = when {
                         !isInternalOrHomePage &&
                             rawQueryPlan.scope == "WEB_ONLY" &&
-                            cleanPageCtxForSearch.isNotBlank() &&
+                            resolvedCleanPageCtx.isNotBlank() &&
                             com.adshield.app.engine.OrynQueryRouter.isThreadReplyReferenceQuestion(cleanQuery) ->
                             rawQueryPlan.copy(
                                 scope = "PAGE_ONLY",
@@ -39978,7 +39981,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             )
                         !isInternalOrHomePage &&
                             rawQueryPlan.scope == "WEB_ONLY" &&
-                            cleanPageCtxForSearch.isNotBlank() &&
+                            resolvedCleanPageCtx.isNotBlank() &&
                             com.adshield.app.engine.OrynQueryRouter.isBareDeicticPageQuestion(cleanQuery) -> {
                             val anchoredQ = extractedPageClaimQuery.ifBlank { searchTopic }.take(140)
                             rawQueryPlan.copy(
@@ -40000,7 +40003,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             ) {
                                 (listOf(resolvedQuery.take(120)) + rawQueryPlan.searchQueries).distinctBy { it.lowercase(Locale.ROOT) }.take(3)
                             } else rawQueryPlan.searchQueries
-                            val contScope = if (!isInternalOrHomePage && rawQueryPlan.scope == "WEB_ONLY" && cleanPageCtxForSearch.isNotBlank()) "PAGE_AND_WEB" else rawQueryPlan.scope
+                            val contScope = if (!isInternalOrHomePage && rawQueryPlan.scope == "WEB_ONLY" && resolvedCleanPageCtx.isNotBlank()) "PAGE_AND_WEB" else rawQueryPlan.scope
                             rawQueryPlan.copy(scope = contScope, searchQueries = anchoredContQueries, isContinuation = true)
                         }
                         else -> rawQueryPlan
@@ -40012,19 +40015,19 @@ open class MediaHubActivity : AppCompatActivity() {
                         (sourceHost.contains("youtube.com") || sourceHost.contains("youtu.be")) &&
                         lastAiYouTubeCaptionUrl.isNotBlank() &&
                         lastAiYouTubeCaptionPageUrl == activeUrl &&
-                        !pageCtx.contains("Transcript:", ignoreCase = true)
+                        !resolvedTurnPageCtx.contains("Transcript:", ignoreCase = true)
                     ) {
                         fetchYouTubeCaptionsFromTrackUrl(lastAiYouTubeCaptionUrl, activeUrl)
                     } else ""
                     val enrichedPageCtx = if (ytTranscript.isNotBlank()) {
-                        "${pageCtx.trim()}\n\nAuto-Captions / Transcript (YouTube):\n$ytTranscript".trim()
-                    } else pageCtx
+                        "${resolvedTurnPageCtx.trim()}\n\nAuto-Captions / Transcript (YouTube):\n$ytTranscript".trim()
+                    } else resolvedTurnPageCtx
 
                     val hasPageTranscript = ytTranscript.isNotBlank() ||
-                        pageCtx.contains("Transcript:", ignoreCase = true) ||
-                        pageCtx.contains("Auto-Captions", ignoreCase = true)
+                        resolvedTurnPageCtx.contains("Transcript:", ignoreCase = true) ||
+                        resolvedTurnPageCtx.contains("Auto-Captions", ignoreCase = true)
                     val isExplicitPageOnlyRequest = !isInternalOrHomePage &&
-                        cleanPageCtxForSearch.isNotBlank() &&
+                        resolvedCleanPageCtx.isNotBlank() &&
                         Regex("""\b(?:from|on|in)\s+(?:this|the)\s+(?:page|article|post|video|clip|report|document|story|thread)\b|\bonly\s+(?:from\s+)?(?:this|the)\s+(?:page|article|post|video)\b""", RegexOption.IGNORE_CASE)
                             .containsMatchIn(cleanQuery) &&
                         !Regex("""\b(?:fact[\s-]?check|verify|confirm|debunk|compare|versus|vs\.?|external|other\s+sources?|latest|today'?s|web)\b""", RegexOption.IGNORE_CASE)
@@ -40059,8 +40062,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     val shouldRunWebSearch = baseShouldRunWebSearch || thinSummaryAugmentQuery.isNotBlank()
 
                     val isSocialPostAttach = attachPage && !isInternalOrHomePage && FokkSearchAggregator.isSocialDomain(sourceHost)
-                    val postHasEmbeddedVisual = pageCtx.contains("Has Embedded Media: yes", ignoreCase = true) ||
-                        pageCtx.contains("Visual Description:", ignoreCase = true) ||
+                    val postHasEmbeddedVisual = resolvedTurnPageCtx.contains("Has Embedded Media: yes", ignoreCase = true) ||
+                        resolvedTurnPageCtx.contains("Visual Description:", ignoreCase = true) ||
                         isSocialPostAttach
                     val shouldExtractSearchFromImage = shouldRunWebSearch && !base64Img.isNullOrBlank() &&
                         !isStrictPageLocalRequest && !isPureReasoningOrCreative && (
@@ -40082,7 +40085,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 userQuery = cleanQuery,
                                 pageTitle = if (attachPage) queryPlan.anchorTitle.ifBlank { title } else "",
                                 pageHost = if (attachPage) sourceHost else "",
-                                pageTextHint = if (attachPage) FokkSearchAggregator.extractFocalSocialCaption(cleanPageCtxForSearch).ifBlank { cleanPageCtxForSearch.take(300) } else ""
+                                pageTextHint = if (attachPage) FokkSearchAggregator.extractFocalSocialCaption(resolvedCleanPageCtx).ifBlank { resolvedCleanPageCtx.take(300) } else ""
                             )
                         } else {
                             Pair(
@@ -40092,7 +40095,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     userQuery = cleanQuery,
                                     pageTitle = if (attachPage) queryPlan.anchorTitle.ifBlank { title } else "",
                                     pageHost = if (attachPage) sourceHost else "",
-                                    pageTextHint = if (attachPage) cleanPageCtxForSearch.take(300) else ""
+                                    pageTextHint = if (attachPage) resolvedCleanPageCtx.take(300) else ""
                                 ),
                                 ""
                             )
@@ -40139,9 +40142,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     val isSocialAttach = attachPage && !isInternalOrHomePage && FokkSearchAggregator.isSocialDomain(sourceHost)
                     val asksAboutAuthorNow = Regex("""\b(?:who\s+(?:posted|wrote|runs|owns|is\s+@)|track\s+record|credib(?:le|ility)\s+of\s+(?:this\s+)?(?:account|author|poster)|source\s+reliability)\b""", RegexOption.IGNORE_CASE)
                         .containsMatchIn(cleanQuery)
-                    val focalCaptionForSearch = if (isSocialAttach) FokkSearchAggregator.extractFocalSocialCaption(cleanPageCtxForSearch) else ""
+                    val focalCaptionForSearch = if (isSocialAttach) FokkSearchAggregator.extractFocalSocialCaption(resolvedCleanPageCtx) else ""
                     val authorExcludeForSearch = if (isSocialAttach && !asksAboutAuthorNow) {
-                        FokkSearchAggregator.extractSocialAuthorTokens(cleanPageCtxForSearch, focalCaptionForSearch)
+                        FokkSearchAggregator.extractSocialAuthorTokens(resolvedCleanPageCtx, focalCaptionForSearch)
                     } else emptySet()
                     val baseSanitizedPlannedQueries = if (authorExcludeForSearch.isNotEmpty()) {
                         effectivePlannedQueries.map { qStr ->
@@ -40490,7 +40493,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     )
                     turnRecordMap[turnContainer] = turnRecord
                     chatHistory.add(Pair(cleanQuery, answer))
-                    chatSession.pageContext = pageCtx
+                    chatSession.pageContext = resolvedTurnPageCtx
                     chatSession.turns.add(turnRecord)
                     persistAiChatSessions()
                     val chatSnapshotJson = runCatching {

@@ -49,6 +49,8 @@ object FilterListUpdater {
         Source("Brave First-Party CNAME", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-cname.txt"),
         Source("Brave Social", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-social.txt"),
         Source("Brave SugarCoat", "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-sugarcoat.txt"),
+        Source("AdGuard Base", "https://filters.adtidy.org/extension/ublock/filters/2.txt"),
+        Source("AdGuard Mobile Ads", "https://filters.adtidy.org/extension/ublock/filters/11.txt"),
         Source("HaGeZi Pop-Up Ads", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/popupads.txt"),
         Source("HaGeZi Multi Light", "https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/light.txt"),
         Source(ADMIRAL_SOURCE_NAME, "https://raw.githubusercontent.com/jkrejcha/AdmiraList/master/AdmiraList.txt", 2 * 1024 * 1024)
@@ -121,9 +123,10 @@ object FilterListUpdater {
                 var added = 0
                 body.lineSequence().forEach { raw ->
                     val line = raw.trim()
-                    if (line.isEmpty() || line.startsWith("!") || line.startsWith("[") || line.startsWith("#")) {
+                    if (line.isEmpty() || line.startsWith("!") || line.startsWith("[") || line == "#" || line.startsWith("# ")) {
                         return@forEach
                     }
+                    if (line.contains("#%#") || line.contains("#$#") || line.contains("$@#")) return@forEach
                     if (line.contains("removeparam", ignoreCase = true)) return@forEach
                     merged.append(line).append('\n')
                     added++

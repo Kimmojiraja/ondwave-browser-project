@@ -21,6 +21,14 @@ check('adblock_defusers.js parses', () => {
   new Function(read('app/src/main/assets/adblock_defusers.js'));
 });
 
+check('fokk_core_runtime.js parses and owns core UI/scroll hooks', () => {
+  const core = read('app/src/main/assets/fokk_core_runtime.js');
+  new Function(core);
+  for (const token of ['__fokk_core_runtime_loaded', 'setInnerScrollActive', 'markScrollActivity', '__fokk_enter_pip_view', 'installEdgeToEdgeAndDockGuard', '__fokk_yt_glass_ui']) {
+    if (!core.includes(token)) throw new Error(`fokk_core_runtime.js missing ${token}`);
+  }
+});
+
 check('inject_adshield.js parses', () => {
   new Function(read('app/src/main/assets/inject_adshield.js'));
 });
@@ -106,26 +114,130 @@ check('filter prelude asset exists for auto-updates', () => {
   if (prelude.length < 1000) throw new Error('prelude looks empty');
 });
 
-check('Kotlin references for auto-update wiring exist', () => {
+check('Kotlin references for auto-update, core runtime separation, DoH & adult fixes exist', () => {
   const app = read('app/src/main/java/com/adshield/app/AdShieldApp.kt');
   if (!app.includes('FilterListUpdater') || !app.includes('isUpdateDue') || !app.includes('braveEngine.reloadFromDisk()')) {
     throw new Error('auto-update is not wired in AdShieldApp');
   }
+  if (!app.includes('PROVIDER_ADGUARD')) {
+    throw new Error('AdShieldApp should default DoH provider to PROVIDER_ADGUARD');
+  }
+  const doh = read('app/src/main/java/com/adshield/app/model/DnsOverHttpsEngine.kt');
+  if (!doh.includes('https://dns.adguard-dns.com/resolve')) {
+    throw new Error('DnsOverHttpsEngine ADGUARD endpoint must use /resolve for JSON DoH');
+  }
   const braveEngine = read('app/src/main/java/com/adshield/app/model/BraveAdblockEngine.kt');
-  if (!braveEngine.includes('val loaded = instance.loadResources(')) {
-    throw new Error('BraveAdblockEngine should check loadResources return value');
+  if (!braveEngine.includes('val loaded = instance.loadResources(') || !braveEngine.includes('adblock_rules_prelude.txt')) {
+    throw new Error('BraveAdblockEngine should check loadResources and always load prelude rules');
   }
   const updater = read('app/src/main/java/com/adshield/app/model/FilterListUpdater.kt');
-  for (const list of ['brave-elc-resources.txt', 'brave-cookie-specific.txt', 'brave-firstparty-cname.txt']) {
+  for (const list of ['brave-elc-resources.txt', 'brave-cookie-specific.txt', 'brave-firstparty-cname.txt', 'filters.adtidy.org/extension/ublock/filters/11.txt']) {
     if (!updater.includes(list)) throw new Error(`FilterListUpdater missing ${list}`);
   }
+  const prelude = read('app/src/main/assets/adblock_rules_prelude.txt');
+  for (const ruleToken of ['.thumb-list-mobile-item--widget', 'xhamster42.*', 'video.flirtify.com', 'set-cookie, popSeen, true']) {
+    if (!prelude.includes(ruleToken)) throw new Error(`adblock_rules_prelude.txt missing ${ruleToken}`);
+  }
   const activity = read('app/src/main/java/com/adshield/app/ui/MediaHubActivity.kt');
-  for (const token of ['PREF_BLOCK_THIRD_PARTY_COOKIES', 'shouldAllowThirdPartyCookies', 'FilterListUpdater.updateNow', 'MIXED_CONTENT_COMPATIBILITY_MODE']) {
+  for (const token of ['PREF_BLOCK_THIRD_PARTY_COOKIES', 'shouldAllowThirdPartyCookies', 'FilterListUpdater.updateNow', 'MIXED_CONTENT_COMPATIBILITY_MODE', 'fokk_core_runtime.js', 'coreRuntimeScript', 'markScrollActivity', '__fokk_docstart_cosmetic_origin', 'isAdultMainHost', 'isFromScriptPopupTab']) {
     if (!activity.includes(token)) throw new Error(`MediaHubActivity missing ${token}`);
+  }
+  const swipe = read('app/src/main/java/com/adshield/app/ui/FokkSwipeRefreshLayout.kt');
+  if (!swipe.includes('116f *') || !swipe.includes('coolingDownNow')) {
+    throw new Error('FokkSwipeRefreshLayout missing deliberate pull threshold or ACTION_MOVE scroll check');
   }
   const layout = read('app/src/main/res/layout/sheet_shield_settings.xml');
   for (const id of ['switchThirdPartyCookies', 'switchFilterAutoUpdate', 'rowFilterListUpdate', 'textFilterUpdateStatus']) {
     if (!layout.includes(`@+id/${id}`)) throw new Error(`layout missing ${id}`);
+  }
+});
+
+check('fokk_core_runtime.js executes nested scroll guard on YouTube panels cleanly', () => {
+  const coreSrc = read('app/src/main/assets/fokk_core_runtime.js');
+  const bridgeCalls = { active: [], beats: 0 };
+  const docListeners = {};
+  const winListeners = {};
+  const playlistEl = {
+    nodeType: 1,
+    tagName: 'YTM-PLAYLIST-PANEL-RENDERER',
+    id: 'playlist',
+    className: 'watch-playlist-panel',
+    scrollTop: 0,
+    scrollHeight: 600,
+    clientHeight: 300,
+    scrollWidth: 360,
+    isConnected: true,
+    attributes: {},
+    hasAttribute: () => false,
+    getAttribute: () => null,
+    closest: () => null,
+    getBoundingClientRect: () => ({ top: 260, bottom: 560, height: 300, width: 360 }),
+    getRootNode: () => null
+  };
+  const fakeStyle = { position: 'static', display: 'block', visibility: 'visible', opacity: '1', overflowY: 'auto', overflowX: 'visible' };
+  const docEl = {
+    nodeType: 1, tagName: 'HTML', style: { setProperty() {}, removeProperty() {}, getPropertyValue: () => '0' },
+    classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+    scrollTop: 0, appendChild() {}
+  };
+  const doc = {
+    readyState: 'complete',
+    documentElement: docEl,
+    body: { nodeType: 1, tagName: 'BODY', style: {}, scrollTop: 0, appendChild() {}, children: [] },
+    head: { appendChild() {} },
+    cookie: '',
+    addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
+    getElementById: () => null,
+    createElement: () => ({ style: {}, setAttribute() {}, appendChild() {}, id: '' }),
+    createElementNS: () => ({ style: {}, setAttribute() {}, appendChild() {} }),
+    querySelectorAll(sel) {
+      if (sel.includes('ytm-playlist-panel-renderer') && sel.includes('ytm-engagement-panel')) return [playlistEl];
+      return [];
+    },
+    querySelector: () => null
+  };
+  const win = {
+    document: doc,
+    location: { hostname: 'm.youtube.com', href: 'https://m.youtube.com/watch?v=abc12345678', pathname: '/watch', search: '?v=abc12345678' },
+    navigator: { userAgent: 'Mozilla/5.0', mediaSession: {} },
+    innerWidth: 360,
+    innerHeight: 800,
+    scrollY: 0,
+    getComputedStyle: () => fakeStyle,
+    addEventListener(type, fn) { (winListeners[type] = winListeners[type] || []).push(fn); },
+    removeEventListener() {},
+    setTimeout: () => 0,
+    clearTimeout() {},
+    setInterval: () => 0,
+    clearInterval() {},
+    requestAnimationFrame: () => 0,
+    dispatchEvent() {},
+    FokkShieldBridge: {
+      setInnerScrollActive(val) { bridgeCalls.active.push(val); },
+      markScrollActivity() { bridgeCalls.beats++; },
+      onPageScrollGesture() {},
+      preWarmUrl() {}
+    },
+    history: { pushState() {}, replaceState() {} },
+    Document: { prototype: {} },
+    HTMLMediaElement: { prototype: { play() {} } },
+    HTMLVideoElement: { prototype: {} },
+    Event: function (t) { this.type = t; },
+    console
+  };
+  win.window = win;
+  win.self = win;
+  win.top = win;
+  const ctx = vm.createContext(win);
+  vm.runInContext(coreSrc, ctx);
+  if (win.__fokk_core_runtime_loaded !== true) throw new Error('core runtime flag not set');
+  const touchStarts = docListeners.touchstart || [];
+  const scrolls = docListeners.scroll || [];
+  if (touchStarts.length === 0 || scrolls.length === 0) throw new Error('nested scroll listeners not registered');
+  touchStarts.forEach((fn) => fn({ touches: [{ clientX: 100, clientY: 320 }], target: playlistEl, composedPath: () => [playlistEl, doc.body, docEl] }));
+  scrolls.forEach((fn) => fn({ target: playlistEl }));
+  if (!bridgeCalls.active.includes(true) || bridgeCalls.beats < 1) {
+    throw new Error(`expected nested scroll bridge signals, got ${JSON.stringify(bridgeCalls)}`);
   }
 });
 

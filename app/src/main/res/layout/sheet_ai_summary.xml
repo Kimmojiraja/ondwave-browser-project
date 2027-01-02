@@ -1577,9 +1577,23 @@
                     android:textSize="11.5sp"
                     android:textStyle="bold"
                     android:visibility="gone" />
+                <!-- Floating subtle scroll-to-bottom button (matches Leo / Aria polish) -->
+                <ImageButton
+                    android:id="@+id/btnAiScrollBottom"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:layout_gravity="bottom|center_horizontal"
+                    android:layout_marginBottom="10dp"
+                    android:background="@drawable/bg_ai_pill"
+                    android:elevation="4dp"
+                    android:padding="9dp"
+                    android:rotation="180"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_expand"
+                    android:visibility="gone"
+                    app:tint="#CBD5E1"
+                    android:contentDescription="Scroll to latest" />
             </FrameLayout>
-
-            <!-- Anchored Bottom Composer (Minimal Floating Capsule matching ChatGPT / Gemini) -->
             <LinearLayout
                 android:id="@+id/layoutAiComposerDock"
                 android:layout_width="match_parent"
@@ -1643,7 +1657,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Screen Snapshot"
-                        android:textColor="#38BDF8"
+                        android:textColor="#CBD5E1"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 

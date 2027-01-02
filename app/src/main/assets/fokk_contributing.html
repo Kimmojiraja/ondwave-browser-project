@@ -6,45 +6,45 @@
 <title>ondwave Pro & Sustainable Privacy</title>
 <style>
 :root {
-  --bg-color: #080C14;
-  --fokk-cyan: #00E5FF;
-  --fokk-purple: #9D7BFC;
-  --fokk-green: #10B981;
-  --fokk-gold: #F59E0B;
-  --text-primary: #F3F4F6;
-  --text-secondary: #9CA3AF;
-  --text-muted: #64748B;
-  --hairline: rgba(255, 255, 255, 0.08);
+  --bg-color: #090B0E;
+  --fokk-cyan: #E4E4E7;
+  --fokk-purple: #A1A1AA;
+  --fokk-green: #D4D4D8;
+  --fokk-gold: #D4A754;
+  --text-primary: #F4F5F7;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --hairline: rgba(255, 255, 255, 0.09);
   --pill-bg: rgba(255, 255, 255, 0.04);
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --bg-color: #F8FAFC;
-    --fokk-cyan: #0284C7;
-    --fokk-purple: #7C3AED;
-    --fokk-green: #059669;
-    --fokk-gold: #D97706;
+    --bg-color: #FFFFFF;
+    --fokk-cyan: #0F172A;
+    --fokk-purple: #475569;
+    --fokk-green: #0F172A;
+    --fokk-gold: #B45309;
     --text-primary: #0F172A;
     --text-secondary: #475569;
     --text-muted: #64748B;
-    --hairline: rgba(15, 23, 42, 0.08);
-    --pill-bg: rgba(15, 23, 42, 0.04);
+    --hairline: #E5E7EB;
+    --pill-bg: #F4F4F5;
   }
 }
 
 body.theme-light, body.light-theme {
-  --bg-color: #F8FAFC;
-  --fokk-cyan: #0284C7;
-  --fokk-purple: #7C3AED;
-  --fokk-green: #059669;
-  --fokk-gold: #D97706;
+  --bg-color: #FFFFFF;
+  --fokk-cyan: #0F172A;
+  --fokk-purple: #475569;
+  --fokk-green: #0F172A;
+  --fokk-gold: #B45309;
   --text-primary: #0F172A;
   --text-secondary: #475569;
   --text-muted: #64748B;
-  --hairline: rgba(15, 23, 42, 0.08);
-  --pill-bg: rgba(15, 23, 42, 0.04);
-  background: #F8FAFC !important;
+  --hairline: #E5E7EB;
+  --pill-bg: #F4F4F5;
+  background: #FFFFFF !important;
   color: #0F172A !important;
 }
 
@@ -63,7 +63,7 @@ body.theme-light .title, body.light-theme .title {
 }
 
 body.theme-light .tier-price, body.light-theme .tier-price {
-  color: #0284C7 !important;
+  color: #0F172A !important;
 }
 
 * {
@@ -78,7 +78,7 @@ body {
   background: var(--bg-color);
   color: var(--text-primary);
   min-height: 100vh;
-  padding: calc(24px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 20px calc(60px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 20px;
+  padding: calc(18px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 22px calc(112px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 22px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -175,16 +175,16 @@ body {
 
 /* Pro Active/Inactive Switch Card */
 .pro-status-card {
-  background: linear-gradient(135deg, #2563EB 0%, #4F46E5 50%, #7C3AED 100%);
-  border-radius: 16px;
+  background: #14171D;
+  border: 1px solid #262B36;
+  border-radius: 12px;
   padding: 16px 18px;
   margin-bottom: 22px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 14px;
-  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.28);
-  transition: background 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: background 0.2s ease, border-color 0.2s ease;
 }
 
 .pro-status-card.inactive {
@@ -331,12 +331,12 @@ body.light-theme .pro-status-card.inactive {
   display: block;
   text-align: center;
   padding: 13px 0;
-  border-radius: 12px;
+  border-radius: 8px;
   font-size: 14px;
-  font-weight: 700;
+  font-weight: 600;
   text-decoration: none;
-  background: #0284C7;
-  color: #FFFFFF;
+  background: var(--text-primary);
+  color: var(--bg-color);
   transition: opacity 0.15s;
 }
 
@@ -391,12 +391,12 @@ body.light-theme .pro-status-card.inactive {
 
 .btn-activate {
   padding: 10px 18px;
-  background: rgba(0, 229, 255, 0.12);
-  border: 1px solid rgba(0, 229, 255, 0.3);
-  color: var(--fokk-cyan);
+  background: var(--pill-bg);
+  border: 1px solid var(--hairline);
+  color: var(--text-primary);
   font-size: 12.5px;
-  font-weight: 700;
-  border-radius: 10px;
+  font-weight: 600;
+  border-radius: 8px;
   cursor: pointer;
 }
 
@@ -421,39 +421,40 @@ body.light-theme .pro-status-card.inactive {
 .crypto-list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   margin-top: 10px;
+  border-top: 1px solid var(--hairline);
 }
 
 .crypto-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 9px 12px;
-  background: var(--pill-bg);
-  border-radius: 10px;
-  border: 1px solid var(--hairline);
+  padding: 11px 0;
+  border-bottom: 1px solid var(--hairline);
 }
 
 .crypto-token {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   overflow: hidden;
 }
 
 .token-pill {
-  font-size: 10.5px;
-  font-weight: 800;
-  padding: 2px 7px;
-  border-radius: 6px;
-  color: #000;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  width: 34px;
+  color: var(--text-primary) !important;
+  background: transparent !important;
+  padding: 0;
 }
 
 .token-address {
-  font-family: monospace;
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -461,13 +462,13 @@ body.light-theme .pro-status-card.inactive {
 }
 
 .btn-copy {
-  background: rgba(0, 229, 255, 0.12);
-  border: 1px solid rgba(0, 229, 255, 0.25);
-  color: var(--fokk-cyan);
-  font-size: 11px;
-  font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 7px;
+  background: transparent;
+  border: 1px solid var(--hairline);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 5px 11px;
+  border-radius: 6px;
   cursor: pointer;
   flex-shrink: 0;
 }

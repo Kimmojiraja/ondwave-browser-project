@@ -249,6 +249,7 @@
             android:foreground="?attr/selectableItemBackground">
 
             <ImageView
+                android:id="@+id/imgMenuEpochWatermark"
                 android:layout_width="76dp"
                 android:layout_height="76dp"
                 android:layout_gravity="end|center_vertical"

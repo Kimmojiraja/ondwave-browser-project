@@ -265,6 +265,7 @@ open class MediaHubActivity : AppCompatActivity() {
         var savedScrollY: Int = 0,
         val isPrivate: Boolean = false,
         var openerTabId: String? = null,
+        var openerUrl: String? = null,
         var groupName: String? = null,
         var groupColor: String? = null,
         var webView: WebView? = null,
@@ -5199,7 +5200,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     return true
                 }
 
+                val sourceTabForPopup = tabs.firstOrNull { it.webView === webView }
+                val sourceOpenerUrl = sourceTabForPopup?.openerUrl.orEmpty()
+                val sourceCheckUrl = sourceOpenerUrl.ifBlank { webView?.url.orEmpty() }
                 val targetHost = uri.host?.lowercase(Locale.ROOT).orEmpty()
+                val targetPathLower = uri.path?.lowercase(Locale.ROOT).orEmpty()
+                val rawUrlLower = rawUrl.lowercase(Locale.ROOT)
+                val isFromScriptPopupTab = sourceTabForPopup?.let {
+                    it.openerTabId != null && (it.url == "about:blank" || (webView?.copyBackForwardList()?.size ?: 0) <= 1)
+                } == true
                 val isExplicitUserNav = userGesture || hasRecentUserInteraction()
 
                 // Only block rogue unsolicited redirects (e.g. pop-unders or unauthorized script redirects)
@@ -5212,6 +5221,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     targetHost.startsWith("id.") ||
                     AUTH_URL_NAVIGATION_HINT_REGEX.containsMatchIn(rawUrl)
                 val isKnownAdPopunderHost = isBlockedAdOrPopunderHost(targetHost) ||
+                    targetHost.contains("flirtify") || targetHost.contains("ocarinaboot") ||
                     targetHost.contains("twinred") || targetHost.contains("bcgame") ||
                     targetHost.contains("1xbet") || targetHost.contains("parimatch") ||
                     targetHost.contains("pin-up") || targetHost.contains("pinupbet") ||
@@ -5224,10 +5234,15 @@ open class MediaHubActivity : AppCompatActivity() {
                     targetHost.contains("paripesa") || targetHost.contains("crickex") ||
                     targetHost.contains("jeetbuzz") || targetHost.contains("baji999") ||
                     targetHost.contains("lotus365") || targetHost.contains("winbuzz")
+                val isAdultOutboundPopupJump = isFromScriptPopupTab && isAdultMainHost(targetHost) && (
+                    targetPathLower.startsWith("/out/") || targetPathLower == "/out" ||
+                    targetPathLower.startsWith("/go/") || targetPathLower.contains("/spots/") ||
+                    rawUrlLower.contains("spottag") || rawUrlLower.contains("spotpagetype=")
+                )
                 // Block known popunder/ad-network redirects even when triggered during a user tap on an adult/video page
-                val isBlankPopupToAd = isKnownAdPopunderHost && !isSocialNavigation && !isAuthOrVerifyNav &&
-                    (webView?.url.isNullOrBlank() || webView?.url == "about:blank" || currentHost.isBlank() || registrableDomain(currentHost) != registrableDomain(targetHost))
-                if (isBlankPopupToAd && targetHost.isNotEmpty() && isShieldEnabledFor(currentHost.ifBlank { targetHost })) {
+                val isBlankPopupToAd = (isKnownAdPopunderHost || isAdultOutboundPopupJump) && !isSocialNavigation && !isAuthOrVerifyNav &&
+                    (webView?.url.isNullOrBlank() || webView?.url == "about:blank" || currentHost.isBlank() || isFromScriptPopupTab || registrableDomain(currentHost) != registrableDomain(targetHost))
+                if (isBlankPopupToAd && targetHost.isNotEmpty() && isShieldEnabledFor(sourceCheckUrl.ifBlank { rawUrl })) {
                     recordFilteredRequest(webView, targetHost)
                     runOnUiThread {
                         val tab = tabs.firstOrNull { it.webView === webView }
@@ -5238,9 +5253,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     return true
                 }
-                if (!isExplicitUserNav && !isSocialNavigation && !isAuthOrVerifyNav && targetHost.isNotEmpty() && isShieldEnabledFor(targetHost)) {
-                    val isBlockedByBrave = AdShieldApp.instance.braveEngine.checkNetworkRequest(rawUrl, webView?.url ?: "", "document").matched
-                    if (isBlockedByBrave || AdShieldApp.instance.blocklistEngine.isDomainBlocked(targetHost)) {
+                if ((isFromScriptPopupTab || !isExplicitUserNav) && !isSocialNavigation && !isAuthOrVerifyNav && targetHost.isNotEmpty() && isShieldEnabledFor(sourceCheckUrl.ifBlank { rawUrl })) {
+                    val isBlockedByBrave = AdShieldApp.instance.braveEngine.checkNetworkRequest(rawUrl, sourceCheckUrl, "document").matched
+                    if (isBlockedByBrave || AdShieldApp.instance.blocklistEngine.isDomainBlocked(targetHost) || AdShieldApp.instance.dohEngine.isKnownBlockedHost(targetHost)) {
                         recordFilteredRequest(webView, targetHost)
                         runOnUiThread {
                             val tab = tabs.firstOrNull { it.webView === webView }
@@ -9469,6 +9484,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     cleanUrlPath.endsWith(".json")
                 val inferredTypeHint = when {
                     acceptHeader.isNotBlank() && acceptHeader != "*/*" -> acceptHeader
+                    request?.isForMainFrame == true -> "text/html"
                     isMediaRequest -> "video/mp4"
                     looksLikeXhrOrApi -> "application/json"
                     cleanUrlPath.endsWith(".js") || cleanUrlPath.endsWith(".mjs") -> "application/javascript"
@@ -9527,24 +9543,36 @@ open class MediaHubActivity : AppCompatActivity() {
                     return createBlockedResourceResponse(urlStr)
                 }
 
-                // First-party adult-site ad/banner/cam/spot paths (xHamster, Pornhub, etc. proxy ads under own domain)
-                val isAdultMainHost = hostLower.contains("xhamster") || hostLower.contains("pornhub") ||
-                    hostLower.contains("xvideos") || hostLower.contains("xnxx") ||
-                    hostLower.contains("redtube") || hostLower.contains("youporn") ||
-                    hostLower.contains("spankbang") || hostLower.contains("eporner")
-                val isAdultFirstPartyAdPath = isAdultMainHost && (
+                // First-party adult-site ad/banner/cam/spot paths and subdomains (covers mirrors too!)
+                val isAdultHost = isAdultMainHost(hostLower)
+                val isAdultSubdomainAd = isAdultHost && (
+                    hostLower.startsWith("fido.") || hostLower.startsWith("valentine.") ||
+                    hostLower.startsWith("bbs.") || hostLower.startsWith("buzzer.") ||
+                    hostLower.startsWith("alaska.") || hostLower.startsWith("brick.") ||
+                    hostLower.startsWith("marine.") || hostLower.startsWith("port7.") ||
+                    hostLower.startsWith("rambo.") || hostLower.startsWith("rockpoint.") ||
+                    hostLower.startsWith("ocarinaboot.") || hostLower.startsWith("wonder.") ||
+                    hostLower.startsWith("promo.") || hostLower.startsWith("cams.") ||
+                    hostLower.startsWith("live.") || hostLower.startsWith("go.")
+                )
+                val isAdultFirstPartyAdPath = isAdultHost && request?.isForMainFrame != true && (
                     cleanUrlPath.contains("/ad/") || cleanUrlPath.contains("/ads/") ||
                     cleanUrlPath.contains("/adv/") || cleanUrlPath.contains("/spot/") ||
                     cleanUrlPath.contains("/spots/") || cleanUrlPath.contains("/banner") ||
                     cleanUrlPath.contains("/preroll") || cleanUrlPath.contains("/vast") ||
                     cleanUrlPath.contains("/vpaid") || cleanUrlPath.contains("/affiliates/") ||
                     cleanUrlPath.contains("/promo/") || cleanUrlPath.contains("/cams/") ||
-                    cleanUrlPath.contains("/widgets/") || urlStr.contains("popunder")
+                    cleanUrlPath.contains("/widgets/") || cleanUrlPath.contains("/api/models/vast") ||
+                    cleanUrlPath.contains("/out/") || cleanUrlPath.contains("/go/") ||
+                    urlStr.contains("popunder") || urlStr.contains("spottag") || urlStr.contains("spotpagetype=")
                 )
-                if (isAdultFirstPartyAdPath && !cleanUrlPath.contains("/video/") && !cleanUrlPath.contains("/videos/")) {
+                if (isAdultSubdomainAd || (isAdultFirstPartyAdPath && !isMediaRequest && !cleanUrlPath.contains("/video/") && !cleanUrlPath.contains("/videos/"))) {
                     recordFilteredRequest(view, host)
                     return createBlockedResourceResponse(urlStr, originHeader)
                 }
+
+                val isSharedCdnNonMedia = !isMediaRequest && isSharedGeneralCdnHost(hostLower)
+                val bypassStreamingHost = isStreamingHost(host) && !isSharedCdnNonMedia
 
                 // Dedicated Video Ad Network & VAST/VPAID Interceptor (0ms host-boundary check FIRST,
                 // BEFORE braveEngine cold-start or media/CDN bypasses so adult video/banner ads never leak).
@@ -9561,7 +9589,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 // Cross-site DNS/blocklist check BEFORE media/CDN bypasses (blocks rotating .mp4/.webp
                 // video banners on adult sites just like VPN/NetShield DNS blocking).
-                if (isCrossSiteRequest && !isStreamingHost(hostLower) &&
+                if (isCrossSiteRequest && !bypassStreamingHost &&
                     ((cachedEliteDnsFilter && isEliteDnsBlocked(hostLower)) ||
                         (!isMediaRequest && AdShieldApp.instance.blocklistEngine.isUrlBlocked(requestUrl ?: "")))
                 ) {
@@ -9602,7 +9630,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 // EasyList/uAssets @@ unbreak rules still win, and core streaming hosts stay exempt.
                 // Never block WebView IO threads during cold-start while adblock_rules_curated.txt initializes;
                 // fast 0ms blocklistEngine + VAST_AND_ADULT_AD_HOSTS cover requests until Brave is ready.
-                val rawBraveDecision = if (braveReady && !isStreamingHost(host) && !isSameSitePlayerAsset) {
+                val rawBraveDecision = if (braveReady && !bypassStreamingHost && !isSameSitePlayerAsset) {
                     AdShieldApp.instance.braveEngine.checkNetworkRequest(
                         url = requestUrl ?: "",
                         sourceUrl = pageUrl ?: "",
@@ -9640,7 +9668,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
                 // Streaming media infrastructure & actual video/audio streams bypass:
-                if (isStreamingHost(host) || isMediaRequest || isVideoCdnMedia || isSameSitePlayerAsset) {
+                if (bypassStreamingHost || isMediaRequest || isVideoCdnMedia || isSameSitePlayerAsset) {
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -9653,7 +9681,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     return super.shouldInterceptRequest(view, request)
                 }
 
-                if (isStreamingHost(host)) {
+                if (bypassStreamingHost) {
                     return super.shouldInterceptRequest(view, request)
                 }
 
@@ -9770,6 +9798,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val sourceTab = tabs.firstOrNull { it.webView === view }
                 val newTab = createTab("about:blank", isPrivate = sourceTab?.isPrivate == true || isIsolatedPrivateProfile).apply {
                     openerTabId = sourceTab?.id
+                    openerUrl = view?.url
                 }
                 sourceTab?.let { newTab.isDesktop = it.isDesktop }
                 tabs.add(newTab)
@@ -55053,6 +55082,43 @@ open class MediaHubActivity : AppCompatActivity() {
             "ezoic.net", "mediavine.com", "adthrive.com", "scorecardresearch.com", "quantserve.com"
         )
 
+        private fun isSharedGeneralCdnHost(hostLower: String): Boolean {
+            return hostLower == "akamaized.net" || hostLower.endsWith(".akamaized.net") ||
+                hostLower == "edgesuite.net" || hostLower.endsWith(".edgesuite.net") ||
+                hostLower == "edgekey.net" || hostLower.endsWith(".edgekey.net") ||
+                hostLower == "llnwd.net" || hostLower.endsWith(".llnwd.net")
+        }
+
+        private fun isAdultMainHost(hostLower: String): Boolean {
+            val clean = hostLower.trim().trimEnd('.')
+            if (clean.isBlank()) return false
+            return clean.contains("xhamster") || clean.contains("pornhub") ||
+                clean.contains("xvideos") || clean.contains("xnxx") ||
+                clean.contains("redtube") || clean.contains("youporn") ||
+                clean.contains("spankbang") || clean.contains("eporner") ||
+                clean.contains("hamsterix") || clean.contains("xhaccess") ||
+                clean.contains("xhopen") || clean.contains("openxh") ||
+                clean.contains("xhwebsite") || clean.contains("xhplus") ||
+                clean.contains("xhtotal") || clean.contains("xhtree") ||
+                clean.contains("xhvid") || clean.contains("xhbig") ||
+                clean.contains("xhofficial") || clean.contains("xhbranch") ||
+                clean.contains("xhchannel") || clean.contains("xhdate") ||
+                clean.contains("xhmoon") || clean.contains("xhplanet") ||
+                clean.contains("xhreal") || clean.contains("xhvictory") ||
+                clean.contains("xhadult") || clean.contains("xhlease") ||
+                clean.contains("megaxh.") || clean.contains("fullxh.") ||
+                clean.contains("valuexh.") || clean.contains("colourxh.") ||
+                clean.contains("galleryxh.") || clean.contains("seexh.") ||
+                clean.contains("interxh.") || clean.contains("usbxh.life") ||
+                clean.contains("myxh.today") || clean.contains("taoxh.life") ||
+                clean == "aawweb.beauty" || clean.endsWith(".aawweb.beauty") ||
+                clean.contains("faphouse") || clean.contains("tnaflix") ||
+                clean.contains("txxx.") || clean.contains("upornia") ||
+                clean.contains("tube8") || clean.contains("beeg.") ||
+                clean.contains("thumbzilla") || clean.contains("porntrex") ||
+                clean.contains("hqporner") || clean.contains("youjizz")
+        }
+
         private fun isBlockedAdOrPopunderHost(hostLower: String): Boolean {
             val clean = hostLower.trim().trimEnd('.')
             if (clean.isBlank()) return false
@@ -55067,6 +55133,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 clean.contains("wpadmngr") || clean.contains("xhpingcdn") ||
                 clean.contains("xhspot") || clean.contains("xhwide") ||
                 clean.contains("xhamsterlive") || clean.contains("xhamstercams") ||
+                clean.contains("flirtify") || clean.contains("ocarinaboot") ||
+                clean.startsWith("rockpoint.xh") || clean.startsWith("alaska.xh") ||
+                clean.startsWith("brick.xh") || clean.startsWith("marine.xh") ||
+                clean.startsWith("port7.xh") || clean.startsWith("rambo.xh") ||
+                clean.startsWith("fido.xh") || clean.startsWith("valentine.xh") ||
+                clean.startsWith("buzzer.xh") || clean.startsWith("wonder.xh") ||
                 clean.contains("mavrtracktor") || clean.contains("wmctjd") ||
                 clean.contains("sacdnssedge") || clean.contains("labadena") ||
                 clean.contains("sylikes") || clean.contains("doppiocdn") ||
@@ -55088,8 +55160,13 @@ open class MediaHubActivity : AppCompatActivity() {
             "doubleclick.net", "2mdn.net", "googlesyndication.com", "googleadservices.com",
             "fwmrm.net", "innovid.com", "springserve.com",
             "teads.tv", "spotxchange.com",
-            "xhpingcdn.com", "xhspot.com", "xhwide.com", "xhwide2.com", "xhwide3.com",
+            "flirtify.com", "video.flirtify.com",
+            "xhpingcdn.com", "xhspot.com", "xhwide.com", "xhwide1.com", "xhwide2.com", "xhwide3.com",
             "xhwide4.com", "xhwide5.com", "xhamster.live", "mavrtracktor.com", "wmctjd.com",
+            "fido.xhamster.com", "bbs.xhamster.com", "rambo.xhamster.com", "eu-west-2.xhamster.com",
+            "alaska.xhamster.com", "alaska.xhamster.desi", "brick.xhamster.com", "brick.xhamster.desi",
+            "marine.xhamster.com", "marine.xhamster.desi", "port7.xhamster.com", "port7.xhamster.desi",
+            "rockpoint.xhamster.com", "rockpoint.xhamster.desi", "rockpoint.xhaccess.com",
             "sacdnssedge.com", "labadena.com", "sylikes.com", "ts-static.com", "doppiocdn.media",
             "stripchat.global", "stripchat.dev", "stripchat.xxx", "chaturbate.eu", "bongacams.org",
             "myavlive.net", "camwho.com", "livecams.com", "jerkmate.net", "flirt4free.net",

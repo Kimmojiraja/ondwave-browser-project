@@ -10,6 +10,8 @@ import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * High-performance Encrypted DNS-over-HTTPS (DoH) & Threat Neutralization Resolver.
@@ -53,7 +55,7 @@ class DnsOverHttpsEngine {
     }
 
     enum class Provider(val displayName: String, val endpoint: String, val isAdBlocking: Boolean) {
-        ADGUARD(PROVIDER_ADGUARD, "https://dns.adguard-dns.com/dns-query", true),
+        ADGUARD(PROVIDER_ADGUARD, "https://dns.adguard-dns.com/resolve", true),
         NEXTDNS(PROVIDER_NEXTDNS, "https://dns.nextdns.io/dns-query", true),
         CONTROLD(PROVIDER_CONTROLD, "https://freedns.controld.com/p2", true),
         MULLVAD(PROVIDER_MULLVAD, "https://adblock.doh.mullvad.net/dns-query", true),
@@ -70,6 +72,7 @@ class DnsOverHttpsEngine {
 
     private val cache = ConcurrentHashMap<String, CacheEntry>()
     private val knownBlockedHosts = ConcurrentHashMap.newKeySet<String>()
+    private val inflightHostChecks = ConcurrentHashMap<String, CountDownLatch>()
 
     var currentProvider: Provider = Provider.ADGUARD
     var isEnabled: Boolean = true
@@ -113,69 +116,113 @@ class DnsOverHttpsEngine {
             return false
         }
 
-        var conn: HttpURLConnection? = null
-        return try {
-            val encodedHost = java.net.URLEncoder.encode(cleanHost, "UTF-8")
-            val queryUrl = "${currentProvider.endpoint}?name=${encodedHost}&type=A"
-            val url = URL(queryUrl)
-            conn = (url.openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 1200
-                readTimeout = 1200
-                setRequestProperty("Accept", "application/dns-json")
-                setRequestProperty("User-Agent", "FokkShield/1.0")
+        // Coalesce concurrent subresource lookups for the same domain onto a single DoH request.
+        val myLatch = CountDownLatch(1)
+        val existingLatch = inflightHostChecks.putIfAbsent(cleanHost, myLatch)
+        if (existingLatch != null) {
+            runCatching { existingLatch.await(800, TimeUnit.MILLISECONDS) }
+            if (isKnownBlockedHost(cleanHost)) return true
+            val reCached = cache[cleanHost]
+            if (reCached != null && System.currentTimeMillis() < reCached.expiresAtMs) {
+                return reCached.isBlocked
             }
+            return false
+        }
 
-            if (conn.responseCode == 200) {
-                val responseStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
-                val json = JSONObject(responseStr)
-                val status = json.optInt("Status", -1)
+        val endpointsToTry = buildList {
+            add(currentProvider.endpoint)
+            if (currentProvider != Provider.ADGUARD) {
+                add(Provider.ADGUARD.endpoint)
+            }
+        }
+        val encodedHost = runCatching { java.net.URLEncoder.encode(cleanHost, "UTF-8") }.getOrNull()
+        if (encodedHost.isNullOrBlank()) {
+            inflightHostChecks.remove(cleanHost, myLatch)
+            myLatch.countDown()
+            return false
+        }
 
-                // NXDOMAIN (status 3) on ad-blocking resolver indicates domain blocked
-                if (status == 3) {
-                    knownBlockedHosts.add(cleanHost)
-                    cache[cleanHost] = CacheEntry(emptyList(), isBlocked = true, System.currentTimeMillis() + 3600000L)
-                    return true
-                }
+        try {
+            for (endpoint in endpointsToTry) {
+                var conn: HttpURLConnection? = null
+                try {
+                    val queryUrl = "$endpoint?name=${encodedHost}&type=A"
+                    conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+                        requestMethod = "GET"
+                        connectTimeout = 650
+                        readTimeout = 650
+                        setRequestProperty("Accept", "application/dns-json")
+                        setRequestProperty("User-Agent", "FokkShield/1.0")
+                    }
 
-                if (status == 0 && json.has("Answer")) {
-                    val answers = json.getJSONArray("Answer")
-                    var hasSinkholeIp = false
-                    val result = mutableListOf<InetAddress>()
-                    var minTtl = 300L
+                    if (conn.responseCode == 200) {
+                        val contentType = conn.contentType?.lowercase().orEmpty()
+                        if (contentType.contains("dns-message")) {
+                            // Endpoint only supports RFC 8484 binary wireformat; fall through to JSON fallback.
+                            continue
+                        }
+                        val responseStr = BufferedReader(InputStreamReader(conn.inputStream)).use { it.readText() }
+                        val trimmed = responseStr.trimStart()
+                        if (!trimmed.startsWith("{")) continue
+                        val json = JSONObject(trimmed)
+                        val status = json.optInt("Status", -1)
 
-                    for (i in 0 until answers.length()) {
-                        val record = answers.getJSONObject(i)
-                        val type = record.optInt("type", 1)
-                        if (type == 1) {
-                            val ip = record.optString("data", "").trim()
-                            val ttl = record.optLong("TTL", 300L)
-                            if (ttl < minTtl) minTtl = ttl
-                            if (ip == "0.0.0.0" || ip == "127.0.0.1" || ip == "::") {
-                                hasSinkholeIp = true
-                            } else if (ip.isNotEmpty()) {
-                                runCatching { result.add(InetAddress.getByName(ip)) }
+                        // NXDOMAIN (status 3) on ad-blocking resolver indicates domain blocked
+                        if (status == 3) {
+                            knownBlockedHosts.add(cleanHost)
+                            cache[cleanHost] = CacheEntry(emptyList(), isBlocked = true, System.currentTimeMillis() + 3600000L)
+                            return true
+                        }
+
+                        if (status == 0 && json.has("Answer")) {
+                            val answers = json.getJSONArray("Answer")
+                            var hasSinkholeIp = false
+                            val result = mutableListOf<InetAddress>()
+                            var minTtl = 300L
+
+                            for (i in 0 until answers.length()) {
+                                val record = answers.getJSONObject(i)
+                                val type = record.optInt("type", 1)
+                                if (type == 1) {
+                                    val ip = record.optString("data", "").trim()
+                                    val ttl = record.optLong("TTL", 300L)
+                                    if (ttl < minTtl) minTtl = ttl
+                                    if (ip == "0.0.0.0" || ip == "127.0.0.1" || ip == "::") {
+                                        hasSinkholeIp = true
+                                    } else if (ip.isNotEmpty()) {
+                                        runCatching { result.add(InetAddress.getByName(ip)) }
+                                    }
+                                }
                             }
+
+                            if (hasSinkholeIp) {
+                                knownBlockedHosts.add(cleanHost)
+                                val ttlMs = (minTtl.coerceAtLeast(300L) * 1000L)
+                                cache[cleanHost] = CacheEntry(emptyList(), isBlocked = true, System.currentTimeMillis() + ttlMs)
+                                return true
+                            }
+
+                            val ttlMs = (minTtl.coerceAtLeast(60L) * 1000L)
+                            cache[cleanHost] = CacheEntry(result, isBlocked = false, System.currentTimeMillis() + ttlMs)
+                            return false
+                        }
+                        if (status == 0) {
+                            cache[cleanHost] = CacheEntry(emptyList(), isBlocked = false, System.currentTimeMillis() + 120000L)
+                            return false
                         }
                     }
-
-                    if (hasSinkholeIp) {
-                        knownBlockedHosts.add(cleanHost)
-                        val ttlMs = (minTtl.coerceAtLeast(300L) * 1000L)
-                        cache[cleanHost] = CacheEntry(emptyList(), isBlocked = true, System.currentTimeMillis() + ttlMs)
-                        return true
-                    }
-
-                    val ttlMs = (minTtl.coerceAtLeast(60L) * 1000L)
-                    cache[cleanHost] = CacheEntry(result, isBlocked = false, System.currentTimeMillis() + ttlMs)
-                    return false
+                } catch (_: Exception) {
+                    // Try fallback JSON DoH endpoint if primary timed out or rejected JSON.
+                } finally {
+                    runCatching { conn?.disconnect() }
                 }
             }
-            false
-        } catch (e: Exception) {
-            false
+            // Brief negative cache so offline/unresponsive hosts don't stall repeated subresources.
+            cache[cleanHost] = CacheEntry(emptyList(), isBlocked = false, System.currentTimeMillis() + 30000L)
+            return false
         } finally {
-            runCatching { conn?.disconnect() }
+            inflightHostChecks.remove(cleanHost, myLatch)
+            myLatch.countDown()
         }
     }
 

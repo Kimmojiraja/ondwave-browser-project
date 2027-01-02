@@ -592,3 +592,43 @@ secure.ix
 
 # Path-scoped rules: block Facebook pixel without breaking facebook.com login
 ||facebook.com^tr
+
+# Adult mirror ad servers, cam widgets & popunder subdomains
+flirtify.com
+video.flirtify.com
+fido.xhamster.com
+bbs.xhamster.com
+alaska.xhamster.com
+alaska.xhamster.desi
+alaska.xhamster2.com
+alaska.xhamster3.com
+brick.xhamster.com
+brick.xhamster.desi
+brick.xhamster2.com
+brick.xhamster3.com
+marine.xhamster.com
+marine.xhamster.desi
+marine.xhamster2.com
+marine.xhamster3.com
+port7.xhamster.com
+port7.xhamster.desi
+port7.xhamster2.com
+port7.xhamster3.com
+rambo.xhamster.com
+eu-west-2.xhamster.com
+rockpoint.xhamster.com
+rockpoint.xhamster.desi
+rockpoint.xhamster2.com
+rockpoint.xhamster3.com
+rockpoint.xhamster42.desi
+rockpoint.xhaccess.com
+wonder.xhamster.com
+go.xhamsterlive.com
+ts-static.com
+doppiocdn.media
+doppiocdn.live
+mavrtracktor.com
+wmctjd.com
+sacdnssedge.com
+labadena.com
+sylikes.com

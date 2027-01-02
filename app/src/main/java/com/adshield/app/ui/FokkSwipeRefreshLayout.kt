@@ -19,13 +19,15 @@ class FokkSwipeRefreshLayout @JvmOverloads constructor(
 ) : SwipeRefreshLayout(context, attrs) {
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val minPullDistancePx = 64f * resources.displayMetrics.density
-    private val scrollCooldownMs = 450L
+    private val minPullDistancePx = 116f * resources.displayMetrics.density
+    private val scrollCooldownMs = 1100L
+    @Volatile
     private var lastScrollChangeUptimeMs = 0L
     private var activePointerId = MotionEvent.INVALID_POINTER_ID
     private var downX = 0f
     private var downY = 0f
     private var gestureBlockedByAngle = false
+    @Volatile
     private var gestureBlockedByScroll = false
 
     fun markPageScrolled() {
@@ -81,11 +83,16 @@ class FokkSwipeRefreshLayout @JvmOverloads constructor(
                 return false
             }
             if (dy <= 0f) return false
-            if (dx > touchSlop && dy < dx * 1.8f) {
+            if (dx > touchSlop && dy < dx * 2.2f) {
                 gestureBlockedByAngle = true
                 return false
             }
-            if (dy < minPullDistancePx || dy <= dx * 1.8f) {
+            if (dy < minPullDistancePx || dy <= dx * 2.2f) {
+                return false
+            }
+            val coolingDownNow = (SystemClock.uptimeMillis() - lastScrollChangeUptimeMs) < scrollCooldownMs
+            if (coolingDownNow || canChildScrollUp()) {
+                gestureBlockedByScroll = true
                 return false
             }
         }

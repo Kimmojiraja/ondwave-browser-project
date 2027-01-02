@@ -97,6 +97,9 @@ class BraveAdblockEngine(private val context: Context) {
         runCatching {
             File(context.cacheDir, "adblock_rust_v1.bin").takeIf { it.exists() }?.delete()
             File(context.cacheDir, "adblock_rust_v2_easylist.bin").takeIf { it.exists() }?.delete()
+            context.cacheDir.listFiles()?.forEach { f ->
+                if (f.name.startsWith("adblock_rust_v5_")) f.delete()
+            }
         }
     }
 
@@ -156,7 +159,26 @@ class BraveAdblockEngine(private val context: Context) {
             val rulesBuilder = StringBuilder(6 * 1024 * 1024)
             var rules = 0
 
+            // 0. Always prepend curated prelude rules first so adult/mirror/mobile/payment rules
+            // apply on cold start and immediately after APK updates even offline.
+            try {
+                context.assets.open("adblock_rules_prelude.txt").use { input ->
+                    BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
+                        reader.forEachLine { line ->
+                            val trimmed = line.trim()
+                            if (trimmed.isNotEmpty() && !trimmed.startsWith("!") && !trimmed.startsWith("[")) {
+                                rulesBuilder.append(trimmed).append('\n')
+                                rules++
+                            }
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not load adblock_rules_prelude.txt", e)
+            }
+
             // 1. Prefer the auto-updated merged list when present; otherwise use the bundled snapshot.
+            val mainRulesBefore = rules
             val updatedText = if (updatedFile.isFile && updatedFile.length() > 1_000_000L) {
                 runCatching { updatedFile.bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrNull()
             } else null
@@ -172,7 +194,7 @@ class BraveAdblockEngine(private val context: Context) {
                 Log.i(TAG, "Loaded ${rulesBuilder.length - before} chars of auto-updated filter lists")
             }
 
-            if (rules == 0) {
+            if (rules == mainRulesBefore) {
                 try {
                     context.assets.open("adblock_rules_curated.txt").use { input ->
                         BufferedReader(InputStreamReader(input, Charsets.UTF_8)).use { reader ->
@@ -330,7 +352,7 @@ class BraveAdblockEngine(private val context: Context) {
 
     companion object {
         private const val TAG = "BraveAdblockEngine"
-        private const val CACHE_FILE_PREFIX = "adblock_rust_v5_hybrid_resources"
+        private const val CACHE_FILE_PREFIX = "adblock_rust_v6_hybrid_resources"
         private const val INITIALIZATION_WAIT_MS = 8000L
 
         private val FALLBACK_ALLOW_DECISION = BlockDecision(

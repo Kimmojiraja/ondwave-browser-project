@@ -74,7 +74,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="Fokk is built on a simple principle: your browser works exclusively for you. Zero telemetry, zero analytics SDKs, zero background data harvesting, and 100% on-device filtering."
+                android:text="ondwave is built on a simple principle: no account, zero analytics SDKs, zero ad telemetry, and local on-device filtering. Optional Oryn AI cloud requests are disclosed in Privacy Policy."
                 android:textColor="@color/text_secondary"
                 android:textSize="12.5sp"
                 android:lineSpacingExtra="2dp" />

@@ -499,7 +499,7 @@
                 <img src="ondwave_orb_light.png" alt="ondwave Logo" class="hero-logo-img hero-logo-light" onerror="this.src='fokk_logo.png'">
                 <div>
                     <h1 class="hero-title">ondwave</h1>
-                    <div class="version-tag">Version 3.2.8 &bull; Android Release</div>
+                    <div class="version-tag">Version 3.2.26 &bull; Android Release</div>
                 </div>
             </div>
             <p class="hero-tagline">
@@ -514,12 +514,12 @@
                 <h2 class="section-title">Built for Android</h2>
             </div>
             <p class="paragraph">
-                Android is our active release (<strong>v3.2.8</strong>). Desktop builds for Windows, Linux, and macOS are currently in the <strong>Alpha / in-development</strong> phase and are not yet ready for daily use.
+                Android is our active release (<strong>v3.2.26</strong>). Desktop builds for Windows, Linux, and macOS are currently in the <strong>Alpha / in-development</strong> phase and are not yet ready for daily use.
             </p>
             <div class="platform-grid">
                 <div class="platform-box">
-                    <div class="platform-name">Android &middot; v3.2.8</div>
-                    <div class="platform-detail">Primary release with Fokk Shield filtering (on-device network &amp; cosmetic protection), background audio/video playback, Oryn AI answer &amp; fact-check engine, Fokk Epoch snapshots &amp; live monitors, Smart-Cloak DoH/anti-DPI, isolated private profiles, and AMOLED dark mode.</div>
+                    <div class="platform-name">Android &middot; v3.2.26</div>
+                    <div class="platform-detail">Primary release with ondwave Shield filtering (on-device network &amp; cosmetic protection), background audio/video playback, Oryn AI answer &amp; fact-check engine (hybrid on-device / named cloud providers), ondwave Epoch snapshots &amp; live monitors, Smart-Cloak DoH/anti-DPI (no VPN service), isolated private profiles, and AMOLED dark mode.</div>
                 </div>
             </div>
         </div>
@@ -531,7 +531,7 @@
                 <h2 class="section-title">Client-Side Engineering by Design</h2>
             </div>
             <p class="paragraph">
-                Every component operates with low latency, minimal memory overhead, and zero analytical profiling. All filtering and routing execution happens locally on your hardware.
+                Filtering, bookmarks, history, private tabs, and Epoch snapshots stay locally on your device with zero analytics SDKs. Optional Oryn AI cloud requests and search grounding are disclosed in <a href="fokk_privacy.html" style="color:var(--fokk-cyan);">Privacy Policy</a>.
             </p>
             <div class="feature-list">
                 <div class="feature-item">
@@ -539,8 +539,8 @@
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     </div>
                     <div class="feature-body">
-                        <div class="feature-headline">AdShield Filtering Engine</div>
-                        <div class="feature-copy">Filters most ads, trackers, and pop-ups on-device using the Fokk Shield engine and safe cosmetic cleanup, while keeping video players smooth at normal 1.0x playback.</div>
+                        <div class="feature-headline">ondwave Shield Filtering Engine</div>
+                        <div class="feature-copy">Filters most ads, trackers, and pop-ups on-device using the ondwave Shield engine (<code>adblock-rust</code>) and safe cosmetic cleanup, while keeping video players smooth at normal 1.0x playback.</div>
                     </div>
                 </div>
                 <div class="feature-item">
@@ -548,8 +548,8 @@
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/></svg>
                     </div>
                     <div class="feature-body">
-                        <div class="feature-headline">Fokk Smart-Cloak (Free · Native Speed)</div>
-                        <div class="feature-copy">Bypasses ISP DNS blocking and website throttling locally at 100% of your real internet bandwidth with zero proxy latency. Combines authentic encrypted DNS-over-HTTPS (DoH) with ByeDPI-style local 2-byte TLS ClientHello SNI fragmentation.</div>
+                        <div class="feature-headline">ondwave Smart-Cloak (Free · Native Speed)</div>
+                        <div class="feature-copy">Browser-level encrypted DNS-over-HTTPS (DoH) combined with local 2-byte TLS ClientHello SNI fragmentation. Does not install a system-wide VPN or request Android's <code>VpnService</code> permission.</div>
                     </div>
                 </div>
                 <div class="feature-item">
@@ -557,7 +557,7 @@
                         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
                     </div>
                     <div class="feature-body">
-                        <div class="feature-headline">Fokk Epoch &amp; Pulse</div>
+                        <div class="feature-headline">ondwave Epoch &amp; Pulse</div>
                         <div class="feature-copy">Saves structured offline page snapshots with images for instant search or Ask Oryn AI, watches live webpage elements for changes, and shows real-time third-party connections per page.</div>
                     </div>
                 </div>
@@ -567,7 +567,7 @@
                     </div>
                     <div class="feature-body">
                         <div class="feature-headline">Oryn AI Truth Engine</div>
-                        <div class="feature-copy">Real-time forensic verification, bias auditing, and community fact-checking directly over social media feeds (X, Reddit, Threads, YouTube). Operates with privacy-preserving local heuristics.</div>
+                        <div class="feature-copy">User-initiated summaries, verification, bias checks, and cross-source checks. Runs on-device when supported; otherwise routes prompts and relevant page excerpts through named cloud providers (or your own API key). See <a href="fokk_privacy.html" style="color:var(--fokk-cyan);">Privacy Policy</a> for the full provider list.</div>
                     </div>
                 </div>
                 <div class="feature-item">
@@ -598,10 +598,20 @@
                 <h2 class="section-title">Support Independent Development</h2>
             </div>
             <p class="paragraph">
-                Fokk is developed independently without corporate investment or user monetization. Your direct backing powers ongoing bug fixes, security audits, and continuous performance improvements.
+                ondwave is an independent open-source project published by <strong>Fokk Labs</strong> (maintained by Kimmoji Raja) without corporate investment, ads, or user profiling. Direct backing supports ongoing maintenance, security fixes, and infrastructure costs.
             </p>
 
             <div class="links-list">
+                <a href="fokk_privacy.html" class="link-row">
+                    <div class="link-meta">
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--fokk-cyan)"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        <div>
+                            <div class="link-title">Privacy Policy &amp; AI Disclosure</div>
+                            <div class="link-sub">Exactly what stays local vs. named cloud providers</div>
+                        </div>
+                    </div>
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-secondary)"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                </a>
                 <a href="fokk_contributing.html" class="link-row">
                     <div class="link-meta">
                         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--fokk-gold)"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
@@ -676,20 +686,20 @@
         <div class="editorial-section" style="border-bottom: none; padding-bottom: 0;">
             <div class="section-header">
                 <span class="section-tag">Privacy Policy &amp; License</span>
-                <h2 class="section-title">Zero Data Retention</h2>
+                <h2 class="section-title">Transparent Privacy Boundaries</h2>
             </div>
             <p class="paragraph">
-                All bookmarks, history, and configuration files are stored exclusively in your local device sandbox:
+                All bookmarks, history, Epoch snapshots, and configuration files are stored locally in your Android app sandbox:
                 <br><code style="color:var(--fokk-cyan); font-size:11.5px;">/data/data/com.adshield.app/</code>
             </p>
             <p class="paragraph" style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 12px;">
-                No analytical telemetry servers exist. No usage cookies are gathered. No IP addresses are logged.
+                No analytics SDKs or browsing-history telemetry servers exist. Optional Oryn AI cloud requests and search grounding are fully disclosed in our <a href="fokk_privacy.html" style="color:var(--fokk-cyan);">Privacy Policy</a>.
             </p>
 
             <details class="details-block">
-                <summary class="details-summary">Legal &amp; Fair-Use Notice</summary>
+                <summary class="details-summary">Legal &amp; Non-Affiliation Notice</summary>
                 <div class="details-content">
-                    Fokk operates strictly on the client side. Web filtering, cookie suppression, and ad neutralization are applied locally on content delivered to your device under standard user autonomy principles. All product names and registered trademarks remain the property of their respective owners.
+                    ondwave's filtering, cookie suppression, and storage operate locally on your device. Optional cloud AI and search queries are sent only when explicitly triggered (see Privacy Policy). ondwave is published independently by Fokk Labs and is <strong>not affiliated with Wave Browser (wavebrowser.co)</strong>. All product names and registered trademarks remain the property of their respective owners.
                 </div>
             </details>
             <details class="details-block">
@@ -702,7 +712,7 @@
         </div>
 
         <div class="footer-note">
-            &copy; 2026 ondwave Project &bull; Built for user privacy
+            &copy; 2027 ondwave &bull; Published by Fokk Labs &bull; Not affiliated with Wave Browser
         </div>
     </div>
 

@@ -88,7 +88,7 @@
         android:layout_marginVertical="36dp"
         android:gravity="center"
         android:lineSpacingExtra="4dp"
-        android:text="No saved summaries yet.\nTap the Bookmark button on any Fokk Summary to save it for offline review!"
+        android:text="No saved summaries yet.\nTap the Bookmark button on any ondwave Summary to save it for offline review!"
         android:textColor="@color/text_secondary"
         android:textSize="13.5sp"
         android:visibility="gone" />

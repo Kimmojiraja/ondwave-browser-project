@@ -384,7 +384,7 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:lineSpacingExtra="3dp"
-                        android:text="Android's Private DNS setting lets you choose a third-party provider. Filtering and data handling depend on that provider; Fokk Shield only copies the hostname for you.\n1. Settings -> Network &amp; Internet -> Private DNS.\n2. Select 'Private DNS provider hostname'.\n3. Enter: p2.freedns.controld.com"
+                        android:text="Android's Private DNS setting lets you choose a third-party provider. Filtering and data handling depend on that provider; ondwave Shield only copies the hostname for you.\n1. Settings -> Network &amp; Internet -> Private DNS.\n2. Select 'Private DNS provider hostname'.\n3. Enter: p2.freedns.controld.com"
                         android:textColor="@color/text_secondary"
                         android:textSize="13sp" />
 
@@ -474,7 +474,7 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="FokkShield Updates"
+                        android:text="ondwave Shield Updates"
                         android:textColor="@color/text_primary"
                         android:textSize="16sp"
                         android:textStyle="bold" />

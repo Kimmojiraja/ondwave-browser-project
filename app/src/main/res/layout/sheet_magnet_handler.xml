@@ -44,7 +44,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
         android:layout_marginBottom="16dp"
-        android:text="Stream video directly in Fokk or pass to an external client"
+        android:text="Stream video directly in ondwave or pass to an external client"
         android:textColor="@color/text_secondary"
         android:textSize="12.5sp" />
 

@@ -3973,6 +3973,9 @@ object FokkAiEngine {
                 externalSources.isNotEmpty() -> externalSources
                 else -> previousSources
             }
+            if (execMode == AiExecutionMode.LOCAL_ONLY) {
+                lastInferenceFailureReason = InferenceFailureReason.NONE
+            }
             buildOfflineForensicSynthesis(
                 query = userQuery,
                 pageContext = cleanContext,
@@ -3981,7 +3984,8 @@ object FokkAiEngine {
                 pageHost = pageHost,
                 pageAuthor = pageAuthor,
                 pagePublished = pagePublished,
-                failureReason = lastInferenceFailureReason
+                failureReason = if (execMode == AiExecutionMode.LOCAL_ONLY) InferenceFailureReason.NONE else lastInferenceFailureReason,
+                conversationHistory = conversationHistory
             )
         }
 
@@ -6124,7 +6128,16 @@ object FokkAiEngine {
             - Reply with exactly NEED_WEB only if the question strictly requires fresh current facts that are missing from your input.
         """.trimIndent()
 
+        tryEvaluateLocalMathOrUnit(cleanQ)?.let { localCalc ->
+            if (getAiExecutionMode(context) == AiExecutionMode.LOCAL_ONLY) {
+                lastInferenceFailureReason = InferenceFailureReason.NONE
+                return@withContext FollowUpReply(localCalc.removeSuffix("."), emptyList())
+            }
+        }
         val execMode = getAiExecutionMode(context)
+        if (execMode == AiExecutionMode.LOCAL_ONLY) {
+            lastInferenceFailureReason = InferenceFailureReason.NONE
+        }
         val hasLocalServer = normalizeLocalLlmChatUrl(getLocalLlmConfig(context).first).isNotBlank()
         if (hasLocalServer && (execMode == AiExecutionMode.LOCAL_ONLY || execMode == AiExecutionMode.ON_DEVICE_FIRST || !isByok)) {
             val localRaw = queryConfiguredLocalOpenAiEndpoint(
@@ -6142,6 +6155,7 @@ object FokkAiEngine {
                 !isInternalControlSentinel(localClean) &&
                 !localClean.contains("No confirmed details found", ignoreCase = true)
             ) {
+                lastInferenceFailureReason = InferenceFailureReason.NONE
                 return@withContext FollowUpReply(localClean, filterRelevantSourcesForReply(combinedSources, localClean))
             }
         }
@@ -6301,6 +6315,9 @@ object FokkAiEngine {
             }
         }
 
+        tryEvaluateLocalMathOrUnit(cleanQ)?.let { localCalc ->
+            return@withContext FollowUpReply(localCalc.removeSuffix("."), emptyList())
+        }
         extractBestExcerpt(finalSources, preferWeb = needsProactiveSearch)
     }
 
@@ -6424,6 +6441,101 @@ object FokkAiEngine {
      * Deduplicates scraped titles/dates, extracts structured recommendations and entity summaries,
      * and clearly surfaces connectivity/quota notes rather than mimicking raw link dumps.
      */
+    internal fun tryEvaluateLocalMathOrUnit(query: String): String? {
+        val q = query.trim().replace(",", "")
+        // 1. Percentage of X: "15% of 2400", "what is 12.5 percent of 800"
+        Regex("""(\d+(?:\.\d+)?)\s*(?:%|percent)\s+of\s+(-?\d+(?:\.\d+)?)""", RegexOption.IGNORE_CASE).find(q)?.let { m ->
+            val pct = m.groupValues[1].toDoubleOrNull() ?: return@let
+            val base = m.groupValues[2].toDoubleOrNull() ?: return@let
+            val res = (pct / 100.0) * base
+            val fmt = if (res % 1.0 == 0.0) res.toLong().toString() else String.format(Locale.US, "%.4f", res).trimEnd('0').trimEnd('.')
+            return "**Result:** **$fmt** (${m.groupValues[1]}% of ${m.groupValues[2]})."
+        }
+        // 2. Simple unit conversions
+        Regex("""(-?\d+(?:\.\d+)?)\s*(km|kilometers?|mi|miles?|kg|kilograms?|lbs?|pounds?|c|celsius|f|fahrenheit|cm|inches?|in)\s+(?:to|in|into)\s+(km|kilometers?|mi|miles?|kg|kilograms?|lbs?|pounds?|c|celsius|f|fahrenheit|cm|inches?|in)\b""", RegexOption.IGNORE_CASE)
+            .find(q)?.let { m ->
+                val v = m.groupValues[1].toDoubleOrNull() ?: return@let
+                val fromU = m.groupValues[2].lowercase(Locale.ROOT)
+                val toU = m.groupValues[3].lowercase(Locale.ROOT)
+                fun normUnit(u: String) = when {
+                    u.startsWith("km") || u.startsWith("kilo") -> "km"
+                    u.startsWith("mi") -> "mi"
+                    u.startsWith("kg") -> "kg"
+                    u.startsWith("lb") || u.startsWith("pound") -> "lb"
+                    u == "c" || u.startsWith("cel") -> "c"
+                    u == "f" || u.startsWith("fah") -> "f"
+                    u.startsWith("cm") -> "cm"
+                    u.startsWith("in") -> "in"
+                    else -> u
+                }
+                val u1 = normUnit(fromU); val u2 = normUnit(toU)
+                val outVal: Double? = when (u1 to u2) {
+                    "km" to "mi" -> v * 0.621371
+                    "mi" to "km" -> v / 0.621371
+                    "kg" to "lb" -> v * 2.20462
+                    "lb" to "kg" -> v / 2.20462
+                    "c" to "f" -> (v * 9.0 / 5.0) + 32.0
+                    "f" to "c" -> (v - 32.0) * 5.0 / 9.0
+                    "cm" to "in" -> v / 2.54
+                    "in" to "cm" -> v * 2.54
+                    else -> null
+                }
+                if (outVal != null) {
+                    val fmt = String.format(Locale.US, "%.2f", outVal).trimEnd('0').trimEnd('.')
+                    return "**Conversion:** **$v $u1** = **$fmt $u2**."
+                }
+            }
+        // 3. Basic 2-term arithmetic expression: "245 * 18", "(120 + 80) / 5", "solve 144 / 12"
+        val arithExpr = q
+            .replace(Regex("""(?i)^(?:what\s+is|calculate|compute|solve|evaluate)\s+"""), "")
+            .trimEnd('?', '=', ' ')
+        Regex("""^\(?\s*(-?\d+(?:\.\d+)?)\s*([+\-*/])\s*(-?\d+(?:\.\d+)?)\s*\)?$""").matchEntire(arithExpr)?.let { m ->
+            val a = m.groupValues[1].toDoubleOrNull() ?: return@let
+            val op = m.groupValues[2]
+            val b = m.groupValues[3].toDoubleOrNull() ?: return@let
+            if (op == "/" && b == 0.0) return "**Result:** Undefined (division by zero)."
+            val ans = when (op) {
+                "+" -> a + b
+                "-" -> a - b
+                "*" -> a * b
+                "/" -> a / b
+                else -> return@let
+            }
+            val fmt = if (ans % 1.0 == 0.0) ans.toLong().toString() else String.format(Locale.US, "%.6f", ans).trimEnd('0').trimEnd('.')
+            return "**Result:** `$arithExpr` = **$fmt**."
+        }
+        return null
+    }
+
+    internal fun extractTopicSubjectFromHistory(
+        conversationHistory: List<Pair<String, String>>
+    ): String {
+        for ((q, a) in conversationHistory.asReversed()) {
+            val cleanQ = q.trim()
+            val cleanA = a.trim()
+            val boldEnt = Regex("""^\s*(?:#{1,4}\s*|\*{2})([^*\n#]{3,52})""")
+                .find(cleanA)
+                ?.groupValues?.get(1)
+                ?.trim()
+                ?.takeIf {
+                    !it.lowercase(Locale.ROOT).startsWith("key ") &&
+                        !it.lowercase(Locale.ROOT).startsWith("top ") &&
+                        !it.lowercase(Locale.ROOT).startsWith("highlights") &&
+                        !it.lowercase(Locale.ROOT).startsWith("status") &&
+                        !it.lowercase(Locale.ROOT).startsWith("result")
+                }
+            if (!boldEnt.isNullOrBlank()) return boldEnt
+            val strippedQ = cleanQ
+                .replace(Regex("""(?i)^(?:is|are|was|were|has|have|did|does|do|when|where|who|what|which|how|why|can|could)\s+(?:the\s+)?"""), "")
+                .replace(Regex("""(?i)\b(?:released|release\s+date|out\s+yet|premiered|coming\s+out|happening|about|today|now|this\s+week)\b.*$"""), "")
+                .trim('?', '.', ' ', '"', '\'')
+            if (strippedQ.length in 3..52 && !Regex("""^(?:it|this|that|they|he|she)$""", RegexOption.IGNORE_CASE).matches(strippedQ)) {
+                return strippedQ
+            }
+        }
+        return ""
+    }
+
     fun buildOfflineForensicSynthesis(
         query: String,
         pageContext: String,
@@ -6432,10 +6544,15 @@ object FokkAiEngine {
         pageHost: String = "",
         pageAuthor: String = "",
         pagePublished: String = "",
-        failureReason: InferenceFailureReason = lastInferenceFailureReason
+        failureReason: InferenceFailureReason = lastInferenceFailureReason,
+        conversationHistory: List<Pair<String, String>> = emptyList()
     ): String {
         val cleanContext = cleanDropCaps(pageContext)
         val qLower = query.lowercase(Locale.ROOT).trim()
+        tryEvaluateLocalMathOrUnit(query)?.let { localCalc ->
+            val followUps = buildContextualFollowUps(pageTitle, query)
+            return "$localCalc\n\nSUGGESTED_FOLLOWUPS: ${followUps.joinToString(" | ")}"
+        }
         if (Regex("""^\s*(?:check|verify|analyze|analyse|what(?:'s| is)\s+in)\s+(?:this|the)\s+(?:image|photo|picture|screenshot)\s*[.?!]*\s*$""").matches(qLower) &&
             cleanContext.isBlank()
         ) {
@@ -6553,7 +6670,8 @@ object FokkAiEngine {
             }
         }
 
-        val followUps = buildContextualFollowUps(pageTitle, query)
+        val followUpSubject = pageTitle.ifBlank { extractTopicSubjectFromHistory(conversationHistory) }
+        val followUps = buildContextualFollowUps(followUpSubject, if (followUpSubject.isNotBlank()) "$followUpSubject $query" else query)
         sb.append("\nSUGGESTED_FOLLOWUPS: ").append(followUps.joinToString(" | "))
         return sb.toString()
     }
@@ -6573,8 +6691,9 @@ object FokkAiEngine {
             .containsMatchIn(qLower)
         val isNewsBriefQuery = Regex("""\b(?:headlines?|news|breaking|stories|brief(?:ing)?|current\s+affairs|top\s+updates?|today'?s\s+top)\b""")
             .containsMatchIn(qLower)
-        val isRecommendationQuery = !isCompareOrExplainQuery && !isNewsBriefQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|apps?|tools?|places?)\b""")
+        val isRecommendationQuery = !isCompareOrExplainQuery && !isNewsBriefQuery && Regex("""\b(best|top|recommend|recommended|recommendations|watchlist|watch|movies?|films?|shows?|series|songs?|music|tracks?|albums?|books?|apps?|tools?|places?)\b""")
             .containsMatchIn(qLower)
+        val isRoundupArticleRx = Regex("""(?i)\b(?:top\s+\d+|\d+\s+best|best\s+[a-z0-9\s-]{2,28}\s+(?:on|to|in|for|of|right\s+now)|what\s+to\s+(?:watch|stream|read|listen|play|buy)|week\s+of|stream(?:ing)?\s+(?:guide|picks|on)\b|picks\s*$|roundup|new\s+releases?\s+&|curated\s+list)\b""")
 
         fun truncateCleanly(text: String, maxLen: Int): String {
             if (text.length <= maxLen) return text
@@ -6583,7 +6702,7 @@ object FokkAiEngine {
             return (if (lastSpace > maxLen / 2) sub.substring(0, lastSpace) else sub).trimEnd(',', ';', ':', '-') + "..."
         }
 
-        // Helper to clean RSS dates, site suffixes, and duplicated title prefixes from snippets
+        // Helper to clean RSS publisher timestamps, site suffixes, and duplicated headline prefixes from snippets
         fun cleanSourceFields(src: CorroboratedSource): Triple<String, String, String> {
             val rawTitle = FokkSearchAggregator.cleanHtmlText(src.title)
             val pub = FokkSearchAggregator.cleanPublisherName(src.domain)
@@ -6597,15 +6716,19 @@ object FokkAiEngine {
             } else rawTitle).replace(Regex("""\s*[-–—|]\s*#+\s*$"""), "").trim()
 
             var snippet = FokkSearchAggregator.cleanHtmlText(src.snippet)
+                .replace(Regex("""^\s*[^:\n]{2,42}\s*\((?:\d{1,2}\s*[smhdw]\s+ago|Today|Yesterday|[^)]{2,24})\)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+                .replace(Regex("""^\s*(?:${if (suffixTerms.isNotBlank()) suffixTerms else "News"})\s*[-–—:]\s*""", RegexOption.IGNORE_CASE), "")
                 .replace(Regex("""\((?:Mon|Tue|Wed|Thu|Fri|Sat|Sun),\s*\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\)"""), "")
                 .replace(Regex("""\s*\(\d{4}-\d{2}-\d{2}\)"""), "")
                 .trimStart('-', '–', '—', '•', '·', ':', ' ')
                 .trim()
 
-            // Remove duplicated title prefix inside snippet or nav-menu boilerplate
+            // Remove duplicated title prefix (even partial lead) or nav-menu boilerplate
             val normT = cleanTitle.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
             val normS = snippet.lowercase(Locale.ROOT).replace(Regex("[^a-z0-9]"), "")
-            if (normT.length >= 12 && normS.startsWith(normT)) {
+            if (normT.length >= 10 && (normS == normT || normS.startsWith(normT) || normT.startsWith(normS.take(28)))) {
+                snippet = ""
+            } else if (normT.length >= 24 && normS.startsWith(normT.take(24))) {
                 snippet = ""
             } else if (snippet.equals(pub, ignoreCase = true) || snippet.startsWith("http") || isPromoOrNavNoiseLine(snippet)) {
                 snippet = ""
@@ -6633,6 +6756,21 @@ object FokkAiEngine {
                 val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
                 val cite = "[$citeNum]"
 
+                // 0. Structured FACT_DB catalog entries (Apple Top Movies/Charts, Apple Music, TVMaze)
+                val catalogBody = Regex("""Verified catalog entries:\s*(.+)$""", RegexOption.IGNORE_CASE)
+                    .find(src.snippet)?.groupValues?.get(1).orEmpty()
+                if (catalogBody.isNotBlank()) {
+                    catalogBody.split(";").map { it.trim() }.filter { it.length >= 3 }.forEach { rawEntry ->
+                        val bracketMatch = Regex("""^(.+?)\s*\[([^\]]+)]\s*$""").find(rawEntry)
+                        val titlePart = (bracketMatch?.groupValues?.get(1) ?: rawEntry).trim()
+                        val metaPart = bracketMatch?.groupValues?.get(2)?.trim().orEmpty()
+                        if (titlePart.isNotBlank() && !isRoundupArticleRx.containsMatchIn(titlePart) && extractedPicks.size < 8) {
+                            val note = if (metaPart.isNotBlank()) "$metaPart $cite" else "${FokkSearchAggregator.cleanPublisherName(src.domain)} $cite"
+                            extractedPicks.putIfAbsent(titlePart, note)
+                        }
+                    }
+                }
+
                 // 1. Extract encyclopedic featured entity (e.g. Aarya (TV series))
                 if (src.sourceType == "ENCYCLOPEDIA" && cleanSnippet.length > 40) {
                     val firstTwoSentences = cleanSnippet.split(Regex("(?<=[.!?])\\s+"))
@@ -6653,6 +6791,7 @@ object FokkAiEngine {
                             !cleanItem.contains("http", ignoreCase = true) &&
                             !cleanItem.endsWith("?") &&
                             !nonPickHeadings.containsMatchIn(cleanItem) &&
+                            !isRoundupArticleRx.containsMatchIn(cleanItem) &&
                             (Regex("""^\d+[.)]\s+|\(\d{4}""").containsMatchIn(part) || wordCount >= 2)
                         ) {
                             extractedPicks.putIfAbsent(cleanItem, "${FokkSearchAggregator.cleanPublisherName(src.domain)} $cite")
@@ -6669,9 +6808,12 @@ object FokkAiEngine {
                         .replace(Regex("""\s+and\s+"""), ", ")
                         .split(",")
                         .map { it.trim().trimEnd('.', ';') }
-                        .filter { it.length in 2..48 && it.firstOrNull()?.isUpperCase() == true && !nonPickHeadings.containsMatchIn(it) }
+                        .filter {
+                            it.length in 2..48 && it.firstOrNull()?.isUpperCase() == true &&
+                                !nonPickHeadings.containsMatchIn(it) && !isRoundupArticleRx.containsMatchIn(it)
+                        }
                     for (item in rawItems) {
-                        extractedPicks.putIfAbsent(item, "Recommended on platform $cite")
+                        extractedPicks.putIfAbsent(item, "Featured pick $cite")
                         if (extractedPicks.size >= 8) break
                     }
                 }
@@ -6679,36 +6821,52 @@ object FokkAiEngine {
         }
 
         if (extractedPicks.isNotEmpty()) {
-            sb.append("### Highlights from Retrieved Sources\n")
-            extractedPicks.entries.take(8).forEach { (title, note) ->
-                sb.append("- **$title** — $note\n")
+            sb.append("### Top Picks\n")
+            extractedPicks.entries.take(8).forEachIndexed { idx, (title, note) ->
+                sb.append("${idx + 1}. **$title** — $note\n")
             }
-            sb.append("\n### References\n")
-            orderedSources.take(4).forEach { src ->
-                val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
-                val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
-                sb.append("- **$cleanTitle** ($pub) [$citeNum]")
-                if (cleanSnippet.isNotBlank() && !cleanSnippet.contains("|") && src.sourceType != "ENCYCLOPEDIA") {
-                    sb.append(" — ${truncateCleanly(cleanSnippet, 180)}")
+            val nonCatalogGuides = orderedSources.filter { it.sourceType != "FACT_DB" && it.sourceType != "ENCYCLOPEDIA" }.take(3)
+            if (nonCatalogGuides.isNotEmpty()) {
+                sb.append("\n### Related Guides\n")
+                nonCatalogGuides.forEach { src ->
+                    val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
+                    val (cleanTitle, _, pub) = cleanSourceFields(src)
+                    sb.append("- **$cleanTitle** *($pub)* [$citeNum]\n")
                 }
-                sb.append("\n")
             }
         } else if (isNewsBriefQuery) {
             val nonWiki = orderedSources.filter { it.sourceType != "ENCYCLOPEDIA" }
             val specificNews = nonWiki.filter { src -> !isGenericNewsHomepage(src, cleanSourceFields(src).first) }
-            val chosen = specificNews.ifEmpty { nonWiki }.take(6)
-            if (chosen.isNotEmpty()) {
+            val rawPool = specificNews.ifEmpty { nonWiki }
+            val dedupedNews = mutableListOf<CorroboratedSource>()
+            val seenStoryTokens = mutableListOf<Set<String>>()
+            for (cand in rawPool) {
+                val (cTitle, _, _) = cleanSourceFields(cand)
+                val cToks = cTitle.lowercase(Locale.ROOT).split(Regex("[^a-z0-9]+"))
+                    .filter { it.length >= 4 && !FokkSearchAggregator.isFunctionalStopWord(it) }.toSet()
+                val isDupStory = seenStoryTokens.any { prev ->
+                    val overlap = prev.intersect(cToks).size
+                    overlap >= 3 && overlap * 2 >= minOf(prev.size, cToks.size).coerceAtLeast(1)
+                }
+                if (!isDupStory) {
+                    dedupedNews.add(cand)
+                    if (cToks.isNotEmpty()) seenStoryTokens.add(cToks)
+                    if (dedupedNews.size >= 6) break
+                }
+            }
+            if (dedupedNews.isNotEmpty()) {
                 sb.append("### Top Headlines\n")
-                chosen.forEachIndexed { idx, src ->
+                dedupedNews.forEachIndexed { idx, src ->
                     val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
                     val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
+                    val tsTag = src.timestamp.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                     val summaryLine = if (cleanSnippet.contains("|")) {
                         cleanSnippet.split("|").firstOrNull { it.length > 40 && !isPromoOrNavNoiseLine(it) }
                             ?.trimStart('-', '–', '—', '•', '·', ':', ' ')?.trim().orEmpty()
                     } else {
                         truncateCleanly(cleanSnippet, 180)
                     }
-                    sb.append("${idx + 1}. **$cleanTitle** ($pub) [$citeNum]")
+                    sb.append("${idx + 1}. **$cleanTitle** *($pub$tsTag)* [$citeNum]")
                     if (summaryLine.isNotBlank()) sb.append(" — $summaryLine")
                     sb.append("\n")
                 }
@@ -6716,31 +6874,81 @@ object FokkAiEngine {
                 sb.append("No verified breaking headlines came back just now. Tap **Explore Ondwave News** below or retry in a moment.")
             }
         } else {
-            // Non-recommendation or prose-heavy sources: lead with encyclopedic/fact summary first
-            val primarySummary = orderedSources.firstOrNull {
-                (it.sourceType == "ENCYCLOPEDIA" || it.sourceType == "FACT_DB") && it.snippet.length > 50
+            // General Q&A, Status / Release check & Fact-DB synthesis
+            val asksStatusOrRelease = Regex("""\b(?:released?|premiere[ds]?|debut(?:ed)?|air(?:ing|ed)?|streaming|out\s+yet|come\s+out|coming\s+out|launch(?:ed)?|when\s+(?:does|is|was|did|will)|status|cancelled|renewed|filming)\b""")
+                .containsMatchIn(qLower)
+            val statusEvidenceRx = Regex(
+                """\b(?:released|premiere[ds]?|debut(?:ed)?|launched|streaming\s+on|set\s+to\s+premiere|scheduled\s+(?:for|to\s+release)|slated\s+for|expected\s+(?:in|to\s+release)|will\s+premiere|is\s+set\s+for|verdicts?\s+on\s+(?:the\s+)?new|aired\s+on|now\s+streaming|filming|in\s+production|cancelled|renewed)\b""",
+                RegexOption.IGNORE_CASE
+            )
+
+            // Reorder sources so rich-snippet & encyclopedia entries lead ahead of empty-snippet links
+            val prioritizedSources = orderedSources.sortedByDescending { src ->
+                (if (src.sourceType == "ENCYCLOPEDIA" || src.sourceType == "FACT_DB") 2 else 0) +
+                    (if (src.snippet.trim().length >= 40) 2 else 0)
+            }
+
+            if (asksStatusOrRelease) {
+                val statusMatches = mutableListOf<String>()
+                prioritizedSources.forEach { src ->
+                    val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
+                    val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
+                    val combinedText = listOf(cleanSnippet, cleanTitle).filter { it.isNotBlank() }.joinToString(". ")
+                    val matchingSentence = combinedText.split(Regex("(?<=[.!?])\\s+"))
+                        .map { it.trim() }
+                        .firstOrNull { sent ->
+                            sent.length >= 20 && (statusEvidenceRx.containsMatchIn(sent) || Regex("""\b202[4-9]\b""").containsMatchIn(sent))
+                        }
+                    if (!matchingSentence.isNullOrBlank() && statusMatches.size < 2) {
+                        val tsSuffix = src.timestamp.takeIf { it.isNotBlank() }?.let { " *($pub · $it)*" } ?: " *($pub)*"
+                        statusMatches.add("${matchingSentence.trimEnd('.')}.$tsSuffix [$citeNum]")
+                    }
+                }
+                if (statusMatches.isNotEmpty()) {
+                    sb.append("**Status & Release Reporting**\n")
+                    statusMatches.forEach { line -> sb.append("- $line\n") }
+                    sb.append("\n")
+                }
+            }
+
+            val primarySummary = prioritizedSources.firstOrNull {
+                (it.sourceType == "ENCYCLOPEDIA" || it.sourceType == "FACT_DB") && it.snippet.length > 40
             }
             if (primarySummary != null) {
                 val citeNum = (allSources.indexOf(primarySummary).takeIf { it >= 0 } ?: orderedSources.indexOf(primarySummary)) + 1
                 val (t, s, _) = cleanSourceFields(primarySummary)
-                val leadSentences = s.split(Regex("(?<=[.!?])\\s+")).take(3).joinToString(" ").trim()
-                if (leadSentences.isNotBlank()) {
-                    sb.append("### $t\n$leadSentences [$citeNum]\n\n")
+                val cleanedFact = s.replace(Regex("""\[TABLE\]\s*"""), "").replace(" ; ", "\n- ")
+                val leadText = if (cleanedFact.contains("\n- ")) {
+                    cleanedFact.take(1000)
+                } else {
+                    // Preserve complete sentences up to ~520 chars so release/status sentences aren't sliced mid-thought
+                    val sents = cleanedFact.split(Regex("(?<=[.!?])\\s+")).filter { it.isNotBlank() }
+                    val built = StringBuilder()
+                    for (sent in sents.take(5)) {
+                        if (built.length + sent.length > 520 && built.isNotEmpty()) break
+                        if (built.isNotEmpty()) built.append(' ')
+                        built.append(sent)
+                    }
+                    built.toString().ifBlank { truncateCleanly(cleanedFact, 460) }
+                }
+                if (leadText.isNotBlank()) {
+                    sb.append("### $t\n$leadText [$citeNum]\n\n")
                 }
             }
 
-            val remaining = orderedSources.filter { it != primarySummary }.take(4)
+            val remaining = prioritizedSources.filter { it != primarySummary }.take(4)
             if (remaining.isNotEmpty()) {
-                sb.append("### Key Findings from Live Web\n")
+                sb.append("### Key Findings\n")
                 remaining.forEach { src ->
                     val citeNum = (allSources.indexOf(src).takeIf { it >= 0 } ?: orderedSources.indexOf(src)) + 1
                     val (cleanTitle, cleanSnippet, pub) = cleanSourceFields(src)
+                    val tsTag = src.timestamp.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
                     val summaryLine = if (cleanSnippet.contains("|")) {
                         cleanSnippet.split("|").firstOrNull { it.length > 40 }?.trim().orEmpty()
                     } else {
-                        truncateCleanly(cleanSnippet, 220)
+                        truncateCleanly(cleanSnippet, 320)
                     }
-                    sb.append("- **$cleanTitle** ($pub) [$citeNum]")
+                    sb.append("- **$cleanTitle** *($pub$tsTag)* [$citeNum]")
                     if (summaryLine.isNotBlank()) {
                         sb.append(" — $summaryLine")
                     }
@@ -6749,16 +6957,8 @@ object FokkAiEngine {
             }
         }
 
-        if (!ON_DEVICE_ONLY_MODE) {
-            when (failureReason) {
-                InferenceFailureReason.RATE_LIMITED -> {
-                    sb.append("\n> Cloud AI is temporarily busy. Showing clean live excerpts — retry in a moment or add your own key in **Oryn AI Engine**.")
-                }
-                InferenceFailureReason.AUTH_ERROR -> {
-                    sb.append("\n> Cloud AI key could not be verified. Check **Oryn AI Engine** settings or try again shortly.")
-                }
-                else -> Unit
-            }
+        if (!ON_DEVICE_ONLY_MODE && failureReason == InferenceFailureReason.RATE_LIMITED) {
+            sb.append("\n> Cloud AI is temporarily busy — showing retrieved sources cleanly. Retry shortly or open **Oryn AI Engine**.")
         }
 
         return sb.toString()

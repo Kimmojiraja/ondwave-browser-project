@@ -2237,5 +2237,67 @@ class FokkAiQualityTest {
                 maxChars = 400
             ).contains("Sol 412")
         )
+
+        // 33. Local/Offline synthesis deduplicates RSS headlines, extracts catalog media picks & evaluates math
+        val localNews = FokkAiEngine.buildOfflineForensicSynthesis(
+            query = "What are today's top breaking news headlines worldwide and in India?",
+            pageContext = "",
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Trade talks resume between major economies - Times of India",
+                    url = "https://timesofindia.indiatimes.com/world/trade-talks/1",
+                    domain = "timesofindia.indiatimes.com",
+                    snippet = "Times of India (18m ago): Trade talks resume between major economies",
+                    sourceType = "NEWS",
+                    timestamp = "18m ago"
+                )
+            ),
+            failureReason = InferenceFailureReason.NONE
+        )
+        assertFalse("Duplicate RSS headline echo must be stripped", localNews.contains("18m ago): Trade talks"))
+        assertTrue(localNews.contains("**Trade talks resume between major economies**"))
+
+        val localMovies = FokkAiEngine.buildOfflineForensicSynthesis(
+            query = "Best movies to watch today",
+            pageContext = "",
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Trending Movies on Apple TV Charts",
+                    url = "https://tv.apple.com/",
+                    domain = "apple.com",
+                    snippet = "Verified catalog entries: Sample Sci-Fi Epic (2026) [Sci-Fi — Interstellar rescue mission]; Sample Thriller Film (2026) [Thriller — Detective investigates cold case]",
+                    sourceType = "FACT_DB",
+                    timestamp = "Today"
+                )
+            ),
+            failureReason = InferenceFailureReason.NONE
+        )
+        assertTrue(localMovies.contains("Sample Sci-Fi Epic (2026)"))
+        assertTrue(localMovies.contains("Top Picks"))
+
+        assertEquals("**Result:** **360** (15% of 2400).", FokkAiEngine.tryEvaluateLocalMathOrUnit("15% of 2400"))
+        assertTrue(FokkAiEngine.tryEvaluateLocalMathOrUnit("100 km to miles")?.contains("62.14 mi") == true)
+
+        // 34. Local/Offline status synthesis answers release questions upfront and preserves elliptical follow-up topic
+        val statusSynthesis = FokkAiEngine.buildOfflineForensicSynthesis(
+            query = "Is it released?",
+            pageContext = "",
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Harry Potter fans and critics give their verdicts on new TV show",
+                    url = "https://www.bbc.com/news/articles/sample",
+                    domain = "bbc.com",
+                    snippet = "The new HBO Harry Potter television series premiered on Dec 25, 2026 to strong viewer reactions.",
+                    sourceType = "NEWS",
+                    timestamp = "Dec 25, 2026"
+                )
+            ),
+            failureReason = InferenceFailureReason.AUTH_ERROR,
+            conversationHistory = listOf("Is Harry Potter series released?" to "### Harry Potter (TV series)")
+        )
+        assertTrue("Must answer status upfront", statusSynthesis.contains("Status & Release Reporting"))
+        assertTrue("Must surface premiere sentence", statusSynthesis.contains("premiered on Dec 25, 2026"))
+        assertFalse("Must not leak Cloud auth blame in local synthesis", statusSynthesis.contains("Cloud AI key could not be verified"))
+        assertTrue("Follow-ups must retain prior conversation topic", statusSynthesis.contains("Harry Potter"))
     }
 }

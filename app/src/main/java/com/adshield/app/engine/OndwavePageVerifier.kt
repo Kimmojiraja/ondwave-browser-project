@@ -128,7 +128,12 @@ object OndwavePageVerifier {
             .findAll(text.lowercase(Locale.ROOT))
             .map { it.value.trim('\'', '.', ',') }
             .filter { tok ->
-                tok.length >= 3 && tok !in STOP_WORDS || tok.any(Char::isDigit)
+                val isCjkOrHangul = tok.any { ch ->
+                    ch.code in 0x3040..0x30FF || ch.code in 0x4E00..0x9FFF || ch.code in 0xAC00..0xD7AF
+                }
+                (tok.length >= 3 && tok !in STOP_WORDS) ||
+                    (isCjkOrHangul && tok.length >= 2) ||
+                    tok.any(Char::isDigit)
             }
             .toSet()
 
@@ -466,13 +471,13 @@ object OndwavePageVerifier {
     private fun extractSentences(text: String): List<String> {
         val raw = stripPeripheralSections(text)
             .replace(Regex("""\s+"""), " ")
-            .split(Regex("""(?<=[.!?])\s+"""))
+            .split(Regex("""(?<=[.!?])\s+|(?<=[।。！？])\s*"""))
         val splitClauses = mutableListOf<String>()
         raw.forEach { sent ->
             val trimmed = sent.trim()
             if (trimmed.length < 36) return@forEach
             val parts = if (trimmed.length > 120) {
-                trimmed.split(Regex("""\s*[;—]\s*|\s*,\s+(?:while|whereas|and\s+(?=[A-Z]))\s*"""))
+                trimmed.split(Regex("""\s*[;—]\s*|\s*,\s+(?:while|whereas|and\s+(?=[\p{Lu}]))\s*"""))
                     .map { it.trim().trimEnd(',', ';') }
                     .filter { it.length >= 34 }
             } else emptyList()
@@ -576,7 +581,7 @@ object OndwavePageVerifier {
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
-            .replace(Regex("""^(?:Stream\s+Soccer|Watch\s+Live|Live\s+Score[s]?|Breaking\s+News)\s+""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""^(?:(?:Stream|Watch)\s+(?:Live|Now|Online|Free|Sports?)|Live\s+Score[s]?|Breaking\s+News)\s+""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*(?:>{1,3}|»+)\s*"""), " ")
     ).trimStart('>', '»', '•', '|', '-', '–', '—', ' ')
 
@@ -631,7 +636,7 @@ object OndwavePageVerifier {
         if (Regex("""\d""").containsMatchIn(sentence)) s += 3
         if (Regex("""\b(?:%|percent|million|billion|thousand|crore|lakh|usd|inr|eur|gbp|\$|€|£|₹)\b""", RegexOption.IGNORE_CASE).containsMatchIn(sentence)) s += 2
         if (Regex("""\b(?:according to|reported|announced|confirmed|claimed|study|survey|court|government|ministry|official|police|launched|banned|released|found|signed|agreed|rejected|denied)\b""", RegexOption.IGNORE_CASE).containsMatchIn(sentence)) s += 2
-        val capWords = Regex("""\b[A-Z][a-z]{2,}\b""").findAll(sentence).count()
+        val capWords = Regex("""\b[\p{Lu}][\p{Ll}]{2,}\b""").findAll(sentence).count()
         s += capWords.coerceAtMost(3)
         return s
     }
@@ -818,7 +823,7 @@ object OndwavePageVerifier {
                 Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{2,20})(?:/status/|$|\?)""", RegexOption.IGNORE_CASE)
                     .find(url)?.groupValues?.getOrNull(1)?.let { "@$it" }.orEmpty()
             } else {
-                Regex("""\bBy\s+([A-Z][a-z]+(?:\s+[A-Z][a-z'-]+){1,2})\b""")
+                Regex("""\bBy\s+([\p{Lu}][\p{Ll}]+(?:\s+[\p{Lu}][\p{Ll}'-]+){1,2})\b""")
                     .find(bodyText.take(600))?.groupValues?.getOrNull(1).orEmpty()
             }
         }
@@ -864,7 +869,7 @@ object OndwavePageVerifier {
         // quote lines ("He's trained...") search with the actual subject instead of bare fragments.
         val derivedSubjectAnchor = run {
             val lead = candidateClaims.firstOrNull().orEmpty()
-            val nameMatch = Regex("""\b([A-Z][\p{L}'-]{2,}\s+[A-Z][\p{L}'-]{2,})\b""").find(lead)
+            val nameMatch = Regex("""\b([\p{Lu}][\p{L}'-]{2,}\s+[\p{Lu}][\p{L}'-]{2,})\b""").find(lead)
             nameMatch?.groupValues?.getOrNull(1).orEmpty()
                 .ifBlank { title.replace(SOCIAL_AUTHOR_CHROME_PREFIX_RX, "").replace(LEADING_HYPE_PREFIX_RX, "").trim().split(Regex("""[\s,:]+""")).take(3).joinToString(" ") }
         }

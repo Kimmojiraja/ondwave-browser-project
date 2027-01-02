@@ -149,9 +149,17 @@ object OndwavePageVerifier {
     )
 
     private val UI_NOISE_CLAIM_REGEX = Regex(
-        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+for\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\[\d{1,2}:\d{2}\]|\bt\.co/\w+|\bad\s+from\s+|\bsponsored\s+by\b|\bpromoted\s+by\b|\b\d+(?:\.\d+)?[kKmMbB]?\s+views\b|@\w+\s+\d+[hmdw]\b|\balt\s+\d{1,2}:\d{2}|\btitles?\s+are\s+generated\s+by\s+ai\b)""",
+        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+for\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\bcaptiontrackurl\s*:|\bchannel\s*:|\[\d{1,2}:\d{2}\]|\bt\.co/\w+|\bad\s+from\s+|\bsponsored\s+by\b|\bpromoted\s+by\b|\b\d+(?:\.\d+)?[kKmMbB]?\s+views\b|@\w+\s+\d+[hmdw]\b|\balt\s+\d{1,2}:\d{2}|\btitles?\s+are\s+generated\s+by\s+ai\b|\bcopyright\s+disclaimer\b|\bsection\s+107\b|\bcopyright\s+act\b|\bfair\s+use\s+is\s+a\s+use\s+permitted\b|\btips\s+the\s+balance\s+in\s+favor\s+of\s+fair\s+use\b|\bno\s+copyright\s+infringement\s+intended\b|\ball\s+rights\s+belong\s+to\s+their\s+respective\s+owners\b|\bfor\s+entertainment\s+purposes\s+only\b|\beducation\s+only,?\s*not\s+(?:medical|financial|legal)\s+advice\b)""",
         RegexOption.IGNORE_CASE
     )
+
+    private val PICTOGRAPH_NOISE_RX = Regex("""[\u2600-\u27BF\u2B00-\u2BFF\u2300-\u23FF\u200B-\u200D\uFE00-\uFE0F\uD83C-\uDBFF\uDC00-\uDFFF]+""")
+
+    private val INLINE_CHECKMARK_RX = Regex("""[✓✔☑✅]""")
+
+    private val TIMESTAMP_TOKEN_RX = Regex("""\b\d{1,2}:\d{2}(?::\d{2})?\b""")
+
+    private val JOURNAL_CITATION_RX = Regex("""\b\d{1,4}\(\d{1,3}\)\s*:\s*\d{1,5}(?:\s*[-–—]\s*\d{1,5})?\b|\bdoi\s*:\s*10\.|\bisbn\b|\bissn\b""", RegexOption.IGNORE_CASE)
 
     private val SERP_AI_CHROME_RX = Regex(
         """(?:^\s*search\s+results\s*#+\s*ai\s+mode\s+conversation\s*#*\s*(?:ai\s+mode\s+reply\s+for\s+[^\-–—\n]{2,90}[\-–—]\s*)?|\[\s*TABLE\s*\]\s*)""",
@@ -167,18 +175,22 @@ object OndwavePageVerifier {
         RegexOption.IGNORE_CASE
     )
 
-    private fun stripInlineUiArtifacts(s: String): String = s
+    private fun stripInlineUiArtifacts(s: String, stripPictographs: Boolean = true): String = s
         .replace(SERP_AI_CHROME_RX, "")
         .replace(INLINE_CITATION_BADGE_RX, "")
         .replace(Regex("""\btitles?\s+are\s+generated\s+by\s+ai(?:\s+from\s+\w+)?\b""", RegexOption.IGNORE_CASE), "")
+        .let { if (stripPictographs) it.replace(PICTOGRAPH_NOISE_RX, " ") else it }
         .replace(Regex("""\s*\|\s*\|\s*"""), " · ")
         .replace(Regex("""\s+"""), " ")
         .trim()
         .trimStart('|', '-', '–', '—', ' ')
 
-    private fun stripPeripheralSections(text: String): String {
+    private fun stripPeripheralSections(text: String, keepPictographs: Boolean = false): String {
         val trimmedHead = text
             .replace(LEADING_A11Y_NOISE_REGEX, "")
+            .replace(Regex("""(?im)^(?:captiontrackurl|playback\s+position|video\s+title|channel)\s*:[^\n]*$"""), "")
+            .replace(Regex("""(?im)^description\s*:\s*$"""), "")
+            .replace(Regex("""(?is)\n\s*top\s+comments\s*:.*$"""), "")
             .replace(Regex("""\bview\s+keyboard\s+shortcuts\b""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\bpress\s+question\s+mark\b""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*#{1,3}\s*Post\s*#\s*[^:\n]{2,60}:\s*["“]?""", RegexOption.IGNORE_CASE), "")
@@ -188,11 +200,17 @@ object OndwavePageVerifier {
             .trim()
         val m = SECTION_CUTOFF_REGEX.find(trimmedHead)
         val cut = if (m != null && m.range.first > 40) trimmedHead.substring(0, m.range.first) else trimmedHead
-        return stripInlineUiArtifacts(cut)
+        return stripInlineUiArtifacts(cut, stripPictographs = !keepPictographs)
     }
 
     private fun isNoisyClaimSentence(s: String): Boolean {
         if (UI_NOISE_CLAIM_REGEX.containsMatchIn(s)) return true
+        // Skip promotional/product checklists (e.g. "✓ Item 1 ✓ Item 2 ...")
+        if (INLINE_CHECKMARK_RX.findAll(s).count() >= 2) return true
+        // Skip video chapter/timestamp indexes (e.g. "0:00 Intro 0:17 Topic ...")
+        if (TIMESTAMP_TOKEN_RX.findAll(s).count() >= 2) return true
+        // Skip bare bibliographic journal volume/issue/page citations
+        if (s.length < 110 && JOURNAL_CITATION_RX.containsMatchIn(s)) return true
         // Skip raw markdown pipe tables inside claims/takeaways (e.g. "Col1 | Val1 | | Col2 | Val2")
         if (s.count { it == '|' } >= 3) return true
         val hashtags = Regex("""#\w+""").findAll(s).count()
@@ -370,9 +388,24 @@ object OndwavePageVerifier {
             ?.lowercase(Locale.ROOT).orEmpty()
         val nonSubjectTokens = (baseTokens - openingSubjectTokens)
         return sources.filter { src ->
+            val srcHost = resolveSourceHost(src.domain, src.url)
+            val isWikiRef = REFERENCE_WIKI_HOSTS.any { srcHost == it || srcHost.endsWith(".$it") }
+            val titleTokens = contentTokens(subjectTitle).filter { it.length >= 4 && it !in ignoreLow }.toSet()
+            val srcTitLow = src.title.lowercase(Locale.ROOT)
             val srcToks = contentTokens("${src.title} ${src.snippet}")
                 .filter { it.length >= 4 && it !in ignoreLow }
                 .toSet()
+            // Drop third-party transcript mirrors echoing the exact active video/page title
+            if (srcTitLow.contains("transcript") && titleTokens.size >= 3) {
+                val titOverlap = titleTokens.intersect(contentTokens(src.title)).size.toFloat() / titleTokens.size.toFloat()
+                if (titOverlap >= 0.55f) return@filter false
+            }
+            // Require stricter overlap for encyclopedia entries so generic side words never pull off-topic articles
+            if (isWikiRef && titleTokens.isNotEmpty()) {
+                val wikiTitHits = titleTokens.intersect(contentTokens(src.title)).size
+                val wikiBodyHits = titleTokens.intersect(srcToks).size
+                if (wikiTitHits == 0 && wikiBodyHits < 2) return@filter false
+            }
             val hits = baseTokens.intersect(srcToks).size
             val entHits = focalEntities.intersect(srcToks).size
             val nonSubjHits = nonSubjectTokens.intersect(srcToks).size
@@ -469,7 +502,7 @@ object OndwavePageVerifier {
     }
 
     private fun extractSentences(text: String): List<String> {
-        val raw = stripPeripheralSections(text)
+        val raw = stripPeripheralSections(text, keepPictographs = true)
             .replace(Regex("""\s+"""), " ")
             .split(Regex("""(?<=[.!?])\s+|(?<=[।。！？])\s*"""))
         val splitClauses = mutableListOf<String>()
@@ -484,6 +517,7 @@ object OndwavePageVerifier {
             if (parts.size >= 2) splitClauses.addAll(parts) else splitClauses.add(trimmed)
         }
         return splitClauses
+            .filterNot { isNoisyClaimSentence(it) }
             .map { rawClause ->
                 var c = stripInlineUiArtifacts(rawClause)
                     .replace(LEADING_HYPE_PREFIX_RX, "")
@@ -818,22 +852,24 @@ object OndwavePageVerifier {
 
         // 6. Attribution check on substantial pages (detect X/social handle & news byline/inline publish date)
         val isSocialHost = normHost == "x.com" || normHost == "twitter.com" || normHost == "threads.net" || normHost == "reddit.com"
+        val isVideoHost = normHost == "youtube.com" || normHost == "youtu.be"
         val effectiveAuthor = author.ifBlank {
-            if (isSocialHost) {
-                Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{2,20})(?:/status/|$|\?)""", RegexOption.IGNORE_CASE)
+            when {
+                isVideoHost -> Regex("""(?im)^Channel:\s*([^\n]{2,60})$""").find(bodyText)?.groupValues?.getOrNull(1)?.trim()
+                    ?.takeIf { !it.equals(title, ignoreCase = true) }.orEmpty()
+                isSocialHost -> Regex("""^https?://(?:www\.|mobile\.)?(?:x|twitter)\.com/([A-Za-z0-9_]{2,20})(?:/status/|$|\?)""", RegexOption.IGNORE_CASE)
                     .find(url)?.groupValues?.getOrNull(1)?.let { "@$it" }.orEmpty()
-            } else {
-                Regex("""\bBy\s+([\p{Lu}][\p{Ll}]+(?:\s+[\p{Lu}][\p{Ll}'-]+){1,2})\b""")
+                else -> Regex("""\bBy\s+([\p{Lu}][\p{Ll}]+(?:\s+[\p{Lu}][\p{Ll}'-]+){1,2})\b""")
                     .find(bodyText.take(600))?.groupValues?.getOrNull(1).orEmpty()
             }
         }
         val effectivePublished = published.ifBlank {
-            val dateRx = if (isSocialHost) {
-                Regex("""\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},\s*\d{4}\b""", RegexOption.IGNORE_CASE)
-            } else {
-                Regex("""\b(?:Published|Updated|Posted)\s*:?\s+(?:[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})""", RegexOption.IGNORE_CASE)
+            val dateRx = when {
+                isVideoHost -> Regex("""\b(?:\d{4}-\d{2}-\d{2}|(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+(?:s|sec|min|hr|h|d|day|days|wk|week|weeks|mo|mon|month|months|yr|year|years)\s+ago)\b""", RegexOption.IGNORE_CASE)
+                isSocialHost -> Regex("""\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{1,2},\s*\d{4}\b""", RegexOption.IGNORE_CASE)
+                else -> Regex("""\b(?:Published|Updated|Posted)\s*:?\s+(?:[A-Za-z]{3,9}\s+\d{1,2},?\s+\d{4}|\d{1,2}\s+[A-Za-z]{3,9}\s+\d{4})""", RegexOption.IGNORE_CASE)
             }
-            dateRx.find(bodyText.take(1800))?.value.orEmpty()
+            dateRx.find(bodyText.take(2400))?.value.orEmpty()
         }
         val looksSubstantial = bodyText.length >= 400 && !isLocalOrInternal
         if (looksSubstantial && effectiveAuthor.isBlank() && effectivePublished.isBlank() && !isOwnReputable && !isMediaOrRefMode && !isSearchOrAiModePage) {

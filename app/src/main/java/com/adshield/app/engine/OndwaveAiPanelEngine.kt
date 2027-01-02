@@ -128,7 +128,7 @@ object OndwaveAiPanelEngine {
 
         companion object {
             fun fromId(id: String?): AiProvider =
-                values().firstOrNull { it.id.equals(id, ignoreCase = true) } ?: CHATGPT
+                values().firstOrNull { it.id.equals(id, ignoreCase = true) } ?: ORYN
         }
     }
 
@@ -142,7 +142,7 @@ object OndwaveAiPanelEngine {
     fun loadSelectedProvider(context: Context): AiProvider =
         AiProvider.fromId(
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .getString(KEY_SELECTED_PROVIDER, AiProvider.CHATGPT.id)
+                .getString(KEY_SELECTED_PROVIDER, AiProvider.ORYN.id)
         )
 
     fun saveSelectedProvider(context: Context, provider: AiProvider) {

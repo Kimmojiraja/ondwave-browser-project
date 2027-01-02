@@ -3923,7 +3923,7 @@ open class MediaHubActivity : AppCompatActivity() {
         @JavascriptInterface
         fun openAi() {
             activity.runOnUiThread {
-                activity.showSmartPageSummaryDialog(initialTab = 0)
+                activity.openDefaultAssistant(fromCommandBar = true)
             }
         }
 
@@ -15686,7 +15686,7 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         fun walk(v: android.view.View) {
-            if (v.id == R.id.btnMenuFokkEpoch || v.id == R.id.btnMenuAskAi || v.id == R.id.cardProPrivacy) return
+            if (v.id == R.id.btnMenuFokkEpoch || v.id == R.id.btnMenuAskAi || v.id == R.id.cardProPrivacy || v.tag == "keep_brand_tint") return
             when (v) {
                 is android.widget.EditText -> {
                     v.setTextColor(colorText)
@@ -22060,7 +22060,9 @@ open class MediaHubActivity : AppCompatActivity() {
         if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
             showSmartPageSummaryDialog(initialTab = 0)
         } else {
-            showAiProviderPanel(attachActivePage = true)
+            val activeU = activeWebView?.url.orEmpty()
+            val canAttach = activeU.startsWith("http", ignoreCase = true) && !isHomePageUrl(activeU)
+            showAiProviderPanel(preferredProvider = prov, attachActivePage = canAttach)
         }
     }
 
@@ -22573,6 +22575,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     hasAttachableContext = canAttachPage || pendingPromptToFill.isNotBlank(),
                     onPick = { prov ->
                         if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) {
+                            com.adshield.app.engine.OndwaveAiPanelEngine.saveSelectedProvider(this@MediaHubActivity, prov)
                             dialog.dismiss()
                             showSmartPageSummaryDialog(initialTab = 0)
                             return@showAiProviderPickerSheet
@@ -22632,22 +22635,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
         header.addView(FrameLayout(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(4) }
-            val rip = android.util.TypedValue()
-            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rip, true)
-            setBackgroundResource(rip.resourceId)
-            isClickable = true
-            isFocusable = true
-            contentDescription = "Reload AI page"
-            setOnClickListener { aiWebView.reload() }
-            addView(ImageView(this@MediaHubActivity).apply {
-                setImageResource(R.drawable.ic_refresh)
-                imageTintList = ColorStateList.valueOf(subCol)
-                layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
-            })
-        })
-
-        header.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(2) }
             val rip = android.util.TypedValue()
             theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rip, true)
             setBackgroundResource(rip.resourceId)
@@ -23827,7 +23814,7 @@ open class MediaHubActivity : AppCompatActivity() {
         topBar.addView(topTextBtn("AI", subCol) {
             com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
             dismissFlowsGlassOverlay()
-            showAiProviderPanel(attachActivePage = true)
+            openDefaultAssistant(fromCommandBar = false)
         })
         topBar.addView(topTextBtn("Hub", subCol) {
             com.adshield.app.engine.OndwaveFlowsAudioEngine.restoreSystemBeep(this)
@@ -28418,8 +28405,9 @@ open class MediaHubActivity : AppCompatActivity() {
                 unifiedHeader.addView(View(this@MediaHubActivity).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                 })
-                // Blue circular + button for New Chat
+                // Blue circular + button for New Chat (tagged so light-theme sheet walker preserves brand color)
                 unifiedHeader.addView(FrameLayout(this@MediaHubActivity).apply {
+                    tag = "keep_brand_tint"
                     layoutParams = LinearLayout.LayoutParams(uDp(31), uDp(31)).apply { marginEnd = uDp(8) }
                     background = android.graphics.drawable.GradientDrawable().apply {
                         shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -31405,12 +31393,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     val scrim = View(this@MediaHubActivity).apply {
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
-                            (78 * density).toInt(),
+                            (108 * density).toInt(),
                             Gravity.BOTTOM
                         )
                         background = android.graphics.drawable.GradientDrawable(
                             android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                            intArrayOf(Color.TRANSPARENT, Color.parseColor("#EB06070A"))
+                            intArrayOf(Color.TRANSPARENT, Color.parseColor("#B806070A"), Color.parseColor("#F506070A"))
                         )
                     }
                     frame.addView(scrim)
@@ -31856,7 +31844,13 @@ open class MediaHubActivity : AppCompatActivity() {
                 aiVerdict: String = "Human-Authored Journalism",
                 aiExplanation: String = ""
             ) {
+                val activeHostLow = runCatching { Uri.parse(activeUrl).host?.lowercase(Locale.ROOT)?.removePrefix("www.")?.removePrefix("m.") }.getOrNull().orEmpty()
+                val isUgcSocialOrVideoHost = activeHostLow in setOf(
+                    "youtube.com", "youtu.be", "tiktok.com", "x.com", "twitter.com",
+                    "reddit.com", "instagram.com", "threads.net", "threads.com", "facebook.com"
+                )
                 val leaningLabel = when {
+                    isUgcSocialOrVideoHost -> "Creator / UGC Post"
                     biasPos in 40..60 -> "Center · Balanced"
                     biasPos in 25..39 -> "Leans Center-Left"
                     biasPos < 25 -> "Left-Leaning"
@@ -31894,6 +31888,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
 
                 sheetBinding.textBiasAssessment.text = when {
+                    isUgcSocialOrVideoHost -> "User-uploaded media — verify factual claims against independent primary sources."
                     sensationalism < 30 && biasPos in 35..65 -> "High factual density with calm, objective editorial framing."
                     sensationalism >= 60 -> "Loaded or emotive tone detected. Corroborate claims against primary records."
                     biasPos < 35 -> "Perspective leans left with progressive framing of key claims."
@@ -41568,7 +41563,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     }
                                     cRow.addView(metaHeadRow)
                                     cRow.addView(TextView(this@MediaHubActivity).apply {
-                                        text = chk.claimText; textSize = 13.4f; setTextColor(vTitleCol); setLineSpacing(2.5f * density, 1.05f); setPadding(0, vDp(3), 0, vDp(4))
+                                        text = stripEmojis(chk.claimText).ifBlank { chk.claimText }; textSize = 13.4f; setTextColor(vTitleCol); setLineSpacing(2.5f * density, 1.05f); setPadding(0, vDp(3), 0, vDp(4))
                                     })
                                     if (chk.reliedSnippet.isNotBlank()) {
                                         val quoteRow = LinearLayout(this@MediaHubActivity).apply {
@@ -41580,7 +41575,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             setBackgroundColor(accentCol)
                                         })
                                         quoteRow.addView(TextView(this@MediaHubActivity).apply {
-                                            text = "“${chk.reliedSnippet}”"
+                                            text = "“${stripEmojis(chk.reliedSnippet)}”"
                                             textSize = 11.8f
                                             setTextColor(vSubCol)
                                             maxLines = 3
@@ -41591,7 +41586,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                         cRow.addView(quoteRow)
                                     }
                                     val subLine = if (chk.status == com.adshield.app.engine.OndwavePageVerifier.ClaimStatus.UNVERIFIED && chk.searchQuery.isNotBlank()) {
-                                        "${chk.reason} · Tap to search “${chk.searchQuery.take(44)}”"
+                                        val qClean = stripEmojis(chk.searchQuery).trim()
+                                        val qPreview = if (qClean.length <= 48) qClean else {
+                                            qClean.take(48).substringBeforeLast(' ').ifBlank { qClean.take(48) }.trimEnd('.', ',', ';', ':', '-', ' ')
+                                        }
+                                        "${chk.reason} · Tap to search “$qPreview”"
                                     } else {
                                         chk.reason
                                     }
@@ -41693,13 +41692,16 @@ open class MediaHubActivity : AppCompatActivity() {
                                     })
                                     sRow.addView(sHead)
                                     sRow.addView(TextView(this@MediaHubActivity).apply {
-                                        text = src.title; textSize = 13.6f; typeface = orynTypeface(medium = true); setTextColor(vTitleCol)
+                                        text = stripEmojis(src.title).ifBlank { src.title }; textSize = 13.6f; typeface = orynTypeface(medium = true); setTextColor(vTitleCol)
                                         maxLines = 2; ellipsize = TextUtils.TruncateAt.END; setPadding(0, vDp(3), 0, vDp(2))
                                     })
                                     if (src.snippet.isNotBlank()) {
-                                        val cleanSrcSnip = src.snippet
-                                            .replace(Regex("""\[\s*TABLE\s*\]\s*"""), "")
-                                            .replace(Regex("""\btitles?\s+are\s+generated\s+by\s+ai(?:\s+from\s+\w+)?\b""", RegexOption.IGNORE_CASE), "")
+                                        val cleanSrcSnip = stripEmojis(
+                                            src.snippet
+                                                .replace(Regex("""\[\s*TABLE\s*\]\s*"""), "")
+                                                .replace(Regex("""\btitles?\s+are\s+generated\s+by\s+ai(?:\s+from\s+\w+)?\b""", RegexOption.IGNORE_CASE), "")
+                                                .replace(Regex("""https?://\S+"""), "")
+                                        )
                                             .replace(Regex("""\s+"""), " ")
                                             .trim()
                                         if (cleanSrcSnip.isNotBlank()) {
@@ -42908,8 +42910,13 @@ open class MediaHubActivity : AppCompatActivity() {
                             }
                         }
 
-                        // 12.5. Zero-token Action Lenses: Page Diff ("What Changed?"), YouTube Transcript Search, Paper BibTeX/Outline, Code Snippets
-                        if (!isIsolatedPrivateProfile && activeUrl.startsWith("http")) {
+                        // 12.5. Zero-token Action Lenses: Page Diff ("What Changed?" — skip dynamic social/video feed SPAs)
+                        val diffHostLow = runCatching { Uri.parse(activeUrl).host?.lowercase(Locale.ROOT)?.removePrefix("www.")?.removePrefix("m.") }.getOrNull().orEmpty()
+                        val isDynamicFeedSpa = diffHostLow in setOf(
+                            "youtube.com", "youtu.be", "x.com", "twitter.com", "reddit.com",
+                            "instagram.com", "tiktok.com", "threads.net", "threads.com", "facebook.com"
+                        )
+                        if (!isIsolatedPrivateProfile && activeUrl.startsWith("http") && !isDynamicFeedSpa) {
                             runCatching {
                                 val eStore = com.adshield.app.engine.FokkEpochStore.getInstance(this@MediaHubActivity)
                                 val prevSnap = eStore.getSnapshotByUrl(activeUrl)
@@ -44388,13 +44395,15 @@ open class MediaHubActivity : AppCompatActivity() {
                           (cp in 0x1F900..0x1F9FF) ||
                           (cp in 0x1F1E6..0x1F1FF) ||
                           (cp in 0x2300..0x23FF) ||
-                          (cp == 0x2B50) || (cp == 0x2B55) || (cp == 0x200D)
+                          (cp in 0x2B00..0x2BFF) ||
+                          (cp in 0x200B..0x200D) ||
+                          (cp == 0x2B50) || (cp == 0x2B55)
             if (!isEmoji) {
                 sb.appendCodePoint(cp)
             }
             i += charCount
         }
-        return sb.toString().trim()
+        return sb.toString().replace(Regex("""[ \t]{2,}"""), " ").trim()
     }
 
     private fun convertMarkdownTablesToReadableBlocks(
@@ -48982,7 +48991,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (host.indexOf('youtube.com') !== -1 || host.indexOf('youtu.be') !== -1) {
                         var ytParts = [];
                         var ytTitle = ((document.querySelector('h1.ytd-watch-metadata, h1.title, h2.slim-video-information-title, ytm-slim-video-metadata-section-renderer h2, h2.reel-player-header-text') || {}).innerText || document.title || '').trim();
-                        var ytChan = ((document.querySelector('#channel-name a, ytd-channel-name a, .slim-owner-channel-name, ytm-owner-renderer') || {}).innerText || '').trim();
+                        var ytChan = ((document.querySelector('.slim-owner-channel-name, ytm-slim-owner-renderer .slim-owner-icon-and-title, ytd-channel-name #text, #channel-name a, ytd-channel-name a') || {}).innerText || '').trim();
+                        if (ytChan && (ytChan.length > 60 || ytChan.toLowerCase() === ytTitle.toLowerCase())) ytChan = '';
                         var vidEl = document.querySelector('video');
                         var posStr = '';
                         if (vidEl && isFinite(vidEl.currentTime) && vidEl.currentTime >= 0) {

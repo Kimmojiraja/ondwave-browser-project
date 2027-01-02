@@ -123,6 +123,18 @@ object OndwavePageVerifier {
             .removePrefix("www.")
             .removePrefix("m.")
 
+    private val ACTION_SYNONYM_MAP = mapOf(
+        "slashed" to "reduce", "cut" to "reduce", "cuts" to "reduce", "reduced" to "reduce", "reduces" to "reduce", "trimmed" to "reduce", "lowered" to "reduce", "drops" to "reduce", "dropped" to "reduce",
+        "unveiled" to "launch", "launched" to "launch", "launches" to "launch", "introduced" to "launch", "released" to "launch", "releases" to "launch", "debuted" to "launch", "rolled" to "launch",
+        "confirmed" to "confirm", "confirms" to "confirm", "verified" to "confirm", "announced" to "confirm", "announces" to "confirm", "disclosed" to "confirm", "revealed" to "confirm",
+        "denied" to "deny", "denies" to "deny", "rejected" to "deny", "rejects" to "deny", "dismissed" to "deny", "refuted" to "deny",
+        "died" to "die", "dies" to "die", "passed" to "die", "killed" to "die",
+        "banned" to "restrict", "bans" to "restrict", "blocked" to "restrict", "blocks" to "restrict", "barred" to "restrict", "restricted" to "restrict",
+        "signed" to "agree", "agreed" to "agree", "joined" to "agree", "partnered" to "agree",
+        "surged" to "rise", "soared" to "rise", "jumped" to "rise", "rose" to "rise", "spiked" to "rise", "increased" to "rise",
+        "fell" to "fall", "plunged" to "fall", "tumbled" to "fall", "declined" to "fall", "slumped" to "fall"
+    )
+
     private fun contentTokens(text: String): Set<String> =
         Regex("""[\p{L}\p{N}]+(?:[.,'][\p{N}]+)?""")
             .findAll(text.lowercase(Locale.ROOT))
@@ -135,21 +147,36 @@ object OndwavePageVerifier {
                     (isCjkOrHangul && tok.length >= 2) ||
                     tok.any(Char::isDigit)
             }
+            .flatMap { tok ->
+                val syn = ACTION_SYNONYM_MAP[tok]
+                if (syn != null) sequenceOf(tok, syn) else sequenceOf(tok)
+            }
             .toSet()
 
-    private fun numericTokens(text: String): Set<String> =
-        Regex("""\d+(?:[.,]\d+)?%?""")
-            .findAll(text)
-            .map { it.value.replace(",", "") }
-            .toSet()
+    private fun numericTokens(text: String): Set<String> {
+        val normalizedText = text
+            .replace(Regex("""(\d)\s+percent\b""", RegexOption.IGNORE_CASE), "$1%")
+            .replace(Regex("""(\d)\s*(?:billion|bn)\b""", RegexOption.IGNORE_CASE), "$1bn")
+            .replace(Regex("""(\d)\s*(?:million|mn)\b""", RegexOption.IGNORE_CASE), "$1m")
+        val out = mutableSetOf<String>()
+        Regex("""\d+(?:[.,]\d+)?(?:%|bn|m|k)?""")
+            .findAll(normalizedText.lowercase(Locale.ROOT))
+            .forEach { m ->
+                val raw = m.value.replace(",", "")
+                out.add(raw)
+                // Also match bare core digits when units differ (e.g. "$2bn" vs "2bn")
+                raw.trimEnd('%', 'b', 'n', 'm', 'k').takeIf { it.any(Char::isDigit) && it.length >= 2 }?.let { out.add(it) }
+            }
+        return out
+    }
 
     private val SECTION_CUTOFF_REGEX = Regex(
-        """(?:##\s*(?:conversation|comments|replies|related\s+articles?|more\s+from|read\s+next|most\s+read|trending\s+now)|\n\s*(?:conversation|top comments|replies|related\s+articles?|related\s+stories|recommended\s+for\s+you|more\s+from\b[^\n]{0,40}|read\s+next|most\s+read|trending\s+now|sign\s+up\s+for\s+(?:our\s+)?newsletter)\s*\n|\bview\s+quotes\b|\brelevant\s+view\b|\bshow\s+(?:more\s+)?replies\b|\bread\s+more\s+comments\b|\b\d{1,2}:\d{2}\s*(?:AM|PM)\s*[·•]\s*[A-Za-z]{3}\s+\d{1,2},\s*\d{4}\b|\b\d+(?:\.\d+)?[KMB]?\s+Views\b|\bterms\s+of\s+service\b|\bprivacy\s+policy\b|\bcookie\s+policy\b|\ball\s+rights\s+reserved\b)""",
+        """(?:##\s*(?:conversation|comments|replies|related\s+articles?|more\s+from|read\s+next|most\s+read|trending\s+now)|\n\s*(?:conversation|top comments|replies|unverified user replies|related\s+articles?|related\s+stories|recommended\s+for\s+you|more\s+from\b[^\n]{0,40}|read\s+next|most\s+read|trending\s+now|sign\s+up\s+for\s+(?:our\s+)?newsletter)\s*:?\s*\n|\bview\s+quotes\b|\brelevant\s+view\b|\bshow\s+(?:more\s+)?replies\b|\bread\s+more\s+comments\b|\b\d{1,2}:\d{2}\s*(?:AM|PM)\s*[·•]\s*[A-Za-z]{3}\s+\d{1,2},\s*\d{4}\b|\b\d+(?:\.\d+)?[KMB]?\s+Views\b|\bterms\s+of\s+service\b|\bprivacy\s+policy\b|\bcookie\s+policy\b|\ball\s+rights\s+reserved\b)""",
         RegexOption.IGNORE_CASE
     )
 
     private val UI_NOISE_CLAIM_REGEX = Regex(
-        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+for\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\bcaptiontrackurl\s*:|\bchannel\s*:|\[\d{1,2}:\d{2}\]|\bt\.co/\w+|\bad\s+from\s+|\bsponsored\s+by\b|\bpromoted\s+by\b|\b\d+(?:\.\d+)?[kKmMbB]?\s+views\b|@\w+\s+\d+[hmdw]\b|\balt\s+\d{1,2}:\d{2}|\btitles?\s+are\s+generated\s+by\s+ai\b|\bcopyright\s+disclaimer\b|\bsection\s+107\b|\bcopyright\s+act\b|\bfair\s+use\s+is\s+a\s+use\s+permitted\b|\btips\s+the\s+balance\s+in\s+favor\s+of\s+fair\s+use\b|\bno\s+copyright\s+infringement\s+intended\b|\ball\s+rights\s+belong\s+to\s+their\s+respective\s+owners\b|\bfor\s+entertainment\s+purposes\s+only\b|\beducation\s+only,?\s*not\s+(?:medical|financial|legal)\s+advice\b)""",
+        """(?:\bplayback\s+position\b|\bseek\s+slider\b|\bsubscribe\s+(?:for|and\s+hit)\b|\bsign\s+in\s+to\b|\bwatch\s+later\b|\bturn\s+on\s+notifications\b|\bclick\s+the\s+bell\b|\bvideo\s+title\s*:|\bcaptiontrackurl\s*:|\bchannel\s*:|\[\d{1,2}:\d{2}\]|\bt\.co/\w+|\bad\s+from\s+|\bsponsored\s+by\b|\bpromoted\s+by\b|\buse\s+(?:my\s+)?(?:promo\s+)?code\b|\blink\s+in\s+(?:the\s+)?(?:description|bio)\b|\bcheck\s+out\s+my\s+(?:merch|patreon|store|channel)\b|\b\d+(?:\.\d+)?[kKmMbB]?\s+views\b|@\w+\s+\d+[hmdw]\b|\balt\s+\d{1,2}:\d{2}|\btitles?\s+are\s+generated\s+by\s+ai\b|\bcopyright\s+disclaimer\b|\bsection\s+107\b|\bcopyright\s+act\b|\bfair\s+use\s+is\s+a\s+use\s+permitted\b|\btips\s+the\s+balance\s+in\s+favor\s+of\s+fair\s+use\b|\bno\s+copyright\s+infringement\s+intended\b|\ball\s+rights\s+belong\s+to\s+their\s+respective\s+owners\b|\bfor\s+entertainment\s+purposes\s+only\b|\beducation\s+only,?\s*not\s+(?:medical|financial|legal)\s+advice\b)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -188,9 +215,9 @@ object OndwavePageVerifier {
     private fun stripPeripheralSections(text: String, keepPictographs: Boolean = false): String {
         val trimmedHead = text
             .replace(LEADING_A11Y_NOISE_REGEX, "")
-            .replace(Regex("""(?im)^(?:captiontrackurl|playback\s+position|video\s+title|channel)\s*:[^\n]*$"""), "")
-            .replace(Regex("""(?im)^description\s*:\s*$"""), "")
-            .replace(Regex("""(?is)\n\s*top\s+comments\s*:.*$"""), "")
+            .replace(Regex("""(?im)^(?:captiontrackurl|playback\s+position|video\s+title|channel|author|account|account\s+type\s+signal|has\s+embedded\s+media|posted|post\s+url|audio\s*/\s*track|visual\s+description|media\s+label|creator|link\s+card)\s*:[^\n]*$"""), "")
+            .replace(Regex("""(?im)^(?:description|auto-captions\s*/\s*transcript\s*\(youtube\)|author\s+thread\s+continuation[^:\n]*)\s*:\s*$"""), "")
+            .replace(Regex("""(?is)\n\s*(?:top\s+comments|unverified\s+user\s+replies[^\n]*)\s*:.*$"""), "")
             .replace(Regex("""\bview\s+keyboard\s+shortcuts\b""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\bpress\s+question\s+mark\b""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*#{1,3}\s*Post\s*#\s*[^:\n]{2,60}:\s*["“]?""", RegexOption.IGNORE_CASE), "")
@@ -851,8 +878,8 @@ object OndwavePageVerifier {
         }
 
         // 6. Attribution check on substantial pages (detect X/social handle & news byline/inline publish date)
-        val isSocialHost = normHost == "x.com" || normHost == "twitter.com" || normHost == "threads.net" || normHost == "reddit.com"
-        val isVideoHost = normHost == "youtube.com" || normHost == "youtu.be"
+        val isSocialHost = normHost in SOCIAL_ORIGIN_HOSTS || SOCIAL_ORIGIN_HOSTS.any { normHost.endsWith(".$it") }
+        val isVideoHost = normHost == "youtube.com" || normHost == "youtu.be" || normHost == "tiktok.com"
         val effectiveAuthor = author.ifBlank {
             when {
                 isVideoHost -> Regex("""(?im)^Channel:\s*([^\n]{2,60})$""").find(bodyText)?.groupValues?.getOrNull(1)?.trim()
@@ -954,9 +981,11 @@ object OndwavePageVerifier {
                 // Prevent social-to-social echo laundering: a random social post or opinion blog
                 // copy-pasting the same rumor NEVER counts as independent SUPPORTED verification.
                 val canIndependentlyConfirm = orig != SourceOriginClass.GENERAL_SOCIAL && orig != SourceOriginClass.OPINION_BLOG
-                val isStrictSupport = canIndependentlyConfirm && !disputed && !moneyConflict &&
-                    overlapRatio >= 0.48f &&
-                    ((predHits >= 2 && overlap >= 4) || (predHits >= 1 && numMatch >= 1 && overlap >= 3))
+                val isHighTrustOrigin = orig == SourceOriginClass.OFFICIAL_WIRE || orig == SourceOriginClass.TRUSTED_NEWS
+                val isStrictSupport = canIndependentlyConfirm && !disputed && !moneyConflict && (
+                    (overlapRatio >= 0.48f && ((predHits >= 2 && overlap >= 4) || (predHits >= 1 && numMatch >= 1 && overlap >= 3))) ||
+                    (isHighTrustOrigin && overlapRatio >= 0.40f && ((predHits >= 2 && overlap >= 4) || (predHits >= 1 && numMatch >= 1 && overlap >= 3)))
+                )
 
                 val tierBonus = when (orig) {
                     SourceOriginClass.OFFICIAL_WIRE -> 6
@@ -991,9 +1020,11 @@ object OndwavePageVerifier {
             val reliedLine = bestSrc?.let { extractBestMatchingLine(it, cTokens, cNums) }.orEmpty()
             val bestRatio = bestOverlap.toFloat() / cTokens.size.coerceAtLeast(1).toFloat()
             val bestIsEchoOnly = matchedOrigin == SourceOriginClass.GENERAL_SOCIAL || matchedOrigin == SourceOriginClass.OPINION_BLOG
-            val strictSupported = bestSrc != null && !bestIsEchoOnly && !bestDisputed && !bestMoneyConflict &&
-                bestRatio >= 0.48f &&
-                ((bestPredHits >= 2 && bestOverlap >= 4) || (bestPredHits >= 1 && bestNumMatch >= 1 && bestOverlap >= 3))
+            val bestIsHighTrust = matchedOrigin == SourceOriginClass.OFFICIAL_WIRE || matchedOrigin == SourceOriginClass.TRUSTED_NEWS
+            val strictSupported = bestSrc != null && !bestIsEchoOnly && !bestDisputed && !bestMoneyConflict && (
+                (bestRatio >= 0.48f && ((bestPredHits >= 2 && bestOverlap >= 4) || (bestPredHits >= 1 && bestNumMatch >= 1 && bestOverlap >= 3))) ||
+                (bestIsHighTrust && bestRatio >= 0.40f && ((bestPredHits >= 2 && bestOverlap >= 4) || (bestPredHits >= 1 && bestNumMatch >= 1 && bestOverlap >= 3)))
+            )
 
             when {
                 bestSrc != null && bestDisputed && bestOverlap >= 2 -> ClaimCheck(

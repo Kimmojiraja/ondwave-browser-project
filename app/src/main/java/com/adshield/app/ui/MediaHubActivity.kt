@@ -394,7 +394,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     sb.append(cleaned)
                                 }
                             }
-                            if (sb.length >= 2600) break
+                            if (sb.length >= 6500) break
                         }
                     }
                 } else {
@@ -405,10 +405,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (sb.isNotEmpty()) sb.append(' ')
                             sb.append(t)
                         }
-                        if (sb.length >= 2600) break
+                        if (sb.length >= 6500) break
                     }
                 }
-                val transcript = sb.toString().replace(Regex("""\s+"""), " ").trim().take(2600)
+                val transcript = sb.toString().replace(Regex("""\s+"""), " ").trim().take(6500)
                 if (transcript.length >= 25) {
                     aiYtTranscriptCache[cacheKey] = transcript
                 }
@@ -32930,8 +32930,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }?.takeIf { key -> chatSession.shownVideoKeys.add(key) }
 
                 val answerHasVisualMediaClues = Regex("""\b(?:directed\s+by|starring|blockbuster|imax|trilogy|film\s+saga|movie\s+series|screenplay|box\s+office|theatrical|seasons?|episodes?|animated|adaptation|published\s+in\s+(?:19|20)\d{2}\s+by|novel\s+by|franchise)\b""")
-                    .containsMatchIn(answerLower.take(900)) || verifiedFactSources.isNotEmpty()
-                val isExplicitVisualStripQuery = Regex("""\b(photos?|images?|pictures?|pics|look\s+like|places?|landmarks?|architecture|arquitectura|monuments?|palaces?|cathedrals?|temples?|beaches?|street\s+foods?|dishes?|cuisine|foods?|travel|trips?|itinerar(?:y|ies)|cars?|vehicles?|evs?|bikes?|laptops?|phones?|smartphones?|headphones?|cameras?|watches?|hardware|products?|gadgets?|animals?|nature|art|destinations?|cities|countries|people|who\s+is|biography|history|story|plot|curious|incident|investigation|case|mystery|discovery|space|planet|galax(?:y|ies)|rocket|war|election|trophy|champion|actor|actress|singer|artist|artists|director|player|cricket|football|soccer|goals?|centur(?:y|ies)|politician|ceo|founder|scientist|movies?|films?|cin[eé]ma|series|shows?|franchise|trilogy|saga|parts?|installments?|sequels?|prequels?|novels?|books?|albums?|songs?|odyssey|dune|fights?|bouts?|highlights?|knockouts?|ufc|mma|boxing|career|records?|achievements?|iconic|best\s+moments?|viaje|comida|voyage|reise|sagrada|alhambra|nouvelle\s+vague)\b|ストリートフード|食べ歩き|グルメ|旅行|観光|맛집|여행|코스|궁|건축|영화|음악""").containsMatchIn(qModeLower) ||
+                    .containsMatchIn(answerLower.take(900))
+                val isExplicitVisualStripQuery = Regex("""\b(photos?|images?|pictures?|pics|look\s+like|places?|landmarks?|architecture|arquitectura|monuments?|palaces?|cathedrals?|temples?|beaches?|street\s+foods?|dishes?|cuisine|foods?|travel|trips?|itinerar(?:y|ies)|cars?|vehicles?|evs?|bikes?|laptops?|phones?|smartphones?|headphones?|cameras?|watches?|hardware|products?|gadgets?|animals?|nature|art|destinations?|who\s+is|biography|space|planet|galax(?:y|ies)|rocket|actor|actress|singer|artist|artists|director|movies?|films?|cin[eé]ma|series|shows?|franchise|trilogy|saga|odyssey|dune|viaje|comida|voyage|reise|sagrada|alhambra|nouvelle\s+vague)\b|ストリートフード|食べ歩き|グルメ|旅行|観光|맛집|여행|코스|궁|건축|영화|음악""").containsMatchIn(qModeLower) ||
                     answerHasVisualMediaClues
                 val isShortYesNoOrOriginQuestion =
                     Regex("""^\s*(?:is|are|was|were|does|did|do|can|has|have)\s+(?:he|she|it|they|this|that|there)\b""").containsMatchIn(qModeLower) ||
@@ -32999,7 +32999,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         (if (src in citedSearchSet) 2 else 0) +
                         (if (src.sourceType == "NEWS" || src.sourceType == "ENCYCLOPEDIA") 1 else 0)
                 }
-                val imgCandidates = if (!isNonVisualOrUnverifiedQuery && (isExplicitVisualStripQuery || citedSearchSet.isNotEmpty())) {
+                val imgCandidates = if (!isNonVisualOrUnverifiedQuery && isExplicitVisualStripQuery) {
                     filteredImgSources
                         .distinctBy { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }
                         .take(4)
@@ -33188,25 +33188,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val isSingleSongAboutQ = (isSiteYouTube || queryIsAboutSong) && visualContextHint == "song" &&
                                             !Regex("""\b(?:other|more|all|list|best|top|discography|albums?|songs|tracks|hits)\b""").containsMatchIn(qModeLower)
                                         val capitalizedTopicNames = if (isSingleSongAboutQ) {
-                                            Regex("""\b([A-Z][a-zA-Z0-9'’\-]{2,}(?:\s+(?:\d+|of|the|and|vs\.?|[A-Z][a-zA-Z0-9'’\-]{2,})){0,3})\b""")
-                                                .findAll(answer.take(420))
-                                                .map { it.groupValues[1].trim() }
-                                                .filter { cand ->
-                                                    val low = cand.lowercase(Locale.ROOT)
-                                                    val words = low.split(Regex("""\s+"""))
-                                                    cand.length >= 4 && !visualStopTokens.contains(low) &&
-                                                        !(words.size == 1 && (visualStopTokens.contains(words[0]) || FokkSearchAggregator.isFunctionalStopWord(words[0])))
-                                                }.toList()
+                                            FokkSearchAggregator.extractNamedEntityPhrases(
+                                                text = answer.take(420),
+                                                excludeTerms = visualStopTokens,
+                                                maxEntities = 3
+                                            )
                                         } else {
-                                            Regex("""\b((?:The\s+)?[A-Z][a-zA-Z0-9'’\-]{2,}(?:\s+(?:\d+|of|the|and|vs\.?|[A-Z][a-zA-Z0-9'’\-]{2,})){0,3})\b""")
-                                                .findAll("$cleanIntentQuestion ${if (visualContextHint == "song") title else answer.take(320)}")
-                                                .map { it.groupValues[1].trim() }
-                                                .filter { cand ->
-                                                    val low = cand.lowercase(Locale.ROOT)
-                                                    val words = low.split(Regex("""\s+"""))
-                                                    cand.length >= 4 && !visualStopTokens.contains(low) &&
-                                                        !(words.size == 1 && (visualStopTokens.contains(words[0]) || FokkSearchAggregator.isFunctionalStopWord(words[0])))
-                                                }.toList()
+                                            FokkSearchAggregator.extractNamedEntityPhrases(
+                                                text = "$cleanIntentQuestion ${if (visualContextHint == "song") title else answer.take(420)}",
+                                                excludeTerms = visualStopTokens,
+                                                maxEntities = 4
+                                            )
                                         }
                                         val compEntsFirst = FokkSearchAggregator.extractComparisonEntities(cleanIntentQuestion)
                                             .filterNot { isMetaPageTitle.containsMatchIn(it) }
@@ -33318,7 +33310,13 @@ open class MediaHubActivity : AppCompatActivity() {
                                             val m = Regex("""<meta[^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlHead)
                                                 ?: Regex("""<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og|twitter):image(?::secure_url)?["']""", RegexOption.IGNORE_CASE).find(htmlHead)
                                             val rawExtracted = m?.groupValues?.getOrNull(1).orEmpty().trim()
-                                            imgUrl = if (rawExtracted.startsWith("http")) {
+                                            val ogTitleTxt = (Regex("""<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlHead)
+                                                ?: Regex("""<title>([^<]+)</title>""", RegexOption.IGNORE_CASE).find(htmlHead))?.groupValues?.getOrNull(1).orEmpty()
+                                            val ogAltTxt = (Regex("""<meta[^>]+property=["']og:image:alt["'][^>]+content=["']([^"']+)["']""", RegexOption.IGNORE_CASE).find(htmlHead))?.groupValues?.getOrNull(1).orEmpty()
+                                            val headSignalLow = "$ogTitleTxt $ogAltTxt $rawExtracted".lowercase(Locale.ROOT)
+                                            val headMatchesTopic = topicAnchorTokens.isEmpty() ||
+                                                topicAnchorTokens.any { tok -> headSignalLow.contains(tok) }
+                                            imgUrl = if (!headMatchesTopic) "" else if (rawExtracted.startsWith("http")) {
                                                 rawExtracted
                                             } else if (rawExtracted.startsWith("/") || rawExtracted.startsWith("./")) {
                                                 runCatching { java.net.URL(java.net.URL(src.url), rawExtracted).toString() }.getOrDefault("")
@@ -36455,7 +36453,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         it.domain.lowercase(Locale.ROOT).removePrefix("www.")
                     }.take(4)
 
-                    if (webCands.size >= 2 && (isNewsDiscovery || isSocialPlatform || !isInternalTitle || allSources.size >= 3)) {
+                    if (webCands.size >= 2 && (isNewsDiscovery || isSocialPlatform)) {
                         val sem = java.util.concurrent.Semaphore(4)
                         val items = coroutineScope {
                             webCands.map { src ->
@@ -40281,7 +40279,9 @@ open class MediaHubActivity : AppCompatActivity() {
                                             scrollToTurnTop(turnContainer, smooth = true)
                                         }
                                         val visibleStreamText = com.adshield.app.engine.OrynStructuredBlocks.stripStreamingDataBlock(partial)
-                                        liveStreamTv?.text = formatMarkdownToSpanned(visibleStreamText)
+                                        if (visibleStreamText.isNotBlank() && !FokkAiEngine.isInternalControlSentinel(visibleStreamText)) {
+                                            liveStreamTv?.text = formatMarkdownToSpanned(visibleStreamText)
+                                        }
                                     }
                                 }
                             }
@@ -40811,8 +40811,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
             sheetDialog.show()
 
-            // Background Live Corroboration & Deep AI Synthesis
-            val pageCtx = lastAiPageContext.take(9000)
+            // Background Live Corroboration & Deep AI Synthesis (re-reads late async JS extraction if clicked rapidly)
+            var pageCtx = lastAiPageContext.take(10000)
             // Clean social/notification boilerplate AND extract real query on SERP pages (never search "Search Results"!)
             val serpQuery = runCatching {
                 val u = Uri.parse(activeUrl)
@@ -40911,6 +40911,22 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 lifecycleScope.launch(Dispatchers.IO) {
+                    if (pageCtx.isBlank() && activeUrl.startsWith("http")) {
+                        kotlinx.coroutines.delay(240L)
+                        val lateCtx = lastAiPageContext.take(10000)
+                        if (lateCtx.isNotBlank()) pageCtx = lateCtx
+                    }
+                    // Fetch YouTube spoken captions/transcript BEFORE Summary & Verify claim extraction so videos are analyzed by speech, not just tags/comments!
+                    if ((sourceHost.contains("youtube.com", ignoreCase = true) || sourceHost.contains("youtu.be", ignoreCase = true)) &&
+                        lastAiYouTubeCaptionUrl.isNotBlank() &&
+                        lastAiYouTubeCaptionPageUrl == activeUrl &&
+                        !pageCtx.contains("Auto-Captions / Transcript (YouTube)", ignoreCase = true)
+                    ) {
+                        val ytSummaryTranscript = fetchYouTubeCaptionsFromTrackUrl(lastAiYouTubeCaptionUrl, activeUrl)
+                        if (ytSummaryTranscript.isNotBlank()) {
+                            pageCtx = "${pageCtx.trim()}\n\nAuto-Captions / Transcript (YouTube):\n$ytSummaryTranscript".trim().take(10000)
+                        }
+                    }
                     val sources = if (isRestoredFinalized && savedSourcesFromJson.isNotEmpty()) {
                         savedSourcesFromJson.toList()
                     } else {
@@ -43586,8 +43602,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
-                    // Always load 3+ relevant visual media even without LLM tokens (never override an active post photo!)
-                    val lensTopicsForVisuals = com.adshield.app.engine.OndwavePageLensEngine.extractRelatedTopics(
+                    val isUtilityOrCodePage = codeBlocksFromJs.isNotEmpty() ||
+                        Regex("""\b(?:privacy policy|terms of service|login|sign in|cookie settings|documentation|api reference|pull request|commit)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanSearchTitle)
+                    val lensTopicsForVisuals = if (isUtilityOrCodePage) emptyList() else com.adshield.app.engine.OndwavePageLensEngine.extractRelatedTopics(
                         title = cleanSearchTitle.ifBlank { title },
                         bodyText = pageCtx,
                         entities = topEntitiesFromJs,
@@ -43598,10 +43615,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         .map { it.trim() }
                         .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in serpPublisherIgnore }
                         .distinct()
-                        .take(6)
-                    // Load visual gallery only on cached restores here; fresh summaries wait for the post-LLM
-                    // pass below so raw search-engine/preload thumbnails never flash during "Preparing brief".
-                    if (isRestoredFinalized && currentVisualEvidence.isEmpty()) {
+                        .take(5)
+                    // Load visual gallery only on cached restores here when relevant entities exist; fresh summaries wait for post-LLM entities.
+                    if (isRestoredFinalized && currentVisualEvidence.isEmpty() && !isUtilityOrCodePage && baseVisualEntities.isNotEmpty()) {
                         lifecycleScope.launch(Dispatchers.IO) {
                             val focalSubject = cleanSearchTitle.ifBlank { title }
                             val isSingleSubjectMode = isSerpPageNow || (!isSocialPostHost && activeYtId.isBlank() && focalSubject.split(Regex("""\s+""")).size <= 5)
@@ -43780,13 +43796,14 @@ open class MediaHubActivity : AppCompatActivity() {
                         lastVerifiedClaims = analysis.verifiedClaims.toMutableList()
                         persistSummaryFunc?.invoke(true)
 
-                        // Fetch high-relevance Visual Context & Entities photography (at least 3+ relevant cards via combined entities + topics)
-                        val visualEntitiesQuery = (analysis.visualEntities + topEntitiesFromJs + lensTopicsForVisuals)
+                        // Fetch relevant Visual Context & Entities photography when concrete photographic entities exist
+                        val visualEntitiesQuery = (analysis.visualEntities + topEntitiesFromJs)
                             .map { it.trim() }
-                            .filter { it.length >= 2 && it.lowercase(Locale.ROOT) !in serpPublisherIgnore }
+                            .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in serpPublisherIgnore }
+                            .ifEmpty { lensTopicsForVisuals.take(3) }
                             .distinct()
-                            .take(6)
-                        lifecycleScope.launch(Dispatchers.IO) {
+                            .take(5)
+                        if (!isUtilityOrCodePage && visualEntitiesQuery.isNotEmpty()) lifecycleScope.launch(Dispatchers.IO) {
                             val focalSubject = cleanSearchTitle.ifBlank { title }
                             val isSingleSubjectMode = isSerpPageNow || (!isSocialPostHost && activeYtId.isBlank() && focalSubject.split(Regex("""\s+""")).size <= 5)
                             val finalCtx = "$focalSubject ${currentExecutiveSummary.take(500)} ${verifyMergedSources.ifEmpty { sources }.take(3).joinToString(" ") { "${it.title} ${it.snippet.take(120)}" }}"
@@ -43829,6 +43846,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun checkAndIncrementAiQuota(): Boolean {
         if (FokkAiEngine.ON_DEVICE_ONLY_MODE) return true
+        if (FokkAiEngine.getAiExecutionMode(this) == FokkAiEngine.AiExecutionMode.LOCAL_ONLY) return true
+        if (FokkAiEngine.normalizeLocalLlmChatUrl(FokkAiEngine.getLocalLlmConfig(this).first).isNotBlank()) return true
         val isPro = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
         val hasCustomKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
         if (isPro || hasCustomKey) return true
@@ -43867,54 +43886,140 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun showAiApiKeyConfigDialog() {
         val currentCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
+        val (currentLocalUrl, currentLocalModel) = FokkAiEngine.getLocalLlmConfig(this)
+        var selectedMode = FokkAiEngine.getAiExecutionMode(this)
         val providerLabel = FokkAiEngine.getActiveProviderLabel(this)
+        val density = resources.displayMetrics.density
+        val pad = (18 * density).toInt()
+        val scroll = android.widget.ScrollView(this)
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            val pad = (20 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, pad / 2)
+            setPadding(pad, (10 * density).toInt(), pad, (8 * density).toInt())
         }
+        scroll.addView(container)
+
         val onDeviceTv = TextView(this).apply {
-            text = "On-Device AI (AICore): Checking..."
+            text = "On-Device AI (Gemini Nano): Checking..."
             textSize = 13f
             setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, (4 * resources.displayMetrics.density).toInt())
+            setPadding(0, 0, 0, (4 * density).toInt())
         }
         val infoTv = TextView(this).apply {
-            text = "Active Engine: $providerLabel\n\nOn supported phones Gemini Nano runs privately on-device first (\$0). Elsewhere, Oryn AI automatically uses Tier-1 cloud fallback — or paste your own Gemini, Groq, or OpenRouter key below:"
-            textSize = 12.5f
-            setPadding(0, 0, 0, (12 * resources.displayMetrics.density).toInt())
+            text = "Active Engine: $providerLabel\n\nChoose how Oryn AI blends Cloud Tier-1 models, Gemini Nano (AICore), and any local OpenAI-compatible server (Ollama, llama.cpp, PocketPal, LM Studio):"
+            textSize = 12.2f
+            setPadding(0, 0, 0, (10 * density).toInt())
         }
         val downloadBtn = TextView(this).apply {
-            text = "Download On-Device Model"
+            text = "Download Gemini Nano Model"
             textSize = 12.5f
             setTypeface(null, Typeface.BOLD)
             setTextColor(Color.parseColor("#38BDF8"))
             visibility = View.GONE
-            setPadding(0, 0, 0, (10 * resources.displayMetrics.density).toInt())
+            setPadding(0, 0, 0, (10 * density).toInt())
+        }
+
+        val modeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+        }
+        val modeOptions = listOf(
+            FokkAiEngine.AiExecutionMode.SMART_HYBRID to "Smart Hybrid",
+            FokkAiEngine.AiExecutionMode.ON_DEVICE_FIRST to "On-Device First",
+            FokkAiEngine.AiExecutionMode.LOCAL_ONLY to "Local Only"
+        )
+        val modeBtns = mutableMapOf<FokkAiEngine.AiExecutionMode, TextView>()
+        fun refreshModePills() {
+            modeBtns.forEach { (m, tv) ->
+                val active = (m == selectedMode)
+                tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#94A3B8"))
+                tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
+                tv.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 10f * density
+                    setColor(Color.parseColor(if (active) "#0284C7" else "#1E293B"))
+                }
+            }
+        }
+        modeOptions.forEachIndexed { idx, (m, label) ->
+            val pill = TextView(this).apply {
+                text = label
+                textSize = 11.5f
+                gravity = Gravity.CENTER
+                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (idx < modeOptions.lastIndex) marginEnd = (6 * density).toInt()
+                }
+                isClickable = true; isFocusable = true
+                setOnClickListener {
+                    selectedMode = m
+                    refreshModePills()
+                }
+            }
+            modeBtns[m] = pill
+            modeRow.addView(pill)
+        }
+        refreshModePills()
+
+        val localHeader = TextView(this).apply {
+            text = "Local / Lite LLM Server URL (Optional)"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, (4 * density).toInt(), 0, (2 * density).toInt())
+        }
+        val localUrlInput = android.widget.EditText(this).apply {
+            hint = "e.g. http://127.0.0.1:11434/v1"
+            setText(currentLocalUrl)
+            isSingleLine = true
+            textSize = 13f
+        }
+        val localModelInput = android.widget.EditText(this).apply {
+            hint = "Local model name (e.g. qwen2.5:3b, llama3.2)"
+            setText(currentLocalModel)
+            isSingleLine = true
+            textSize = 13f
+        }
+        val keyHeader = TextView(this).apply {
+            text = "Personal Cloud API Key (Optional)"
+            textSize = 12f
+            setTypeface(null, Typeface.BOLD)
+            setPadding(0, (10 * density).toInt(), 0, (2 * density).toInt())
         }
         val input = android.widget.EditText(this).apply {
             hint = "Optional: AIza... or gsk_... or sk-or-..."
             setText(currentCustomKey)
             isSingleLine = true
-            textSize = 13.5f
+            textSize = 13f
         }
+
         container.addView(onDeviceTv)
         container.addView(downloadBtn)
         container.addView(infoTv)
+        container.addView(modeRow)
+        container.addView(localHeader)
+        container.addView(localUrlInput)
+        container.addView(localModelInput)
+        container.addView(keyHeader)
         container.addView(input)
 
         val dialog = AlertDialog.Builder(this)
             .setTitle("Oryn AI Engine")
-            .setView(container)
-            .setPositiveButton("Save Key") { _, _ ->
-                val entered = input.text.toString().trim()
-                FokkAiEngine.saveCustomApiKey(this, entered)
+            .setView(scroll)
+            .setPositiveButton("Save Settings") { _, _ ->
+                val enteredKey = input.text.toString().trim()
+                val enteredLocalUrl = localUrlInput.text.toString().trim()
+                val enteredLocalModel = localModelInput.text.toString().trim()
+                FokkAiEngine.setAiExecutionMode(this, selectedMode)
+                FokkAiEngine.saveLocalLlmConfig(this, enteredLocalUrl, enteredLocalModel)
+                FokkAiEngine.saveCustomApiKey(this, enteredKey)
                 val newProvider = FokkAiEngine.getActiveProviderLabel(this)
-                Toast.makeText(this, "AI Engine updated: $newProvider", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "AI Engine: $newProvider", Toast.LENGTH_SHORT).show()
             }
             .setNeutralButton("Reset Default") { _, _ ->
+                FokkAiEngine.setAiExecutionMode(this, FokkAiEngine.AiExecutionMode.SMART_HYBRID)
+                FokkAiEngine.saveLocalLlmConfig(this, "", "")
                 FokkAiEngine.saveCustomApiKey(this, "")
-                Toast.makeText(this, "Reset to hybrid on-device + Tier-1 cloud mode", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Reset to Smart Hybrid mode", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Done", null)
             .create()
@@ -43924,7 +44029,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 snap.isAnyReady -> "On-Device AI: Ready (Gemini Nano active)"
                 snap.isAnyDownloading -> "On-Device AI: Downloading${snap.downloadProgressPercent?.let { " $it%" }.orEmpty()}"
                 snap.isAnyDownloadable -> "On-Device AI: Supported — ready to download"
-                else -> "On-Device AI: Not on this device (using Tier-1 cloud)"
+                else -> "On-Device AI: Not on this device (Tier-1 cloud & local server supported)"
             }
             downloadBtn.visibility = if (snap.isAnyDownloadable && !snap.isAnyDownloading) View.VISIBLE else View.GONE
         }
@@ -48900,9 +49005,21 @@ open class MediaHubActivity : AppCompatActivity() {
                             var timeTxt = timeEl ? (timeEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
                             var timeIso = timeEl ? (timeEl.getAttribute('datetime') || '').trim() : '';
                             var postedLine = (timeTxt || timeIso) ? (timeTxt + (timeIso ? (' (' + timeIso.slice(0, 10) + ')') : '')) : '';
-                            var nodes = Array.from(focal.querySelectorAll('[data-testid="tweetText"]'));
-                            var texts = nodes.map(function(el) { return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
-                                .filter(function(t) { return t.length >= 2 && !/^\d[\d,.]*[KMB]?\s+(?:Views?|Reposts?|Quotes?|Likes?|Bookmarks?)$/i.test(t); });
+                            var allTweetNodes = Array.from(focal.querySelectorAll('[data-testid="tweetText"]'));
+                            var primaryTexts = [];
+                            var quotedTexts = [];
+                            allTweetNodes.forEach(function(el) {
+                                var txt = (el.innerText || '').replace(/\s+/g, ' ').trim();
+                                if (txt.length < 2 || /^\d[\d,.]*[KMB]?\s+(?:Views?|Reposts?|Quotes?|Likes?|Bookmarks?)$/i.test(txt)) return;
+                                var quoteWrap = el.closest('[data-testid="quoteTweet"], div[role="link"][tabindex="0"]');
+                                if (quoteWrap && quoteWrap !== focal) {
+                                    quotedTexts.push(txt.substring(0, 320));
+                                } else {
+                                    primaryTexts.push(txt);
+                                }
+                            });
+                            var texts = primaryTexts;
+                            if (quotedTexts.length > 0) texts.push('Quoted Post: ' + quotedTexts.join(' | '));
                             var cardEl = focal.querySelector('[data-testid="card.wrapper"]');
                             var cardTxt = cardEl ? (cardEl.innerText || '').replace(/\s+/g, ' ').trim() : '';
                             if (cardTxt.length > 8 && texts.join(' ').indexOf(cardTxt) === -1) texts.push('Link Card: ' + cardTxt);
@@ -49043,7 +49160,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             var audioTxt = audioEl ? (audioEl.innerText || audioEl.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : '';
                             if (audioTxt.length >= 3) igParts.push('Audio / Track: ' + audioTxt.substring(0, 140));
                             var seenCap = {};
-                            var caps = Array.from(igFocal.querySelectorAll('h1, span[dir="auto"], div[dir="auto"]'))
+                            var igCaps = Array.from(igFocal.querySelectorAll('h1, span._ap3a, div._a9zs span, span[dir="auto"], div[dir="auto"]'))
                                 .filter(function(el){ return !el.closest('header, button, [role="button"], nav'); })
                                 .map(function(el){ return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
                                 .filter(function(t){
@@ -49054,7 +49171,11 @@ open class MediaHubActivity : AppCompatActivity() {
                                     seenCap[k] = true;
                                     return true;
                                 });
-                            if (caps.length > 0) igParts.push(caps.slice(0, 8).join('\n\n'));
+                            var igSponsoredEl = igFocal.querySelector('header, [aria-label*="Sponsored" i]');
+                            if (igSponsoredEl && /\bsponsored\b/i.test(igSponsoredEl.innerText || igSponsoredEl.getAttribute('aria-label') || '')) {
+                                igParts.push('Account Type Signal: Sponsored / Ad post');
+                            }
+                            if (igCaps && igCaps.length > 0) igParts.push(igCaps.slice(0, 8).join('\n\n'));
                             var igAlts = Array.from(igFocal.querySelectorAll('img[alt]'))
                                 .map(function(im){ return (im.getAttribute('alt') || '').trim(); })
                                 .filter(function(a){ return a.length > 5 && !/profile picture/i.test(a) && !/^image$/i.test(a); });
@@ -49145,10 +49266,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                 var mp = document.querySelector('#movie_player');
                                 if (mp && typeof mp.getPlayerResponse === 'function') livePr = mp.getPlayerResponse();
                             } catch (_) {}
+                            var flexyPr = null;
+                            try {
+                                var flexy = document.querySelector('ytd-watch-flexy');
+                                if (flexy && flexy.playerData && flexy.playerData.playerResponse) flexyPr = flexy.playerData.playerResponse;
+                            } catch (_) {}
+                            var ytCfgPr = (window.ytplayer && window.ytplayer.config && window.ytplayer.config.args && window.ytplayer.config.args.raw_player_response) || null;
                             var initPr = window.ytInitialPlayerResponse;
-                            var pr = (livePr && livePr.videoDetails && curVid && String(livePr.videoDetails.videoId || '') === curVid)
-                                ? livePr
-                                : ((initPr && initPr.videoDetails && curVid && String(initPr.videoDetails.videoId || '') === curVid) ? initPr : null);
+                            function matchesVid(cand) {
+                                return cand && cand.videoDetails && (!curVid || String(cand.videoDetails.videoId || '') === curVid);
+                            }
+                            var pr = matchesVid(livePr) ? livePr : (matchesVid(flexyPr) ? flexyPr : (matchesVid(ytCfgPr) ? ytCfgPr : (matchesVid(initPr) ? initPr : null)));
                             if (pr && pr.videoDetails && pr.videoDetails.shortDescription) {
                                 prDesc = String(pr.videoDetails.shortDescription);
                             }
@@ -49156,6 +49284,18 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (Array.isArray(tracks) && tracks.length > 0) {
                                 var enTrack = tracks.find(function(tr){ return tr && /^en/i.test(tr.languageCode || '') && tr.baseUrl; }) || tracks.find(function(tr){ return tr && tr.baseUrl; });
                                 if (enTrack && enTrack.baseUrl) prCaptionUrl = String(enTrack.baseUrl);
+                            }
+                            if (!prCaptionUrl && curVid) {
+                                try {
+                                    var scripts = document.querySelectorAll('script');
+                                    for (var si = 0; si < scripts.length; si++) {
+                                        var st = scripts[si].textContent || '';
+                                        if (st.indexOf('captionTracks') !== -1 && st.indexOf(curVid) !== -1) {
+                                            var cm = st.match(/"baseUrl"\s*:\s*"(https:[^"]*timedtext[^"]*)"/);
+                                            if (cm && cm[1]) { prCaptionUrl = cm[1].replace(/\\u0026/g, '&'); break; }
+                                        }
+                                    }
+                                } catch (_) {}
                             }
                         } catch (_) {}
                         var domDesc = ((document.querySelector('#description-inline-expander, #description, ytd-expandable-video-description-body-renderer, ytm-structured-description-content-renderer') || {}).innerText || (document.querySelector('meta[name="description"]') || {}).content || '').trim();

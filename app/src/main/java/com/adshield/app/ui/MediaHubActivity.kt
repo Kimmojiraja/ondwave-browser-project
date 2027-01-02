@@ -13298,6 +13298,17 @@ open class MediaHubActivity : AppCompatActivity() {
             val currentArr = JSONArray(historyJson)
             val newArr = JSONArray()
             val effectiveKey = historyKey.ifBlank { if (verdict == "AI Chat") "chat_${title.hashCode()}" else url }
+            var existingPinned = false
+            for (i in 0 until currentArr.length()) {
+                val old = currentArr.optJSONObject(i) ?: continue
+                val oldKey = old.optString("historyKey", "").ifBlank {
+                    if (old.optString("verdict") == "AI Chat") "chat_${old.optString("title").hashCode()}" else old.optString("url")
+                }
+                if (oldKey == effectiveKey) {
+                    existingPinned = old.optBoolean("pinned", false)
+                    break
+                }
+            }
             val itemObj = JSONObject().apply {
                 put("id", System.currentTimeMillis())
                 put("url", url)
@@ -13308,6 +13319,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 put("summary", summary)
                 put("sourcesCount", sourcesCount)
                 put("timestamp", System.currentTimeMillis())
+                put("pinned", existingPinned)
                 put("fullJson", fullJson)
             }
             newArr.put(itemObj)
@@ -22184,30 +22196,52 @@ open class MediaHubActivity : AppCompatActivity() {
 
             if (matched != null) {
                 val maxLen = 64
-                // Prefer the tightest action clause around the entity mention when sentence is long
                 val cleanedMatch = matched
                     .replace(Regex("""^(?:and|but|while|meanwhile|also|however|in addition),?\s+""", RegexOption.IGNORE_CASE), "")
                     .trim()
-                val candidate = if (cleanedMatch.length <= maxLen) {
-                    cleanedMatch.trimEnd('.')
-                } else {
-                    val mIdx = cleanedMatch.lowercase(Locale.ROOT).indexOf(fullLow)
-                        .takeIf { it >= 0 } ?: if (surname.length >= 5) cleanedMatch.lowercase(Locale.ROOT).indexOf(surname) else 0
-                    val afterIdx = (mIdx + cleanEntity.length).coerceAtMost(cleanedMatch.length)
+                val leadingVerbRx = Regex("""^(?:is|was|are|were|has|have|had|will|would|can|could|may|might|also|currently|now|reportedly|officially|says?|said)\s+""", RegexOption.IGNORE_CASE)
+                fun polishClause(raw: String): String {
+                    var s = raw.trimStart(',', ':', ';', '-', '–', '—', ' ')
+                    repeat(2) { s = s.replace(leadingVerbRx, "").trimStart() }
+                    s = s.replaceFirstChar { if (it.isLowerCase()) it.uppercaseChar() else it }.trimEnd('.')
+                    return if (s.length <= maxLen) s else {
+                        val cut = s.take(maxLen)
+                        cut.substringBeforeLast(' ').ifBlank { cut }.trimEnd(',', ';', '-', '.') + "…"
+                    }
+                }
+                val matchLow = cleanedMatch.lowercase(Locale.ROOT)
+                val mIdx = matchLow.indexOf(fullLow).takeIf { it >= 0 }
+                    ?: if (surname.length >= 5) matchLow.indexOf(surname) else -1
+                if (mIdx >= 0) {
+                    val afterIdx = (mIdx + if (matchLow.indexOf(fullLow) >= 0) cleanEntity.length else surname.length)
+                        .coerceAtMost(cleanedMatch.length)
                     val tail = cleanedMatch.substring(afterIdx).trimStart(',', ':', ';', '-', ' ')
-                    when {
-                        tail.length in 14..maxLen -> tail.replaceFirstChar { it.uppercaseChar() }.trimEnd('.')
-                        tail.length > maxLen -> {
-                            val cut = tail.take(maxLen)
-                            cut.substringBeforeLast(' ').ifBlank { cut }.trimEnd(',', ';', '-', '.') + "…"
-                        }
-                        else -> {
-                            val cut = cleanedMatch.take(maxLen)
-                            cut.substringBeforeLast(' ').ifBlank { cut }.trimEnd(',', ';', '-', '.') + "…"
+                    if (tail.length >= 16) {
+                        val polished = polishClause(tail)
+                        if (polished.length >= 12) return polished
+                    }
+                    // Entity appears near the end (e.g. "..., according to manager Mikel Arteta") —
+                    // surface the nearby role/attribution clause instead of quoting an unrelated subject.
+                    val before = cleanedMatch.substring(0, mIdx).trimEnd(',', ':', ';', '-', ' ')
+                    val roleMatch = Regex("""\b((?:head\s+coach|manager|coach|director|ceo|founder|president|captain|striker|forward|winger|midfielder|defender|goalkeeper|author|reporter|journalist|spokesperson|minister|actor|actress|singer|rapper|producer)\s*)$""", RegexOption.IGNORE_CASE)
+                        .find(before)
+                    if (roleMatch != null) {
+                        val role = roleMatch.groupValues[1].trim().replaceFirstChar { it.uppercaseChar() }
+                        val contextSnippet = before.substring(0, roleMatch.range.first)
+                            .replace(Regex("""\b(?:according\s+to|per|via|from|by)\s*$""", RegexOption.IGNORE_CASE), "")
+                            .trimEnd(',', ';', ' ', '-')
+                        val afterVerb = Regex("""\b(?:is|was|has|have|says|said|confirmed|announced|reported|revealed|noted|warned|praised|named|appointed)\b.*$""", RegexOption.IGNORE_CASE)
+                            .find(contextSnippet)?.value.orEmpty()
+                        val brief = polishClause(afterVerb.ifBlank { contextSnippet })
+                        return if (brief.length in 10..42 && !brief.lowercase(Locale.ROOT).startsWith(fullLow)) {
+                            "$role · $brief"
+                        } else {
+                            "$role · featured in brief"
                         }
                     }
                 }
-                if (candidate.length >= 12) return candidate
+                val fallbackLine = polishClause(cleanedMatch)
+                if (fallbackLine.length >= 12) return fallbackLine
             }
         }
         return rawFallback
@@ -22519,18 +22553,17 @@ open class MediaHubActivity : AppCompatActivity() {
             aiWebViewRef?.setBackgroundColor(bgCol)
             if (dialog.isShowing) configureFullScreenAssistantDialog(dialog, bgCol, isLight)
             selectorNameTv.text = currentProvider.displayName
-            loadAiProviderLogoInto(selectorLogoIv, currentProvider)
+            loadAiProviderLogoInto(selectorLogoIv, currentProvider, useLightSurface = isLight, monochromeGlyph = true)
         }
 
+        // Unboxed clean provider selector (no rounded border/card box)
         val providerDropdown = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(9), dp(5), dp(7), dp(5))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f
-                setColor(chipBg)
-                setStroke(dp(1).coerceAtLeast(1), strokeCol)
-            }
+            setPadding(dp(4), dp(5), dp(4), dp(5))
+            val rip = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rip, true)
+            setBackgroundResource(rip.resourceId)
             isClickable = true
             isFocusable = true
             contentDescription = "Select AI provider"
@@ -22598,11 +22631,10 @@ open class MediaHubActivity : AppCompatActivity() {
         header.addView(providerDropdown)
 
         header.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { marginStart = dp(6) }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(chipBg)
-            }
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(4) }
+            val rip = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rip, true)
+            setBackgroundResource(rip.resourceId)
             isClickable = true
             isFocusable = true
             contentDescription = "Reload AI page"
@@ -22610,24 +22642,24 @@ open class MediaHubActivity : AppCompatActivity() {
             addView(ImageView(this@MediaHubActivity).apply {
                 setImageResource(R.drawable.ic_refresh)
                 imageTintList = ColorStateList.valueOf(subCol)
-                layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
             })
         })
 
         header.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(29), dp(29)).apply { marginStart = dp(6) }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(chipBg)
-            }
+            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(2) }
+            val rip = android.util.TypedValue()
+            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rip, true)
+            setBackgroundResource(rip.resourceId)
             isClickable = true
             isFocusable = true
             contentDescription = "Close AI panel"
             setOnClickListener { dialog.dismiss() }
             addView(ImageView(this@MediaHubActivity).apply {
-                setImageResource(R.drawable.ic_close)
+                setImageResource(R.drawable.ic_expand)
+                rotation = 180f
                 imageTintList = ColorStateList.valueOf(subCol)
-                layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(19), dp(19), Gravity.CENTER)
             })
         })
 
@@ -27778,7 +27810,14 @@ open class MediaHubActivity : AppCompatActivity() {
             val turnRecordMap = java.util.IdentityHashMap<View, AiChatTurn>()
 
             val sheetBinding = SheetAiSummaryBinding.inflate(layoutInflater)
-            sheetDialog.setContentView(sheetBinding.root)
+            val drawerOverlayHost = FrameLayout(this).apply {
+                layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            }
+            drawerOverlayHost.addView(
+                sheetBinding.root,
+                FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            )
+            sheetDialog.setContentView(drawerOverlayHost)
             val isLight = isAppInLightMode()
             val aiSurfaceHex = if (isLight) "#F9F9F8" else "#08090C"
             val aiSurfaceCol = Color.parseColor(aiSurfaceHex)
@@ -27851,16 +27890,461 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.layoutWelcomeAiHalo.elevation = 0f
                 sheetBinding.layoutAiComposerCard.elevation = if (isLight) 2f * density else 0f
             }
-            // Minimal flat top bar inspired by Brave Leo & Opera Aria (History left · Oryn AI ▾ · New / More / Close right)
+            // Modern header (Sidebar ☰ left · unboxed Oryn AI ▾ · blue + New Chat · downward ⌄ close)
+            // plus smoothly animated slide-out sidebar housing AI features + filterable pinned/editable chat history.
             run {
                 val uDp = { v: Int -> (v * density).toInt() }
-                val uChipBg = Color.parseColor(if (isLight) "#F1F5F9" else "#15171C")
-                val uStrokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#23262E")
                 val uTitleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
                 val uSubCol = Color.parseColor(if (isLight) "#475569" else "#9CA3AF")
+                val uDrawerBg = Color.parseColor(if (isLight) "#FFFFFF" else "#0E1015")
+                val uDivCol = Color.parseColor(if (isLight) "#E5E7EB" else "#1E222B")
+                val uMutedCol = Color.parseColor(if (isLight) "#64748B" else "#71717A")
+                val uInputBg = Color.parseColor(if (isLight) "#F4F4F5" else "#171A21")
+                val uBlueAccent = Color.parseColor("#1D9BF0")
                 val hasWebpageContextHdr = (activeUrl.startsWith("http://", ignoreCase = true) ||
                     activeUrl.startsWith("https://", ignoreCase = true) ||
                     activeUrl.startsWith("epoch://", ignoreCase = true)) && !isHomePageUrl(activeUrl)
+                val drawerW = (resources.displayMetrics.widthPixels * 0.82f).toInt().coerceAtMost(uDp(320))
+
+                val scrimView = View(this@MediaHubActivity).apply {
+                    layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                    setBackgroundColor(Color.parseColor(if (isLight) "#55000000" else "#A6000000"))
+                    alpha = 0f
+                    visibility = View.GONE
+                    isClickable = true
+                    isFocusable = true
+                }
+                val drawerPanel = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = FrameLayout.LayoutParams(drawerW, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START)
+                    setBackgroundColor(uDrawerBg)
+                    setPadding(uDp(16), systemTopInsetPx + uDp(12), uDp(16), systemBottomInsetPx + uDp(14))
+                    translationX = -drawerW.toFloat()
+                    visibility = View.GONE
+                    isClickable = true
+                    isFocusable = true
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) elevation = 12f * density
+                }
+                drawerOverlayHost.addView(scrimView)
+                drawerOverlayHost.addView(drawerPanel)
+
+                val rippleAttr = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rippleAttr, true)
+                val rowRippleAttr = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackground, rowRippleAttr, true)
+
+                var isDrawerOpen = false
+                fun closeSidebar() {
+                    if (!isDrawerOpen) return
+                    isDrawerOpen = false
+                    scrimView.animate().alpha(0f).setDuration(190L).withEndAction {
+                        if (!isDrawerOpen) scrimView.visibility = View.GONE
+                    }.start()
+                    drawerPanel.animate()
+                        .translationX(-drawerW.toFloat())
+                        .setDuration(220L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .withEndAction { if (!isDrawerOpen) drawerPanel.visibility = View.GONE }
+                        .start()
+                }
+                scrimView.setOnClickListener { closeSidebar() }
+                sheetDialog.setOnKeyListener { _, keyCode, event ->
+                    if (keyCode == android.view.KeyEvent.KEYCODE_BACK && event.action == android.view.KeyEvent.ACTION_UP && isDrawerOpen) {
+                        closeSidebar()
+                        true
+                    } else false
+                }
+
+                val dHeader = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        bottomMargin = uDp(12)
+                    }
+                }
+                dHeader.addView(ImageView(this@MediaHubActivity).apply {
+                    setImageResource(aiLogoRes)
+                    imageTintList = null
+                    layoutParams = LinearLayout.LayoutParams(uDp(20), uDp(20)).apply { marginEnd = uDp(8) }
+                    scaleType = ImageView.ScaleType.FIT_CENTER
+                })
+                dHeader.addView(TextView(this@MediaHubActivity).apply {
+                    text = "Oryn AI"
+                    textSize = 16.5f
+                    typeface = orynTypeface(bold = true)
+                    setTextColor(uTitleCol)
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                })
+                dHeader.addView(FrameLayout(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(uDp(32), uDp(32))
+                    setBackgroundResource(rippleAttr.resourceId)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "Close sidebar"
+                    setOnClickListener { closeSidebar() }
+                    addView(ImageView(this@MediaHubActivity).apply {
+                        setImageResource(R.drawable.ic_arrow_back)
+                        imageTintList = ColorStateList.valueOf(uSubCol)
+                        layoutParams = FrameLayout.LayoutParams(uDp(18), uDp(18), Gravity.CENTER)
+                    })
+                })
+                drawerPanel.addView(dHeader)
+
+                val searchBox = LinearLayout(this@MediaHubActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(uDp(12), uDp(2), uDp(12), uDp(2))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, uDp(40)).apply {
+                        bottomMargin = uDp(14)
+                    }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        cornerRadius = 10f * density
+                        setColor(uInputBg)
+                        setStroke(uDp(1).coerceAtLeast(1), uDivCol)
+                    }
+                }
+                searchBox.addView(ImageView(this@MediaHubActivity).apply {
+                    setImageResource(R.drawable.ic_search)
+                    imageTintList = ColorStateList.valueOf(uMutedCol)
+                    layoutParams = LinearLayout.LayoutParams(uDp(15), uDp(15)).apply { marginEnd = uDp(8) }
+                })
+                val filterEdit = android.widget.EditText(this@MediaHubActivity).apply {
+                    hint = "Filter conversations"
+                    background = null
+                    setTextColor(uTitleCol)
+                    setHintTextColor(uMutedCol)
+                    textSize = 13.5f
+                    maxLines = 1
+                    isSingleLine = true
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f)
+                }
+                searchBox.addView(filterEdit)
+                drawerPanel.addView(searchBox)
+
+                val dScroll = androidx.core.widget.NestedScrollView(this@MediaHubActivity).apply {
+                    overScrollMode = View.OVER_SCROLL_NEVER
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+                }
+                val dBody = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL }
+                dScroll.addView(dBody)
+                drawerPanel.addView(dScroll)
+
+                fun addSidebarSectionLabel(lbl: String) {
+                    dBody.addView(TextView(this@MediaHubActivity).apply {
+                        text = lbl
+                        textSize = 10.5f
+                        typeface = orynTypeface(semibold = true)
+                        letterSpacing = 0.08f
+                        setTextColor(uMutedCol)
+                        setPadding(uDp(4), uDp(10), uDp(4), uDp(6))
+                    })
+                }
+                fun addSidebarAction(iconRes: Int, label: String, onTap: () -> Unit) {
+                    val r = LinearLayout(this@MediaHubActivity).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setPadding(uDp(6), uDp(10), uDp(6), uDp(10))
+                        setBackgroundResource(rowRippleAttr.resourceId)
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener {
+                            closeSidebar()
+                            onTap()
+                        }
+                    }
+                    r.addView(ImageView(this@MediaHubActivity).apply {
+                        setImageResource(iconRes)
+                        imageTintList = ColorStateList.valueOf(uSubCol)
+                        layoutParams = LinearLayout.LayoutParams(uDp(17), uDp(17)).apply { marginEnd = uDp(12) }
+                    })
+                    r.addView(TextView(this@MediaHubActivity).apply {
+                        text = label
+                        textSize = 13.6f
+                        setTextColor(uTitleCol)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    dBody.addView(r)
+                }
+
+                addSidebarSectionLabel("TOOLS")
+                if (hasWebpageContextHdr) {
+                    addSidebarAction(R.drawable.ic_sparkle, "Clean Page Nuisances") { sheetBinding.btnCleanPageNuisances.performClick() }
+                    addSidebarAction(R.drawable.ic_bookmark, "Save Summary") { sheetBinding.btnSaveSummary.performClick() }
+                    addSidebarAction(R.drawable.ic_refresh, "Refresh Analysis") { sheetBinding.btnRefreshAiSummary.performClick() }
+                }
+                addSidebarAction(R.drawable.ic_layers, "Oryn Cards") { openOrynCardsAction?.invoke() }
+                addSidebarAction(R.drawable.ic_tab_group, "Missions") { openMissionsAction?.invoke() }
+                addSidebarAction(R.drawable.ic_globe, "Web Brain & Digest") {
+                    sheetDialog.dismiss()
+                    showWebBrainSheet()
+                }
+                addSidebarAction(R.drawable.ic_split_deck, "Compare Open Tabs") {
+                    sheetDialog.dismiss()
+                    showCompareOpenTabsSheet()
+                }
+
+                dBody.addView(View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                        topMargin = uDp(8); bottomMargin = uDp(4)
+                    }
+                    setBackgroundColor(uDivCol)
+                })
+
+                val historyListBox = LinearLayout(this@MediaHubActivity).apply { orientation = LinearLayout.VERTICAL }
+                dBody.addView(historyListBox)
+
+                fun mutateAiHistory(transform: (JSONArray) -> JSONArray) {
+                    val raw = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
+                    val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+                    localPrefs.edit().putString(PREF_FOKK_AI_HISTORY, transform(arr).toString()).apply()
+                }
+
+                fun renderSidebarHistory(query: String) {
+                    historyListBox.removeAllViews()
+                    val qLow = query.trim().lowercase(Locale.ROOT)
+                    val raw = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
+                    val arr = runCatching { JSONArray(raw) }.getOrDefault(JSONArray())
+                    val entries = mutableListOf<JSONObject>()
+                    for (i in 0 until arr.length()) {
+                        val o = arr.optJSONObject(i) ?: continue
+                        if (qLow.isEmpty() ||
+                            o.optString("title").lowercase(Locale.ROOT).contains(qLow) ||
+                            o.optString("url").lowercase(Locale.ROOT).contains(qLow) ||
+                            o.optString("summary").lowercase(Locale.ROOT).contains(qLow)
+                        ) entries.add(o)
+                    }
+                    val pinnedList = entries.filter { it.optBoolean("pinned", false) }
+                    val recentList = entries.filterNot { it.optBoolean("pinned", false) }
+
+                    if (pinnedList.isEmpty() && recentList.isEmpty()) {
+                        historyListBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = if (qLow.isEmpty()) "Your chats & summaries will appear here." else "No matching conversations."
+                            textSize = 12.6f
+                            setTextColor(uMutedCol)
+                            setPadding(uDp(6), uDp(12), uDp(6), uDp(8))
+                        })
+                        return
+                    }
+
+                    fun addChatRow(obj: JSONObject) {
+                        val id = obj.optLong("id", 0L)
+                        val rowTitle = obj.optString("title", "Conversation").ifBlank { "Conversation" }
+                        val rowUrl = obj.optString("url", "")
+                        val verdict = obj.optString("verdict", "")
+                        val fullJson = obj.optString("fullJson", "")
+                        val isPinned = obj.optBoolean("pinned", false)
+                        val hKey = obj.optString("historyKey", "")
+                        val ts = obj.optLong("timestamp", 0L).takeIf { it > 0L } ?: obj.optLong("time", 0L)
+                        val metaSub = listOfNotNull(
+                            formatHistoryTime(ts).takeIf { it.isNotBlank() },
+                            runCatching { Uri.parse(rowUrl).host?.removePrefix("www.") }.getOrNull()?.takeIf { !it.isNullOrBlank() && it != rowTitle }
+                        ).joinToString(" · ")
+
+                        val row = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(uDp(6), uDp(9), uDp(2), uDp(9))
+                            setBackgroundResource(rowRippleAttr.resourceId)
+                            isClickable = true
+                            isFocusable = true
+                        }
+                        val col = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        }
+                        col.addView(TextView(this@MediaHubActivity).apply {
+                            text = rowTitle
+                            textSize = 13.6f
+                            typeface = orynTypeface(medium = isPinned)
+                            setTextColor(uTitleCol)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        if (metaSub.isNotBlank()) {
+                            col.addView(TextView(this@MediaHubActivity).apply {
+                                text = metaSub
+                                textSize = 11.2f
+                                setTextColor(uMutedCol)
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                                setPadding(0, uDp(1), 0, 0)
+                            })
+                        }
+                        row.addView(col)
+
+                        fun openItemActions(anchor: View) {
+                            val actPopup = android.widget.PopupMenu(this@MediaHubActivity, anchor)
+                            actPopup.menu.add(0, 1, 0, if (isPinned) "Unpin" else "Pin to top")
+                            actPopup.menu.add(0, 2, 1, "Rename")
+                            actPopup.menu.add(0, 3, 2, "Delete")
+                            actPopup.setOnMenuItemClickListener { m ->
+                                when (m.itemId) {
+                                    1 -> {
+                                        mutateAiHistory { src ->
+                                            val out = JSONArray()
+                                            for (k in 0 until src.length()) {
+                                                val item = src.optJSONObject(k) ?: continue
+                                                val match = (id > 0L && item.optLong("id") == id) ||
+                                                    (hKey.isNotBlank() && item.optString("historyKey") == hKey) ||
+                                                    (id == 0L && hKey.isBlank() && item.optString("url") == rowUrl && item.optString("title") == rowTitle)
+                                                if (match) item.put("pinned", !isPinned)
+                                                out.put(item)
+                                            }
+                                            out
+                                        }
+                                        renderSidebarHistory(filterEdit.text?.toString().orEmpty())
+                                    }
+                                    2 -> {
+                                        val input = android.widget.EditText(this@MediaHubActivity).apply {
+                                            setText(rowTitle)
+                                            setSelection(rowTitle.length)
+                                            setSingleLine(true)
+                                        }
+                                        val wrap = FrameLayout(this@MediaHubActivity).apply {
+                                            setPadding(uDp(20), uDp(10), uDp(20), 0)
+                                            addView(input)
+                                        }
+                                        AlertDialog.Builder(this@MediaHubActivity)
+                                            .setTitle("Rename conversation")
+                                            .setView(wrap)
+                                            .setPositiveButton("Save") { _, _ ->
+                                                val nextName = input.text?.toString()?.trim().orEmpty()
+                                                if (nextName.isNotBlank()) {
+                                                    mutateAiHistory { src ->
+                                                        val out = JSONArray()
+                                                        for (k in 0 until src.length()) {
+                                                            val item = src.optJSONObject(k) ?: continue
+                                                            val match = (id > 0L && item.optLong("id") == id) ||
+                                                                (hKey.isNotBlank() && item.optString("historyKey") == hKey) ||
+                                                                (id == 0L && hKey.isBlank() && item.optString("url") == rowUrl && item.optString("title") == rowTitle)
+                                                            if (match) item.put("title", nextName)
+                                                            out.put(item)
+                                                        }
+                                                        out
+                                                    }
+                                                    renderSidebarHistory(filterEdit.text?.toString().orEmpty())
+                                                }
+                                            }
+                                            .setNegativeButton("Cancel", null)
+                                            .show()
+                                    }
+                                    3 -> {
+                                        mutateAiHistory { src ->
+                                            val out = JSONArray()
+                                            for (k in 0 until src.length()) {
+                                                val item = src.optJSONObject(k) ?: continue
+                                                val match = (id > 0L && item.optLong("id") == id) ||
+                                                    (hKey.isNotBlank() && item.optString("historyKey") == hKey) ||
+                                                    (id == 0L && hKey.isBlank() && item.optString("url") == rowUrl && item.optString("title") == rowTitle)
+                                                if (!match) out.put(item)
+                                            }
+                                            out
+                                        }
+                                        renderSidebarHistory(filterEdit.text?.toString().orEmpty())
+                                    }
+                                }
+                                true
+                            }
+                            actPopup.show()
+                        }
+
+                        row.setOnClickListener {
+                            closeSidebar()
+                            sheetDialog.dismiss()
+                            if (fullJson.isNotBlank()) {
+                                val targetTab = if (verdict == "AI Chat") 1 else 0
+                                showAiSummarySheet(fullJson, initialTab = targetTab)
+                            } else if (rowUrl.startsWith("http")) {
+                                activeTab?.isOfflineReader = false
+                                activeTab?.url = rowUrl
+                                loadUrlInActiveWebView(rowUrl)
+                            }
+                        }
+                        row.setOnLongClickListener {
+                            row.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            openItemActions(row)
+                            true
+                        }
+                        row.addView(ImageView(this@MediaHubActivity).apply {
+                            setImageResource(if (isPinned) R.drawable.ic_star else R.drawable.ic_more_vert)
+                            imageTintList = ColorStateList.valueOf(uMutedCol)
+                            layoutParams = LinearLayout.LayoutParams(uDp(28), uDp(28))
+                            setPadding(uDp(6), uDp(6), uDp(6), uDp(6))
+                            isClickable = true
+                            isFocusable = true
+                            contentDescription = "Conversation options"
+                            setOnClickListener { v -> openItemActions(v) }
+                        })
+                        historyListBox.addView(row)
+                    }
+
+                    if (pinnedList.isNotEmpty()) {
+                        historyListBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = "PINNED"
+                            textSize = 10.5f; typeface = orynTypeface(semibold = true); letterSpacing = 0.08f
+                            setTextColor(uMutedCol); setPadding(uDp(4), uDp(10), uDp(4), uDp(4))
+                        })
+                        pinnedList.take(25).forEach(::addChatRow)
+                    }
+                    if (recentList.isNotEmpty()) {
+                        historyListBox.addView(TextView(this@MediaHubActivity).apply {
+                            text = "CONVERSATIONS"
+                            textSize = 10.5f; typeface = orynTypeface(semibold = true); letterSpacing = 0.08f
+                            setTextColor(uMutedCol); setPadding(uDp(4), uDp(12), uDp(4), uDp(4))
+                        })
+                        recentList.take(60).forEach(::addChatRow)
+                    }
+                }
+
+                filterEdit.addTextChangedListener(object : android.text.TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                    override fun afterTextChanged(s: android.text.Editable?) {
+                        renderSidebarHistory(s?.toString().orEmpty())
+                    }
+                })
+
+                val clearAllBtn = TextView(this@MediaHubActivity).apply {
+                    text = "Clear all history"
+                    textSize = 12.4f
+                    setTextColor(uMutedCol)
+                    gravity = Gravity.CENTER
+                    setPadding(0, uDp(10), 0, uDp(2))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        confirmDestructiveAction(
+                            title = "Clear AI History?",
+                            message = "Remove all saved Oryn AI chats and summaries?",
+                            positiveLabel = "Clear All"
+                        ) {
+                            localPrefs.edit().remove(PREF_FOKK_AI_HISTORY).apply()
+                            renderSidebarHistory("")
+                        }
+                    }
+                }
+                drawerPanel.addView(View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { topMargin = uDp(6) }
+                    setBackgroundColor(uDivCol)
+                })
+                drawerPanel.addView(clearAllBtn)
+
+                fun openSidebar() {
+                    if (isDrawerOpen) return
+                    isDrawerOpen = true
+                    renderSidebarHistory(filterEdit.text?.toString().orEmpty())
+                    scrimView.visibility = View.VISIBLE
+                    drawerPanel.visibility = View.VISIBLE
+                    scrimView.animate().alpha(1f).setDuration(200L).start()
+                    drawerPanel.animate()
+                        .translationX(0f)
+                        .setDuration(230L)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
+                }
+
+                // Header bar: [☰] [Oryn AI ▾ (unboxed)] ... [(blue +)] [⌄]
                 val oldBar = sheetBinding.layoutAiTopFixedArea.getChildAt(1)
                 oldBar?.visibility = View.GONE
                 val unifiedHeader = LinearLayout(this@MediaHubActivity).apply {
@@ -27871,34 +28355,29 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = uDp(2) }
                 }
-                val rippleAttr = android.util.TypedValue()
-                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rippleAttr, true)
                 unifiedHeader.addView(FrameLayout(this@MediaHubActivity).apply {
                     layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34))
                     setBackgroundResource(rippleAttr.resourceId)
                     isClickable = true
                     isFocusable = true
-                    contentDescription = "AI history"
-                    setOnClickListener { sheetBinding.btnAiHistory.performClick() }
+                    contentDescription = "Open Oryn AI sidebar"
+                    setOnClickListener { openSidebar() }
                     addView(ImageView(this@MediaHubActivity).apply {
-                        setImageResource(R.drawable.ic_clock)
-                        imageTintList = ColorStateList.valueOf(uSubCol)
-                        layoutParams = FrameLayout.LayoutParams(uDp(18), uDp(18), Gravity.CENTER)
+                        setImageResource(R.drawable.ic_ai_sidebar)
+                        imageTintList = ColorStateList.valueOf(uTitleCol)
+                        layoutParams = FrameLayout.LayoutParams(uDp(19), uDp(19), Gravity.CENTER)
                     })
                 })
+                // Unboxed clean provider selector (zero pill background, zero border)
                 val providerChip = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(uDp(9), uDp(5), uDp(8), uDp(5))
+                    setPadding(uDp(6), uDp(5), uDp(6), uDp(5))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { marginStart = uDp(6) }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        cornerRadius = 999f
-                        setColor(uChipBg)
-                        setStroke(uDp(1).coerceAtLeast(1), uStrokeCol)
-                    }
+                    setBackgroundResource(rippleAttr.resourceId)
                     isClickable = true
                     isFocusable = true
                     contentDescription = "Switch AI provider"
@@ -27919,12 +28398,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 providerChip.addView(ImageView(this@MediaHubActivity).apply {
                     setImageResource(aiLogoRes)
                     imageTintList = null
-                    layoutParams = LinearLayout.LayoutParams(uDp(16), uDp(16)).apply { marginEnd = uDp(6) }
+                    layoutParams = LinearLayout.LayoutParams(uDp(18), uDp(18)).apply { marginEnd = uDp(7) }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 })
                 providerChip.addView(TextView(this@MediaHubActivity).apply {
                     text = "Oryn AI"
-                    textSize = 13f
+                    textSize = 15f
                     typeface = orynTypeface(semibold = true)
                     setTextColor(uTitleCol)
                     maxLines = 1
@@ -27933,79 +28412,42 @@ open class MediaHubActivity : AppCompatActivity() {
                     setImageResource(R.drawable.ic_expand)
                     rotation = 180f
                     imageTintList = ColorStateList.valueOf(uSubCol)
-                    layoutParams = LinearLayout.LayoutParams(uDp(13), uDp(13)).apply { marginStart = uDp(3) }
+                    layoutParams = LinearLayout.LayoutParams(uDp(14), uDp(14)).apply { marginStart = uDp(4) }
                 })
                 unifiedHeader.addView(providerChip)
                 unifiedHeader.addView(View(this@MediaHubActivity).apply {
                     layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                 })
+                // Blue circular + button for New Chat
                 unifiedHeader.addView(FrameLayout(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34))
-                    setBackgroundResource(rippleAttr.resourceId)
+                    layoutParams = LinearLayout.LayoutParams(uDp(31), uDp(31)).apply { marginEnd = uDp(8) }
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(uBlueAccent)
+                    }
                     isClickable = true
                     isFocusable = true
                     contentDescription = "New chat"
                     setOnClickListener { sheetBinding.btnAiNewChat.performClick() }
                     addView(ImageView(this@MediaHubActivity).apply {
                         setImageResource(R.drawable.ic_add)
-                        imageTintList = ColorStateList.valueOf(uSubCol)
-                        layoutParams = FrameLayout.LayoutParams(uDp(18), uDp(18), Gravity.CENTER)
+                        imageTintList = ColorStateList.valueOf(Color.WHITE)
+                        layoutParams = FrameLayout.LayoutParams(uDp(17), uDp(17), Gravity.CENTER)
                     })
                 })
-                val moreBtn = FrameLayout(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34)).apply { marginStart = uDp(2) }
-                    setBackgroundResource(rippleAttr.resourceId)
-                    isClickable = true
-                    isFocusable = true
-                    contentDescription = "More options"
-                    addView(ImageView(this@MediaHubActivity).apply {
-                        setImageResource(R.drawable.ic_more_vert)
-                        imageTintList = ColorStateList.valueOf(uSubCol)
-                        layoutParams = FrameLayout.LayoutParams(uDp(18), uDp(18), Gravity.CENTER)
-                    })
-                }
-                moreBtn.setOnClickListener { v ->
-                    val popup = android.widget.PopupMenu(this@MediaHubActivity, v)
-                    if (hasWebpageContextHdr) {
-                        popup.menu.add(0, 1, 0, "Clean Page Nuisances")
-                        popup.menu.add(0, 2, 1, "Save Summary")
-                        popup.menu.add(0, 3, 2, "Refresh Analysis")
-                        popup.menu.add(0, 4, 3, "AI History")
-                    } else {
-                        popup.menu.add(0, 4, 0, "AI History")
-                        popup.menu.add(0, 15, 1, "Oryn Cards")
-                        popup.menu.add(0, 17, 2, "Missions")
-                        popup.menu.add(0, 13, 3, "Web Brain & Digest")
-                    }
-                    popup.setOnMenuItemClickListener { item ->
-                        when (item.itemId) {
-                            1 -> sheetBinding.btnCleanPageNuisances.performClick()
-                            2 -> sheetBinding.btnSaveSummary.performClick()
-                            3 -> sheetBinding.btnRefreshAiSummary.performClick()
-                            4 -> sheetBinding.btnAiHistory.performClick()
-                            13 -> {
-                                sheetDialog.dismiss()
-                                showWebBrainSheet()
-                            }
-                            15 -> openOrynCardsAction?.invoke()
-                            17 -> openMissionsAction?.invoke()
-                        }
-                        true
-                    }
-                    popup.show()
-                }
-                unifiedHeader.addView(moreBtn)
+                // Downward chevron (v) to close AI page cleanly
                 unifiedHeader.addView(FrameLayout(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34)).apply { marginStart = uDp(2) }
+                    layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34))
                     setBackgroundResource(rippleAttr.resourceId)
                     isClickable = true
                     isFocusable = true
                     contentDescription = "Close Oryn AI"
                     setOnClickListener { sheetDialog.dismiss() }
                     addView(ImageView(this@MediaHubActivity).apply {
-                        setImageResource(R.drawable.ic_close)
+                        setImageResource(R.drawable.ic_expand)
+                        rotation = 180f
                         imageTintList = ColorStateList.valueOf(uSubCol)
-                        layoutParams = FrameLayout.LayoutParams(uDp(16), uDp(16), Gravity.CENTER)
+                        layoutParams = FrameLayout.LayoutParams(uDp(20), uDp(20), Gravity.CENTER)
                     })
                 })
                 sheetBinding.layoutAiTopFixedArea.addView(unifiedHeader, 0)
@@ -31032,7 +31474,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         if (!sheetDialog.isShowing) return@withContext
                         if (bmp != null) {
                             loadedBmp = bmp
-                            applyFaceSafeCrop(iv, bmp, biasY = 0.22f)
+                            applyFaceSafeCrop(iv, bmp, biasY = 0.10f)
                             cardWrap.visibility = View.VISIBLE
                         } else {
                             (cardWrap.parent as? ViewGroup)?.removeView(cardWrap)
@@ -31297,7 +31739,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (!sheetDialog.isShowing || shownBmp == null) return@withContext
                                 boundItem = shownItem
                                 bindOverlayLabel(boundItem)
-                                applyFaceSafeCrop(iv, shownBmp, biasY = 0.22f)
+                                applyFaceSafeCrop(iv, shownBmp, biasY = 0.10f)
                                 hScroll.visibility = View.VISIBLE
                             }
                         }

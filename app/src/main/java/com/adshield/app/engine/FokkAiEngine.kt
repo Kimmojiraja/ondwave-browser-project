@@ -2242,7 +2242,9 @@ object FokkAiEngine {
             append("STRICT FACTUAL ACCURACY (ZERO HALLUCINATION):\n")
             append("- ONLY state facts, dates, figures, quotes, and names explicitly supported by the provided article text or EXTERNAL CORROBORATING SOURCES.\n")
             append("- NEVER invent details, background events, or missing numbers if the page text is sparse.\n")
-            append("- NEVER add actor names, director credits, or platform info unless explicitly stated in the article.\n\n")
+            append("- NEVER add actor names, director credits, or platform info unless explicitly stated in the article.\n")
+            append("- SOCIAL & AGGREGATOR POSTS: If the active page is a social post or aggregator account, explicitly attribute uncorroborated claims to the poster/cited account (e.g. 'According to @account, citing @source...') — NEVER state an unverified personal claim as confirmed fact unless an independent newsroom or official source corroborates that exact claim.\n")
+            append("- SOCIAL COUNTS: Unlabeled numbers beneath a social post follow Replies / Reposts / Likes / Bookmarks / Views order — NEVER guess or swap labels (e.g. calling replies 'Likes'); omit any count whose label is ambiguous.\n\n")
             append("STRICT OUTPUT FORMAT (follow these exact section labels, no preamble, no internal thinking):\n\n")
             append("EXECUTIVE_BRIEF:\n")
             append("Write 2-3 crisp, synthesized sentences explaining the core story, why it matters, and the main conclusion in fresh, plain English.\n\n")
@@ -3529,7 +3531,7 @@ object FokkAiEngine {
             } else {
                 append("3. Lead directly with a clear, natural answer—no warm-up filler or robotic labels ('Confirmed:', 'Verdict:', 'Missing Details').\n")
             }
-            append("4. Ground every specific fact: state dates, prices, scores, specs, quotes, and credits only when supported by the attached page or sources (never invent or guess missing figures). When comparing two items, verify each spec belongs to the right side, and separate facts from analysis under natural headings in the user's language.\n")
+            append("4. Ground every specific fact: state dates, prices, scores, specs, quotes, and credits only when supported by the attached page or sources (never invent or guess missing figures). When comparing two items, verify each spec belongs to the right side, and separate facts from analysis under natural headings in the user's language. On social or aggregator posts, explicitly attribute uncorroborated claims to the posting account ('According to @account...') rather than confirming them as fact ('Yes, X publicly stated...') unless independent reporting confirms that exact statement.\n")
             append("5. Match the exact requested entity, model, edition, and year (an article published in $yrNow does not make an older film or product a $yrNow release). Use active-page content first when analyzing an open page, video, or post; treat user comments separately from facts.\n")
             append("6. If something requested isn't in the evidence, state that gap briefly in one plain sentence and move on—don't lecture, over-apologize, or repeat disclaimers.\n")
             when (effectiveCognitiveMode) {

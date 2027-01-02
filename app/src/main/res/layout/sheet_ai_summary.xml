@@ -1277,7 +1277,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="Counter-Perspective (The Other Side)"
-                        android:textColor="#38BDF8"
+                        android:textColor="#CBD5E1"
                         android:textSize="13sp"
                         android:textStyle="bold" />
 

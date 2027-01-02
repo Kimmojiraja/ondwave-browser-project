@@ -221,7 +221,7 @@ object OndwavePageVerifier {
     )
 
     private val LEADING_HYPE_PREFIX_RX = Regex(
-        """^(?:["“”'\s|•\-–—]*(?:(?:major|huge|massive|urgent)\s+)?(?:breaking|just\s+in|exclusive|update|confirmed|official|developing)\s*[:|•\-–—]\s*)+""",
+        """^(?:(?:["“”'\s|•\-–—\p{So}\uFE0F]{0,24}?(?:(?:major|huge|massive|urgent)\s+)?(?:new|breaking|just\s+in|exclusive|update|confirmed|official|developing)\s*[:|•\-–—]\s*)+[\s\p{So}\uFE0F]*|[\s\p{So}\uFE0F]+)""",
         RegexOption.IGNORE_CASE
     )
 
@@ -479,7 +479,21 @@ object OndwavePageVerifier {
             if (parts.size >= 2) splitClauses.addAll(parts) else splitClauses.add(trimmed)
         }
         return splitClauses
-            .map { stripInlineUiArtifacts(it).replace(LEADING_HYPE_PREFIX_RX, "").trim().trim('"', '“', '”', '|', ' ') }
+            .map { rawClause ->
+                var c = stripInlineUiArtifacts(rawClause)
+                    .replace(LEADING_HYPE_PREFIX_RX, "")
+                    .trim()
+                    .trim('|', ' ')
+                // Balance/strip stray unmatched opening or closing quote marks
+                val qCount = c.count { it == '"' || it == '“' || it == '”' }
+                if (qCount % 2 == 1) {
+                    c = c.trim('"', '“', '”')
+                    if (c.endsWith("\".") || c.endsWith("”.")) {
+                        c = c.dropLast(2) + "."
+                    }
+                }
+                c.replace(Regex("""\s+"""), " ").trim()
+            }
             .filter { it.length in 36..260 && !isNoisyClaimSentence(it) }
             .distinct()
     }
@@ -518,12 +532,15 @@ object OndwavePageVerifier {
      */
     fun buildClaimSearchQuery(claim: String, titleAnchor: String = "", subjectAnchor: String = ""): String {
         val cleaned = claim
+            .replace(LEADING_HYPE_PREFIX_RX, "")
             .replace(Regex("""https?://\S+"""), " ")
             .replace(Regex("""\[?\s*@\w+\s*\]?"""), " ")
             .replace(Regex("""["“”'‘’()\[\]{}]"""), " ")
             .replace(Regex("""\s+"""), " ")
             .trim()
-        val tokens = cleaned.split(Regex("""[\s,;:!?]+""")).filter { it.isNotBlank() }
+        val tokens = cleaned.split(Regex("""[\s,;:!?]+"""))
+            .map { it.trim('.', ',', ';', ':', '!', '?', '-', '–', '—') }
+            .filter { it.isNotBlank() }
         val properAndNums = tokens.filterIndexed { idx, w ->
             val wl = w.lowercase(Locale.ROOT)
             val hasDigit = w.any(Char::isDigit)
@@ -535,17 +552,20 @@ object OndwavePageVerifier {
             w.length >= 4 && wl !in STOP_WORDS && properAndNums.none { it.equals(w, true) }
         }.distinctBy { it.lowercase(Locale.ROOT) }
         val core = (properAndNums.take(5) + keyTerms.take(4)).distinctBy { it.lowercase(Locale.ROOT) }
-        val cleanSubj = subjectAnchor.trim()
-        val hasPronoun = Regex("""\b(?:he|she|his|her|they|their|him|it|its)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)
+        val cleanSubj = subjectAnchor.replace(LEADING_HYPE_PREFIX_RX, "").trim().trim('.', ',', ';', ':')
+        val hasPronoun = Regex("""\b(?:he|he's|she|she's|his|her|they|they're|their|him|it|its)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleaned)
         val subjToks = cleanSubj.lowercase(Locale.ROOT).split(Regex("""\s+""")).filter { it.length >= 3 }
-        val needsSubj = cleanSubj.isNotBlank() && hasPronoun && subjToks.isNotEmpty() &&
+        val needsSubj = cleanSubj.isNotBlank() && (hasPronoun || core.size < 3) && subjToks.isNotEmpty() &&
             subjToks.none { st -> core.any { it.equals(st, true) } }
         val prefix = if (needsSubj) listOf(cleanSubj) else emptyList()
         val assembled = (prefix + core).joinToString(" ").trim()
+        fun wordSafeTrim(s: String, limit: Int): String =
+            if (s.length <= limit) s else s.take(limit).substringBeforeLast(' ').ifBlank { s.take(limit) }.trimEnd('.', ',', ';', ':', '-', ' ')
         return if (assembled.split(Regex("""\s+""")).size >= 3) {
-            assembled.take(96)
+            wordSafeTrim(assembled, 96)
         } else {
-            listOf(cleanSubj.ifBlank { titleAnchor.take(36) }, assembled).filter { it.isNotBlank() }.joinToString(" ").trim().take(96)
+            val fallback = listOf(cleanSubj.ifBlank { wordSafeTrim(titleAnchor, 36) }, assembled).filter { it.isNotBlank() }.joinToString(" ").trim()
+            wordSafeTrim(fallback, 96)
         }
     }
 
@@ -556,6 +576,7 @@ object OndwavePageVerifier {
             .replace("&amp;", "&")
             .replace("&quot;", "\"")
             .replace("&#39;", "'")
+            .replace(Regex("""^(?:Stream\s+Soccer|Watch\s+Live|Live\s+Score[s]?|Breaking\s+News)\s+""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*(?:>{1,3}|»+)\s*"""), " ")
     ).trimStart('>', '»', '•', '|', '-', '–', '—', ' ')
 
@@ -839,6 +860,15 @@ object OndwavePageVerifier {
         // Extract top verifiable split claims and cross-check EACH claim against its own search hits + shared pool
         val sentences = extractSentences(bodyText)
         val candidateClaims = extractVerifiableClaims(title, bodyText, maxClaims = 5)
+        // Derive a stable subject anchor (e.g. two-word proper name from lead claim) so pronoun-only
+        // quote lines ("He's trained...") search with the actual subject instead of bare fragments.
+        val derivedSubjectAnchor = run {
+            val lead = candidateClaims.firstOrNull().orEmpty()
+            val nameMatch = Regex("""\b([A-Z][\p{L}'-]{2,}\s+[A-Z][\p{L}'-]{2,})\b""").find(lead)
+            nameMatch?.groupValues?.getOrNull(1).orEmpty()
+                .ifBlank { title.replace(SOCIAL_AUTHOR_CHROME_PREFIX_RX, "").replace(LEADING_HYPE_PREFIX_RX, "").trim().split(Regex("""[\s,:]+""")).take(3).joinToString(" ") }
+        }
+        val anchorToks = contentTokens(derivedSubjectAnchor)
 
         val externalHosts = externalSources.map { resolveSourceHost(it.domain, it.url) }.toSet()
         val checks = candidateClaims.map { claim ->
@@ -847,7 +877,7 @@ object OndwavePageVerifier {
             val cPredicateTokens = cTokens - cEntityTokens
             val cNums = numericTokens(claim)
             val cMoney = MONEY_AMOUNT_RX.findAll(claim).map { it.value.lowercase(Locale.ROOT).replace(" ", "") }.toSet()
-            val cQuery = buildClaimSearchQuery(claim, title)
+            val cQuery = buildClaimSearchQuery(claim, title, derivedSubjectAnchor)
             val claimPool = ((perClaimSources[claim].orEmpty()) + externalSources)
                 .filter { src ->
                     val sh = resolveSourceHost(src.domain, src.url)
@@ -897,7 +927,11 @@ object OndwavePageVerifier {
                 }
                 if (isStrictSupport) supportingCount++
                 val weighted = predHits * 3 + overlap + numMatch * 2 + tierBonus + (if (disputed) 2 else 0) - (if (moneyConflict) 3 else 0)
-                if (overlap >= 2 && (predHits >= 1 || disputed) && weighted > bestScore) {
+                val isTrustedNewsroom = orig == SourceOriginClass.OFFICIAL_WIRE || orig == SourceOriginClass.TRUSTED_NEWS
+                val matchesSubjectAndTopic = isTrustedNewsroom &&
+                    (anchorToks.isNotEmpty() && anchorToks.intersect(sTokens).isNotEmpty()) &&
+                    overlap >= 2
+                if (overlap >= 2 && (predHits >= 1 || disputed || matchesSubjectAndTopic) && weighted > bestScore) {
                     bestScore = weighted
                     bestSrc = src
                     bestOverlap = overlap
@@ -949,7 +983,11 @@ object OndwavePageVerifier {
                     searchQuery = cQuery,
                     supportingSourceCount = supportingCount
                 )
-                bestSrc != null && (bestMoneyConflict || (bestOverlap >= 4 && bestPredHits >= 2) || (bestOverlap >= 3 && bestPredHits >= 1 && bestNumMatch >= 1)) -> ClaimCheck(
+                bestSrc != null && (bestMoneyConflict ||
+                    (bestOverlap >= 4 && bestPredHits >= 2) ||
+                    (bestOverlap >= 3 && bestPredHits >= 1 && bestNumMatch >= 1) ||
+                    (!bestIsEchoOnly && (matchedOrigin == SourceOriginClass.TRUSTED_NEWS || matchedOrigin == SourceOriginClass.OFFICIAL_WIRE) &&
+                        bestOverlap >= 2 && anchorToks.intersect(contentTokens("${bestSrc.title} ${bestSrc.snippet}")).isNotEmpty())) -> ClaimCheck(
                     claimText = claim,
                     status = ClaimStatus.PARTIAL,
                     matchedPublisher = pubName,

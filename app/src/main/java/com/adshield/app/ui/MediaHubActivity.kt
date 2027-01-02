@@ -22477,8 +22477,9 @@ open class MediaHubActivity : AppCompatActivity() {
                     .replace(Regex("""^(?:and|but|while|meanwhile|also|however|in addition),?\s+""", RegexOption.IGNORE_CASE), "")
                     .trim()
                 val leadingVerbRx = Regex("""^(?:is|was|are|were|has|have|had|will|would|can|could|may|might|also|currently|now|reportedly|officially|says?|said)\s+""", RegexOption.IGNORE_CASE)
+                val leadTrimChars = charArrayOf(',', ':', ';', '-', '\u2010', '\u2011', '\u2012', '–', '—', '−', ' ')
                 fun polishClause(raw: String): String {
-                    var s = raw.trimStart(',', ':', ';', '-', '–', '—', ' ')
+                    var s = raw.trimStart(*leadTrimChars).replace(Regex("""\s*—\s*"""), " — ").replace(Regex("""\s+"""), " ")
                     repeat(2) { s = s.replace(leadingVerbRx, "").trimStart() }
                     s = s.replaceFirstChar { if (it.isLowerCase()) it.uppercaseChar() else it }.trimEnd('.')
                     return if (s.length <= maxLen) s else {
@@ -22492,15 +22493,15 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (mIdx >= 0) {
                     val afterIdx = (mIdx + if (matchLow.indexOf(fullLow) >= 0) cleanEntity.length else surname.length)
                         .coerceAtMost(cleanedMatch.length)
-                    val tail = cleanedMatch.substring(afterIdx).trimStart(',', ':', ';', '-', ' ')
+                    val tail = cleanedMatch.substring(afterIdx).trimStart(*leadTrimChars)
                     if (tail.length >= 16) {
                         val polished = polishClause(tail)
                         if (polished.length >= 12) return polished
                     }
-                    // Entity appears near the end (e.g. "..., according to manager Mikel Arteta") —
-                    // surface the nearby role/attribution clause instead of quoting an unrelated subject.
-                    val before = cleanedMatch.substring(0, mIdx).trimEnd(',', ':', ';', '-', ' ')
-                    val roleMatch = Regex("""\b((?:head\s+coach|manager|coach|director|ceo|founder|president|captain|striker|forward|winger|midfielder|defender|goalkeeper|author|reporter|journalist|spokesperson|minister|actor|actress|singer|rapper|producer)\s*)$""", RegexOption.IGNORE_CASE)
+                    // Entity appears near the end (e.g. "..., according to manager Mikel Arteta" or "...score by Hans Zimmer") —
+                    // surface the nearby role/attribution phrase instead of quoting an unrelated subject from sentence start.
+                    val before = cleanedMatch.substring(0, mIdx).trimEnd(*leadTrimChars)
+                    val roleMatch = Regex("""\b((?:head\s+coach|manager|coach|director|composer|cinematographer|writer|creator|host|analyst|researcher|engineer|designer|ceo|founder|president|captain|striker|forward|winger|midfielder|defender|goalkeeper|author|reporter|journalist|spokesperson|minister|actor|actress|singer|rapper|producer)\s*)$""", RegexOption.IGNORE_CASE)
                         .find(before)
                     if (roleMatch != null) {
                         val role = roleMatch.groupValues[1].trim().replaceFirstChar { it.uppercaseChar() }
@@ -22515,6 +22516,29 @@ open class MediaHubActivity : AppCompatActivity() {
                         } else {
                             "$role · featured in brief"
                         }
+                    }
+                    val localClause = before.substringAfterLast(',').substringAfterLast(';')
+                        .replace(Regex("""^(?:and|or|with|plus)\s+""", RegexOption.IGNORE_CASE), "")
+                        .trim()
+                    val byPhraseRx = Regex("""\b(?:by|from|via|per|featuring|starring)$""", RegexOption.IGNORE_CASE)
+                    if (byPhraseRx.containsMatchIn(localClause)) {
+                        val cleanAttr = localClause
+                            .replace(byPhraseRx, "")
+                            .replace(Regex("""^(?:a|an|the)\s+""", RegexOption.IGNORE_CASE), "")
+                            .trim()
+                        val polishedAttr = polishClause(cleanAttr)
+                        if (polishedAttr.length in 6..56 && !polishedAttr.lowercase(Locale.ROOT).startsWith(fullLow)) {
+                            return polishedAttr
+                        }
+                    }
+                    // Never fall back to the start of a long sentence when the entity sits in the back half.
+                    if (mIdx > cleanedMatch.length / 2) {
+                        val cleanFb = rawFallback
+                            .replace(Regex("""\s*\(\s*born[^)]*\)\s*""", RegexOption.IGNORE_CASE), " ")
+                            .replace(Regex(""",?\s*born\s+(?:in\s+)?\d{4}.*$""", RegexOption.IGNORE_CASE), "")
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                        if (cleanFb.isNotBlank()) return cleanFb
                     }
                 }
                 val fallbackLine = polishClause(cleanedMatch)
@@ -31651,7 +31675,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (useMosaic) {
                     hScroll.visibility = View.GONE
                     val gapPx = (2.5f * density).toInt().coerceAtLeast(2)
-                    val mosaicH = (228 * density).toInt()
+                    val hasAnyEntityCaption = stripItems.take(4).any { shouldUseEntityCard(it) }
+                    val mosaicH = ((if (hasAnyEntityCaption) 304 else 228) * density).toInt()
                     val availW = if (sumRoot.width > 0) {
                         (sumRoot.width - sumRoot.paddingLeft - sumRoot.paddingRight).coerceAtLeast((240 * density).toInt())
                     } else {
@@ -31703,19 +31728,23 @@ open class MediaHubActivity : AppCompatActivity() {
                             isClickable = true
                             isFocusable = true
                         }
-                        val iv = ImageView(this@MediaHubActivity).apply {
+                        // Stack photo cleanly ABOVE caption strip so faces/mouths are NEVER occluded by overlay text
+                        val tileContent = LinearLayout(this@MediaHubActivity).apply {
+                            orientation = LinearLayout.VERTICAL
                             layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+                        }
+                        val iv = ImageView(this@MediaHubActivity).apply {
+                            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
                             scaleType = ImageView.ScaleType.CENTER_CROP
                         }
-                        tile.addView(iv)
+                        tileContent.addView(iv)
                         val labelWrap = LinearLayout(this@MediaHubActivity).apply {
                             orientation = LinearLayout.VERTICAL
-                            layoutParams = FrameLayout.LayoutParams(
+                            layoutParams = LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.WRAP_CONTENT,
-                                Gravity.BOTTOM
+                                ViewGroup.LayoutParams.WRAP_CONTENT
                             )
-                            setBackgroundColor(Color.parseColor("#E60D1118"))
+                            setBackgroundColor(Color.parseColor(if (isLight) "#0F172A" else "#0D1118"))
                             setPadding((8 * density).toInt(), (5 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
                             visibility = View.GONE
                         }
@@ -31734,7 +31763,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         labelWrap.addView(labelTitleTv)
                         labelWrap.addView(labelCapTv)
-                        tile.addView(labelWrap)
+                        tileContent.addView(labelWrap)
+                        tile.addView(tileContent)
 
                         fun bindOverlayLabel(it: VisualEvidenceItem) {
                             val cleanT = it.title.replace(
@@ -31822,7 +31852,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                 if (!sheetDialog.isShowing || shownBmp == null) return@withContext
                                 boundItem = shownItem
                                 bindOverlayLabel(boundItem)
-                                applyFaceSafeCrop(iv, shownBmp, biasY = 0.10f)
+                                applyFaceSafeCrop(iv, shownBmp, biasY = 0.06f)
                                 hScroll.visibility = View.VISIBLE
                             }
                         }

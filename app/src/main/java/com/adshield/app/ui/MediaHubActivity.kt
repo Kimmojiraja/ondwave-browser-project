@@ -22640,22 +22640,6 @@ open class MediaHubActivity : AppCompatActivity() {
             setBackgroundResource(rip.resourceId)
             isClickable = true
             isFocusable = true
-            contentDescription = "Reload AI page"
-            setOnClickListener { aiWebView.reload() }
-            addView(ImageView(this@MediaHubActivity).apply {
-                setImageResource(R.drawable.ic_refresh)
-                imageTintList = ColorStateList.valueOf(subCol)
-                layoutParams = FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER)
-            })
-        })
-
-        header.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(2) }
-            val rip = android.util.TypedValue()
-            theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rip, true)
-            setBackgroundResource(rip.resourceId)
-            isClickable = true
-            isFocusable = true
             contentDescription = "Close AI panel"
             setOnClickListener { dialog.dismiss() }
             addView(ImageView(this@MediaHubActivity).apply {

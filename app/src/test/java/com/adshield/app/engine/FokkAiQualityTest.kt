@@ -2299,5 +2299,60 @@ class FokkAiQualityTest {
         assertTrue("Must surface premiere sentence", statusSynthesis.contains("premiered on Dec 25, 2026"))
         assertFalse("Must not leak Cloud auth blame in local synthesis", statusSynthesis.contains("Cloud AI key could not be verified"))
         assertTrue("Follow-ups must retain prior conversation topic", statusSynthesis.contains("Harry Potter"))
+
+        // 35. Engine preview label accurately reflects On-Device First & Local Only without Nano
+        val onDevicePreview = FokkAiEngine.formatEngineModePreview(
+            mode = FokkAiEngine.AiExecutionMode.ON_DEVICE_FIRST,
+            rawLocalUrl = "",
+            localModel = "",
+            customKey = "",
+            nanoReady = false
+        )
+        assertTrue("Must label On-Device First accurately", onDevicePreview.startsWith("On-Device First"))
+        assertFalse("Must not mislabel On-Device First as Smart Hybrid", onDevicePreview.contains("Smart Hybrid"))
+
+        val localOnlyPreview = FokkAiEngine.formatEngineModePreview(
+            mode = FokkAiEngine.AiExecutionMode.LOCAL_ONLY,
+            rawLocalUrl = "",
+            localModel = "",
+            customKey = "",
+            nanoReady = false
+        )
+        assertTrue("Local Only preview must mention Unlimited", localOnlyPreview.contains("Unlimited"))
+
+        // 36. YouTube music video with polluted movie body text never triggers Related films & shows
+        val hallOfFameLens = OndwavePageLensEngine.analyze(
+            host = "m.youtube.com",
+            url = "https://m.youtube.com/watch?v=mk48xRzuNvA",
+            title = "The Script - Hall of Fame (Official Video) ft. will.i.am",
+            bodyText = "Dookudu Telugu Full Movie 4K | Mahesh Babu | Samantha | Thaman S"
+        )
+        assertTrue("Must detect explicit music video", hallOfFameLens.isLikelyMusicVideo)
+        assertFalse("Music video must never trigger movie/TV spotlight", hallOfFameLens.isMovieOrShow)
+
+        // 37. Follow-up lookup query strips YouTube noise and anchors short song questions cleanly
+        val anchoredMusicFollowUp = FokkAiEngine.buildFollowUpLookupQuery(
+            question = "Is it motivational song",
+            pageTitle = "The Script - Hall of Fame (Official Video) ft. will.i.am"
+        )
+        assertTrue("Lookup query must retain Script / Hall of Fame", anchoredMusicFollowUp.contains("Script", ignoreCase = true) && anchoredMusicFollowUp.contains("Hall", ignoreCase = true))
+        assertFalse("Lookup query must strip Official Video filler", anchoredMusicFollowUp.contains("Official", ignoreCase = true))
+
+        // 38. Offline webpage synthesis enriches sparse video/song context from corroborated sources cleanly
+        val sparseMusicSynthesis = FokkAiEngine.synthesizeOfflineAnalysis(
+            title = "The Script - Hall of Fame (Official Video) ft. will.i.am",
+            host = "m.youtube.com",
+            pageContext = "Video Title: The Script - Hall of Fame (Official Video) ft. will.i.am",
+            sources = listOf(
+                CorroboratedSource(
+                    title = "Hall of Fame (song) - Wikipedia",
+                    url = "https://en.wikipedia.org/wiki/Hall_of_Fame_(song)",
+                    domain = "wikipedia.org",
+                    snippet = "Hall of Fame is an uplifting pop rock song by Irish band the Script featuring will.i.am about perseverance and following your dreams.",
+                    sourceType = "ENCYCLOPEDIA"
+                )
+            )
+        )
+        assertTrue("Offline synthesis must weave Wikipedia summary on sparse YouTube videos", sparseMusicSynthesis.executiveBrief.contains("pop rock song", ignoreCase = true))
     }
 }

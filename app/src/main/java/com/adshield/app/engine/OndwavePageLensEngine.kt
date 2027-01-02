@@ -447,22 +447,34 @@ object OndwavePageLensEngine {
             extractCitedSources("$title\n$bodyText", host, pageUrl = url)
         } else emptyList()
 
-        val isMovie = kind == PageKind.MOVIE_OR_SHOW ||
-            (kind == PageKind.YOUTUBE_VIDEO && MOVIE_TEXT_HINT.containsMatchIn("$title ${bodyText.take(280)}"))
-        val mediaHint = if (isMovie) extractMediaSearchHint(title) else ""
-
-        // Explicit music markers in title can override; never let generic TV/movie descriptions hijack Listen next / Lyrics!
+        // Detect explicit music signals from the title FIRST so unrelated body text (or stale SPA snippets)
+        // never hijack a music video into "Related films & shows".
         val explicitMusicTitle = Regex(
             """\b(?:official\s+(?:music\s+)?video|official\s+audio|lyric(?:s)?\s+video|music\s+video|full\s+song|ft\.|feat\.|vevo|visualizer|acoustic\s+version)\b""",
             RegexOption.IGNORE_CASE
         ).containsMatchIn(title)
+        val explicitMovieTitle = Regex(
+            """\b(?:official\s+trailer|teaser\s+trailer|trailer|teaser|full\s+movie|movie\s+clips?|film\s+clips?|scenes?|season\s+\d+|episode\s+\d+|s\d{1,2}\s*e\d{1,2}|ost\b|soundtrack\b|box[\s-]office)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(title)
+        val titleHasMusicCue = MUSIC_TITLE_HINT.containsMatchIn(title)
         val hasArtistSongSep = kind == PageKind.YOUTUBE_VIDEO &&
-            !isMovie &&
+            !explicitMovieTitle &&
             Regex("""^.{2,40}\s+[-–—]\s+.{2,50}$""").containsMatchIn(cleanHeadline(title))
         val bodyMusicCue = Regex("""\b(?:provided\s+to\s+youtube|listen\s+on\s+spotify|apple\s+music|record\s+label|official\s+audio|music\s+video)\b""", RegexOption.IGNORE_CASE)
             .containsMatchIn(bodyText.take(400))
+
+        val isMovie = when {
+            kind == PageKind.MOVIE_OR_SHOW -> true
+            explicitMusicTitle || (titleHasMusicCue && !explicitMovieTitle) -> false
+            kind == PageKind.YOUTUBE_VIDEO -> explicitMovieTitle || MOVIE_TEXT_HINT.containsMatchIn(title) ||
+                (!hasArtistSongSep && !bodyMusicCue && MOVIE_TEXT_HINT.containsMatchIn(bodyText.take(280)))
+            else -> false
+        }
+        val mediaHint = if (isMovie) extractMediaSearchHint(title) else ""
+
         val isMusic = kind == PageKind.YOUTUBE_VIDEO &&
-            (explicitMusicTitle || (!isMovie && (MUSIC_TITLE_HINT.containsMatchIn("$title ${bodyText.take(360)}") || (hasArtistSongSep && bodyMusicCue))))
+            (explicitMusicTitle || titleHasMusicCue || (!isMovie && (MUSIC_TITLE_HINT.containsMatchIn(bodyText.take(360)) || (hasArtistSongSep && bodyMusicCue))))
         val (artist, song) = if (isMusic) parseArtistAndSong(title) else "" to ""
 
         val topics = extractRelatedTopics(title, bodyText, entities, pageUrl = url)

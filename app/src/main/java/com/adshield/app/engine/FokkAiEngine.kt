@@ -888,43 +888,83 @@ object FokkAiEngine {
     }
 
     /**
+     * Tests connectivity to a user-configured Local / Lite OpenAI-compatible server (/models or /chat/completions).
+     */
+    suspend fun testLocalLlmConnection(rawUrl: String): Pair<Boolean, String> = withContext(Dispatchers.IO) {
+        val chatEndpoint = normalizeLocalLlmChatUrl(rawUrl)
+        if (chatEndpoint.isBlank()) return@withContext false to "Enter a valid http:// or https:// server URL"
+        val modelsEndpoint = chatEndpoint.replace(Regex("""/chat/completions$""", RegexOption.IGNORE_CASE), "/models")
+        var conn: HttpURLConnection? = null
+        try {
+            conn = (URL(modelsEndpoint).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 2500
+                readTimeout = 2500
+            }
+            val code = conn.responseCode
+            if (code in 200..299) {
+                val body = runCatching { conn.inputStream.bufferedReader().use { it.readText() } }.getOrDefault("")
+                val firstModel = Regex(""""id"\s*:\s*"([^"]+)"""").find(body)?.groupValues?.get(1).orEmpty()
+                return@withContext true to if (firstModel.isNotBlank()) "Connected · found $firstModel" else "Connected · Local server ready"
+            }
+            return@withContext false to "Server responded HTTP $code"
+        } catch (e: Exception) {
+            return@withContext false to "Could not reach server (${e.javaClass.simpleName})"
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    /**
+     * Formats an accurate label for any mode + local configuration (used both live and in settings UI).
+     */
+    fun formatEngineModePreview(
+        mode: AiExecutionMode,
+        rawLocalUrl: String,
+        localModel: String,
+        customKey: String,
+        nanoReady: Boolean = OrynOnDeviceAiEngine.isAnyReadyNow()
+    ): String {
+        val normalizedLocal = normalizeLocalLlmChatUrl(rawLocalUrl)
+        val localName = localModel.trim().ifBlank { "Local Server" }
+        val customName = when {
+            customKey.isBlank() -> ""
+            customKey.startsWith("AIza", ignoreCase = true) -> "Custom · Gemini"
+            customKey.startsWith("gsk_", ignoreCase = true) -> "Custom · Groq"
+            customKey.startsWith("github_pat_", ignoreCase = true) -> "Custom · GitHub"
+            else -> "Custom · OpenRouter"
+        }
+        return when (mode) {
+            AiExecutionMode.LOCAL_ONLY -> when {
+                normalizedLocal.isNotBlank() -> "Local Only · $localName"
+                nanoReady -> "Local Only · Gemini Nano"
+                else -> "Local Only · Smart Engine (Unlimited)"
+            }
+            AiExecutionMode.ON_DEVICE_FIRST -> when {
+                normalizedLocal.isNotBlank() -> "On-Device First · $localName + Cloud"
+                nanoReady -> "On-Device First · Gemini Nano + Cloud"
+                customName.isNotBlank() -> "On-Device First · Smart Engine + $customName"
+                else -> "On-Device First · Smart Engine + Cloud"
+            }
+            AiExecutionMode.SMART_HYBRID -> when {
+                customName.isNotBlank() -> customName
+                normalizedLocal.isNotBlank() -> "Smart Hybrid · $localName + Cloud"
+                nanoReady -> "Smart Hybrid · Cloud + Gemini Nano"
+                else -> "Smart Hybrid · Cloud + Local"
+            }
+        }
+    }
+
+    /**
      * Returns a human-readable label for the currently active inference backend.
      */
     fun getActiveProviderLabel(context: Context): String {
         if (ON_DEVICE_ONLY_MODE) return OrynOnDeviceAiEngine.getStatusLabel()
         val mode = getAiExecutionMode(context)
         val (localUrl, localModel) = getLocalLlmConfig(context)
-        val normalizedLocal = normalizeLocalLlmChatUrl(localUrl)
-        if (mode == AiExecutionMode.LOCAL_ONLY) {
-            return when {
-                normalizedLocal.isNotBlank() -> "Local Only · ${localModel.ifBlank { "Local Server" }}"
-                else -> "Local Only · ${OrynOnDeviceAiEngine.getStatusLabel().removePrefix("On-Device · ")}"
-            }
-        }
-        if (normalizedLocal.isNotBlank() && (mode == AiExecutionMode.ON_DEVICE_FIRST || mode == AiExecutionMode.SMART_HYBRID)) {
-            return "Local Server · ${localModel.ifBlank { "Custom Endpoint" }}"
-        }
         val prefs = context.getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         val customKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
-        if (customKey.isNotBlank()) {
-            return when {
-                customKey.startsWith("AIza", ignoreCase = true) -> "Custom · Google Gemini"
-                customKey.startsWith("gsk_", ignoreCase = true) -> "Custom · Groq Cloud"
-                customKey.startsWith("github_pat_", ignoreCase = true) -> "Custom · GitHub Models"
-                else -> "Custom · OpenRouter"
-            }
-        }
-        if (mode == AiExecutionMode.ON_DEVICE_FIRST && OrynOnDeviceAiEngine.isAnyReadyNow()) {
-            return "On-Device First · Gemini Nano"
-        }
-        val pool = buildMultiOrgPool(needVision = false)
-        val activeOrgs = pool.map { it.label.substringBefore(" · ") }.distinct()
-        return when {
-            activeOrgs.size > 1 -> "Smart Hybrid · ${activeOrgs.take(3).joinToString(" + ")}"
-            lastUsedProviderLabel.isNotBlank() -> lastUsedProviderLabel
-            activeOrgs.isNotEmpty() -> "Smart Hybrid · ${activeOrgs.first()}"
-            else -> OrynOnDeviceAiEngine.getStatusLabel()
-        }
+        return formatEngineModePreview(mode, localUrl, localModel, customKey)
     }
 
     /**
@@ -3872,7 +3912,7 @@ object FokkAiEngine {
         }
         val tryNanoFirst = rawAnswer.isBlank() && userCustomKey.isBlank() && attachedImageBase64.isNullOrBlank() && (
             execMode == AiExecutionMode.LOCAL_ONLY ||
-                (execMode == AiExecutionMode.ON_DEVICE_FIRST && !isInternalPage && !allowDeepReasoning && externalSources.size <= 2)
+                (execMode == AiExecutionMode.ON_DEVICE_FIRST && OrynOnDeviceAiEngine.isAnyReadyNow() && !allowDeepReasoning && externalSources.size <= 3)
             )
         if (tryNanoFirst) {
             val pub = if (pageHost.isNotBlank()) FokkSearchAggregator.cleanPublisherName(pageHost) else ""
@@ -3976,6 +4016,7 @@ object FokkAiEngine {
             if (execMode == AiExecutionMode.LOCAL_ONLY) {
                 lastInferenceFailureReason = InferenceFailureReason.NONE
             }
+            lastUsedProviderLabel = "Local · Smart Engine"
             buildOfflineForensicSynthesis(
                 query = userQuery,
                 pageContext = cleanContext,
@@ -5898,10 +5939,12 @@ object FokkAiEngine {
         val titleAnchor = pageTitle
             .replace(Regex("""^\(\d+\)\s*"""), "")
             .replace(Regex("""^[^:]{2,45}(?:\s*\(@[A-Za-z0-9_.-]+\))?\s+on\s+(?:X|Twitter|Threads|Reddit|Instagram|Facebook)(?:\s*:\s*|\s*$)""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\b(?:official\s+(?:music\s+)?video|official\s+audio|lyric(?:s)?\s+video|music\s+video|full\s+video|visualizer|acoustic|hd|4k)\b""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex("""\b(?:ft|feat)\.?\s+[^|•—–\n]{2,28}""", RegexOption.IGNORE_CASE), " ")
             .replace(Regex("""\[[^\]]*]|\([^)]*\)|[|•—–].*$"""), " ")
             .split(Regex("""\s+"""))
             .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in stopWords }
-            .take(4)
+            .take(5)
             .joinToString(" ")
             .trim()
         val isFollowUp = conversationHistory.isNotEmpty() && (hasContinuationCue(cleanQ) || !isNewTopicTurn(cleanQ, conversationHistory))
@@ -5922,6 +5965,7 @@ object FokkAiEngine {
             else -> ""
         }
         val needsAnchor = isFollowUp || hasContinuationCue(cleanQ) ||
+            (cleanQ.split(Regex("""\s+""")).size <= 7 && pageTitle.isNotBlank()) ||
             Regex("""\b(?:this|that|it|its|he|she|they|their|his|her|him|more|else|why|how|when|where|who|update|latest|stance|confirm|price|score|release|cast|rating|review|mean)\b""").containsMatchIn(qLower)
         return if (chosenAnchor.isNotBlank() && needsAnchor) {
             "$chosenAnchor $cleanQ".replace(Regex("""\s+"""), " ").trim().take(120)
@@ -5964,67 +6008,117 @@ object FokkAiEngine {
             "could", "should", "there", "their", "them", "they", "which", "your", "page", "article"
         )
         fun extractBestExcerpt(sources: List<CorroboratedSource>, preferWeb: Boolean): FollowUpReply {
+            lastUsedProviderLabel = "Local · Smart Engine"
             val qTokens = qLower
                 .split(Regex("""[^a-z0-9]+"""))
                 .filter { it.length >= 3 && it !in stopWords }
                 .distinct()
+            val conceptSynonyms = mapOf(
+                "motivational" to listOf("inspirational", "uplifting", "empowering", "encouraging", "perseverance", "determination", "anthem", "inspire", "dreams", "overcome", "ambition", "resilience"),
+                "inspirational" to listOf("motivational", "uplifting", "empowering", "encouraging", "anthem", "inspire", "hope", "resilience"),
+                "sad" to listOf("melancholy", "emotional", "heartbreak", "grief", "sorrow", "loss", "bittersweet", "poignant"),
+                "happy" to listOf("upbeat", "joyful", "cheerful", "feel-good", "energetic", "optimistic"),
+                "genre" to listOf("style", "rock", "pop", "hip hop", "rap", "indie", "folk", "electronic", "ballad", "anthem"),
+                "meaning" to listOf("theme", "themes", "lyrics", "message", "about", "inspired", "writes", "tells", "explores"),
+                "released" to listOf("release", "premiered", "debuted", "launched", "published", "dropped", "came out", "scheduled"),
+                "who" to listOf("written", "directed", "performed", "sung", "created", "founded", "by", "featuring", "starring")
+            )
+            val expandedConcepts = (qTokens + qTokens.flatMap { conceptSynonyms[it].orEmpty() }).distinct()
+            val subjectTokens = pageTitle
+                .replace(Regex("""\[[^\]]*]|\([^)]*\)"""), " ")
+                .lowercase(Locale.ROOT)
+                .split(Regex("""[^a-z0-9]+"""))
+                .filter { it.length >= 3 && it !in stopWords && !Regex("""^(?:official|video|audio|lyrics|youtube|wikipedia)$""").matches(it) }
+                .distinct()
+            val titleOnlySuffixRx = Regex("""^.{2,90}\s[-–—|]\s*(?:Wikipedia|IMDb|YouTube|Spotify|Apple\s+Music|Britannica)\s*$""", RegexOption.IGNORE_CASE)
+
             val cleanedPageCtx = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanCtx))
             val pageLines = if (cleanedPageCtx.isNotBlank()) {
                 cleanedPageCtx.split(Regex("""(?<=[.!?])\s+|\n+"""))
                     .map { it.replace(Regex("""\s+"""), " ").trim() }
-                    .filter { it.length in 24..320 && !isPromoOrNavNoiseLine(it) }
+                    .filter { it.length in 24..340 && !isPromoOrNavNoiseLine(it) && !titleOnlySuffixRx.matches(it) }
                     .distinct()
             } else emptyList()
-            val webLines = sources.flatMap { s ->
+
+            val webSentences = mutableListOf<Pair<String, CorroboratedSource>>()
+            for (s in sources) {
                 val cleanSn = FokkSearchAggregator.cleanHtmlText(s.snippet)
-                val cleanT = FokkSearchAggregator.cleanHtmlText(s.title)
-                listOfNotNull(
-                    cleanSn.takeIf { it.isNotBlank() && !isPromoOrNavNoiseLine(it) },
-                    cleanT.takeIf { it.isNotBlank() && !isPromoOrNavNoiseLine(it) }
-                )
+                    .replace(Regex("""^[^:\n]{2,40}\s*\([^)]{2,24}\)\s*:\s*"""), "")
+                    .trim()
+                if (cleanSn.isBlank() || isPromoOrNavNoiseLine(cleanSn) || titleOnlySuffixRx.matches(cleanSn)) continue
+                val parts = cleanSn.split(Regex("""(?<=[.!?])\s+"""))
+                    .map { it.replace(Regex("""\s+"""), " ").trim() }
+                    .filter { it.length >= 24 && it.split(Regex("""\s+""")).size >= 5 && !isPromoOrNavNoiseLine(it) && !titleOnlySuffixRx.matches(it) }
+                if (parts.isNotEmpty()) {
+                    parts.take(4).forEach { seg -> webSentences.add(seg to s) }
+                } else if (cleanSn.length >= 36 && cleanSn.split(Regex("""\s+""")).size >= 6) {
+                    webSentences.add(cleanSn.take(300) to s)
+                }
             }
-                .map { it.replace(Regex("""\s+"""), " ").trim() }
-                .filter { it.length in 24..320 }
-                .distinct()
-            val webBest = webLines
-                .map { line ->
-                    val low = line.lowercase(Locale.ROOT)
-                    line to qTokens.count { tok -> low.contains(tok) }
-                }
-                .filter { it.second > 0 }
+
+            fun scoreLine(line: String, src: CorroboratedSource?): Int {
+                val low = line.lowercase(Locale.ROOT)
+                val qHits = qTokens.count { low.contains(it) }
+                val synHits = expandedConcepts.count { low.contains(it) }
+                val subHits = subjectTokens.count { low.contains(it) }
+                val encycBonus = if (src?.sourceType == "ENCYCLOPEDIA" || src?.domain?.contains("wikipedia", true) == true) 3 else 0
+                return (qHits * 6) + (synHits * 3) + (subHits * 2) + encycBonus
+            }
+
+            val scoredWeb = webSentences
+                .distinctBy { it.first.lowercase(Locale.ROOT) }
+                .map { (line, src) -> Triple(line, src, scoreLine(line, src)) }
+                .sortedByDescending { it.third }
+            val scoredPage = pageLines
+                .map { line -> line to scoreLine(line, null) }
+                .filter { it.second >= 4 }
                 .sortedByDescending { it.second }
-                .take(3)
-                .map { it.first }
-            val pageBest = pageLines
-                .map { line ->
-                    val low = line.lowercase(Locale.ROOT)
-                    line to qTokens.count { tok -> low.contains(tok) }
-                }
-                .filter { it.second > 0 }
-                .sortedByDescending { it.second }
-                .take(3)
-                .map { it.first }
+
+            val topWeb = scoredWeb.filter { it.third >= 3 }.take(3)
+            val chosenWebLines = topWeb.map { it.first }
+            val chosenPageLines = scoredPage.take(3).map { it.first }
             val chosenLines = when {
-                preferWeb && webBest.isNotEmpty() -> webBest
-                pageBest.isNotEmpty() && webBest.isEmpty() -> pageBest
-                webBest.isNotEmpty() && webBest.size >= pageBest.size -> webBest
-                pageBest.isNotEmpty() -> pageBest
+                preferWeb && chosenWebLines.isNotEmpty() -> chosenWebLines
+                chosenPageLines.isNotEmpty() && chosenWebLines.isEmpty() -> chosenPageLines
+                chosenWebLines.isNotEmpty() -> chosenWebLines
+                chosenPageLines.isNotEmpty() -> chosenPageLines
                 else -> emptyList()
             }
-            val matchedSrcs = sources.filter { s ->
+            val matchedSrcs = (topWeb.map { it.second } + sources.filter { s ->
                 val low = "${s.title} ${s.snippet}".lowercase(Locale.ROOT)
-                qTokens.any { low.contains(it) }
-            }.take(4)
+                qTokens.any { low.contains(it) } || subjectTokens.any { low.contains(it) }
+            }).distinctBy { it.url }.take(4)
+
+            val isYesNoQ = Regex("""^(?:is|are|does|do|did|was|were|can)\b""", RegexOption.IGNORE_CASE).containsMatchIn(qLower)
+            if (chosenLines.isNotEmpty()) {
+                val combinedOut = chosenLines.joinToString(" ")
+                val lowOut = combinedOut.lowercase(Locale.ROOT)
+                val hasDirectAttrMatch = qTokens.any { tok -> tok !in stopWords && tok.length >= 4 && lowOut.contains(tok) } ||
+                    expandedConcepts.any { tok -> tok !in qTokens && lowOut.contains(tok) }
+                val finalAnswer = if (isYesNoQ && hasDirectAttrMatch && !Regex("""^(?:yes|no|per)\b""", RegexOption.IGNORE_CASE).containsMatchIn(combinedOut)) {
+                    val firstSrc = topWeb.firstOrNull()?.second
+                    val pub = firstSrc?.let { FokkSearchAggregator.cleanPublisherName(it.domain) }.orEmpty()
+                    if (pub.isNotBlank()) "Yes — per **$pub**, $combinedOut" else "Yes — $combinedOut"
+                } else {
+                    combinedOut
+                }
+                return FollowUpReply(finalAnswer, matchedSrcs.ifEmpty { sources.take(3) })
+            }
             return when {
-                chosenLines.isNotEmpty() -> FollowUpReply(chosenLines.joinToString(" "), matchedSrcs.ifEmpty { sources.take(3) })
-                sources.isNotEmpty() -> {
-                    val top = sources.firstOrNull { !isPromoOrNavNoiseLine(it.snippet) } ?: sources.first()
+                webSentences.isNotEmpty() -> {
+                    val topPair = webSentences.first()
+                    val pub = FokkSearchAggregator.cleanPublisherName(topPair.second.domain)
+                    val sents = webSentences.filter { it.second == topPair.second }.take(2).joinToString(" ") { it.first }
+                    FollowUpReply(if (pub.isNotBlank()) "Per **$pub**: $sents" else sents, matchedSrcs.ifEmpty { sources.take(3) })
+                }
+                sources.any { it.snippet.isNotBlank() && !titleOnlySuffixRx.matches(it.snippet.trim()) } -> {
+                    val top = sources.first { it.snippet.isNotBlank() && !isPromoOrNavNoiseLine(it.snippet) }
                     val pub = FokkSearchAggregator.cleanPublisherName(top.domain)
-                    val sn = top.snippet.replace(Regex("""\s+"""), " ").trim().take(260)
-                    FollowUpReply(if (sn.isNotBlank() && !isPromoOrNavNoiseLine(sn)) "Per $pub: $sn" else "Per $pub: ${top.title}", sources.take(3))
+                    val sn = FokkSearchAggregator.cleanHtmlText(top.snippet).replace(Regex("""\s+"""), " ").trim().take(280)
+                    FollowUpReply("Per **$pub**: $sn", matchedSrcs.ifEmpty { sources.take(3) })
                 }
                 cleanedPageCtx.isNotBlank() -> FollowUpReply(cleanedPageCtx.take(320).trim(), usedCached.take(2))
-                else -> FollowUpReply("I couldn't reach live web results for that just now. Try rephrasing or ask in a moment.", emptyList())
+                else -> FollowUpReply("No verified details turned up for that question yet. Try rephrasing with the topic name.", emptyList())
             }
         }
 
@@ -6048,9 +6142,12 @@ object FokkAiEngine {
             REACTION_LEAD_RX.containsMatchIn(qLower) &&
             !Regex("""\b(?:latest|recent|update|news|price|score|release|verify|fact[\s-]?check|when|where|who)\b""").containsMatchIn(qLower)
 
+        val qContentToks = qLower.split(Regex("""[^a-z0-9]+""")).filter { it.length >= 4 && it !in stopWords }
+        val pageHasAnswerCue = qContentToks.isNotEmpty() && qContentToks.all { cleanCtx.contains(it, ignoreCase = true) }
         val needsProactiveSearch = !isPureStyleTransform && !isShortReactionToLastTurn && (
             cleanCtx.length < 400 ||
-                Regex("""\b(?:latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|part\s+\d+|new\s+(?:\w+\s+){0,2}(?:movie|film|season|episode|song|album|book|game|version|model|show|series)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|better|best|worst|worth|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is|what\s+about|how\s+about|alternatives?|where\s+to\s+(?:watch|buy)|box\s+office|available|(?:19|20)\d{2}|\b[2-9]\b)\b""").containsMatchIn(qLower) ||
+                !pageHasAnswerCue ||
+                Regex("""\b(?:is\s+it|are\s+they|does\s+it|did\s+(?:it|he|she|they)|latest|recent|update|confirm|stance|today|news|score|price|release|releasing|upcoming|coming\s+out|coming\s+days|next\s+\w+|sequel|prequel|another|part\s+\d+|new\s+(?:\w+\s+){0,2}(?:movie|film|season|episode|song|album|book|game|version|model|show|series)|when\s+(?:is|will|does)|rating|review|compare|versus|vs\.?|better|best|worst|worth|other|more|history|background|net\s+worth|contract|transfer|rumou?r|official|source|real|fake|true|verify|who\s+is|what\s+is|what\s+about|how\s+about|alternatives?|where\s+to\s+(?:watch|buy)|box\s+office|available|meaning|lyrics|theme|inspirational|motivational|(?:19|20)\d{2}|\b[2-9]\b)\b""").containsMatchIn(qLower) ||
                 (isContinuationTurn && Regex("""\b(?:he|she|his|her|they|their|him|it|its|pros|cons|price|cost|release|when|who|where)\b""").containsMatchIn(qLower))
             )
 
@@ -6381,19 +6478,38 @@ object FokkAiEngine {
         pageAuthor: String = "",
         pagePublished: String = ""
     ): FokkAiAnalysis {
+        lastUsedProviderLabel = "Local · Smart Engine"
         val cleanContext = stripRawMetaPrefixes(sanitizeWebpageNoise(cleanDropCaps(pageContext)))
-        val sentences = cleanContext.split(Regex("(?<=[.!?])\\s+|\\n+"))
+        val pageSentences = cleanContext.split(Regex("(?<=[.!?])\\s+|\\n+"))
             .map { it.replace(Regex("""\s+"""), " ").trim() }
-            .filter { it.length in 30..340 && !isPromoOrNavNoiseLine(it) }
+            .filter {
+                it.length in 30..340 &&
+                    !isPromoOrNavNoiseLine(it) &&
+                    !Regex("""^(?:VideoId|Video Title|CaptionTrackUrl|Playback Position)\s*:""", RegexOption.IGNORE_CASE).containsMatchIn(it)
+            }
             .distinct()
 
+        // Also harvest crisp encyclopedic / corroborated sentences when a media or video page has sparse native text
+        val refSentences = sources
+            .sortedByDescending { if (it.sourceType == "ENCYCLOPEDIA") 2 else 0 }
+            .flatMap { src ->
+                FokkSearchAggregator.cleanHtmlText(src.snippet)
+                    .split(Regex("(?<=[.!?])\\s+"))
+                    .map { it.replace(Regex("""\s+"""), " ").trim() }
+                    .filter { it.length in 32..320 && !isPromoOrNavNoiseLine(it) }
+                    .take(2)
+            }
+            .distinct()
+
+        val sentences = if (pageSentences.size >= 3) pageSentences else (pageSentences + refSentences).distinct()
+
         val lead = sentences.take(2).joinToString(" ").ifBlank {
-            "Summary from ${FokkSearchAggregator.cleanPublisherName(host)}."
+            "${title.take(90)} on ${FokkSearchAggregator.cleanPublisherName(host)}."
         }
 
         val bodySentences = sentences.drop(1).filter { !it.startsWith("Cast:", ignoreCase = true) }
         val dataSentences = bodySentences.filter { s ->
-            Regex("""[£$€]\d+|\d+%|\b(?:million|billion|research|study|found|report|confirmed)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s)
+            Regex("""[£$€]\d+|\d+%|\b(?:million|billion|research|study|found|report|confirmed|released|written|recorded|peaked)\b""", RegexOption.IGNORE_CASE).containsMatchIn(s)
         }.take(3)
 
         val bullets = (if (dataSentences.size >= 2) dataSentences else bodySentences.take(3))
@@ -6547,6 +6663,7 @@ object FokkAiEngine {
         failureReason: InferenceFailureReason = lastInferenceFailureReason,
         conversationHistory: List<Pair<String, String>> = emptyList()
     ): String {
+        lastUsedProviderLabel = "Local · Smart Engine"
         val cleanContext = cleanDropCaps(pageContext)
         val qLower = query.lowercase(Locale.ROOT).trim()
         tryEvaluateLocalMathOrUnit(query)?.let { localCalc ->

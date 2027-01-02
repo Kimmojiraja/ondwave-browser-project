@@ -959,7 +959,7 @@ object FokkSearchAggregator {
                 } else {
                     d
                 }
-                root.split(Regex("""[-_]+"""))
+                root.split(Regex("""[-_\s]+"""))
                     .filter { it.isNotBlank() }
                     .joinToString(" ") { w ->
                         val wLow = w.lowercase(Locale.ROOT)

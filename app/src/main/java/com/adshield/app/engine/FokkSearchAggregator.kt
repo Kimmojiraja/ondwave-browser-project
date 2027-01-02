@@ -838,7 +838,6 @@ object FokkSearchAggregator {
             d.contains("thestandard.co.uk") -> "The Standard"
             d.contains("theguardian.com") -> "The Guardian"
             d.contains("skysports.com") -> "Sky Sports"
-            d.contains("football.london") -> "Football London"
             d.contains("sky.com") -> "Sky News"
             d.contains("bbc.com") || d.contains("bbc.co.uk") -> "BBC News"
             d.contains("nytimes.com") -> "NY Times"
@@ -942,16 +941,25 @@ object FokkSearchAggregator {
                 val parts = d.split(".")
                 val blogHostRoots = setOf("wordpress", "blogspot", "substack", "tistory", "tumblr")
                 val secondLevel = setOf("co", "com", "org", "gov", "net", "ac", "edu")
-                val root = if (parts.size >= 3 && parts[parts.size - 2] in blogHostRoots) {
+                val genericWrapperTlds = setOf(
+                    "info", "site", "online", "store", "shop", "page", "link", "click",
+                    "email", "host", "cloud", "space", "blog", "wiki", "buzz", "work",
+                    "best", "cool", "zone", "life"
+                )
+                val sld = if (parts.size >= 2) parts[parts.size - 2] else d
+                val tld = parts.lastOrNull().orEmpty()
+                val root = if (parts.size >= 3 && sld in blogHostRoots) {
                     parts.first().replace(Regex("""[-_]+"""), " ").trim()
-                } else if (parts.size >= 3 && secondLevel.contains(parts[parts.size - 2])) {
+                } else if (parts.size >= 3 && secondLevel.contains(sld)) {
                     parts[parts.size - 3]
+                } else if (parts.size >= 2 && sld !in secondLevel && sld !in blogHostRoots && tld.length >= 4 && tld !in genericWrapperTlds) {
+                    "$sld $tld"
                 } else if (parts.size >= 2) {
-                    parts[parts.size - 2]
+                    sld
                 } else {
                     d
                 }
-                root.split(Regex("""[-_]+"""))
+                root.split(Regex("""[-_\s]+"""))
                     .filter { it.isNotBlank() }
                     .joinToString(" ") { w ->
                         val wLow = w.lowercase(Locale.ROOT)

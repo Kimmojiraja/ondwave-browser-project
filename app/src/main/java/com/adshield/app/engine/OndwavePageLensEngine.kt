@@ -268,7 +268,7 @@ object OndwavePageLensEngine {
 
         // Explicit journalistic attribution ("via BBC", "reporting by Reuters", "source: The Athletic")
         Regex(
-            """\b(?:via|source|citing|reported\s+by|per)\s*:?\s+((?:The\s+)?[A-Z][A-Za-z0-9&]{2,}(?:\s+[A-Z][A-Za-z0-9&]{2,})?)\b"""
+            """\b(?:via|source|citing|reported\s+by|per)\s*:?\s+((?:The\s+)?[\p{Lu}][\p{L}\p{N}&]{2,}(?:\s+[\p{Lu}][\p{L}\p{N}&]{2,})?)\b"""
         ).findAll(postOnlyText).forEach { m ->
             val name = m.groupValues[1].trim()
             val key = name.lowercase(Locale.ROOT)

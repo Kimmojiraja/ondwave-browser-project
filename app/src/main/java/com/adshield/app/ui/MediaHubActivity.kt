@@ -31052,11 +31052,15 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                         lifecycleScope.launch(Dispatchers.IO) {
                             var candidateItem = initialItem
-                            var bmp = fetchFastBitmap(candidateItem.imageUrl, maxDim = 760)
-                            if (bmp != null) {
-                                var h = computeDHash(bmp)
-                                var isDup = h != 0L && displayedHashes.entries.any { (otherSlot, otherH) ->
-                                    otherSlot != slotIdx && otherH != 0L && java.lang.Long.bitCount(h xor otherH) <= 8
+                            val initialBmp = fetchFastBitmap(candidateItem.imageUrl, maxDim = 760)
+                            var finalBmp: Bitmap? = initialBmp
+                            if (initialBmp != null) {
+                                var resolvedBmp: Bitmap = initialBmp
+                                var h = computeDHash(resolvedBmp)
+                                var isDup = h != 0L && synchronized(displayedHashes) {
+                                    displayedHashes.entries.any { (otherSlot, otherH) ->
+                                        otherSlot != slotIdx && otherH != 0L && java.lang.Long.bitCount(h xor otherH) <= 8
+                                    }
                                 }
                                 // Automatically swap visually identical posters (e.g. IMDb + Wikipedia copy) for the next distinct image
                                 if (isDup) {
@@ -31065,30 +31069,34 @@ open class MediaHubActivity : AppCompatActivity() {
                                         val alt = stripItems[altIdx]
                                         val altBmp = fetchFastBitmap(alt.imageUrl, maxDim = 760) ?: continue
                                         val altH = computeDHash(altBmp)
-                                        val altDup = altH != 0L && displayedHashes.entries.any { (otherSlot, otherH) ->
-                                            otherSlot != slotIdx && otherH != 0L && java.lang.Long.bitCount(altH xor otherH) <= 8
+                                        val altDup = altH != 0L && synchronized(displayedHashes) {
+                                            displayedHashes.entries.any { (otherSlot, otherH) ->
+                                                otherSlot != slotIdx && otherH != 0L && java.lang.Long.bitCount(altH xor otherH) <= 8
+                                            }
                                         }
                                         if (!altDup) {
                                             candidateItem = alt
-                                            bmp = altBmp
+                                            resolvedBmp = altBmp
                                             h = altH
                                             isDup = false
                                             break
                                         }
                                     }
                                 }
-                                if (!isDup && h != 0L) displayedHashes[slotIdx] = h
-                                bmp?.let { loadedGalleryBitmaps[candidateItem.imageUrl] = it }
-                            }
-                            withContext(Dispatchers.Main) {
-                                if (!sheetDialog.isShowing) return@withContext
-                                if (bmp != null) {
-                                    val shownBmp = bmp ?: return@withContext
-                                    boundItem = candidateItem
-                                    bindOverlayLabel(boundItem)
-                                    applyFaceSafeCrop(iv, shownBmp, biasY = 0.22f)
-                                    hScroll.visibility = View.VISIBLE
+                                if (!isDup && h != 0L) {
+                                    synchronized(displayedHashes) { displayedHashes[slotIdx] = h }
                                 }
+                                loadedGalleryBitmaps[candidateItem.imageUrl] = resolvedBmp
+                                finalBmp = resolvedBmp
+                            }
+                            val shownItem = candidateItem
+                            val shownBmp = finalBmp
+                            withContext(Dispatchers.Main) {
+                                if (!sheetDialog.isShowing || shownBmp == null) return@withContext
+                                boundItem = shownItem
+                                bindOverlayLabel(boundItem)
+                                applyFaceSafeCrop(iv, shownBmp, biasY = 0.22f)
+                                hScroll.visibility = View.VISIBLE
                             }
                         }
                         return tile
@@ -43621,21 +43629,21 @@ open class MediaHubActivity : AppCompatActivity() {
 
         fun updateChrome(idx: Int) {
             activeIdx = idx.coerceIn(0, items.lastIndex)
-            val it = items[activeIdx]
-            val cleanT = it.title.replace(
+            val activeItem = items[activeIdx]
+            val cleanT = activeItem.title.replace(
                 Regex("""\s*\((?:singer|actor|actress|film|movie|song|band|musician|tv series|television series|american|british|indian)[^)]*\)\s*$""", RegexOption.IGNORE_CASE),
                 ""
             ).trim()
-            titleTv.text = it.caption.ifBlank { cleanT.ifBlank { "Image Preview" } }
+            titleTv.text = activeItem.caption.ifBlank { cleanT.ifBlank { "Image Preview" } }
             countTv.text = "${activeIdx + 1} / ${items.size}"
-            if (it.sourceUrl.startsWith("http")) {
-                val dom = runCatching { Uri.parse(it.sourceUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { fallbackHost }
+            if (activeItem.sourceUrl.startsWith("http")) {
+                val dom = runCatching { Uri.parse(activeItem.sourceUrl).host?.removePrefix("www.") }.getOrNull().orEmpty().ifBlank { fallbackHost }
                 srcText.text = FokkSearchAggregator.cleanPublisherName(dom).ifBlank { dom }
                 sourceLinkRow.visibility = View.VISIBLE
-                sourceLinkRow.setOnClickListener { _ ->
+                sourceLinkRow.setOnClickListener {
                     galleryDialog.dismiss()
-                    if (onOpenSource != null) onOpenSource(it.sourceUrl)
-                    else addNewTab(it.sourceUrl, isPrivate = activeTab?.isPrivate == true)
+                    if (onOpenSource != null) onOpenSource(activeItem.sourceUrl)
+                    else addNewTab(activeItem.sourceUrl, isPrivate = activeTab?.isPrivate == true)
                 }
             } else {
                 sourceLinkRow.visibility = View.GONE

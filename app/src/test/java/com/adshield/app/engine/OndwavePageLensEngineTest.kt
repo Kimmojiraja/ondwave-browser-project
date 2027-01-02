@@ -330,13 +330,13 @@ class OndwavePageLensEngineTest {
             )
         )
         val topics = OndwavePageLensEngine.extractRelatedTopics(
-            title = "Highway Scene Clip",
+            title = "Maximum Effort Highway Clip",
             bodyText = "Uploader claims Fair Use material for Educational commentary and basic Copyright Disclaimer.",
-            entities = listOf("Fair", "Educational", "Copyright", "Highway Scene")
+            entities = listOf("Fair", "Educational", "Copyright", "Maximum Effort")
         )
         assertFalse(topics.any { it.equals("Fair", ignoreCase = true) })
         assertFalse(topics.any { it.equals("Educational", ignoreCase = true) })
         assertFalse(topics.any { it.equals("Copyright", ignoreCase = true) })
-        assertTrue(topics.any { it.equals("Highway Scene", ignoreCase = true) })
+        assertTrue(topics.any { it.equals("Maximum Effort", ignoreCase = true) })
     }
 }

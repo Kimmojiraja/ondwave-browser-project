@@ -2347,9 +2347,10 @@
     });
   }
 
-  // 3. THREADS (threads.net) INJECTION
+  // 3. THREADS (threads.net / threads.com) INJECTION
   function injectThreadsButtons() {
-    if (!window.location.hostname.includes("threads.net")) return;
+    const h = window.location.hostname;
+    if (!h.includes("threads.net") && !h.includes("threads.com")) return;
 
     const posts = document.querySelectorAll('div[data-pressable-container="true"]');
     posts.forEach((post) => {
@@ -2416,16 +2417,25 @@
     });
   }
 
-  // 6. YOUTUBE (youtube.com) INJECTION
+  // 6. YOUTUBE (youtube.com Desktop + Mobile + Shorts) INJECTION
   function injectYouTubeButtons() {
     if (!window.location.hostname.includes("youtube.com")) return;
 
-    const actionContainer = document.querySelector('ytd-watch-metadata #actions-inner #top-level-buttons-computed');
+    const actionContainer = document.querySelector(
+      'ytd-watch-metadata #actions-inner #top-level-buttons-computed, ' +
+      'ytm-slim-video-action-bar-renderer .slim-video-action-bar-actions, ' +
+      'ytm-reel-player-overlay-renderer .reel-player-actions, ' +
+      'reel-action-bar-view-model'
+    );
     if (actionContainer && !actionContainer.querySelector('.tmb-inline-trigger')) {
       const btn = createFokkButton("fokk — Verify Video Claims with Fokkoo", (e) => {
         e.preventDefault();
         e.stopPropagation();
-        const titleElem = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, #title h1');
+        const titleElem = document.querySelector(
+          'h1.ytd-watch-metadata yt-formatted-string, h1.ytd-watch-metadata, #title h1, ' +
+          'h2.slim-video-information-title, ytm-slim-video-metadata-section-renderer h2, ' +
+          'h2.reel-player-header-text'
+        );
         const claimText = titleElem ? titleElem.innerText : document.title;
         executeAudit(claimText, window.location.href);
       });
@@ -2438,18 +2448,19 @@
   function injectInstagramButtons() {
     if (!window.location.hostname.includes("instagram.com")) return;
 
-    const posts = document.querySelectorAll('article, div[role="dialog"] article, section > main article');
+    const posts = document.querySelectorAll('article, div[role="dialog"] article, section > main article, div[data-pressable-container="true"]');
     posts.forEach((post) => {
       if (post.querySelector('.tmb-inline-trigger') || post.getAttribute("data-tmb-injected")) return;
 
-      const actionRow = post.querySelector('section span svg[aria-label="Like"], section span svg[aria-label="Comment"], section span svg[aria-label="Share Post"]')?.closest('section');
+      const actionRow = post.querySelector('section span svg[aria-label="Like"], section span svg[aria-label="Comment"], section span svg[aria-label="Share Post"], section svg[aria-label*="Like" i], section svg[aria-label*="Comment" i]')?.closest('section') ||
+        post.querySelector('[role="button"] svg[aria-label*="Like" i]')?.closest('div')?.parentElement;
       if (!actionRow) return;
 
       const btn = createFokkButton("fokk — Verify Reality with Fokkoo", (e) => {
         e.preventDefault();
         e.stopPropagation();
 
-        const captionEl = post.querySelector('h1, span._aaco, span._aacl, div[class*="caption"], article span[dir="auto"]');
+        const captionEl = post.querySelector('h1, span._ap3a, div._a9zs span, span._aaco, span._aacl, div[class*="caption"], article span[dir="auto"]');
         const claimText = captionEl ? captionEl.innerText : post.innerText.slice(0, 300);
 
         const authorEl = post.querySelector('header a, a[role="link"]');
@@ -2611,7 +2622,8 @@
 
   const host = (window.location.hostname || "").toLowerCase();
   const isSocialPlatform = host.includes("twitter.com") || host.includes("x.com") ||
-      host.includes("reddit.com") || host.includes("instagram.com") || host.includes("threads.net") ||
+      host.includes("reddit.com") || host.includes("instagram.com") ||
+      host.includes("threads.net") || host.includes("threads.com") ||
       host.includes("bsky.app") || host.includes("linkedin.com") ||
       host.includes("youtube.com") || host.includes("facebook.com") || host.includes("tiktok.com");
 
@@ -2650,7 +2662,7 @@
       if (host.includes("twitter.com") || host.includes("x.com")) injectXButtons();
       else if (host.includes("reddit.com")) injectRedditButtons();
       else if (host.includes("instagram.com")) injectInstagramButtons();
-      else if (host.includes("threads.net")) injectThreadsButtons();
+      else if (host.includes("threads.net") || host.includes("threads.com")) injectThreadsButtons();
       else if (host.includes("bsky.app")) injectBlueskyButtons();
       else if (host.includes("linkedin.com")) injectLinkedInButtons();
       else if (host.includes("youtube.com")) injectYouTubeButtons();

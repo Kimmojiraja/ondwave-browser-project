@@ -176,4 +176,36 @@ class OndwaveMediaSpotlightEngineTest {
         assertEquals("24k rec.", spot.ratings.firstOrNull { it.orgLabel == "Steam" }?.valueText)
         assertEquals(2, spot.platforms.size)
     }
+
+    @Test
+    fun `rejects non-spotlight articles using ambiguous words like novel, app, or video game`() {
+        assertEquals(
+            OndwaveMediaSpotlightEngine.SpotlightKind.NONE,
+            OndwaveMediaSpotlightEngine.classifySpotlightKind(
+                url = "https://www.reuters.com/science/novel-battery-chemistry-2026/",
+                title = "Scientists test a novel approach to solid-state battery chemistry",
+                pageKind = OndwavePageLensEngine.PageKind.NEWS_ARTICLE,
+                isLikelyMusicVideo = false,
+                isMovieOrShow = false,
+                mediaSearchHint = ""
+            )
+        )
+        assertEquals(
+            OndwaveMediaSpotlightEngine.SpotlightKind.NONE,
+            OndwaveMediaSpotlightEngine.classifySpotlightKind(
+                url = "https://example.org/blog/android-app-security",
+                title = "Why Android app permission bugs matter in 2026",
+                pageKind = OndwavePageLensEngine.PageKind.GENERAL_WEB,
+                isLikelyMusicVideo = false,
+                isMovieOrShow = false,
+                mediaSearchHint = ""
+            )
+        )
+        assertNull(
+            OndwaveMediaSpotlightEngine.parseItunesAppJson(
+                """{"results":[{"trackName":"Completely Unrelated Utility"}]}""",
+                "Very Specific App Name"
+            )
+        )
+    }
 }

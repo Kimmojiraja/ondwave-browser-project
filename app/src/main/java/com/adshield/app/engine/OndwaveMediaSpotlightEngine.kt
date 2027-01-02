@@ -236,6 +236,10 @@ object OndwaveMediaSpotlightEngine {
         val lowUrl = url.lowercase(Locale.ROOT)
         val isNews = pageKind == OndwavePageLensEngine.PageKind.NEWS_ARTICLE
         val isSocial = pageKind == OndwavePageLensEngine.PageKind.X_POST || pageKind == OndwavePageLensEngine.PageKind.SOCIAL_MEDIA
+        val isRoundupOrOpinion = Regex(
+            """\b(?:best|top\s+\d+|why\s+|how\s+to|worst|most\s+popular|list\s+of|deals?\b|prices?\b|flaw|bug|warning|scam|malware|approach|method|industry)\b""",
+            RegexOption.IGNORE_CASE
+        ).containsMatchIn(title)
 
         if (isLikelyMusicVideo) return SpotlightKind.SONG
 
@@ -246,7 +250,7 @@ object OndwaveMediaSpotlightEngine {
             lowUrl.contains("overcast.fm") ||
             lowUrl.contains("pca.st") ||
             lowUrl.contains("castbox.fm")
-        val podcastTitle = !isNews && !isMovieOrShow &&
+        val podcastTitle = !isNews && !isSocial && !isMovieOrShow && !isRoundupOrOpinion &&
             Regex("""\b(?:podcast|full\s+episode|podcast\s+episode)\b""", RegexOption.IGNORE_CASE).containsMatchIn(title)
         if (podcastHost || podcastTitle) return SpotlightKind.PODCAST
 
@@ -255,8 +259,8 @@ object OndwaveMediaSpotlightEngine {
             lowUrl.contains("metacritic.com/game/") ||
             lowUrl.contains("ign.com/games/") ||
             lowUrl.contains("gamespot.com/games/")
-        val gameTitle = !isSocial &&
-            Regex("""\b(?:steam\s+game|pc\s+game|video\s+game|game\s+review|gameplay\s+trailer|launch\s+trailer|ps5\s+review|switch\s+review|xbox\s+review)\b""", RegexOption.IGNORE_CASE)
+        val gameTitle = !isSocial && !isNews && !isRoundupOrOpinion &&
+            Regex("""\b(?:steam\s+game|game\s+review|gameplay\s+trailer|launch\s+trailer|ps5\s+review|switch\s+review|xbox\s+review)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(title)
         if (gameHost || gameTitle) return SpotlightKind.GAME
 
@@ -264,8 +268,8 @@ object OndwaveMediaSpotlightEngine {
             lowUrl.contains("play.google.com/store/apps/") ||
             lowUrl.contains("f-droid.org/") ||
             lowUrl.contains("apkmirror.com/apk/")
-        val appTitle = !isNews && !isSocial &&
-            Regex("""\b(?:app\s+review|ios\s+app|android\s+app|mobile\s+app|apps\s+on\s+google\s+play|on\s+the\s+app\s+store)\b""", RegexOption.IGNORE_CASE)
+        val appTitle = !isNews && !isSocial && !isRoundupOrOpinion &&
+            Regex("""\b(?:app\s+review|apps?\s+on\s+google\s+play|on\s+the\s+app\s+store)\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(title)
         if (appHost || appTitle) return SpotlightKind.APP
 
@@ -275,9 +279,11 @@ object OndwaveMediaSpotlightEngine {
             lowUrl.contains("openlibrary.org/") ||
             lowUrl.contains("storygraph.com/") ||
             lowUrl.contains("bookshop.org/")
-        val bookTitle = !isSocial &&
+        val nonBookNovelUse = Regex("""\bnovel\s+(?:approach|method|way|technique|treatment|therapy|drug|vaccine|coronavirus|virus|idea|concept|design)\b""", RegexOption.IGNORE_CASE)
+            .containsMatchIn(title)
+        val bookTitle = !isSocial && !isRoundupOrOpinion && !nonBookNovelUse &&
             (!isNews || Regex("""\bbook\s+review\b""", RegexOption.IGNORE_CASE).containsMatchIn(title)) &&
-            Regex("""\b(?:book\s+review|novel|hardcover|paperback|isbn|audiobook|memoir|biography)\b""", RegexOption.IGNORE_CASE)
+            Regex("""\b(?:book\s+review|hardcover|paperback|isbn|audiobook|novel\s+(?:review|by)|memoir\s+(?:review|by))\b""", RegexOption.IGNORE_CASE)
                 .containsMatchIn(title)
         if (bookHost || bookTitle) return SpotlightKind.BOOK
 
@@ -527,16 +533,19 @@ object OndwaveMediaSpotlightEngine {
     fun parseItunesPodcastJson(rawJson: String, query: String): MediaSpotlight? {
         val arr = runCatching { JSONObject(rawJson).optJSONArray("results") }.getOrNull() ?: return null
         val qNorm = normTitle(query)
+        val qTokens = qNorm.split(' ').filter { it.length >= 3 }.toSet()
         var best: JSONObject? = null
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val name = normTitle(o.optString("collectionName"))
             if (qNorm.isNotBlank() && name == qNorm) { best = o; break }
-            if (best == null && (qNorm.isBlank() || name.startsWith(qNorm) || qNorm.startsWith(name) || name.contains(qNorm))) {
+            val nTokens = name.split(' ').filter { it.length >= 3 }.toSet()
+            val tokMatch = qTokens.isNotEmpty() && qTokens.all { it in nTokens }
+            if (best == null && (name.startsWith(qNorm) || (qNorm.length >= 4 && qNorm.startsWith(name)) || tokMatch)) {
                 best = o
             }
         }
-        val pod = best ?: if (qNorm.length < 3) arr.optJSONObject(0) else null
+        val pod = best ?: return null
         if (pod == null) return null
         val title = pod.optString("collectionName").trim()
         val art = pod.optString("artworkUrl600").takeIf { it.startsWith("http") }
@@ -587,14 +596,17 @@ object OndwaveMediaSpotlightEngine {
     fun parseItunesAppJson(rawJson: String, query: String): MediaSpotlight? {
         val arr = runCatching { JSONObject(rawJson).optJSONArray("results") }.getOrNull() ?: return null
         val qNorm = normTitle(query)
+        val qTokens = qNorm.split(' ').filter { it.length >= 3 }.toSet()
         var best: JSONObject? = null
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             val name = normTitle(o.optString("trackName"))
             if (qNorm.isNotBlank() && name == qNorm) { best = o; break }
-            if (best == null && (qNorm.isBlank() || name.startsWith(qNorm) || qNorm.startsWith(name) || name.contains(qNorm))) best = o
+            val nTokens = name.split(' ').filter { it.length >= 3 }.toSet()
+            val tokMatch = qTokens.isNotEmpty() && qTokens.all { it in nTokens }
+            if (best == null && (name.startsWith(qNorm) || (qNorm.length >= 4 && qNorm.startsWith(name)) || tokMatch)) best = o
         }
-        val app = best ?: if (qNorm.length < 3) arr.optJSONObject(0) else null
+        val app = best ?: return null
         if (app == null) return null
         val title = app.optString("trackName").trim()
         val art = app.optString("artworkUrl512").takeIf { it.startsWith("http") }
@@ -646,6 +658,7 @@ object OndwaveMediaSpotlightEngine {
     fun parseSteamSearchId(rawJson: String, query: String): Int? {
         val items = runCatching { JSONObject(rawJson).optJSONArray("items") }.getOrNull() ?: return null
         val qNorm = normTitle(query)
+        val qTokens = qNorm.split(' ').filter { it.length >= 3 }.toSet()
         var fallbackId: Int? = null
         for (i in 0 until items.length()) {
             val o = items.optJSONObject(i) ?: continue
@@ -653,11 +666,13 @@ object OndwaveMediaSpotlightEngine {
             if (id <= 0) continue
             val name = normTitle(o.optString("name"))
             if (qNorm.isNotBlank() && name == qNorm) return id
-            if (fallbackId == null && (qNorm.isBlank() || name.startsWith(qNorm) || qNorm.startsWith(name) || name.contains(qNorm))) {
+            val nTokens = name.split(' ').filter { it.length >= 3 }.toSet()
+            val tokMatch = qTokens.isNotEmpty() && qTokens.all { it in nTokens }
+            if (fallbackId == null && (name.startsWith(qNorm) || (qNorm.length >= 4 && qNorm.startsWith(name)) || tokMatch)) {
                 fallbackId = id
             }
         }
-        return fallbackId ?: if (qNorm.length < 3) items.optJSONObject(0)?.optInt("id", 0)?.takeIf { it > 0 } else null
+        return fallbackId
     }
 
     fun parseSteamAppDetailsJson(rawJson: String, appId: Int): MediaSpotlight? {

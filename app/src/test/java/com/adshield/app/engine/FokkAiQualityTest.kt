@@ -2225,5 +2225,17 @@ class FokkAiQualityTest {
                 "좋은 아침입니다 (jo-eun achim-imnida) is the polite way to say good morning in Korean."
             )
         )
+
+        // 32. Visual URL watermark/promo filter, inline NEED_WEB stripping & query-focused excerpt selection
+        assertFalse(FokkSearchAggregator.isReliableVisualImageUrl("https://image.shutterstock.com/photo-12345.jpg"))
+        assertFalse(FokkSearchAggregator.isReliableVisualImageUrl("https://example.com/assets/newsletter-banner.jpg"))
+        assertEquals("", FokkAiEngine.sanitizeLlmOutput("NEED_WEB: live prices needed"))
+        assertTrue(
+            FokkAiEngine.selectQueryRelevantPageExcerpt(
+                "Intro opening paragraph about Mars.\n\n" + "Filler paragraph one. ".repeat(40) + "\n\nThe core rover drill mechanism failed at Sol 412.",
+                "Why did the rover drill mechanism fail?",
+                maxChars = 400
+            ).contains("Sol 412")
+        )
     }
 }

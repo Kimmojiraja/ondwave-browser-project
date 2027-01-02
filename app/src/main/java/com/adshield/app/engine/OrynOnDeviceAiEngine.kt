@@ -37,6 +37,12 @@ import java.util.concurrent.TimeoutException
 object OrynOnDeviceAiEngine {
 
     private const val TAG = "OrynOnDeviceAI"
+    private const val PREFS_NAME = "adshield_prefs"
+    private const val PREF_HW_CACHE_FINGERPRINT = "oryn_nano_hw_fp"
+    private const val PREF_HW_CACHE_PROMPT = "oryn_nano_hw_prompt"
+    private const val PREF_HW_CACHE_SUMM = "oryn_nano_hw_summ"
+    private const val PREF_HW_CACHE_TS = "oryn_nano_hw_ts"
+    private const val HW_UNAVAILABLE_CACHE_MS = 24 * 60 * 60 * 1000L
     private const val STATUS_CACHE_MS = 60_000L
     private const val BUSY_COOLDOWN_MS = 15_000L
     private const val BATTERY_COOLDOWN_MS = 60 * 60_000L
@@ -206,6 +212,23 @@ object OrynOnDeviceAiEngine {
         }
 
         val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val fp = runCatching { "${android.os.Build.FINGERPRINT}|${android.os.Build.VERSION.SDK_INT}" }.getOrDefault("unknown")
+        if (!forceRefresh) {
+            val cachedFp = prefs.getString(PREF_HW_CACHE_FINGERPRINT, "").orEmpty()
+            val cachedTs = prefs.getLong(PREF_HW_CACHE_TS, 0L)
+            val cachedP = prefs.getInt(PREF_HW_CACHE_PROMPT, FeatureStatus.UNAVAILABLE)
+            val cachedS = prefs.getInt(PREF_HW_CACHE_SUMM, FeatureStatus.UNAVAILABLE)
+            if (cachedFp == fp && cachedTs > 0L && (now - cachedTs) < HW_UNAVAILABLE_CACHE_MS &&
+                cachedP == FeatureStatus.UNAVAILABLE && cachedS == FeatureStatus.UNAVAILABLE
+            ) {
+                cachedPromptStatus = FeatureStatus.UNAVAILABLE
+                cachedSummarizerStatus = FeatureStatus.UNAVAILABLE
+                lastStatusCheckMs = now
+                return@withContext buildSnapshot()
+            }
+        }
+
         val promptStatus = runCatching {
             val client = getOrCreatePromptClient() ?: return@runCatching FeatureStatus.UNAVAILABLE
             client.checkStatus()
@@ -221,7 +244,7 @@ object OrynOnDeviceAiEngine {
             ) ?: return@runCatching FeatureStatus.UNAVAILABLE
             val future = client.checkFeatureStatus()
             try {
-                future.get(8L, TimeUnit.SECONDS)
+                future.get(5L, TimeUnit.SECONDS)
             } catch (te: TimeoutException) {
                 future.cancel(true)
                 FeatureStatus.UNAVAILABLE
@@ -233,6 +256,14 @@ object OrynOnDeviceAiEngine {
         cachedPromptStatus = promptStatus
         cachedSummarizerStatus = summarizerStatus
         lastStatusCheckMs = System.currentTimeMillis()
+        runCatching {
+            prefs.edit()
+                .putString(PREF_HW_CACHE_FINGERPRINT, fp)
+                .putInt(PREF_HW_CACHE_PROMPT, promptStatus)
+                .putInt(PREF_HW_CACHE_SUMM, summarizerStatus)
+                .putLong(PREF_HW_CACHE_TS, lastStatusCheckMs)
+                .apply()
+        }
         if (promptStatus == FeatureStatus.AVAILABLE || summarizerStatus == FeatureStatus.AVAILABLE) {
             downloadInProgress = false
             downloadPercent = null

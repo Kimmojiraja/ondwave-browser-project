@@ -3956,8 +3956,16 @@ object FokkSearchAggregator {
         if (!u.startsWith("http://") && !u.startsWith("https://")) return false
         val pathOnly = u.substringBefore('?').substringBefore('#')
         if (pathOnly.endsWith(".svg") || pathOnly.endsWith(".ico") || pathOnly.endsWith(".gif")) return false
-        val badTokenRx = Regex("""(?:^|[/_.\-])(?:logo|favicon|apple-touch-icon|avatar|profile[_-]?pic|placeholder|default[_-]?(?:og|image|thumb|banner)?|sprite|blank|spacer|pixel|1x1|watermark|badge|icon[_-]?\d+|social[_-]?share|og[_-]?default|diagram|chart|flowchart|timeline|graph|comparison_of|browser_wars|infographic|schema)(?:$|[/_.\-])""")
+        val badTokenRx = Regex("""(?:^|[/_.\-])(?:logo|favicon|apple-touch-icon|avatar|profile[_-]?pic|placeholder|default[_-]?(?:og|image|thumb|banner|share)?|sprite|blank|spacer|pixel|1x1|watermark|badge|icon[_-]?\d+|social[_-]?share|og[_-]?default|diagram|chart|flowchart|timeline|graph|comparison_of|browser_wars|infographic|schema|newsletter|promo[_-]?banner|fallback[_-]?(?:image|thumb)|masthead|author[_-]?photo|subscribe)(?:$|[/_.\-])""")
         if (badTokenRx.containsMatchIn(pathOnly)) return false
+        val watermarkedOrGenericHost = u.contains("shutterstock.com") ||
+            u.contains("gettyimages.") ||
+            u.contains("istockphoto.com") ||
+            u.contains("alamy.com") ||
+            u.contains("123rf.com") ||
+            u.contains("dreamstime.com") ||
+            u.contains("depositphotos.com")
+        if (watermarkedOrGenericHost) return false
         if (u.contains("s2/favicons") || u.contains("gravatar.com/avatar") || u.contains("doubleclick.net")) return false
         return true
     }
@@ -4926,6 +4934,12 @@ object FokkSearchAggregator {
             "summary", "details", "analysis", "timeline", "production", "conflict",
             "dynamics", "specs", "camera", "battery", "display", "processor", "storage",
             "performance",
+            "comment", "comments", "reply", "replies", "thread", "threads", "video", "videos",
+            "post", "posts", "tweet", "tweets", "reel", "reels", "short", "shorts",
+            "viral", "trending", "update", "updates", "breaking", "claim", "claims",
+            "report", "reports", "statement", "debate", "opinion", "policy", "privacy",
+            "security", "guide", "tutorial", "reaction", "reactions", "podcast", "article",
+            "page", "transcript", "twitter", "reddit", "instagram", "facebook", "tiktok",
             "january", "february", "march", "april", "may", "june",
             "july", "august", "september", "october", "november", "december"
         )
@@ -4939,7 +4953,9 @@ object FokkSearchAggregator {
             "price", "prices", "latest price", "recommended intake", "adult", "adults",
             "facts", "information", "overview", "comparison", "news", "breaking news",
             "air date", "us air date", "release date", "box office", "production details",
-            "scene context", "core conflict", "character dynamics", "key differences"
+            "scene context", "core conflict", "character dynamics", "key differences",
+            "social media", "internet", "online", "users", "people", "comment section",
+            "fact check", "breaking report", "policy update"
         )
         val shortTokenRx = Regex("""^(?:[a-z]+\d+|\d+[a-z]+)$""")
         fun isValidVisualEntity(cand: String): Boolean {
@@ -4971,22 +4987,22 @@ object FokkSearchAggregator {
             .distinctBy { it.lowercase(Locale.ROOT) }
             .take(max.coerceIn(1, 8))
             .ifEmpty {
-                val cleaned = fallbackTitle
-                    .replace(Regex("""[^\p{L}\p{N}\s\-']"""), " ")
-                    .split(Regex("\\s+"))
-                    .filter { w ->
-                        val wl = w.lowercase(Locale.ROOT)
-                        val hasCjk = w.any { it.code in 0x3040..0x9FFF || it.code in 0xAC00..0xD7AF }
-                        ((w.length >= 4) || (w.length >= 2 && (hasCjk || shortTokenRx.matches(wl)))) &&
-                            !visualStopWords.contains(wl) && !isFunctionalStopWord(wl)
+                    val fallbackWords = fallbackTitle
+                        .replace(Regex("""[^\p{L}\p{N}\s\-']"""), " ")
+                        .split(Regex("\\s+"))
+                        .filter { w ->
+                            val wl = w.lowercase(Locale.ROOT)
+                            val hasCjk = w.any { it.code in 0x3040..0x9FFF || it.code in 0xAC00..0xD7AF }
+                            ((w.length >= 4) || (w.length >= 2 && (hasCjk || shortTokenRx.matches(wl)))) &&
+                                !visualStopWords.contains(wl) && !isFunctionalStopWord(wl)
+                        }
+                    // Long sentence-like fallback headlines (over 5 content tokens) produce noisy random hits
+                    val cleaned = if (fallbackWords.size in 1..5) fallbackWords.take(4).joinToString(" ") else ""
+                    val fallbackIsAbstract = abstractVisualTopics.any { topic ->
+                        cleaned.equals(topic, ignoreCase = true) ||
+                            (topic.length >= 8 && cleaned.contains(topic, ignoreCase = true))
                     }
-                    .take(4)
-                    .joinToString(" ")
-                val fallbackIsAbstract = abstractVisualTopics.any { topic ->
-                    cleaned.equals(topic, ignoreCase = true) ||
-                        (topic.length >= 8 && cleaned.contains(topic, ignoreCase = true))
-                }
-                if (cleaned.isNotBlank() && !fallbackIsAbstract) listOf(cleaned) else emptyList()
+                    if (cleaned.isNotBlank() && !fallbackIsAbstract) listOf(cleaned) else emptyList()
             }
 
         if (queries.isEmpty()) return@withContext emptyList()

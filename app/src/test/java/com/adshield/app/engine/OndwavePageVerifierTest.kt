@@ -441,4 +441,33 @@ class OndwavePageVerifierTest {
         )
         assertTrue(cappedReport.independentSourceCount <= 10)
     }
+
+    @Test
+    fun `matches paraphrased wire claims via action synonyms and stripped video promos`() {
+        val paraphraseReport = OndwavePageVerifier.verify(
+            title = "Tech regulator fines cloud vendor",
+            url = "https://www.threads.com/@techwatch/post/abc123",
+            host = "threads.com",
+            bodyText = """
+                Author: @techwatch
+                Has Embedded Media: yes (1)
+                Regulators slashed antitrust tariffs by 15 percent across cloud contracts in Europe.
+                Use promo code SAVE20 and check out my link in bio for merch.
+                Auto-Captions / Transcript (YouTube):
+                European regulators also unveiled new interoperability requirements for cloud providers this month.
+            """.trimIndent(),
+            sources = listOf(
+                CorroboratedSource(
+                    title = "EU regulators reduced cloud tariffs by 15% and announced rules",
+                    url = "https://www.reuters.com/technology/eu-cloud-tariffs-2026/",
+                    domain = "reuters.com",
+                    snippet = "European regulators reduced antitrust cloud tariffs by 15% while interoperability requirements launched across Europe.",
+                    timestamp = "Dec 28, 2026"
+                )
+            )
+        )
+        assertTrue(paraphraseReport.checks.none { it.claimText.contains("SAVE20", ignoreCase = true) })
+        assertTrue(paraphraseReport.checks.none { it.claimText.contains("Has Embedded Media", ignoreCase = true) })
+        assertTrue(paraphraseReport.checks.any { it.status == OndwavePageVerifier.ClaimStatus.SUPPORTED })
+    }
 }

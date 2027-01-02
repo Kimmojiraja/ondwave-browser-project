@@ -384,17 +384,37 @@ object OrynOnDevicePolicy {
     }
 
     /**
-     * Strips conversational filler Nano occasionally prepends despite prompt instructions.
+     * Strips conversational filler, echoed prompt headers, and internal control sentinels
+     * Gemini Nano occasionally surfaces despite compact prompt instructions.
      */
     fun cleanNanoOutput(raw: String): String {
-        return raw.trim()
+        var s = raw.trim()
             .replace(
                 Regex(
-                    """^(?:(?:Sure|Certainly)[,!.]?\s*|Here(?:'s|\s+is)\s+(?:a|the)\s+(?:concise\s+|brief\s+|short\s+)?(?:summary|explanation|answer)[^:\n]*:\s*)+""",
+                    """^(?:(?:Sure|Certainly|Of course)[,!.]?\s*|Here(?:'s|\s+is)\s+(?:a|the)\s+(?:concise\s+|brief\s+|short\s+)?(?:summary|explanation|overview|answer)[^:\n]*:\s*)+""",
                     RegexOption.IGNORE_CASE
                 ),
                 ""
             )
+            .replace(
+                Regex(
+                    """(?im)^(?:Recent conversation|Recent follow-up turns|Page text|Active page|Sources|Web findings|Saved memory|Notes|User question|Question|Answer)\s*:\s*(?:\r?\n)?"""
+                ),
+                ""
+            )
+            .replace(Regex("""(?im)^[UA]:\s*(?=\S)"""), "")
+            .replace(Regex("""(?im)^\s*(?:Do not|Never)\s+(?:invent|mention|print)\b[^\n]*(?:\r?\n|\z)"""), "")
+            .replace(Regex("""<\|(?:eot_id|im_end|end_of_text|endoftext)\|>|<｜end▁of▁sentence｜>"""), "")
             .trim()
+        // Drop internal sentinel replies or trailing prompt-header artifacts cleanly
+        val firstLine = s.lineSequence().firstOrNull { it.trim().isNotBlank() }?.trim().orEmpty()
+        if (s.length <= 160 && Regex(
+                """^(?:[*_`"'()\[\]\s]|__)*(?:NEED[_\s]?WEB|NEEDWEB|MISSING)(?:[*_`"'()\[\].!]*)(?:\s*[:\-–—].*)?$""",
+                RegexOption.IGNORE_CASE
+            ).matches(firstLine) && s.lines().count { it.isNotBlank() } <= 2
+        ) {
+            return ""
+        }
+        return s
     }
 }

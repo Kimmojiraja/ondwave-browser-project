@@ -104,9 +104,41 @@ class OrynOnDevicePolicyTest {
     }
 
     @Test
-    fun `cleanNanoOutput strips conversational preambles`() {
+    fun `cleanNanoOutput strips conversational preambles, headers, and control sentinels`() {
         val cleaned = OrynOnDevicePolicy.cleanNanoOutput("Sure! Here's a concise summary: Growth accelerated in Q4.")
         assertEquals("Growth accelerated in Q4.", cleaned)
+        assertEquals("", OrynOnDevicePolicy.cleanNanoOutput("NEED_WEB"))
+        assertEquals("", OrynOnDevicePolicy.cleanNanoOutput("**NEED_WEB:** missing facts"))
+        assertEquals("Battery lasts two days.", OrynOnDevicePolicy.cleanNanoOutput("Page text: Battery lasts two days."))
+    }
+
+    @Test
+    fun `streaming sanitizer, sentinel guard, and local endpoint normalizer prevent leaks`() {
+        org.junit.Assert.assertTrue(FokkAiEngine.isInternalControlSentinel("NEED_WEB: search latest"))
+        org.junit.Assert.assertTrue(FokkAiEngine.isInternalControlSentinel("__NEED_WEB__"))
+        org.junit.Assert.assertFalse(FokkAiEngine.isInternalControlSentinel("The rocket launched from orbit yesterday."))
+
+        assertEquals("", FokkAiEngine.sanitizeStreamingPreview("NEED_"))
+        assertEquals("", FokkAiEngine.sanitizeStreamingPreview("NEED_WEB: checking web"))
+        val safeStream = FokkAiEngine.sanitizeStreamingPreview(
+            "<think>internal plan</think>Here is the result.\n```oryn-data\n{\"entities\":[{\"title\":\"Test\""
+        )
+        assertEquals("Here is the result.", safeStream)
+        val noFollowTail = FokkAiEngine.sanitizeStreamingPreview("Direct answer.\nSUGGESTED_FOLLOWUPS: Q1? | Q2?")
+        assertEquals("Direct answer.", noFollowTail)
+
+        org.junit.Assert.assertTrue(FokkAiEngine.looksLikeChainOfThought("Okay, let's check the rules carefully."))
+        org.junit.Assert.assertFalse(FokkAiEngine.looksLikeChainOfThought("Solar panels convert sunlight via photovoltaic cells."))
+
+        assertEquals(
+            "http://127.0.0.1:11434/v1/chat/completions",
+            FokkAiEngine.normalizeLocalLlmChatUrl("http://127.0.0.1:11434/v1")
+        )
+        assertEquals(
+            "http://127.0.0.1:8080/v1/chat/completions",
+            FokkAiEngine.normalizeLocalLlmChatUrl("http://127.0.0.1:8080")
+        )
+        assertEquals("", FokkAiEngine.normalizeLocalLlmChatUrl("ftp://invalid-host"))
     }
 
     @Test

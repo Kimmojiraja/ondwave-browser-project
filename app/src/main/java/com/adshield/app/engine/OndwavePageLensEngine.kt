@@ -329,7 +329,7 @@ object OndwavePageLensEngine {
                 out.putIfAbsent(low, t)
             }
         }
-        // Extract capitalized proper-noun phrases (1–3 words, preserving hyphenated compounds like Spider-Man or X-Men)
+        // Extract capitalized proper-noun phrases (1–3 words, Unicode-safe for names like Kenan Yıldız, Roberto Martínez, hyphenated compounds)
         val standaloneSkip = setOf(
             "english", "french", "spanish", "german", "italian", "brazilian", "portuguese",
             "dutch", "indian", "american", "british", "australian", "canadian", "japanese",
@@ -337,12 +337,12 @@ object OndwavePageLensEngine {
             "major", "huge", "massive", "urgent", "latest", "summer", "winter", "spring", "autumn"
         )
         val sample = "${cleanHeadline(title)}. $mainBodyOnly"
-        val compoundHalves = Regex("""\b([A-Za-z0-9]+)-([A-Za-z0-9]+)\b""")
+        val compoundHalves = Regex("""\b([\p{L}\p{N}]+)-([\p{L}\p{N}]+)\b""")
             .findAll(sample)
             .flatMap { listOf(it.groupValues[1].lowercase(Locale.ROOT), it.groupValues[2].lowercase(Locale.ROOT)) }
             .filter { it.length >= 2 }
             .toSet()
-        Regex("""\b([A-Z][a-zA-Z0-9]+(?:-[A-Za-z0-9]+)*(?:[ \t]+[A-Z][a-zA-Z0-9]+(?:-[A-Za-z0-9]+)*){0,2})\b""").findAll(sample).forEach { m ->
+        Regex("""\b([\p{Lu}][\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*(?:[ \t]+[\p{Lu}][\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*){0,2})\b""").findAll(sample).forEach { m ->
             // Strip shouted ALL-CAPS words >= 4 chars (e.g. "MAJOR", "BREAKING", "CONSIDERING") while preserving short acronyms (AI, US, UK, F1, NBA).
             val cleanWords = m.groupValues[1]
                 .replace(Regex("""\s+"""), " ")

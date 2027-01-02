@@ -838,6 +838,7 @@ object FokkSearchAggregator {
             d.contains("thestandard.co.uk") -> "The Standard"
             d.contains("theguardian.com") -> "The Guardian"
             d.contains("skysports.com") -> "Sky Sports"
+            d.contains("football.london") -> "Football London"
             d.contains("sky.com") -> "Sky News"
             d.contains("bbc.com") || d.contains("bbc.co.uk") -> "BBC News"
             d.contains("nytimes.com") -> "NY Times"

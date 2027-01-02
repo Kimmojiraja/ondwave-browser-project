@@ -337,6 +337,6 @@ class OndwavePageLensEngineTest {
         assertFalse(topics.any { it.equals("Fair", ignoreCase = true) })
         assertFalse(topics.any { it.equals("Educational", ignoreCase = true) })
         assertFalse(topics.any { it.equals("Copyright", ignoreCase = true) })
-        assertTrue(topics.any { it.equals("Maximum Effort", ignoreCase = true) })
+        assertTrue("Expected Maximum Effort in $topics", topics.any { it.equals("Maximum Effort", ignoreCase = true) })
     }
 }

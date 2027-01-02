@@ -74,7 +74,7 @@ class OndwaveAiPanelEngineTest {
             OndwaveAiPanelEngine.AiProvider.CLAUDE.officialLogoUrl()
         )
         assertEquals("", OndwaveAiPanelEngine.AiProvider.ORYN.officialLogoUrl())
-        assertEquals(OndwaveAiPanelEngine.AiProvider.CHATGPT, OndwaveAiPanelEngine.AiProvider.fromId("nonexistent"))
+        assertEquals(OndwaveAiPanelEngine.AiProvider.ORYN, OndwaveAiPanelEngine.AiProvider.fromId("nonexistent"))
     }
 
     @Test

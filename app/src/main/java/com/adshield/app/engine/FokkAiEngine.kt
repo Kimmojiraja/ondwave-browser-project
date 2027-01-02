@@ -2245,7 +2245,8 @@ object FokkAiEngine {
             append("- NEVER add actor names, director credits, or platform info unless explicitly stated in the article.\n")
             append("- SOCIAL & AGGREGATOR POSTS: If the active page is a social post or aggregator account, explicitly attribute uncorroborated claims to the poster/cited account (e.g. 'According to @account, citing @source...') — NEVER state an unverified personal claim as confirmed fact unless an independent newsroom or official source corroborates that exact claim.\n")
             append("- SOCIAL COUNTS: On X/Twitter posts, unlabeled action-bar counts follow Replies / Reposts / Likes / Bookmarks / Views order; on other platforms, only label counts that are explicitly named. NEVER guess or swap labels (e.g. calling replies 'Likes'); omit any count whose label is ambiguous.\n")
-            append("- SARCASM, IRONY & SATIRE: Evaluate framing, hyperbole, parody cues, and source context across all topics (sports, politics, culture, local news). If a post or headline is sarcastic, ironic, satirical, or joking, explicitly note that tone instead of treating the literal wording as factual.\n\n")
+            append("- SARCASM, IRONY & SATIRE: Evaluate framing, hyperbole, parody cues, and source context across all topics (sports, politics, culture, local news). If a post or headline is sarcastic, ironic, satirical, or joking, explicitly note that tone instead of treating the literal wording as factual.\n")
+            append("- IGNORE BOILERPLATE & PROMO FILLER: Never center the headline, EXECUTIVE_BRIEF, KEY_EVIDENCE, or Key Numbers on copyright/fair-use disclaimers (e.g. Section 107), timestamp chapter lists, sponsor plugs, newsletter/ebook/merch promotions, or 'education only' footers — focus on the actual substance of the page or video.\n\n")
             append("STRICT OUTPUT FORMAT (follow these exact section labels, no preamble, no internal thinking):\n\n")
             append("EXECUTIVE_BRIEF:\n")
             append("Write 2-3 crisp, synthesized sentences explaining the core story, why it matters, and the main conclusion in fresh, plain English.\n\n")
@@ -6378,13 +6379,15 @@ object FokkAiEngine {
                 (cp in 0x1F900..0x1F9FF) ||
                 (cp in 0x1F1E6..0x1F1FF) ||
                 (cp in 0x2300..0x23FF) ||
-                (cp == 0x2B50) || (cp == 0x2B55) || (cp == 0x200D)
+                (cp in 0x2B00..0x2BFF) ||
+                (cp in 0x200B..0x200D) ||
+                (cp == 0x2B50) || (cp == 0x2B55)
             if (!isEmoji) {
                 sb.appendCodePoint(cp)
             }
             i += charCount
         }
-        return sb.toString().trim()
+        return sb.toString().replace(Regex("""[ \t]{2,}"""), " ").trim()
     }
 
     /**

@@ -1176,9 +1176,11 @@
                                 android:layout_height="wrap_content"
                                 android:text="FACT DENSITY"
                                 android:textColor="#64748B"
-                                android:textSize="9.5sp"
+                                android:textSize="8.8sp"
+                                android:maxLines="1"
+                                android:ellipsize="end"
                                 android:textStyle="bold"
-                                android:letterSpacing="0.05" />
+                                android:letterSpacing="0.02" />
 
                             <TextView
                                 android:id="@+id/textFactDensityPill"
@@ -1195,7 +1197,7 @@
                         <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1"
+                            android:layout_weight="1.25"
                             android:layout_marginHorizontal="3dp"
                             android:background="@drawable/bg_ai_pill"
                             android:paddingHorizontal="10dp"
@@ -1207,9 +1209,11 @@
                                 android:layout_height="wrap_content"
                                 android:text="SENSATIONALISM"
                                 android:textColor="#64748B"
-                                android:textSize="9.5sp"
+                                android:textSize="8.8sp"
+                                android:maxLines="1"
+                                android:ellipsize="end"
                                 android:textStyle="bold"
-                                android:letterSpacing="0.05" />
+                                android:letterSpacing="0.02" />
 
                             <TextView
                                 android:id="@+id/textSensationalismLabel"
@@ -1226,7 +1230,7 @@
                         <LinearLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
-                            android:layout_weight="1.2"
+                            android:layout_weight="1.1"
                             android:layout_marginStart="4dp"
                             android:background="@drawable/bg_ai_pill"
                             android:paddingHorizontal="10dp"
@@ -1238,9 +1242,11 @@
                                 android:layout_height="wrap_content"
                                 android:text="VERIFIABILITY"
                                 android:textColor="#64748B"
-                                android:textSize="9.5sp"
+                                android:textSize="8.8sp"
+                                android:maxLines="1"
+                                android:ellipsize="end"
                                 android:textStyle="bold"
-                                android:letterSpacing="0.05" />
+                                android:letterSpacing="0.02" />
 
                             <TextView
                                 android:id="@+id/textRatioSummary"

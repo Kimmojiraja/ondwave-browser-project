@@ -13598,6 +13598,17 @@ open class MediaHubActivity : AppCompatActivity() {
         } catch (_: Exception) {}
     }
 
+    private fun formatHistoryTime(ts: Long): String {
+        if (ts <= 0L) return ""
+        val diff = System.currentTimeMillis() - ts
+        return when {
+            diff < 60_000L -> "Just now"
+            diff < 3_600_000L -> "${diff / 60_000L}m ago"
+            diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
+            else -> java.text.SimpleDateFormat("MMM d", Locale.getDefault()).format(java.util.Date(ts))
+        }
+    }
+
     fun showHistoryDialog(initialTab: Int = 0) {
         if (isIsolatedPrivateProfile) {
             Toast.makeText(this, "Browsing history is unavailable in private tabs", Toast.LENGTH_SHORT).show()
@@ -13674,17 +13685,6 @@ open class MediaHubActivity : AppCompatActivity() {
                 setBackgroundColor(dividerColor)
             }
             sheetBinding.layoutHistoryList.addView(div)
-        }
-
-        fun formatHistoryTime(ts: Long): String {
-            if (ts <= 0L) return ""
-            val diff = System.currentTimeMillis() - ts
-            return when {
-                diff < 60_000L -> "Just now"
-                diff < 3_600_000L -> "${diff / 60_000L}m ago"
-                diff < 86_400_000L -> "${diff / 3_600_000L}h ago"
-                else -> java.text.SimpleDateFormat("MMM d", Locale.getDefault()).format(java.util.Date(ts))
-            }
         }
 
         fun updateTabIndicators() {

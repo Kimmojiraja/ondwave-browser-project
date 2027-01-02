@@ -15387,11 +15387,11 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun applyThemeToBrowserMenu(b: SheetBrowserMenuBinding, isLight: Boolean) {
         val prov = com.adshield.app.engine.OndwaveAiPanelEngine.loadSelectedProvider(this)
-        // Ask Oryn AI hero card stays dark obsidian-emerald in both themes -> use dark-surface crisp logo/watermark.
-        loadAiProviderLogoInto(b.imgMenuAskAi, prov, useLightSurface = false)
-        b.imgMenuAskAi.alpha = 0.56f
-        // Settings row sits on a light surface in Light mode -> switch Oryn wave mark for crisp contrast.
-        loadAiProviderLogoInto(b.imgRowNavOrynAi, prov, useLightSurface = isLight)
+        // Ask Oryn AI hero card stays dark in both themes -> render crisp monochrome glyph with no white box.
+        loadAiProviderLogoInto(b.imgMenuAskAi, prov, useLightSurface = false, monochromeGlyph = true)
+        b.imgMenuAskAi.alpha = 0.86f
+        // Hubs row sits on the active sheet surface -> match theme ink cleanly with no white box.
+        loadAiProviderLogoInto(b.imgRowNavOrynAi, prov, useLightSurface = isLight, monochromeGlyph = true)
         val meshLogoRes = if (isLight) R.drawable.ic_fokk_veil_logo_light else R.drawable.ic_fokk_veil_logo
         b.imgMenuMeshIcon.setImageResource(meshLogoRes)
         b.imgMenuMeshIcon.imageTintList = null
@@ -15475,13 +15475,14 @@ open class MediaHubActivity : AppCompatActivity() {
                 if (child is TextView) child.setTextColor(textPrimary)
             }
         }
-        b.btnToolLiveSports.setBackgroundResource(R.drawable.bg_menu_sports_item_light)
-        b.imgMenuSportsIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#047857"))
-        b.textMenuSportsLabel.setTextColor(Color.parseColor("#047857"))
+        b.btnToolLiveSports.setBackgroundResource(R.drawable.bg_menu_grid_item_light)
+        b.imgMenuSportsIcon.imageTintList = subIconTint
+        b.textMenuSportsLabel.setTextColor(textPrimary)
         b.rowBurnSession.setBackgroundResource(R.drawable.bg_menu_burn_item_light)
 
         // Halo & More accent/chevron tints
-        b.imgMenuHaloIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#0D9488"))
+        val isHaloOnLight = com.adshield.app.engine.FokkHaloEngine.loadSettings(this).enabled
+        b.imgMenuHaloIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isHaloOnLight) "#0F766E" else "#334155"))
         b.textMenuHaloTitle.setTextColor(textPrimary)
         b.frameMenuMoreChevron.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
         b.imgMenuMoreChevron.imageTintList = iconTint
@@ -15539,12 +15540,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     if (item is FrameLayout) {
                         item.setBackgroundResource(R.drawable.bg_circle_icon_button_light)
                         val innerIcon = item.getChildAt(0)
-                        if (innerIcon is ImageView && child != b.rowNavGeneral && child != b.rowNavOrynAi && child != b.rowNavShieldStatus) {
+                        if (innerIcon is ImageView && child != b.rowNavOrynAi) {
                             innerIcon.imageTintList = ColorStateList.valueOf(Color.parseColor("#334155"))
                         }
                     } else if (item is TextView) {
-                        if (item.text == "ACTIVE") {
+                        if (item.text.toString().equals("Active", ignoreCase = true)) {
                             item.setBackgroundResource(R.drawable.bg_badge_pill_light)
+                            item.setTextColor(Color.parseColor("#047857"))
                         } else {
                             item.setTextColor(textPrimary)
                         }
@@ -16019,9 +16021,9 @@ open class MediaHubActivity : AppCompatActivity() {
             } else {
                 "Opens with live page context"
             }
-            loadAiProviderLogoInto(sheetBinding.imgMenuAskAi, curAiProv, useLightSurface = false)
-            sheetBinding.imgMenuAskAi.alpha = 0.56f
-            loadAiProviderLogoInto(sheetBinding.imgRowNavOrynAi, curAiProv, useLightSurface = isAppInLightMode())
+            loadAiProviderLogoInto(sheetBinding.imgMenuAskAi, curAiProv, useLightSurface = false, monochromeGlyph = true)
+            sheetBinding.imgMenuAskAi.alpha = 0.86f
+            loadAiProviderLogoInto(sheetBinding.imgRowNavOrynAi, curAiProv, useLightSurface = isAppInLightMode(), monochromeGlyph = true)
             sheetBinding.textRowNavOrynAi.text = if (curAiProv == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) "Oryn AI" else "Oryn AI · ${curAiProv.displayName}"
             sheetBinding.rowNavOrynAi.setOnClickListener {
                 dialog.dismiss()
@@ -16045,7 +16047,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.rowCopyLink to "copy link url",
             sheetBinding.btnToolSavedSummaries to "saved summaries bookmark",
             sheetBinding.rowBurnSession to "burn session clear",
-            sheetBinding.btnMenuFokkEpoch to "fokk epoch watch snapshots memory diff",
+            sheetBinding.btnMenuFokkEpoch to "ondwave fokk epoch watch snapshots memory diff",
             sheetBinding.btnToolHalo to "ondwave halo cinema ambient glow music lyrics",
             sheetBinding.btnToolDualScreen to "dual screen split",
             sheetBinding.btnToolThemes to "wallpapers themes",
@@ -16057,13 +16059,13 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.btnToolQrScanner to "scan qr code",
             sheetBinding.rowDesktopSite to "desktop site",
             sheetBinding.btnToolListenLater to "listen queue later",
-            sheetBinding.rowNavFundraising to "fokk pro",
+            sheetBinding.rowNavFundraising to "ondwave pro",
             sheetBinding.rowNavGeneral to "general search engines",
-            sheetBinding.rowNavShield to "shield ghost stealth",
+            sheetBinding.rowNavShield to "shield privacy controls filters dns ghost stealth",
             sheetBinding.rowNavVault to "sovereign vault 2fa",
             sheetBinding.rowNavMediaHub to "media hub stream vault",
             sheetBinding.rowNavExtensions to "extensions user scripts",
-            sheetBinding.rowNavShieldStatus to "fokk shield protection",
+            sheetBinding.rowNavShieldStatus to "ondwave shield dashboard protection stats allowlist",
             sheetBinding.rowNavNotifications to "notifications alerts",
             sheetBinding.rowNavAbout to "about privacy community",
             sheetBinding.rowCustomizeHome to "customize home layout logo title buttons news sports shortcuts"
@@ -16106,17 +16108,29 @@ open class MediaHubActivity : AppCompatActivity() {
         run {
             val haloCfg = com.adshield.app.engine.FokkHaloEngine.loadSettings(this)
             val isProHalo = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+            val isLightNow = isAppInLightMode()
             sheetBinding.textMenuHaloStatus.text = when {
-                !isProHalo -> "PRO"
-                haloCfg.enabled -> haloCfg.presetMode.label.split(" ").first().uppercase(Locale.ROOT)
-                else -> "OFF"
+                !isProHalo -> "Pro"
+                haloCfg.enabled -> haloCfg.presetMode.label.split(" ").first()
+                    .lowercase(Locale.ROOT)
+                    .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
+                else -> "Off"
             }
+            sheetBinding.imgMenuHaloIcon.imageTintList = ColorStateList.valueOf(
+                Color.parseColor(
+                    if (haloCfg.enabled) {
+                        if (isLightNow) "#0F766E" else "#5EEAD4"
+                    } else {
+                        if (isLightNow) "#334155" else "#CBD5E1"
+                    }
+                )
+            )
             sheetBinding.textMenuHaloStatus.setTextColor(
                 Color.parseColor(
                     if (haloCfg.enabled) {
-                        if (isAppInLightMode()) "#0F766E" else "#2DD4BF"
+                        if (isLightNow) "#0F766E" else "#5EEAD4"
                     } else {
-                        if (isAppInLightMode()) "#64748B" else "#94A3B8"
+                        if (isLightNow) "#64748B" else "#94A3B8"
                     }
                 )
             )
@@ -16143,10 +16157,10 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         val updateAiBlockerUi: (Boolean) -> Unit = { active ->
-            sheetBinding.textAiBlockerStatus.text = if (active) "ON" else "OFF"
+            sheetBinding.textAiBlockerStatus.text = if (active) "On" else "Off"
             val isLight = isAppInLightMode()
             val iconCol = Color.parseColor(if (isLight) "#334155" else "#CBD5E1")
-            val statusCol = Color.parseColor(if (active) (if (isLight) "#475569" else "#9CA3AF") else "#64748B")
+            val statusCol = Color.parseColor(if (active) (if (isLight) "#475569" else "#CBD5E1") else "#64748B")
             sheetBinding.textAiBlockerStatus.setTextColor(statusCol)
             sheetBinding.imgAiBlockerIcon.setColorFilter(iconCol)
         }
@@ -16301,7 +16315,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val activePrivacyTab = activeTab
         sheetBinding.textMenuBlockedInfo.text =
-            "Always ON · WebView observed ${activePrivacyTab?.thirdPartyRequests ?: 0} cross-site requests · Fokk filtered ${activePrivacyTab?.filteredRequests ?: 0}"
+            "Always ON · WebView observed ${activePrivacyTab?.thirdPartyRequests ?: 0} cross-site requests · ondwave filtered ${activePrivacyTab?.filteredRequests ?: 0}"
         sheetBinding.switchMenuShield.isChecked = isShieldEnabled
         sheetBinding.badgeSocialShield.alpha = if (isShieldEnabled) 1.0f else 0.4f
         sheetBinding.badgeAiFilter.alpha = if (isShieldEnabled) 1.0f else 0.4f
@@ -16399,7 +16413,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val isReaderOn = res?.trim('"', ' ') == "1"
                 sheetBinding.textMenuQuickReaderStatus.text = if (isReaderOn) "On" else "Off"
                 sheetBinding.textMenuQuickReaderStatus.setTextColor(
-                    Color.parseColor(if (isReaderOn) "#38BDF8" else "#9CA3AF")
+                    Color.parseColor(if (isReaderOn) (if (isAppInLightMode()) "#334155" else "#CBD5E1") else "#9CA3AF")
                 )
             }
         }
@@ -16419,9 +16433,9 @@ open class MediaHubActivity : AppCompatActivity() {
         val isCurrentLight = isAppInLightMode()
         sheetBinding.imgMenuNightIcon.setImageResource(if (isCurrentLight) R.drawable.ic_light_mode else R.drawable.ic_menu_crescent_moon)
         sheetBinding.imgMenuNightIcon.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isCurrentLight) "#334155" else "#8B95A5"))
-        sheetBinding.textMenuQuickNightTitle.text = "Night mode"
-        sheetBinding.textMenuQuickNightStatus.text = if (isSystemSync) "Auto" else if (isCurrentLight) "Day" else "Night"
-        sheetBinding.textMenuQuickNightStatus.setTextColor(Color.parseColor(if (isCurrentLight) "#64748B" else "#7D8594"))
+        sheetBinding.textMenuQuickNightTitle.text = "Night Mode"
+        sheetBinding.textMenuQuickNightStatus.text = if (isSystemSync) "Auto" else if (isCurrentLight) "Off" else "On"
+        sheetBinding.textMenuQuickNightStatus.setTextColor(Color.parseColor(if (isCurrentLight) "#64748B" else "#9CA3AF"))
         sheetBinding.btnMenuQuickNight.setOnClickListener {
             val nextLight = !isAppInLightMode()
             prefs.edit().putBoolean(PREF_THEME_SYSTEM_SYNC, false).apply()
@@ -16515,7 +16529,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val roleManager = getSystemService(RoleManager::class.java)
             val isDefault = roleManager != null && roleManager.isRoleHeld(RoleManager.ROLE_BROWSER)
-            sheetBinding.textDefaultBrowser.text = if (isDefault) "Default Browser (Active)" else "Set Fokk as default browser"
+            sheetBinding.textDefaultBrowser.text = if (isDefault) "Default Browser (Active)" else "Set ondwave as default browser"
         }
 
         sheetBinding.switchShowShortcuts.setOnCheckedChangeListener { _, isChecked ->
@@ -21944,10 +21958,50 @@ open class MediaHubActivity : AppCompatActivity() {
             if (useLightSurface) R.drawable.ic_nav_ai_wave_light else R.drawable.ic_nav_ai_wave
     }
 
+    /**
+     * Converts opaque light-background brand icons (e.g. dark mark on white square)
+     * into transparent monochrome glyphs so they sit cleanly on dark/light menu surfaces.
+     */
+    private fun toTransparentMonochromeGlyph(src: android.graphics.Bitmap, inkColor: Int): android.graphics.Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w <= 0 || h <= 0) return src
+        val sampleCoords = listOf(0 to 0, w - 1 to 0, 0 to h - 1, w - 1 to h - 1)
+        var opaqueLightCorners = 0
+        for ((sx, sy) in sampleCoords) {
+            val px = src.getPixel(sx, sy)
+            val a = Color.alpha(px)
+            val lum = (Color.red(px) * 299 + Color.green(px) * 587 + Color.blue(px) * 114) / 1000
+            if (a > 210 && lum > 205) opaqueLightCorners++
+        }
+        if (opaqueLightCorners < 3) return src
+        val out = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888)
+        val pixels = IntArray(w * h)
+        src.getPixels(pixels, 0, w, 0, 0, w, h)
+        val ir = Color.red(inkColor)
+        val ig = Color.green(inkColor)
+        val ib = Color.blue(inkColor)
+        for (i in pixels.indices) {
+            val p = pixels[i]
+            val pa = Color.alpha(p)
+            if (pa < 20) {
+                pixels[i] = Color.TRANSPARENT
+                continue
+            }
+            val lum = (Color.red(p) * 299 + Color.green(p) * 587 + Color.blue(p) * 114) / 1000
+            val inkAlpha = ((245 - lum) * 2.4f).toInt().coerceIn(0, 255)
+            val finalAlpha = (inkAlpha * pa) / 255
+            pixels[i] = Color.argb(finalAlpha, ir, ig, ib)
+        }
+        out.setPixels(pixels, 0, w, 0, 0, w, h)
+        return out
+    }
+
     private fun loadAiProviderLogoInto(
         target: ImageView,
         provider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider,
-        useLightSurface: Boolean = false
+        useLightSurface: Boolean = false,
+        monochromeGlyph: Boolean = false
     ) {
         target.setImageResource(aiProviderLogoRes(provider, useLightSurface))
         target.imageTintList = null
@@ -21955,10 +22009,12 @@ open class MediaHubActivity : AppCompatActivity() {
         if (url.isBlank()) return
         val aiCacheDir = File(cacheDir, "ai_logos").apply { mkdirs() }
         val logoFile = File(aiCacheDir, "${provider.id}.png")
+        val inkColor = Color.parseColor(if (useLightSurface) "#1E293B" else "#E2E8F0")
         target.tag = provider.id
         if (logoFile.exists() && logoFile.length() > 120L) {
             runCatching { android.graphics.BitmapFactory.decodeFile(logoFile.absolutePath) }.getOrNull()?.let { bmp ->
-                target.setImageBitmap(bmp)
+                val displayBmp = if (monochromeGlyph) toTransparentMonochromeGlyph(bmp, inkColor) else bmp
+                target.setImageBitmap(displayBmp)
                 return
             }
         }
@@ -21977,9 +22033,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 } else null
             }.getOrNull()
             if (bmp != null) {
+                val displayBmp = if (monochromeGlyph) toTransparentMonochromeGlyph(bmp, inkColor) else bmp
                 withContext(Dispatchers.Main) {
                     if (target.tag == provider.id) {
-                        target.setImageBitmap(bmp)
+                        target.setImageBitmap(displayBmp)
                     }
                 }
             }

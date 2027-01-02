@@ -98,7 +98,10 @@ object OndwavePageLensEngine {
         "january", "february", "march", "april", "june", "july", "august", "september",
         "october", "november", "december", "spring", "summer", "autumn", "winter",
         "fair", "free", "basic", "use", "material", "educational", "commentary",
-        "copyright", "disclaimer", "purpose", "purposes", "resolution", "start"
+        "copyright", "disclaimer", "purpose", "purposes", "resolution", "start",
+        "became", "began", "made", "took", "gave", "went", "came", "kept", "held",
+        "brought", "built", "shown", "led", "fell", "grew", "rose", "lost", "paid",
+        "sent", "spent", "told", "sold", "called", "tried", "asked", "used"
     )
 
     private val NOISE_UI_PHRASES = Regex(

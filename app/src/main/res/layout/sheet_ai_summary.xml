@@ -873,8 +873,20 @@
                     android:background="@drawable/bg_ai_pill"
                     android:gravity="center_vertical"
                     android:orientation="horizontal"
-                    android:paddingStart="16dp"
+                    android:paddingStart="6dp"
                     android:paddingEnd="5dp">
+
+                    <ImageButton
+                        android:id="@+id/btnInlineInputOptions"
+                        android:layout_width="34dp"
+                        android:layout_height="34dp"
+                        android:layout_marginEnd="4dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="More Options"
+                        android:padding="7dp"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_add"
+                        app:tint="#9DA3AF" />
 
                     <EditText
                         android:id="@+id/editInlineFollowUp"

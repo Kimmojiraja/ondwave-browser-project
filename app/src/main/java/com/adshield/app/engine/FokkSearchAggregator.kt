@@ -2195,6 +2195,8 @@ object FokkSearchAggregator {
                 hasConcreteMusicCatalogSubject(routingSeedQuery)
             val itunesCatalogDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (shouldFetchItunesCatalog) {
                 async { runCatching { fetchItunesCatalogSource(routingSeedQuery, isSong = isSongOrAlbumQuery) }.getOrDefault(emptyList()) }
+            } else if ((isMovieCatalogQuery || isSongOrAlbumQuery) && isGuideOrListIntent) {
+                async { runCatching { fetchTrendingMediaCatalogSource(qLower, isSong = isSongOrAlbumQuery) }.getOrDefault(emptyList()) }
             } else null
             val lyricsDeferred: kotlinx.coroutines.Deferred<List<CorroboratedSource>>? = if (isLyricsIntent) {
                 async { runCatching { fetchSongLyricsSource(routingSeedQuery) }.getOrDefault(emptyList()) }
@@ -2553,8 +2555,10 @@ object FokkSearchAggregator {
                 if (Regex("""\b(you won't believe|shocking|click here|rumor has it|viral)\b""").containsMatchIn(haystack)) {
                     score -= 25
                 }
-                if (src.snippet.trim().length in 1..29 && src.sourceType != "FACT_DB") {
-                    score -= 15
+                if (src.snippet.trim().length < 30 && src.sourceType != "FACT_DB" && !isBroadNewsRoundup) {
+                    score -= if (src.snippet.isBlank()) 22 else 15
+                } else if (src.snippet.trim().length >= 60 && !isBroadNewsRoundup) {
+                    score += 10
                 }
 
                 val tsLower = src.timestamp.lowercase(Locale.ROOT)
@@ -4008,6 +4012,134 @@ object FokkSearchAggregator {
     ): Boolean = isWikipediaVisualTitleRelevant(entityQuery, candidateTitle, candidateDesc, contextHint, contextText)
 
     /**
+     * Fetches real trending movies, TV shows, or top songs from zero-key public charts
+     * (Apple Top Movies RSS, Apple Music Top Charts RSS, TVMaze Schedule) so open discovery
+     * queries like "Best movies to watch today" always receive real titled picks rather than
+     * SEO roundup listicles.
+     */
+    fun fetchTrendingMediaCatalogSource(queryLower: String, isSong: Boolean): List<CorroboratedSource> {
+        val ccUpper = itunesStoreCountryUpper()
+        val ccLower = ccUpper.lowercase(Locale.ROOT)
+        fun httpGetJson(url: String): String {
+            var conn: HttpURLConnection? = null
+            return try {
+                conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("User-Agent", USER_AGENT)
+                    connectTimeout = 2800
+                    readTimeout = 2800
+                }
+                if (conn.responseCode == HttpURLConnection.HTTP_OK) {
+                    conn.inputStream.bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
+                } else ""
+            } catch (_: Exception) {
+                ""
+            } finally {
+                conn?.disconnect()
+            }
+        }
+
+        if (isSong) {
+            val raw = httpGetJson("https://rss.applemarketingtools.com/api/v2/$ccLower/music/most-played/12/songs.json")
+                .ifBlank { httpGetJson("https://rss.applemarketingtools.com/api/v2/us/music/most-played/12/songs.json") }
+            val results = runCatching { JSONObject(raw).optJSONObject("feed")?.optJSONArray("results") }.getOrNull()
+            if (results != null && results.length() > 0) {
+                val entries = mutableListOf<String>()
+                for (i in 0 until minOf(results.length(), 10)) {
+                    val o = results.optJSONObject(i) ?: continue
+                    val name = o.optString("name").trim()
+                    val artist = o.optString("artistName").trim()
+                    val year = o.optString("releaseDate").take(4)
+                    if (name.isNotBlank() && artist.isNotBlank()) {
+                        val yrTag = if (year.length == 4) " ($year)" else ""
+                        entries.add("$name$yrTag — $artist")
+                    }
+                }
+                if (entries.size >= 3) {
+                    return listOf(
+                        CorroboratedSource(
+                            title = "Apple Music Top Trending Songs",
+                            url = "https://music.apple.com/$ccLower/charts",
+                            domain = "music.apple.com",
+                            snippet = "Verified catalog entries: " + entries.joinToString("; "),
+                            sourceType = "FACT_DB",
+                            timestamp = "Today"
+                        )
+                    )
+                }
+            }
+            return emptyList()
+        }
+
+        val wantsSeries = Regex("""\b(?:tv\s*shows?|tv\s*series|web\s*series|series|shows?|sitcoms?|episodes?)\b""").containsMatchIn(queryLower) &&
+            !Regex("""\b(?:movies?|films?|cinema)\b""").containsMatchIn(queryLower)
+        val genreFilter = listOf("action", "comedy", "drama", "thriller", "horror", "sci-fi", "romance", "animation", "documentary", "family", "crime")
+            .firstOrNull { g -> Regex("""\b${Regex.escape(g)}\b""").containsMatchIn(queryLower) }
+
+        val entries = mutableListOf<String>()
+        if (!wantsSeries) {
+            val raw = httpGetJson("https://itunes.apple.com/$ccLower/rss/topmovies/limit=15/json")
+                .ifBlank { httpGetJson("https://itunes.apple.com/us/rss/topmovies/limit=15/json") }
+            val arr = runCatching { JSONObject(raw).optJSONObject("feed")?.optJSONArray("entry") }.getOrNull()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val title = o.optJSONObject("im:name")?.optString("label").orEmpty().trim()
+                    val genre = o.optJSONObject("category")?.optJSONObject("attributes")?.optString("label").orEmpty().trim()
+                    if (genreFilter != null && genre.isNotBlank() && !genre.contains(genreFilter, ignoreCase = true)) continue
+                    val year = o.optJSONObject("im:releaseDate")?.optString("label").orEmpty().take(4)
+                    val summary = o.optJSONObject("summary")?.optString("label").orEmpty()
+                        .replace(Regex("""\s+"""), " ").trim().take(110)
+                    if (title.isNotBlank()) {
+                        val yrTag = if (year.length == 4) " ($year)" else ""
+                        val meta = listOf(genre, summary).filter { it.isNotBlank() }.joinToString(" — ")
+                        entries.add(if (meta.isNotBlank()) "$title$yrTag [$meta]" else "$title$yrTag")
+                    }
+                    if (entries.size >= 8) break
+                }
+            }
+        }
+        if (entries.size < 4 || wantsSeries) {
+            val tvRaw = httpGetJson("https://api.tvmaze.com/schedule?country=$ccUpper")
+                .ifBlank { httpGetJson("https://api.tvmaze.com/schedule?country=US") }
+            val tvArr = runCatching { org.json.JSONArray(tvRaw) }.getOrNull()
+            val seenShow = HashSet<String>()
+            if (tvArr != null) {
+                for (i in 0 until tvArr.length()) {
+                    val ep = tvArr.optJSONObject(i) ?: continue
+                    val show = ep.optJSONObject("show") ?: continue
+                    val name = show.optString("name").trim()
+                    val sType = show.optString("type").lowercase(Locale.ROOT)
+                    if (name.isBlank() || sType in setOf("news", "sports", "game show", "talk show") || !seenShow.add(name.lowercase(Locale.ROOT))) continue
+                    val genres = show.optJSONArray("genres")?.let { ga -> (0 until ga.length()).mapNotNull { ga.optString(it) } }.orEmpty()
+                    if (genreFilter != null && genres.isNotEmpty() && genres.none { it.contains(genreFilter, true) }) continue
+                    val net = show.optJSONObject("webChannel")?.optString("name")?.takeIf { it.isNotBlank() }
+                        ?: show.optJSONObject("network")?.optString("name").orEmpty()
+                    val rating = show.optJSONObject("rating")?.optDouble("average", Double.NaN) ?: Double.NaN
+                    val rStr = if (!rating.isNaN() && rating > 0.0) String.format(Locale.US, "TVMaze %.1f/10", rating) else ""
+                    val year = show.optString("premiered").take(4)
+                    val yrTag = if (year.length == 4) " ($year)" else ""
+                    val meta = listOf(genres.firstOrNull().orEmpty(), rStr, net.takeIf { it.isNotBlank() }?.let { "Stream: $it" }.orEmpty())
+                        .filter { it.isNotBlank() }.joinToString(" · ")
+                    entries.add(if (meta.isNotBlank()) "$name$yrTag [$meta]" else "$name$yrTag")
+                    if (entries.size >= 8) break
+                }
+            }
+        }
+        return if (entries.size >= 2) {
+            listOf(
+                CorroboratedSource(
+                    title = if (wantsSeries) "Trending TV & Streaming Shows" else "Trending Movies on Apple TV Charts",
+                    url = if (wantsSeries) "https://www.tvmaze.com/shows" else "https://tv.apple.com/",
+                    domain = if (wantsSeries) "tvmaze.com" else "apple.com",
+                    snippet = "Verified catalog entries: " + entries.distinct().take(8).joinToString("; "),
+                    sourceType = "FACT_DB",
+                    timestamp = "Today"
+                )
+            )
+        } else emptyList()
+    }
+
+    /**
      * Queries Apple iTunes Search API
      * for verified music tracks/albums or movies so the AI
      * never has to guess titles from unreadable Spotify/JioSaavn landing pages.
@@ -4092,7 +4224,9 @@ object FokkSearchAggregator {
             val isUs = Regex("""\b(usa|u\.s\.|us|america|american|washington)\b""").containsMatchIn(queryLower)
             val isIndia = Regex("""\b(india|indian|delhi|mumbai)\b""").containsMatchIn(queryLower)
             val isUk = Regex("""\b(uk|britain|british|london)\b""").containsMatchIn(queryLower)
+            val isExplicitWorld = Regex("""\b(world|worldwide|global|international)\b""").containsMatchIn(queryLower)
             val (country, lang) = when {
+                isExplicitWorld && !isIndia && !isUs && !isUk -> "US" to "en"
                 isUs -> "US" to "en"
                 isIndia -> "IN" to "en"
                 isUk -> "GB" to "en"

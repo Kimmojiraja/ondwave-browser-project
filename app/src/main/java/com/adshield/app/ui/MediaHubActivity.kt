@@ -30453,6 +30453,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     Color.parseColor(if (isLight) "#E2E6EC" else "#23262E")
                 )
             }
+            sheetBinding.btnInlineInputOptions.background = null
+            sheetBinding.btnInlineInputOptions.imageTintList = ColorStateList.valueOf(
+                Color.parseColor(if (isLight) "#475569" else "#9DA3AF")
+            )
+            sheetBinding.btnInlineInputOptions.setOnClickListener {
+                sheetBinding.btnAiInputOptions.performClick()
+            }
             sheetBinding.editInlineFollowUp.setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
             sheetBinding.editInlineFollowUp.setHintTextColor(Color.parseColor(if (isLight) "#64748B" else "#7E8592"))
             sheetBinding.btnSendInlineFollowUp.background = android.graphics.drawable.GradientDrawable().apply {
@@ -36826,10 +36833,26 @@ open class MediaHubActivity : AppCompatActivity() {
                             val lineArt = if (isSongListQuery) ent.subtitle else ""
                             ExtractedMediaCandidate(titleWithYear, lineArt, formattedMeta, ent.why)
                         }
-                        // Drop meta bullets such as "Status:", "Update:" or "Verdict:" so only real titles survive
+                        // Drop meta bullets AND category-agnostic roundup listicle headlines ("Top 10 ...", "Best X on Y")
+                        val isRoundupHeadlineRx = Regex("""(?i)\b(?:top\s+\d+|\d+\s+best|best\s+[a-z0-9\s-]{2,28}\s+(?:on|to|in|for|of|right\s+now)|what\s+to\s+(?:watch|stream|read|listen|play|buy)|week\s+of|stream(?:ing)?\s+(?:guide|picks|on)\b|picks\s*$|roundup|new\s+releases?\s+&|recommendations?|must[- ]watch\s+titles?)\b""")
+                        val sourcePublisherTokens = allSources.flatMap { src ->
+                            val dom = src.domain.lowercase(Locale.ROOT).removePrefix("www.")
+                            listOf(
+                                FokkSearchAggregator.cleanPublisherName(dom).lowercase(Locale.ROOT),
+                                dom,
+                                dom.substringBefore('.')
+                            )
+                        }.filter { it.length >= 2 }.toSet()
+                        val domainLikeCandidateRx = Regex("""\.[a-z]{2,6}\b""", RegexOption.IGNORE_CASE)
                         val regexShowcasePairs = extractedPairs.filter { cand ->
                             val t = cand.rawTitle.replace(Regex("""^[*_`\s]+|[*_`\s]+$"""), "").trim()
                             if (t.length !in 2..80 || t.endsWith(".")) return@filter false
+                            if (isRoundupHeadlineRx.containsMatchIn(t)) return@filter false
+                            if (domainLikeCandidateRx.containsMatchIn(t)) return@filter false
+                            val strippedPub = t.lowercase(Locale.ROOT)
+                                .replace(Regex("""['’]s?$"""), "")
+                                .trimEnd(':', ' ', '.')
+                            if (strippedPub in sourcePublisherTokens) return@filter false
                             val isMetaWord = Regex("""(?i)^(status|update|updates|premiere|world premiere|release|release date|plot|story|theme|themes|cast|reviews?|reception|verdict|awards?|trailer|leak|leaks|rumou?rs?|news|report|details|info|background|production|budget|box office|streaming|where to watch|watch|rating|ratings|score|scores|summary|overview|key points?|highlights?|timeline|context|analysis|gameplay|features?|specs?|price|availability|launch|origin|history|synopsis|premise|the good|the bad|bottom line|final verdict|episodes?|seasons?|note|notes|critic consensus|audience consensus|watch it for|avoid if|skip if|for you if|best for(?: fans)?|visual style|lead performance|emotional core|pacing|storytelling|direction|cinematography|screenplay|acting|dialogue|soundtrack|pros|cons|final thoughts|key verdict|why watch|should you watch|standouts?|strengths?|weaknesses?|key context|loan focus|competition|action[/\s-]*thriller pace|[\w\s/'-]{0,16}\bpace)$""")
                                 .matches(t.trimEnd(':', ' ', '.'))
                             !isMetaWord && t.split(Regex("""\s+""")).size >= 2 || (!isMetaWord && t.length >= 4)
@@ -37779,20 +37802,25 @@ open class MediaHubActivity : AppCompatActivity() {
                 container.addView(moreActionsTray)
 
                 fun appendAiKeyAndNewsCtas() {
-                    // 3.5 Actionable AI Key Pill if cloud inference was rate-limited or unauthorized
-                    if (!FokkAiEngine.ON_DEVICE_ONLY_MODE && (
+                    // 3.5 Actionable AI Engine Pill if cloud inference failed or user BYOK key needs attention (hidden in Local Only)
+                    val isLocalOnlyMode = FokkAiEngine.getAiExecutionMode(this@MediaHubActivity) == FokkAiEngine.AiExecutionMode.LOCAL_ONLY
+                    val hasUserKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
+                    val hasLocalServer = FokkAiEngine.normalizeLocalLlmChatUrl(FokkAiEngine.getLocalLlmConfig(this@MediaHubActivity).first).isNotBlank()
+                    val shouldShowKeyPill = !FokkAiEngine.ON_DEVICE_ONLY_MODE && !isLocalOnlyMode && !hasLocalServer && (
                         FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ||
-                        FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ||
+                        (FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR && hasUserKey) ||
                         FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.NO_KEY
-                    )) {
-                        val hasUserKey = !prefs.getString("fokk_ai_api_key", "").isNullOrBlank()
+                    )
+                    if (shouldShowKeyPill) {
                         val nudgeLabel = when {
                             FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED && hasUserKey ->
                                 "Your API key hit a rate limit · Update key"
                             FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.RATE_LIMITED ->
-                                "Free AI is busy · Add your own API key"
+                                "Free AI is busy · Switch to Local Only or add key"
+                            FokkAiEngine.lastInferenceFailureReason == com.adshield.app.engine.InferenceFailureReason.AUTH_ERROR ->
+                                "Your API key was rejected · Check Oryn AI Engine"
                             else ->
-                                "Add or check your Gemini, Groq, or OpenRouter key"
+                                "Configure AI Engine or Local Server"
                         }
                         val keyBannerBtn = TextView(this@MediaHubActivity).apply {
                             text = nudgeLabel
@@ -43885,176 +43913,358 @@ open class MediaHubActivity : AppCompatActivity() {
     }
 
     private fun showAiApiKeyConfigDialog() {
+        val isLight = isAppInLightMode()
         val currentCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         val (currentLocalUrl, currentLocalModel) = FokkAiEngine.getLocalLlmConfig(this)
         var selectedMode = FokkAiEngine.getAiExecutionMode(this)
         val providerLabel = FokkAiEngine.getActiveProviderLabel(this)
         val density = resources.displayMetrics.density
-        val pad = (18 * density).toInt()
-        val scroll = android.widget.ScrollView(this)
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, (10 * density).toInt(), pad, (8 * density).toInt())
-        }
-        scroll.addView(container)
+        val dp = { v: Int -> (v * density).toInt() }
 
-        val onDeviceTv = TextView(this).apply {
-            text = "On-Device AI (Gemini Nano): Checking..."
-            textSize = 13f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, 0, 0, (4 * density).toInt())
+        val bgCol = Color.parseColor(if (isLight) "#FFFFFF" else "#10141D")
+        val cardCol = Color.parseColor(if (isLight) "#F8FAFC" else "#161B26")
+        val selCardCol = Color.parseColor(if (isLight) "#EFF6FF" else "#132238")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
+        val borderCol = Color.parseColor(if (isLight) "#E2E8F0" else "#232A38")
+        val accentCol = Color.parseColor(if (isLight) "#0284C7" else "#38BDF8")
+        val inputBgCol = Color.parseColor(if (isLight) "#F1F5F9" else "#0C1018")
+
+        val sheetDialog = BottomSheetDialog(this)
+        sheetDialog.behavior.state = com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED
+        sheetDialog.behavior.skipCollapsed = true
+        sheetDialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+
+        val outer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(bgCol)
+                cornerRadii = floatArrayOf(24f * density, 24f * density, 24f * density, 24f * density, 0f, 0f, 0f, 0f)
+            }
+            setPadding(dp(20), dp(12), dp(20), dp(20))
         }
-        val infoTv = TextView(this).apply {
-            text = "Active Engine: $providerLabel\n\nChoose how Oryn AI blends Cloud Tier-1 models, Gemini Nano (AICore), and any local OpenAI-compatible server (Ollama, llama.cpp, PocketPal, LM Studio):"
+        sheetDialog.setContentView(outer)
+        sheetDialog.setOnShowListener {
+            sheetDialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)?.setBackgroundColor(Color.TRANSPARENT)
+        }
+
+        // Top drag handle
+        outer.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(14)
+            }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#2E3646"))
+            }
+        })
+
+        // Scrollable sheet body
+        val scroll = android.widget.ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val body = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        scroll.addView(body)
+        outer.addView(scroll)
+
+        // Header
+        body.addView(TextView(this).apply {
+            text = "Oryn AI Engine"
+            textSize = 19f
+            typeface = orynTypeface(bold = true)
+            setTextColor(titleCol)
+        })
+        body.addView(TextView(this).apply {
+            text = "Active: $providerLabel"
             textSize = 12.2f
-            setPadding(0, 0, 0, (10 * density).toInt())
+            setTextColor(accentCol)
+            typeface = orynTypeface(semibold = true)
+            setPadding(0, dp(3), 0, dp(12))
+        })
+
+        // Hardware Gemini Nano / AICore Card
+        val hwCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 14f * density
+                setColor(cardCol)
+                setStroke(dp(1).coerceAtLeast(1), borderCol)
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                bottomMargin = dp(14)
+            }
+        }
+        val hwDot = View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) }
+            background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor("#64748B"))
+            }
+        }
+        val hwText = TextView(this).apply {
+            text = "Checking on-device Gemini Nano…"
+            textSize = 12f
+            setTextColor(subCol)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val downloadBtn = TextView(this).apply {
-            text = "Download Gemini Nano Model"
-            textSize = 12.5f
-            setTypeface(null, Typeface.BOLD)
-            setTextColor(Color.parseColor("#38BDF8"))
-            visibility = View.GONE
-            setPadding(0, 0, 0, (10 * density).toInt())
-        }
-
-        val modeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = (12 * density).toInt()
+            text = "Download"
+            textSize = 11.5f
+            typeface = orynTypeface(bold = true)
+            setTextColor(Color.WHITE)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(accentCol)
             }
+            visibility = View.GONE
         }
-        val modeOptions = listOf(
-            FokkAiEngine.AiExecutionMode.SMART_HYBRID to "Smart Hybrid",
-            FokkAiEngine.AiExecutionMode.ON_DEVICE_FIRST to "On-Device First",
-            FokkAiEngine.AiExecutionMode.LOCAL_ONLY to "Local Only"
+        hwCard.addView(hwDot); hwCard.addView(hwText); hwCard.addView(downloadBtn)
+        body.addView(hwCard)
+
+        // Mode Section Label
+        body.addView(TextView(this).apply {
+            text = "SELECT ENGINE MODE"
+            textSize = 10.6f
+            letterSpacing = 0.08f
+            typeface = orynTypeface(bold = true)
+            setTextColor(subCol)
+            setPadding(0, 0, 0, dp(8))
+        })
+
+        // Modern Selectable Option Cards
+        data class ModeCardSpec(val mode: FokkAiEngine.AiExecutionMode, val title: String, val desc: String, val badge: String)
+        val specs = listOf(
+            ModeCardSpec(
+                FokkAiEngine.AiExecutionMode.SMART_HYBRID,
+                "Smart Hybrid",
+                "Tier-1 Cloud first for deep research & full audits, automatic local fallback",
+                "Best Quality"
+            ),
+            ModeCardSpec(
+                FokkAiEngine.AiExecutionMode.ON_DEVICE_FIRST,
+                "On-Device First",
+                "Runs Local Server / Gemini Nano first at \$0, cloud backup if live web needed",
+                "Save Credits"
+            ),
+            ModeCardSpec(
+                FokkAiEngine.AiExecutionMode.LOCAL_ONLY,
+                "Local Only (Unlimited)",
+                "Zero external cloud API calls — runs Local Server, Nano & smart extraction",
+                "\$0 · Offline"
+            )
         )
-        val modeBtns = mutableMapOf<FokkAiEngine.AiExecutionMode, TextView>()
-        fun refreshModePills() {
-            modeBtns.forEach { (m, tv) ->
+        val cardViews = mutableMapOf<FokkAiEngine.AiExecutionMode, Pair<LinearLayout, View>>()
+        fun refreshModeCards() {
+            cardViews.forEach { (m, pair) ->
+                val (card, radioDot) = pair
                 val active = (m == selectedMode)
-                tv.setTextColor(if (active) Color.WHITE else Color.parseColor("#94A3B8"))
-                tv.setTypeface(null, if (active) Typeface.BOLD else Typeface.NORMAL)
-                tv.background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 10f * density
-                    setColor(Color.parseColor(if (active) "#0284C7" else "#1E293B"))
+                card.background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 14f * density
+                    setColor(if (active) selCardCol else cardCol)
+                    setStroke(if (active) dp(2).coerceAtLeast(2) else dp(1).coerceAtLeast(1), if (active) accentCol else borderCol)
+                }
+                radioDot.background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(if (active) accentCol else Color.TRANSPARENT)
+                    setStroke(dp(2).coerceAtLeast(2), if (active) accentCol else subCol)
                 }
             }
         }
-        modeOptions.forEachIndexed { idx, (m, label) ->
-            val pill = TextView(this).apply {
-                text = label
-                textSize = 11.5f
-                gravity = Gravity.CENTER
-                setPadding((8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt(), (8 * density).toInt())
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    if (idx < modeOptions.lastIndex) marginEnd = (6 * density).toInt()
+        specs.forEach { sp ->
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
                 }
                 isClickable = true; isFocusable = true
-                setOnClickListener {
-                    selectedMode = m
-                    refreshModePills()
+            }
+            val textCol = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(12) }
+            }
+            val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            titleRow.addView(TextView(this).apply {
+                text = sp.title
+                textSize = 14.2f
+                typeface = orynTypeface(bold = true)
+                setTextColor(titleCol)
+            })
+            titleRow.addView(TextView(this).apply {
+                text = sp.badge
+                textSize = 10.2f
+                typeface = orynTypeface(semibold = true)
+                setTextColor(accentCol)
+                setPadding(dp(8), 0, 0, 0)
+            })
+            textCol.addView(titleRow)
+            textCol.addView(TextView(this).apply {
+                text = sp.desc
+                textSize = 11.8f
+                setTextColor(subCol)
+                setPadding(0, dp(3), 0, 0)
+            })
+            val radioDot = View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+            }
+            card.addView(textCol)
+            card.addView(radioDot)
+            card.setOnClickListener {
+                selectedMode = sp.mode
+                refreshModeCards()
+            }
+            cardViews[sp.mode] = card to radioDot
+            body.addView(card)
+        }
+        refreshModeCards()
+
+        fun buildModernInput(hintText: String, initial: String): android.widget.EditText {
+            return android.widget.EditText(this).apply {
+                hint = hintText
+                setText(initial)
+                isSingleLine = true
+                textSize = 13f
+                setTextColor(titleCol)
+                setHintTextColor(subCol)
+                setPadding(dp(13), dp(10), dp(13), dp(10))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 12f * density
+                    setColor(inputBgCol)
+                    setStroke(dp(1).coerceAtLeast(1), borderCol)
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
                 }
             }
-            modeBtns[m] = pill
-            modeRow.addView(pill)
-        }
-        refreshModePills()
-
-        val localHeader = TextView(this).apply {
-            text = "Local / Lite LLM Server URL (Optional)"
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, (4 * density).toInt(), 0, (2 * density).toInt())
-        }
-        val localUrlInput = android.widget.EditText(this).apply {
-            hint = "e.g. http://127.0.0.1:11434/v1"
-            setText(currentLocalUrl)
-            isSingleLine = true
-            textSize = 13f
-        }
-        val localModelInput = android.widget.EditText(this).apply {
-            hint = "Local model name (e.g. qwen2.5:3b, llama3.2)"
-            setText(currentLocalModel)
-            isSingleLine = true
-            textSize = 13f
-        }
-        val keyHeader = TextView(this).apply {
-            text = "Personal Cloud API Key (Optional)"
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, (10 * density).toInt(), 0, (2 * density).toInt())
-        }
-        val input = android.widget.EditText(this).apply {
-            hint = "Optional: AIza... or gsk_... or sk-or-..."
-            setText(currentCustomKey)
-            isSingleLine = true
-            textSize = 13f
         }
 
-        container.addView(onDeviceTv)
-        container.addView(downloadBtn)
-        container.addView(infoTv)
-        container.addView(modeRow)
-        container.addView(localHeader)
-        container.addView(localUrlInput)
-        container.addView(localModelInput)
-        container.addView(keyHeader)
-        container.addView(input)
+        body.addView(TextView(this).apply {
+            text = "LOCAL / LITE LLM SERVER (OPTIONAL)"
+            textSize = 10.6f
+            letterSpacing = 0.08f
+            typeface = orynTypeface(bold = true)
+            setTextColor(subCol)
+            setPadding(0, dp(8), 0, dp(6))
+        })
+        val localUrlInput = buildModernInput("e.g. http://127.0.0.1:11434/v1 (Ollama / llama.cpp)", currentLocalUrl)
+        val localModelInput = buildModernInput("Model name (e.g. qwen2.5:3b, llama3.2)", currentLocalModel)
+        body.addView(localUrlInput)
+        body.addView(localModelInput)
 
-        val dialog = AlertDialog.Builder(this)
-            .setTitle("Oryn AI Engine")
-            .setView(scroll)
-            .setPositiveButton("Save Settings") { _, _ ->
-                val enteredKey = input.text.toString().trim()
-                val enteredLocalUrl = localUrlInput.text.toString().trim()
-                val enteredLocalModel = localModelInput.text.toString().trim()
-                FokkAiEngine.setAiExecutionMode(this, selectedMode)
-                FokkAiEngine.saveLocalLlmConfig(this, enteredLocalUrl, enteredLocalModel)
-                FokkAiEngine.saveCustomApiKey(this, enteredKey)
-                val newProvider = FokkAiEngine.getActiveProviderLabel(this)
-                Toast.makeText(this, "AI Engine: $newProvider", Toast.LENGTH_SHORT).show()
+        body.addView(TextView(this).apply {
+            text = "PERSONAL CLOUD API KEY (OPTIONAL)"
+            textSize = 10.6f
+            letterSpacing = 0.08f
+            typeface = orynTypeface(bold = true)
+            setTextColor(subCol)
+            setPadding(0, dp(6), 0, dp(6))
+        })
+        val input = buildModernInput("AIza... (Gemini), gsk_... (Groq), or sk-or-... (OpenRouter)", currentCustomKey)
+        body.addView(input)
+
+        // Bottom CTA row
+        val btnRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, 0)
+        }
+        val resetBtn = TextView(this).apply {
+            text = "Reset"
+            textSize = 13f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(subCol)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            isClickable = true; isFocusable = true
+        }
+        val cancelBtn = TextView(this).apply {
+            text = "Cancel"
+            textSize = 13f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(subCol)
+            setPadding(dp(14), dp(10), dp(14), dp(10))
+            isClickable = true; isFocusable = true
+        }
+        val saveBtn = TextView(this).apply {
+            text = "Save Engine"
+            textSize = 13.5f
+            gravity = Gravity.CENTER
+            typeface = orynTypeface(bold = true)
+            setTextColor(Color.WHITE)
+            setPadding(dp(18), dp(11), dp(18), dp(11))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(accentCol)
             }
-            .setNeutralButton("Reset Default") { _, _ ->
-                FokkAiEngine.setAiExecutionMode(this, FokkAiEngine.AiExecutionMode.SMART_HYBRID)
-                FokkAiEngine.saveLocalLlmConfig(this, "", "")
-                FokkAiEngine.saveCustomApiKey(this, "")
-                Toast.makeText(this, "Reset to Smart Hybrid mode", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("Done", null)
-            .create()
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(8) }
+            isClickable = true; isFocusable = true
+        }
+        btnRow.addView(resetBtn); btnRow.addView(cancelBtn); btnRow.addView(saveBtn)
+        outer.addView(btnRow)
 
         fun renderOnDevice(snap: com.adshield.app.engine.OrynOnDeviceAiEngine.StatusSnapshot) {
-            onDeviceTv.text = when {
-                snap.isAnyReady -> "On-Device AI: Ready (Gemini Nano active)"
-                snap.isAnyDownloading -> "On-Device AI: Downloading${snap.downloadProgressPercent?.let { " $it%" }.orEmpty()}"
-                snap.isAnyDownloadable -> "On-Device AI: Supported — ready to download"
-                else -> "On-Device AI: Not on this device (Tier-1 cloud & local server supported)"
+            val dotCol = when {
+                snap.isAnyReady -> "#10B981"
+                snap.isAnyDownloadable || snap.isAnyDownloading -> "#F59E0B"
+                else -> "#64748B"
+            }
+            hwDot.background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(Color.parseColor(dotCol))
+            }
+            hwText.text = when {
+                snap.isAnyReady -> "On-Device Gemini Nano: Ready (AICore active)"
+                snap.isAnyDownloading -> "Gemini Nano: Downloading${snap.downloadProgressPercent?.let { " $it%" }.orEmpty()}"
+                snap.isAnyDownloadable -> "Gemini Nano: Supported — ready to download"
+                else -> "Gemini Nano not on device — Local Server & Smart Search ready"
             }
             downloadBtn.visibility = if (snap.isAnyDownloadable && !snap.isAnyDownloading) View.VISIBLE else View.GONE
         }
 
         downloadBtn.setOnClickListener {
             downloadBtn.isEnabled = false
-            onDeviceTv.text = "On-Device AI: Starting download..."
+            hwText.text = "Starting Gemini Nano download…"
             lifecycleScope.launch {
                 val finalSnap = com.adshield.app.engine.OrynOnDeviceAiEngine.downloadModels(this@MediaHubActivity) { prog ->
-                    runOnUiThread { if (dialog.isShowing) renderOnDevice(prog) }
+                    runOnUiThread { if (sheetDialog.isShowing) renderOnDevice(prog) }
                 }
-                if (dialog.isShowing) {
+                if (sheetDialog.isShowing) {
                     renderOnDevice(finalSnap)
                     downloadBtn.isEnabled = true
                 }
             }
         }
 
-        dialog.setOnShowListener {
-            lifecycleScope.launch {
-                val snap = com.adshield.app.engine.OrynOnDeviceAiEngine.checkStatus(this@MediaHubActivity, forceRefresh = true)
-                if (dialog.isShowing) renderOnDevice(snap)
-            }
+        saveBtn.setOnClickListener {
+            val enteredKey = input.text.toString().trim()
+            val enteredLocalUrl = localUrlInput.text.toString().trim()
+            val enteredLocalModel = localModelInput.text.toString().trim()
+            FokkAiEngine.setAiExecutionMode(this, selectedMode)
+            FokkAiEngine.saveLocalLlmConfig(this, enteredLocalUrl, enteredLocalModel)
+            FokkAiEngine.saveCustomApiKey(this, enteredKey)
+            val newProvider = FokkAiEngine.getActiveProviderLabel(this)
+            Toast.makeText(this, "AI Engine: $newProvider", Toast.LENGTH_SHORT).show()
+            sheetDialog.dismiss()
         }
-        dialog.show()
+        resetBtn.setOnClickListener {
+            FokkAiEngine.setAiExecutionMode(this, FokkAiEngine.AiExecutionMode.SMART_HYBRID)
+            FokkAiEngine.saveLocalLlmConfig(this, "", "")
+            FokkAiEngine.saveCustomApiKey(this, "")
+            Toast.makeText(this, "Reset to Smart Hybrid", Toast.LENGTH_SHORT).show()
+            sheetDialog.dismiss()
+        }
+        cancelBtn.setOnClickListener { sheetDialog.dismiss() }
+
+        sheetDialog.show()
+        lifecycleScope.launch {
+            val snap = com.adshield.app.engine.OrynOnDeviceAiEngine.checkStatus(this@MediaHubActivity, forceRefresh = true)
+            if (sheetDialog.isShowing) renderOnDevice(snap)
+        }
     }
 
     private fun saveBitmapToGallery(bitmap: Bitmap, fileNamePrefix: String = "Fokk_AI") {

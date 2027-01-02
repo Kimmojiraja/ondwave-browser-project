@@ -76,14 +76,24 @@ class FokkEpochMonitorWorker(
                         .timeout(12_000)
                         .followRedirects(true)
                         .get()
-                }.getOrNull() ?: continue
+                }.getOrNull()
+                if (doc == null) {
+                    for (mon in group) {
+                        store.recordMonitorCheckError(mon.id, "Page didn't load")
+                    }
+                    continue
+                }
 
                 for (mon in group) {
                     val primaryText = runCatching {
                         doc.selectFirst(mon.selector)?.text()?.trim().orEmpty()
                     }.getOrDefault("")
                     val newText = primaryText.ifBlank { extractFallbackPriceOrMeta(doc, mon) }
-                    if (newText.isNotBlank() && store.updateMonitorValue(mon.id, newText)) {
+                    if (newText.isBlank()) {
+                        store.recordMonitorCheckError(mon.id, "Page didn't load")
+                        continue
+                    }
+                    if (store.updateMonitorValue(mon.id, newText)) {
                         changedTotal++
                         val isProFlow = VpnEngine.isProModeEnabled(context)
                         val matchingFlows = OndwaveFlowEngine.evaluateMatchingFlows(
@@ -110,6 +120,32 @@ class FokkEpochMonitorWorker(
                 }
             }
             changedTotal
+        }
+
+        suspend fun checkSingleMonitorNow(context: Context, monitorId: Long): Boolean = withContext(Dispatchers.IO) {
+            val store = FokkEpochStore.getInstance(context)
+            val mon = store.listMonitors().firstOrNull { it.id == monitorId } ?: return@withContext false
+            val doc = runCatching {
+                Jsoup.connect(mon.url)
+                    .userAgent(USER_AGENT)
+                    .timeout(12_000)
+                    .followRedirects(true)
+                    .get()
+            }.getOrNull()
+            if (doc == null) {
+                store.recordMonitorCheckError(mon.id, "Page didn't load")
+                return@withContext false
+            }
+            val primaryText = runCatching {
+                doc.selectFirst(mon.selector)?.text()?.trim().orEmpty()
+            }.getOrDefault("")
+            val newText = primaryText.ifBlank { extractFallbackPriceOrMeta(doc, mon) }
+            if (newText.isBlank()) {
+                store.recordMonitorCheckError(mon.id, "Page didn't load")
+                return@withContext false
+            }
+            store.updateMonitorValue(mon.id, newText)
+            true
         }
 
         private fun extractFallbackPriceOrMeta(doc: org.jsoup.nodes.Document, mon: EpochMonitor): String {

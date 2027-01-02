@@ -27711,6 +27711,8 @@ open class MediaHubActivity : AppCompatActivity() {
             var isAiGenerating = false
             var onStopCurrentGeneration: (() -> Unit)? = null
             var onCancelGenerationQuietly: (() -> Unit)? = null
+            var openOrynCardsAction: (() -> Unit)? = null
+            var openMissionsAction: (() -> Unit)? = null
             val turnRecordMap = java.util.IdentityHashMap<View, AiChatTurn>()
 
             val sheetBinding = SheetAiSummaryBinding.inflate(layoutInflater)
@@ -27923,8 +27925,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 sheetDialog.dismiss()
                                 showWebBrainSheet()
                             }
-                            15 -> showOrynCardsManagerDialog(runOnCurrent = false)
-                            17 -> showMissionsDialog()
+                            15 -> openOrynCardsAction?.invoke()
+                            17 -> openMissionsAction?.invoke()
                         }
                         true
                     }
@@ -30364,6 +30366,10 @@ open class MediaHubActivity : AppCompatActivity() {
                 cardsRow.addView(addCardPill)
                 sheetBinding.layoutChatQuickPrompts.addView(cardsScroll)
             }
+
+            // Wire header overflow menu actions to local dialog helpers
+            openOrynCardsAction = { showOrynCardsManagerDialog(runOnCurrent = false) }
+            openMissionsAction = { showMissionsDialog() }
 
             // Button Listeners
             sheetBinding.btnCloseSummary.setOnClickListener { sheetDialog.dismiss() }

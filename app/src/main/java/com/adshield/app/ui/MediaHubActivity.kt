@@ -327,6 +327,7 @@ open class MediaHubActivity : AppCompatActivity() {
     private var currentLightNavBar: Boolean? = null
     private var currentScrimGradientLight: Boolean? = null
     private var ignoreScrollUntilMs: Long = 0L
+    private var coreRuntimeScript = ""
     private var defusersScript = ""
     private var injectionScript = ""
     private var ytFilterScript = ""
@@ -3643,6 +3644,15 @@ open class MediaHubActivity : AppCompatActivity() {
 
     private fun loadInjectionScript() {
         try {
+            assets.open("fokk_core_runtime.js").use { stream ->
+                BufferedReader(InputStreamReader(stream)).use { reader ->
+                    coreRuntimeScript = reader.readText()
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to load core runtime script", e)
+        }
+        try {
             assets.open("adblock_defusers.js").use { stream ->
                 BufferedReader(InputStreamReader(stream)).use { reader ->
                     defusersScript = reader.readText()
@@ -4465,7 +4475,16 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun markScrollActivity() {
+            activity.binding.swipeRefreshLayout.markPageScrolled()
+        }
+
+        @JavascriptInterface
         fun setInnerScrollActive(active: Boolean) {
+            if (active) {
+                activity.innerHtmlScrollActive = true
+                activity.binding.swipeRefreshLayout.markPageScrolled()
+            }
             activity.runOnUiThread {
                 if (sourceWebView != null && sourceWebView !== activity.activeWebView) return@runOnUiThread
                 val wasActive = activity.innerHtmlScrollActive
@@ -10499,16 +10518,23 @@ open class MediaHubActivity : AppCompatActivity() {
 
         docStartPageHandlers.remove(webView)?.forEach { handler -> runCatching { handler.remove() } }
         try {
-            val script = StringBuilder(js.length + css.length + 512)
+            val script = StringBuilder(js.length + css.length + 768)
             script.append("(function(){try{")
+            script.append("window.__fokk_docstart_cosmetic_origin=location.origin;")
             if (js.isNotEmpty()) {
                 script.append(js).append(";")
             }
             if (css.isNotEmpty()) {
                 val quotedCss = org.json.JSONObject.quote(css)
+                script.append("function applyCss(){")
+                script.append("var root=document.head||document.documentElement;if(!root)return false;")
                 script.append("var s=document.getElementById('fokk-shield-cosmetic');")
-                script.append("if(!s){s=document.createElement('style');s.id='fokk-shield-cosmetic';(document.head||document.documentElement).appendChild(s);}")
-                script.append("s.textContent=").append(quotedCss).append(";")
+                script.append("if(!s){s=document.createElement('style');s.id='fokk-shield-cosmetic';root.appendChild(s);}")
+                script.append("s.textContent=").append(quotedCss).append(";return true;}")
+                script.append("if(!applyCss()){")
+                script.append("document.addEventListener('DOMContentLoaded',applyCss,{once:true});")
+                script.append("document.addEventListener('readystatechange',applyCss);")
+                script.append("}")
             }
             script.append("}catch(e){}})();")
             val handler = WebViewCompat.addDocumentStartJavaScript(webView, script.toString(), setOf(originRule))
@@ -10523,16 +10549,26 @@ open class MediaHubActivity : AppCompatActivity() {
         if (webView == null) return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
         val host = runCatching { Uri.parse(url).host?.lowercase(Locale.ROOT) }.getOrNull()
-        val shouldAttach = !isBenchmarkHost(host) && !isAuthOrChallengeUrl(url) && isShieldEnabledFor(url)
+        val canAttachCore = !isBenchmarkHost(host) && !isAuthOrChallengeUrl(url)
+        val shouldAttachShield = canAttachCore && isShieldEnabledFor(url)
+        if (!shouldAttachShield) {
+            docStartPageHandlers.remove(webView)?.forEach { handler -> runCatching { handler.remove() } }
+            docStartPageState.remove(webView)
+        }
         val ghostEnabled = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
         val defuserEnabled = prefs.getBoolean(PREF_POPUNDER_DEFUSER, true)
         val preferDarkWeb = !isAppInLightMode()
         val isMediaOrSocialDocStart = isThirdPartyMediaService(url) || isSocialAppHost(host)
-        val desiredState = if (shouldAttach) "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb:$isMediaOrSocialDocStart" else "off:$preferDarkWeb:$isMediaOrSocialDocStart"
+        val desiredState = when {
+            !canAttachCore -> "disabled"
+            shouldAttachShield -> "on:$ghostEnabled:$defuserEnabled:$preferDarkWeb:$isMediaOrSocialDocStart:${coreRuntimeScript.isNotEmpty()}"
+            else -> "off:$preferDarkWeb:$isMediaOrSocialDocStart:${coreRuntimeScript.isNotEmpty()}"
+        }
         if (docStartScriptState[webView] == desiredState) return
         val existing = docStartScriptHandlers.remove(webView)
         existing?.forEach { handler -> runCatching { handler.remove() } }
         docStartScriptState[webView] = desiredState
+        if (!canAttachCore) return
         val handlers = mutableListOf<androidx.webkit.ScriptHandler>()
         try {
             val schemeStr = if (preferDarkWeb) "dark" else "light"
@@ -10578,10 +10614,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     } catch(_) {}
                 })();
             """.trimIndent()
-            if (!isBenchmarkHost(host) && !isAuthOrChallengeUrl(url)) {
-                handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, matchMediaShim, setOf("*")))
+            handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, matchMediaShim, setOf("*")))
+            // Core browser runtime (YouTube layout/safe-areas/Shorts/PiP/background audio/nested scroll)
+            // runs regardless of adblock toggle so turning off Shield only stops ad/tracker filtering.
+            if (coreRuntimeScript.isNotEmpty()) {
+                handlers.add(WebViewCompat.addDocumentStartJavaScript(webView, coreRuntimeScript, setOf("*")))
             }
-            if (!shouldAttach) {
+            if (!shouldAttachShield) {
                 if (handlers.isNotEmpty()) docStartScriptHandlers[webView] = handlers
                 return
             }
@@ -10994,44 +11033,103 @@ open class MediaHubActivity : AppCompatActivity() {
     private fun injectAdblockScript(webView: WebView?, pageUrl: String? = webView?.url) {
         if (webView == null) return
         if (isBenchmarkUrl(pageUrl)) return
-        if (!isShieldEnabledFor(pageUrl)) return
         val pageHost = runCatching { Uri.parse(pageUrl).host?.lowercase(Locale.ROOT) }.getOrNull()
         if (isAuthOrChallengeUrl(pageUrl)) return
-        val isSocial = isSocialAppHost(pageHost)
 
-        // Inject Brave adblock-rust cosmetic CSS & scriptlets whenever document-start script wasn't
-        // already registered for THIS EXACT page origin (fixes redirects/mirror domains like
-        // xhamster.com -> xhamster42.desi where docStartPageHandlers held the old origin!).
+        // Always evaluate core browser runtime (YouTube layout, scroll protection, PiP, background media)
+        // when DOCUMENT_START_SCRIPT is unavailable or wasn't attached, regardless of adblock toggle.
+        if (!docStartScriptHandlers.containsKey(webView) && coreRuntimeScript.isNotEmpty()) {
+            webView.evaluateJavascript(coreRuntimeScript, null)
+        }
+
+        // Fokko AI Ambient Reality Inspector & user styles/scripts are browser features, not adblockers.
+        val isFokkoAi = prefs.getBoolean(PREF_FOKKO_AI, true)
+        val isWebHttp = pageUrl?.startsWith("http://") == true || pageUrl?.startsWith("https://") == true
+        if (isFokkoAi && isWebHttp && fokkoScript.isNotEmpty()) {
+            if (fokkoCss.isNotEmpty()) {
+                val quotedFokkoCss = org.json.JSONObject.quote(fokkoCss)
+                val injectCssJs = """
+                    (function() {
+                        if (!document.getElementById('fokko-ai-css')) {
+                            var s = document.createElement('style');
+                            s.id = 'fokko-ai-css';
+                            s.textContent = $quotedFokkoCss;
+                            var target = document.head || document.documentElement;
+                            if (target) target.appendChild(s);
+                        }
+                    })();
+                """.trimIndent()
+                webView.evaluateJavascript(injectCssJs, null)
+            }
+            webView.evaluateJavascript("window.__fokk_is_pro = true; window.__fokk_mobile_app = true;", null)
+            webView.evaluateJavascript(fokkoScript, null)
+            webView.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
+        }
+
+        val customCss = prefs.getString(PREF_CUSTOM_CSS, "") ?: ""
+        if (customCss.isNotEmpty()) {
+            val safeCss = customCss.replace("'", "\\'").replace("\n", " ")
+            val js = "javascript:(function(){let s=document.getElementById('__fokk_custom_css');if(!s){s=document.createElement('style');s.id='__fokk_custom_css';(document.head||document.documentElement).appendChild(s);}s.innerHTML='$safeCss';})();"
+            webView.evaluateJavascript(js, null)
+        }
+
+        val customJs = prefs.getString(PREF_CUSTOM_JS, "") ?: ""
+        if (customJs.isNotEmpty()) {
+            webView.evaluateJavascript(customJs, null)
+        }
+
+        if (!isShieldEnabledFor(pageUrl)) return
+
+        val isSocial = isSocialAppHost(pageHost)
         val isYt = pageUrl?.contains("youtube.com") == true || pageUrl?.contains("youtu.be") == true
-        val currentOriginRule = originRuleForUrl(pageUrl)
-        val hasMatchingDocStartCosmetics = currentOriginRule != null &&
-            docStartPageState[webView]?.startsWith("$currentOriginRule|") == true &&
-            docStartPageHandlers.containsKey(webView)
-        if (pageUrl != null && !isYt && !isSocial && !pageUrl.startsWith("file:///android_asset/") && !hasMatchingDocStartCosmetics) {
+        // Inject Brave adblock-rust cosmetic CSS & scriptlets unless already applied at true
+        // document-start for THIS document load (note: prepareDocumentStartPageScripts in onPageStarted
+        // only applies to *future* loads, so first visits & redirects like xhamster.com -> xhamster42.desi
+        // rely on this immediate injection!).
+        if (pageUrl != null && !isYt && !isSocial && !pageUrl.startsWith("file:///android_asset/")) {
             val cosmetic = AdShieldApp.instance.braveEngine.getCosmeticResources(pageUrl)
             if (cosmetic != null) {
                 if (cosmetic.selectors.isNotEmpty()) {
                     val quotedCss = org.json.JSONObject.quote(cosmetic.css())
                     val cosmeticJs = """
                         (function() {
-                            var el = document.getElementById('fokk-shield-cosmetic');
-                            if (!el) {
-                                el = document.createElement('style');
-                                el.id = 'fokk-shield-cosmetic';
-                                (document.head || document.documentElement).appendChild(el);
+                            if (window.__fokk_docstart_cosmetic_origin === location.origin && document.getElementById('fokk-shield-cosmetic')) return;
+                            function applyCss() {
+                                var target = document.head || document.documentElement;
+                                if (!target) return false;
+                                var el = document.getElementById('fokk-shield-cosmetic');
+                                if (!el) {
+                                    el = document.createElement('style');
+                                    el.id = 'fokk-shield-cosmetic';
+                                    target.appendChild(el);
+                                }
+                                el.textContent = $quotedCss;
+                                return true;
                             }
-                            el.textContent = $quotedCss;
+                            if (!applyCss()) {
+                                document.addEventListener('DOMContentLoaded', applyCss, { once: true });
+                                document.addEventListener('readystatechange', applyCss);
+                            }
                         })();
                     """.trimIndent()
                     webView.evaluateJavascript(cosmeticJs, null)
                 }
                 if (cosmetic.js.isNotEmpty()) {
-                    webView.evaluateJavascript(cosmetic.js, null)
+                    val guardedJs = """
+                        (function() {
+                            try {
+                                if (window.__fokk_docstart_cosmetic_origin === location.origin || window.__fokk_cosmetic_js_origin === location.origin) return;
+                                window.__fokk_cosmetic_js_origin = location.origin;
+                                ${cosmetic.js};
+                            } catch (_) {}
+                        })();
+                    """.trimIndent()
+                    webView.evaluateJavascript(guardedJs, null)
                 }
             }
         }
 
-        // Evaluate defusers and injectionScript in Main World only if DOCUMENT_START_SCRIPT wasn't attached
+        // Evaluate adblock scripts in Main World only if DOCUMENT_START_SCRIPT wasn't attached
         if (!docStartScriptHandlers.containsKey(webView)) {
             val ghostEnabled = prefs.getBoolean(PREF_GHOST_CLOAKER, true)
             webView.evaluateJavascript("window.__fokk_ghost_cloaker_enabled = $ghostEnabled;", null)
@@ -11050,43 +11148,6 @@ open class MediaHubActivity : AppCompatActivity() {
         val isAiFilter = prefs.getBoolean(PREF_AI_FILTER, true)
         if (!isAiFilter) {
             webView.evaluateJavascript("if (typeof setAiFilterEnabled === 'function') setAiFilterEnabled(false);", null)
-        }
-
-        // Fokko AI Ambient Reality Inspector (Twitter/X, Reddit, Threads, YouTube, Web Selections)
-        val isFokkoAi = prefs.getBoolean(PREF_FOKKO_AI, true)
-        val isWebHttp = pageUrl?.startsWith("http://") == true || pageUrl?.startsWith("https://") == true
-        if (isFokkoAi && isWebHttp && fokkoScript.isNotEmpty()) {
-            if (fokkoCss.isNotEmpty()) {
-                val quotedFokkoCss = org.json.JSONObject.quote(fokkoCss)
-                val injectCssJs = """
-                    (function() {
-                        if (!document.getElementById('fokko-ai-css')) {
-                            var s = document.createElement('style');
-                            s.id = 'fokko-ai-css';
-                            s.textContent = $quotedFokkoCss;
-                            (document.head || document.documentElement).appendChild(s);
-                        }
-                    })();
-                """.trimIndent()
-                webView.evaluateJavascript(injectCssJs, null)
-            }
-            webView.evaluateJavascript("window.__fokk_is_pro = true; window.__fokk_mobile_app = true;", null)
-            webView.evaluateJavascript(fokkoScript, null)
-            webView.evaluateJavascript("if (typeof window.fokkRunInjectors === 'function') { window.fokkRunInjectors(); }", null)
-        }
-
-        // Custom User CSS
-        val customCss = prefs.getString(PREF_CUSTOM_CSS, "") ?: ""
-        if (customCss.isNotEmpty()) {
-            val safeCss = customCss.replace("'", "\\'").replace("\n", " ")
-            val js = "javascript:(function(){let s=document.getElementById('__fokk_custom_css');if(!s){s=document.createElement('style');s.id='__fokk_custom_css';(document.head||document.documentElement).appendChild(s);}s.innerHTML='$safeCss';})();"
-            webView.evaluateJavascript(js, null)
-        }
-
-        // Custom Userscript
-        val customJs = prefs.getString(PREF_CUSTOM_JS, "") ?: ""
-        if (customJs.isNotEmpty()) {
-            webView.evaluateJavascript(customJs, null)
         }
 
         // Lightweight stalled-video detector on news/publisher sites ONLY (never YouTube/social).
@@ -16121,6 +16182,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val activeUrlNow = activeWebView?.url.orEmpty()
             val canWatchNow = activeUrlNow.startsWith("http", ignoreCase = true) && !isHomePageUrl(activeUrlNow)
             sheetBinding.btnMenuEpochWatch.visibility = if (canWatchNow) View.VISIBLE else View.GONE
+            sheetBinding.imgMenuEpochWatermark.visibility = if (canWatchNow) View.GONE else View.VISIBLE
             sheetBinding.btnMenuEpochWatch.setOnClickListener {
                 val isProNow = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
                 dialog.dismiss()
@@ -16353,9 +16415,11 @@ open class MediaHubActivity : AppCompatActivity() {
         val activePrivacyTab = activeTab
         sheetBinding.textMenuBlockedInfo.text =
             "Always ON · WebView observed ${activePrivacyTab?.thirdPartyRequests ?: 0} cross-site requests · ondwave filtered ${activePrivacyTab?.filteredRequests ?: 0}"
-        sheetBinding.switchMenuShield.isChecked = isShieldEnabled
-        sheetBinding.badgeSocialShield.alpha = if (isShieldEnabled) 1.0f else 0.4f
-        sheetBinding.badgeAiFilter.alpha = if (isShieldEnabled) 1.0f else 0.4f
+        val effectiveSiteShield = isShieldEnabledFor(activeWebView?.url)
+        isShieldEnabled = effectiveSiteShield
+        sheetBinding.switchMenuShield.isChecked = effectiveSiteShield
+        sheetBinding.badgeSocialShield.alpha = if (effectiveSiteShield) 1.0f else 0.4f
+        sheetBinding.badgeAiFilter.alpha = if (effectiveSiteShield) 1.0f else 0.4f
 
         // --- Opera-Style Top Quick Squircles & Actions ---
         val isQuickVpnActive = activeVpnMode != com.adshield.app.engine.VpnEngine.VpnMode.OFF
@@ -16402,10 +16466,14 @@ open class MediaHubActivity : AppCompatActivity() {
             val currentlyGlobalOn = prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)
             val newGlobalState = !currentlyGlobalOn
             prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, newGlobalState).apply()
+            refreshCachedShieldPrefs()
             isShieldEnabled = newGlobalState
             val currentUrl = activeWebView?.url
             if (!isHomePageUrl(currentUrl) && !currentUrl.isNullOrBlank()) {
                 setShieldEnabledForCurrentSite(newGlobalState)
+            }
+            activeWebView?.let { wv ->
+                CookieManager.getInstance().setAcceptThirdPartyCookies(wv, shouldAllowThirdPartyCookies(wv, currentUrl))
             }
             syncDocumentStartScripts(activeWebView, currentUrl)
 
@@ -16608,13 +16676,6 @@ open class MediaHubActivity : AppCompatActivity() {
 
         sheetBinding.switchMenuShield.setOnCheckedChangeListener { _, isChecked ->
             if (suppressShieldSwitchEvent) return@setOnCheckedChangeListener
-            if (isThirdPartyMediaService(activeWebView?.url)) {
-                suppressShieldSwitchEvent = true
-                sheetBinding.switchMenuShield.isChecked = false
-                suppressShieldSwitchEvent = false
-                Toast.makeText(this, "Filtering is disabled for this service", Toast.LENGTH_SHORT).show()
-                return@setOnCheckedChangeListener
-            }
             if (isChecked && !prefs.getBoolean(PREF_GLOBAL_SHIELD_ENABLED, true)) {
                 prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, true).apply()
             }
@@ -16625,7 +16686,23 @@ open class MediaHubActivity : AppCompatActivity() {
                 prefs.edit().putBoolean(PREF_GLOBAL_SHIELD_ENABLED, isChecked).apply()
                 isShieldEnabled = isChecked
             }
+            refreshCachedShieldPrefs()
+            activeWebView?.let { wv ->
+                CookieManager.getInstance().setAcceptThirdPartyCookies(wv, shouldAllowThirdPartyCookies(wv, currentUrl))
+            }
             syncDocumentStartScripts(activeWebView, currentUrl)
+            sheetBinding.switchMenuShieldQuick.isChecked = isChecked
+            sheetBinding.switchMenuShieldQuick.trackTintList = ColorStateList.valueOf(
+                Color.parseColor(if (isChecked) "#10B981" else if (isLightMenu) "#CBD5E1" else "#3F3F46")
+            )
+            sheetBinding.btnMenuQuickShield.setBackgroundResource(
+                when {
+                    isChecked && isLightMenu -> R.drawable.bg_menu_shield_active_light
+                    isChecked -> R.drawable.bg_menu_shield_active
+                    isLightMenu -> R.drawable.bg_menu_squircle_light
+                    else -> R.drawable.bg_menu_squircle
+                }
+            )
             sheetBinding.textMenuQuickShieldStatus.text = if (isChecked) "On · Blocks ads & trackers" else "Off · Blocks ads & trackers"
             sheetBinding.textMenuQuickShieldStatus.setTextColor(android.graphics.Color.parseColor(if (isChecked) "#34D399" else "#8E8E93"))
             sheetBinding.badgeSocialShield.alpha = if (isChecked) 1.0f else 0.4f
@@ -30097,13 +30174,15 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (stem.length >= 3) add(stem)
                                 }
                             }
-                            val colonNormalizedAns = cleanAns.replace(Regex("""\s*:\s*"""), ": ")
+                            val colonNormalizedAns = cleanAns
+                                .replace('’', '\'').replace('‘', '\'')
+                                .replace(Regex("""\s*:\s*"""), ": ")
                             val platformModifierRx = Regex(
-                                """^\s+(?:adaptations?|originals?|scores?|ratings?|reviews?|pages?|search|websites?|sites?|platforms?|catalogs?|libraries?|library|editions?|networks?|services?)\b""",
+                                """^\s+(?:adaptations?|originals?|scores?|ratings?|reviews?|tomatometer|metascore|pages?|search|websites?|sites?|platforms?|catalogs?|libraries?|library|editions?|networks?|services?)\b""",
                                 RegexOption.IGNORE_CASE
                             )
                             val attributionPrefixRx = Regex(
-                                """\b(?:scores?|ratings?|reviews?|rated|reviewed|listed|streaming|streamed|available|hosted|published|reported|search)\s+(?:on|at|by|via|for)\s+$""",
+                                """\b(?:scores?|ratings?|reviews?|rated|reviewed|listed|streaming|streamed|available|hosted|published|reported|search|\d{1,3}\s*%)\s+(?:on|at|by|via|for)\s+$""",
                                 RegexOption.IGNORE_CASE
                             )
                             val fullColonTitles = Regex(
@@ -30192,16 +30271,17 @@ open class MediaHubActivity : AppCompatActivity() {
                                 fun isMentionedAsPersonInAnswer(entityName: String): Boolean {
                                     val esc = Regex.escape(entityName)
                                     val personRx = Regex(
-                                        """(?i)(?:\b(?:directed|written|produced|created|composed|performed|sung|starring|stars|featuring|features|voiced|played)\s+(?:by\s+)?$esc\b|\b(?:director|actor|actress|writer|producer|creator|composer|singer|rapper|footballer|player|coach|manager|ceo|founder|author)\s+$esc\b|\b(?:bring(?:s|ing)?|casts?|casting|hires?|joins?|taps?)\s+$esc\b|\b$esc(?:'s|\s+back\s+as|\s+returns?\s+as|\s+plays?|\s+stars?\s+as|\s+portrays?|\s+voices?))"""
+                                        """(?i)(?:\b(?:directed|written|produced|created|composed|performed|sung|starring|stars|featuring|features|voiced|played)\s+(?:by\s+)?$esc\b|\b(?:director|actor|actress|writer|producer|creator|composer|singer|rapper|footballer|player|coach|manager|ceo|founder|author)\s+$esc\b|\b(?:bring(?:s|ing)?|casts?|casting|hires?|joins?|taps?)\s+$esc\b|\b$esc(?:'s\s+(?:[\w-]+\s+){0,3}(?:performance|role|portrayal|acting|direction|score|music|script|writing|cinematography|cameo|voice|career|win|oscar|emmy|award|death|legacy)|\s+back\s+as|\s+returns?\s+as|\s+plays?|\s+stars?\s+as|\s+portrays?|\s+voices?))"""
                                     )
                                     return personRx.containsMatchIn(colonNormalizedAns)
                                 }
                                 lifecycleScope.launch(Dispatchers.IO) {
                                     suspend fun fetchUniversalCard(entityName: String): Pair<Triple<String, String, Pair<String, String>>, Boolean>? {
                                         // Returns ((title, subtitle, imageUrl to openUrl), isPortraitPoster)
-                                        // Only match EXACT film/series titles — never turn actor/director names into "<Name>: Documentary" banners.
+                                        // Only match EXACT film/series titles — never turn actor/director names or review sites into bogus Film/Series banners.
                                         if (isMediaIntent && !isMentionedAsPersonInAnswer(entityName)) {
                                             val entNorm = entityName.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
+                                            val isExplicitlyEmphasized = explicitlyEmphasizedLow.contains(entityName.lowercase(Locale.ROOT))
                                             val candidates = runCatching {
                                                 FokkSearchAggregator.fetchRelatedMediaWithRatings(
                                                     query = entityName,
@@ -30210,16 +30290,34 @@ open class MediaHubActivity : AppCompatActivity() {
                                                     preferredKind = preferredKind
                                                 ).first
                                             }.getOrDefault(emptyList())
-                                            candidates.firstOrNull { mb ->
+                                            val matchedMedia = candidates.firstOrNull { mb ->
                                                 val mbNorm = mb.title.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]+"""), " ").trim()
                                                 val exactTitleMatch = entNorm.length >= 3 && mbNorm.isNotEmpty() && mbNorm == entNorm
-                                                val kindOk = preferredKind.isBlank() ||
-                                                    mb.kind.equals(preferredKind, ignoreCase = true) ||
-                                                    entNorm.contains(' ')
+                                                val kindOk = preferredKind.isBlank() || mb.kind.equals(preferredKind, ignoreCase = true)
                                                 mb.posterUrl.startsWith("http") && exactTitleMatch && kindOk
-                                            }?.let { mb ->
-                                                val sub = listOf(mb.rating, mb.year, mb.kind).filter { it.isNotBlank() }.take(2).joinToString(" · ")
-                                                return Triple(mb.title, sub, mb.posterUrl to mb.openUrl) to true
+                                            }
+                                            if (matchedMedia != null) {
+                                                val rejectedAsNonMedia = if (!isExplicitlyEmphasized) {
+                                                    runCatching {
+                                                        val slug = Uri.encode(entityName.replace(' ', '_'))
+                                                        val conn = (java.net.URL("https://en.wikipedia.org/api/rest_v1/page/summary/$slug").openConnection() as java.net.HttpURLConnection).apply {
+                                                            setRequestProperty("User-Agent", "ondwaveBrowser/3.3 (https://ondwave.app)")
+                                                            connectTimeout = 2000
+                                                            readTimeout = 2000
+                                                        }
+                                                        val body = if (conn.responseCode == 200) conn.inputStream.bufferedReader().use { it.readText() } else ""
+                                                        conn.disconnect()
+                                                        if (body.isBlank()) false else {
+                                                            val desc = org.json.JSONObject(body).optString("description").lowercase(Locale.ROOT)
+                                                            utilityDescRx.containsMatchIn(desc) ||
+                                                                Regex("""\b(?:actor|actress|director|producer|writer|singer|rapper|composer|musician|filmmaker|journalist|critic|player|athlete|politician|businessperson|entrepreneur|company|corporation|organization|website|platform)\b""").containsMatchIn(desc)
+                                                        }
+                                                    }.getOrDefault(false)
+                                                } else false
+                                                if (!rejectedAsNonMedia) {
+                                                    val sub = listOf(matchedMedia.rating, matchedMedia.year, matchedMedia.kind).filter { it.isNotBlank() }.take(2).joinToString(" · ")
+                                                    return Triple(matchedMedia.title, sub, matchedMedia.posterUrl to matchedMedia.openUrl) to true
+                                                }
                                             }
                                         }
                                         if (isMusicIntent) {
@@ -49003,6 +49101,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         } catch (_) {}
                         var domDesc = ((document.querySelector('#description-inline-expander, #description, ytd-expandable-video-description-body-renderer, ytm-structured-description-content-renderer') || {}).innerText || (document.querySelector('meta[name="description"]') || {}).content || '').trim();
                         var ytDesc = (domDesc.length >= prDesc.length ? domDesc : prDesc).trim();
+                        ytDesc = ytDesc.replace(/(?:^|\s)(?:#[\p{L}\p{N}_]+(?:\s+|$)){3,}/gu, ' ').replace(/\s{2,}/g, ' ').trim();
                         var ytComments = Array.from(document.querySelectorAll('#content-text, ytd-comment-thread-renderer #content-text, ytm-comment-thread-renderer .comment-text, ytm-comment-renderer'))
                             .map(function(el){ return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
                             .filter(function(t){ return t.length >= 10 && t.length < 500; })

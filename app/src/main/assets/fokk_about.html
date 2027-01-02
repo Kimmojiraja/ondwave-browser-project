@@ -6,63 +6,61 @@
     <title>About ondwave</title>
     <style>
         :root {
-            --bg-color: #080C14;
-            --fokk-cyan: #00E5FF;
-            --fokk-purple: #9D7BFC;
-            --fokk-green: #10B981;
-            --fokk-gold: #F59E0B;
-            --text-primary: #F3F4F6;
-            --text-secondary: #9CA3AF;
-            --text-muted: #64748B;
-            --hairline: rgba(255, 255, 255, 0.08);
-            --pill-bg: rgba(255, 255, 255, 0.04);
-            --item-hover: rgba(255, 255, 255, 0.06);
+            --bg-color: #090B0E;
+            --text-primary: #F4F5F7;
+            --text-secondary: #A1A1AA;
+            --text-muted: #71717A;
+            --hairline: rgba(255, 255, 255, 0.09);
+            --surface-subtle: rgba(255, 255, 255, 0.04);
+            --surface-hover: rgba(255, 255, 255, 0.07);
+            --btn-ink: #090B0E;
+            --btn-bg: #F4F5F7;
+            --status-ok: #D4D4D8;
         }
 
         @media (prefers-color-scheme: light) {
             :root {
-                --bg-color: #F8FAFC;
-                --fokk-cyan: #0284C7;
-                --fokk-purple: #7C3AED;
-                --fokk-green: #059669;
-                --fokk-gold: #D97706;
+                --bg-color: #FFFFFF;
                 --text-primary: #0F172A;
                 --text-secondary: #475569;
                 --text-muted: #64748B;
-                --hairline: rgba(0, 0, 0, 0.08);
-                --pill-bg: rgba(0, 0, 0, 0.03);
-                --item-hover: rgba(0, 0, 0, 0.06);
+                --hairline: #E5E7EB;
+                --surface-subtle: #F4F4F5;
+                --surface-hover: #E4E4E7;
+                --btn-ink: #FFFFFF;
+                --btn-bg: #0F172A;
+                --status-ok: #334155;
             }
         }
 
-        body.theme-light {
-            --bg-color: #F8FAFC;
-            --fokk-cyan: #0284C7;
-            --fokk-purple: #7C3AED;
-            --fokk-green: #059669;
-            --fokk-gold: #D97706;
+        body.theme-light,
+        body.light-theme {
+            --bg-color: #FFFFFF;
             --text-primary: #0F172A;
             --text-secondary: #475569;
             --text-muted: #64748B;
-            --hairline: rgba(0, 0, 0, 0.08);
-            --pill-bg: rgba(0, 0, 0, 0.03);
-            --item-hover: rgba(0, 0, 0, 0.06);
+            --hairline: #E5E7EB;
+            --surface-subtle: #F4F4F5;
+            --surface-hover: #E4E4E7;
+            --btn-ink: #FFFFFF;
+            --btn-bg: #0F172A;
+            --status-ok: #334155;
         }
 
         * {
             box-sizing: border-box;
             margin: 0;
             padding: 0;
-            user-select: none;
             -webkit-tap-highlight-color: transparent;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            -webkit-font-smoothing: antialiased;
         }
 
         body {
             background-color: var(--bg-color);
             color: var(--text-primary);
             min-height: 100vh;
-            padding: calc(24px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 20px calc(60px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 20px;
+            padding: calc(18px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 22px calc(112px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 22px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -75,47 +73,39 @@
             flex-direction: column;
         }
 
-        /* Top Navigation Header */
+        /* Minimal Top Bar */
         .top-nav {
             display: flex;
             align-items: center;
             justify-content: space-between;
             width: 100%;
-            padding-bottom: 18px;
-            margin-bottom: 24px;
+            padding-bottom: 16px;
+            margin-bottom: 28px;
             border-bottom: 1px solid var(--hairline);
         }
 
         .btn-back {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            background: var(--pill-bg);
-            border: 1px solid var(--hairline);
-            border-radius: 10px;
-            padding: 7px 14px;
+            gap: 5px;
             color: var(--text-secondary);
-            font-size: 13px;
-            font-weight: 700;
+            font-size: 13.5px;
+            font-weight: 500;
             cursor: pointer;
             text-decoration: none;
-            transition: all 0.15s ease;
+            padding: 4px 0;
         }
 
         .btn-back:active {
-            background: var(--item-hover);
             color: var(--text-primary);
         }
 
-        .brand-badge {
+        .brand-eyebrow {
             font-size: 11px;
-            font-weight: 800;
+            font-weight: 600;
             text-transform: uppercase;
-            letter-spacing: 0.8px;
-            color: var(--fokk-cyan);
-            background: rgba(0, 229, 255, 0.08);
-            padding: 4px 10px;
-            border-radius: 12px;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
         }
 
         @font-face {
@@ -126,9 +116,9 @@
             font-display: swap;
         }
 
-        /* Hero Identity - Clean & Unboxed */
+        /* Hero — Open & Unboxed */
         .hero-section {
-            padding-bottom: 26px;
+            padding-bottom: 28px;
             margin-bottom: 28px;
             border-bottom: 1px solid var(--hairline);
         }
@@ -136,14 +126,13 @@
         .hero-header-row {
             display: flex;
             align-items: center;
-            gap: 16px;
-            margin-bottom: 12px;
+            gap: 15px;
+            margin-bottom: 14px;
         }
 
         .hero-logo-img {
-            width: 54px;
-            height: 54px;
-            border-radius: 0;
+            width: 48px;
+            height: 48px;
             object-fit: contain;
             background: transparent;
         }
@@ -155,30 +144,24 @@
 
         .hero-title {
             font-family: 'Sora', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 28px;
+            font-size: 27px;
             font-weight: 800;
             letter-spacing: -0.04em;
+            line-height: 1.1;
             color: var(--text-primary);
         }
 
-        .version-tag {
-            display: inline-flex;
-            align-items: center;
-            gap: 5px;
-            font-size: 11px;
-            font-weight: 700;
-            color: var(--fokk-green);
-            background: rgba(16, 185, 129, 0.1);
-            padding: 2px 8px;
-            border-radius: 8px;
-            margin-top: 2px;
+        .version-meta {
+            font-size: 12.5px;
+            font-weight: 500;
+            color: var(--text-muted);
+            margin-top: 3px;
         }
 
         .hero-tagline {
-            font-size: 14px;
-            line-height: 1.6;
+            font-size: 14.5px;
+            line-height: 1.62;
             color: var(--text-secondary);
-            margin-top: 8px;
         }
 
         /* Editorial Sections */
@@ -188,19 +171,14 @@
             border-bottom: 1px solid var(--hairline);
         }
 
-        .section-header {
-            display: flex;
-            flex-direction: column;
-            gap: 4px;
-            margin-bottom: 14px;
-        }
-
         .section-tag {
-            font-size: 10.5px;
-            font-weight: 800;
+            display: block;
+            font-size: 11px;
+            font-weight: 600;
             text-transform: uppercase;
             letter-spacing: 0.1em;
-            color: var(--fokk-cyan);
+            color: var(--text-muted);
+            margin-bottom: 6px;
         }
 
         .section-title {
@@ -208,257 +186,289 @@
             font-size: 19px;
             font-weight: 700;
             color: var(--text-primary);
-            letter-spacing: -0.3px;
+            letter-spacing: -0.025em;
+            margin-bottom: 12px;
         }
 
         .paragraph {
-            font-size: 13.5px;
+            font-size: 13.8px;
             line-height: 1.65;
             color: var(--text-secondary);
             margin-bottom: 14px;
         }
 
+        .paragraph:last-child {
+            margin-bottom: 0;
+        }
+
         .paragraph strong {
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+
+        .text-link {
+            color: var(--text-primary);
+            text-decoration: underline;
+            text-decoration-color: var(--text-muted);
+            text-underline-offset: 3px;
+        }
+
+        code {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11.8px;
+            color: var(--text-primary);
+            background: var(--surface-subtle);
+            padding: 2px 6px;
+            border-radius: 4px;
+        }
+
+        /* Flat Platform Rows (Zero Colored Boxes) */
+        .spec-list {
+            margin-top: 10px;
+            border-top: 1px solid var(--hairline);
+        }
+
+        .spec-row {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            padding: 14px 0;
+            border-bottom: 1px solid var(--hairline);
+        }
+
+        .spec-head {
+            display: flex;
+            align-items: baseline;
+            justify-content: space-between;
+            gap: 10px;
+        }
+
+        .spec-name {
+            font-size: 14px;
+            font-weight: 600;
             color: var(--text-primary);
         }
 
-        /* Unboxed Item Rows */
+        .spec-status {
+            font-size: 11.5px;
+            font-weight: 500;
+            color: var(--text-muted);
+        }
+
+        .spec-detail {
+            font-size: 13px;
+            line-height: 1.56;
+            color: var(--text-secondary);
+        }
+
+        /* Open Capabilities List (Unboxed Icons) */
         .feature-list {
             display: flex;
             flex-direction: column;
-            gap: 16px;
-            margin-top: 8px;
+            margin-top: 14px;
+            border-top: 1px solid var(--hairline);
         }
 
         .feature-item {
             display: flex;
             align-items: flex-start;
             gap: 14px;
+            padding: 15px 0;
+            border-bottom: 1px solid var(--hairline);
         }
 
-        .feature-indicator {
-            width: 28px;
-            height: 28px;
-            border-radius: 8px;
-            background: var(--pill-bg);
-            border: 1px solid var(--hairline);
-            color: var(--fokk-cyan);
-            display: flex;
-            align-items: center;
-            justify-content: center;
+        .feature-item:last-child {
+            border-bottom: none;
+            padding-bottom: 0;
+        }
+
+        .feature-icon {
+            width: 18px;
+            height: 18px;
+            color: var(--text-secondary);
             flex-shrink: 0;
             margin-top: 2px;
         }
 
         .feature-body {
             flex: 1;
+            min-width: 0;
         }
 
         .feature-headline {
             font-size: 14px;
-            font-weight: 700;
+            font-weight: 600;
             color: var(--text-primary);
-            letter-spacing: -0.2px;
+            letter-spacing: -0.01em;
             margin-bottom: 3px;
         }
 
         .feature-copy {
-            font-size: 12.5px;
-            line-height: 1.55;
+            font-size: 13px;
+            line-height: 1.58;
             color: var(--text-secondary);
         }
 
-        /* Platform Matrix Grid */
-        .platform-grid {
-            display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 12px;
-            margin-top: 10px;
-        }
-
-        @media (max-width: 480px) {
-            .platform-grid {
-                grid-template-columns: 1fr;
-            }
-        }
-
-        .platform-box {
-            padding: 12px 14px;
-            border-left: 2px solid var(--fokk-cyan);
-            background: var(--pill-bg);
-            border-radius: 0 10px 10px 0;
-        }
-
-        .platform-name {
-            font-size: 13.5px;
-            font-weight: 700;
-            color: var(--text-primary);
-            margin-bottom: 3px;
-        }
-
-        .platform-detail {
-            font-size: 11.5px;
-            line-height: 1.5;
-            color: var(--text-secondary);
-        }
-
-        /* Dedicated Countries Grid */
-        .country-grid {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 10px;
-            margin-top: 12px;
-        }
-
-        .country-row {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            padding: 8px 12px;
-            background: var(--pill-bg);
-            border-radius: 10px;
-            border: 1px solid var(--hairline);
-        }
-
-        .country-code-pill {
-            font-size: 10px;
-            font-weight: 800;
-            padding: 3px 6px;
-            border-radius: 6px;
-            background: rgba(0, 229, 255, 0.12);
-            color: var(--fokk-cyan);
-            letter-spacing: 0.5px;
-        }
-
-        .country-name {
-            font-size: 12.5px;
-            font-weight: 600;
-            color: var(--text-primary);
-        }
-
-        /* Community & Links */
+        /* Flat Hairline Link Rows */
         .links-list {
             display: flex;
             flex-direction: column;
-            gap: 10px;
-            margin: 12px 0 20px 0;
+            margin: 14px 0 22px 0;
+            border-top: 1px solid var(--hairline);
         }
 
         .link-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 10px 14px;
-            border-radius: 10px;
-            background: var(--pill-bg);
-            border: 1px solid var(--hairline);
+            gap: 12px;
+            padding: 14px 0;
+            border-bottom: 1px solid var(--hairline);
             text-decoration: none;
             color: var(--text-primary);
-            transition: all 0.15s ease;
         }
 
         .link-row:active {
-            background: var(--item-hover);
+            opacity: 0.65;
         }
 
         .link-meta {
             display: flex;
-            align-items: center;
-            gap: 10px;
+            align-items: flex-start;
+            gap: 13px;
+            min-width: 0;
+        }
+
+        .link-icon {
+            width: 17px;
+            height: 17px;
+            color: var(--text-secondary);
+            flex-shrink: 0;
+            margin-top: 2px;
         }
 
         .link-title {
-            font-size: 13.5px;
-            font-weight: 700;
+            font-size: 14px;
+            font-weight: 600;
+            color: var(--text-primary);
         }
 
         .link-sub {
-            font-size: 11.5px;
-            color: var(--text-secondary);
-            margin-top: 1px;
+            font-size: 12.2px;
+            color: var(--text-muted);
+            margin-top: 2px;
+            line-height: 1.4;
         }
 
-        /* Crypto Tip Jar */
+        .link-arrow {
+            width: 15px;
+            height: 15px;
+            color: var(--text-muted);
+            flex-shrink: 0;
+        }
+
+        /* Clean Monochrome Crypto Rows */
+        .sub-heading {
+            font-size: 12.5px;
+            font-weight: 600;
+            color: var(--text-secondary);
+            margin-bottom: 6px;
+        }
+
         .crypto-list {
             display: flex;
             flex-direction: column;
-            gap: 8px;
-            margin-top: 12px;
+            border-top: 1px solid var(--hairline);
         }
 
         .crypto-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
-            padding: 9px 12px;
-            border-radius: 10px;
-            background: var(--pill-bg);
-            border: 1px solid var(--hairline);
+            gap: 12px;
+            padding: 11px 0;
+            border-bottom: 1px solid var(--hairline);
         }
 
         .crypto-token {
             display: flex;
             align-items: center;
-            gap: 8px;
-            overflow: hidden;
+            gap: 12px;
+            min-width: 0;
+            flex: 1;
         }
 
-        .token-badge {
-            font-size: 10.5px;
-            font-weight: 800;
-            padding: 2px 6px;
-            border-radius: 6px;
-            color: #000;
+        .token-label {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11px;
+            font-weight: 700;
+            letter-spacing: 0.04em;
+            color: var(--text-primary);
+            width: 34px;
+            flex-shrink: 0;
         }
 
         .token-addr {
-            font-family: monospace;
-            font-size: 11px;
-            color: var(--text-secondary);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11.5px;
+            color: var(--text-muted);
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
-            max-width: 200px;
         }
 
         .btn-copy {
-            background: rgba(0, 229, 255, 0.12);
-            border: 1px solid rgba(0, 229, 255, 0.25);
-            color: var(--fokk-cyan);
-            font-size: 11px;
-            font-weight: 700;
-            padding: 4px 10px;
-            border-radius: 7px;
+            background: transparent;
+            border: 1px solid var(--hairline);
+            color: var(--text-primary);
+            font-size: 11.5px;
+            font-weight: 500;
+            padding: 5px 11px;
+            border-radius: 6px;
             cursor: pointer;
-            transition: all 0.15s ease;
             flex-shrink: 0;
         }
 
         .btn-copy:active {
-            background: var(--fokk-cyan);
-            color: #000;
+            background: var(--surface-hover);
         }
 
-        /* Collapsible details */
+        .btn-copy.copied {
+            background: var(--btn-bg);
+            color: var(--btn-ink);
+            border-color: var(--btn-bg);
+        }
+
+        /* Disclosure Rows */
+        .details-group {
+            margin-top: 18px;
+            border-top: 1px solid var(--hairline);
+        }
+
         .details-block {
-            margin-top: 8px;
-            cursor: pointer;
+            border-bottom: 1px solid var(--hairline);
         }
 
         .details-summary {
-            font-size: 13px;
-            font-weight: 700;
-            color: var(--text-secondary);
-            padding: 8px 0;
+            font-size: 13.5px;
+            font-weight: 600;
+            color: var(--text-primary);
+            padding: 14px 0;
             list-style: none;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            cursor: pointer;
+        }
+
+        .details-summary::-webkit-details-marker {
+            display: none;
         }
 
         .details-summary::after {
             content: "+";
-            font-size: 14px;
+            font-size: 16px;
+            font-weight: 400;
             color: var(--text-muted);
         }
 
@@ -467,214 +477,205 @@
         }
 
         .details-content {
-            font-size: 12px;
-            line-height: 1.6;
-            color: var(--text-muted);
-            padding-top: 6px;
+            font-size: 12.8px;
+            line-height: 1.62;
+            color: var(--text-secondary);
+            padding: 0 0 14px 0;
+        }
+
+        .details-content strong {
+            color: var(--text-primary);
         }
 
         .footer-note {
             text-align: center;
             font-size: 12px;
+            line-height: 1.5;
             color: var(--text-muted);
-            margin-top: 10px;
+            margin-top: 26px;
         }
     </style>
 </head>
 <body>
     <div class="container">
-        <!-- Navigation Header -->
         <div class="top-nav">
             <a href="file:///android_asset/fokk_start.html" onclick="if(window.history.length > 1){window.history.back(); return false;}" class="btn-back">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
                 <span>Start Page</span>
             </a>
-            <span class="brand-badge">Mission &amp; Architecture</span>
+            <span class="brand-eyebrow">About</span>
         </div>
 
-        <!-- 1. Hero Identity -->
+        <!-- Hero -->
         <div class="hero-section">
             <div class="hero-header-row">
-                <img src="ondwave_orb_dark.png" alt="ondwave Logo" class="hero-logo-img hero-logo-dark" onerror="this.src='fokk_logo.png'">
-                <img src="ondwave_orb_light.png" alt="ondwave Logo" class="hero-logo-img hero-logo-light" onerror="this.src='fokk_logo.png'">
+                <img src="ondwave_orb_dark.png" alt="ondwave" class="hero-logo-img hero-logo-dark" onerror="this.src='fokk_logo.png'">
+                <img src="ondwave_orb_light.png" alt="ondwave" class="hero-logo-img hero-logo-light" onerror="this.src='fokk_logo.png'">
                 <div>
                     <h1 class="hero-title">ondwave</h1>
-                    <div class="version-tag">Version 3.2.26 &bull; Android Release</div>
+                    <div class="version-meta">Version 3.2.26 &middot; Android &middot; Apache 2.0</div>
                 </div>
             </div>
             <p class="hero-tagline">
-                A fast, private Android browser with built-in ad blocking, background media playback, Smart-Cloak anti-DPI routing, and AI fact-checking. Desktop versions (Windows, Linux, macOS) are currently in early development.
+                A fast, private Android browser with built-in ad blocking, background media playback, Smart-Cloak anti-DPI routing, and AI verification. Desktop builds for Windows, Linux, and macOS are in early Alpha.
             </p>
         </div>
 
-        <!-- 2. Platform Status -->
+        <!-- Platform -->
         <div class="editorial-section">
-            <div class="section-header">
-                <span class="section-tag">Platform</span>
-                <h2 class="section-title">Built for Android</h2>
-            </div>
-            <p class="paragraph">
-                Android is our active release (<strong>v3.2.26</strong>). Desktop builds for Windows, Linux, and macOS are currently in the <strong>Alpha / in-development</strong> phase and are not yet ready for daily use.
-            </p>
-            <div class="platform-grid">
-                <div class="platform-box">
-                    <div class="platform-name">Android &middot; v3.2.26</div>
-                    <div class="platform-detail">Primary release with ondwave Shield filtering (on-device network &amp; cosmetic protection), background audio/video playback, Oryn AI answer &amp; fact-check engine (hybrid on-device / named cloud providers), ondwave Epoch snapshots &amp; live monitors, Smart-Cloak DoH/anti-DPI (no VPN service), isolated private profiles, and AMOLED dark mode.</div>
+            <span class="section-tag">Platform</span>
+            <h2 class="section-title">Built for Android</h2>
+            <div class="spec-list">
+                <div class="spec-row">
+                    <div class="spec-head">
+                        <span class="spec-name">Android</span>
+                        <span class="spec-status">v3.2.26 &middot; Active</span>
+                    </div>
+                    <div class="spec-detail">Primary release with ondwave Shield filtering, background media playback, Oryn AI summaries and fact-checking (hybrid on-device / named cloud providers), ondwave Epoch snapshots and monitors, Smart-Cloak DoH/anti-DPI (no VPN service), isolated private tabs, and dark mode.</div>
+                </div>
+                <div class="spec-row">
+                    <div class="spec-head">
+                        <span class="spec-name">Windows, Linux &amp; macOS</span>
+                        <span class="spec-status">Alpha</span>
+                    </div>
+                    <div class="spec-detail">In early development and not yet ready for daily browsing.</div>
                 </div>
             </div>
         </div>
 
-        <!-- 3. Core Capabilities -->
+        <!-- Core Capabilities -->
         <div class="editorial-section">
-            <div class="section-header">
-                <span class="section-tag">Core Capabilities</span>
-                <h2 class="section-title">Client-Side Engineering by Design</h2>
-            </div>
+            <span class="section-tag">Architecture</span>
+            <h2 class="section-title">Client-Side by Design</h2>
             <p class="paragraph">
-                Filtering, bookmarks, history, private tabs, and Epoch snapshots stay locally on your device with zero analytics SDKs. Optional Oryn AI cloud requests and search grounding are disclosed in <a href="fokk_privacy.html" style="color:var(--fokk-cyan);">Privacy Policy</a>.
+                Filtering, bookmarks, history, private tabs, and Epoch snapshots stay locally on your device with zero analytics SDKs. Optional Oryn AI cloud requests and search grounding are disclosed in <a href="fokk_privacy.html" class="text-link">Privacy Policy</a>.
             </p>
             <div class="feature-list">
                 <div class="feature-item">
-                    <div class="feature-indicator">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                    </div>
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                     <div class="feature-body">
-                        <div class="feature-headline">ondwave Shield Filtering Engine</div>
-                        <div class="feature-copy">Filters most ads, trackers, and pop-ups on-device using the ondwave Shield engine (<code>adblock-rust</code>) and safe cosmetic cleanup, while keeping video players smooth at normal 1.0x playback.</div>
+                        <div class="feature-headline">ondwave Shield</div>
+                        <div class="feature-copy">Blocks most ads, trackers, and pop-ups on-device using <code>adblock-rust</code> and safe cosmetic cleanup while keeping video playback smooth at 1.0x speed.</div>
                     </div>
                 </div>
                 <div class="feature-item">
-                    <div class="feature-indicator">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m4.93 4.93 4.24 4.24"/><path d="m14.83 9.17 4.24-4.24"/><path d="m14.83 14.83 4.24 4.24"/><path d="m9.17 14.83-4.24 4.24"/></svg>
-                    </div>
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
                     <div class="feature-body">
-                        <div class="feature-headline">ondwave Smart-Cloak (Free · Native Speed)</div>
-                        <div class="feature-copy">Browser-level encrypted DNS-over-HTTPS (DoH) combined with local 2-byte TLS ClientHello SNI fragmentation. Does not install a system-wide VPN or request Android's <code>VpnService</code> permission.</div>
+                        <div class="feature-headline">Smart-Cloak</div>
+                        <div class="feature-copy">Browser-level encrypted DNS-over-HTTPS (DoH) combined with local 2-byte TLS ClientHello SNI fragmentation. Does not install a system-wide VPN or request <code>VpnService</code>.</div>
                     </div>
                 </div>
                 <div class="feature-item">
-                    <div class="feature-indicator">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
-                    </div>
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/></svg>
                     <div class="feature-body">
-                        <div class="feature-headline">ondwave Epoch &amp; Pulse</div>
-                        <div class="feature-copy">Saves structured offline page snapshots with images for instant search or Ask Oryn AI, watches live webpage elements for changes, and shows real-time third-party connections per page.</div>
+                        <div class="feature-headline">Epoch &amp; Pulse</div>
+                        <div class="feature-copy">Saves structured offline page snapshots for local search, monitors webpage elements for changes, and surfaces live third-party connections per page.</div>
                     </div>
                 </div>
                 <div class="feature-item">
-                    <div class="feature-indicator">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-                    </div>
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
                     <div class="feature-body">
-                        <div class="feature-headline">Oryn AI Truth Engine</div>
-                        <div class="feature-copy">User-initiated summaries, verification, bias checks, and cross-source checks. Runs on-device when supported; otherwise routes prompts and relevant page excerpts through named cloud providers (or your own API key). See <a href="fokk_privacy.html" style="color:var(--fokk-cyan);">Privacy Policy</a> for the full provider list.</div>
+                        <div class="feature-headline">Oryn AI</div>
+                        <div class="feature-copy">User-initiated summaries, verification, and cross-source checks. Runs on-device when supported; otherwise routes prompts and relevant excerpts through named cloud providers or your own API key. See <a href="fokk_privacy.html" class="text-link">Privacy Policy</a>.</div>
                     </div>
                 </div>
                 <div class="feature-item">
-                    <div class="feature-indicator">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
-                    </div>
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
                     <div class="feature-body">
-                        <div class="feature-headline">Native Media Hub &amp; WebTorrent</div>
-                        <div class="feature-copy">Streams audio and video directly in your browser tabs from magnet links and .torrent files over native WebRTC without external apps, with continuous background playback.</div>
+                        <div class="feature-headline">Media Hub &amp; WebTorrent</div>
+                        <div class="feature-copy">Plays audio and video directly inside browser tabs from magnet links and <code>.torrent</code> files over WebRTC, with continuous background playback.</div>
                     </div>
                 </div>
                 <div class="feature-item">
-                    <div class="feature-indicator">
-                        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                    </div>
+                    <svg class="feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
                     <div class="feature-body">
-                        <div class="feature-headline">Isolated Private Sandboxing</div>
-                        <div class="feature-copy">Private sessions run in a segregated operating system process and directory (fokk_private). Cookies, storage caches, and history are completely purged upon closing the session.</div>
+                        <div class="feature-headline">Isolated Private Tabs</div>
+                        <div class="feature-copy">Private sessions run in a segregated local profile directory (<code>fokk_private</code>). Cookies, storage, and history are purged when closed.</div>
                     </div>
                 </div>
             </div>
         </div>
 
-        <!-- 4. Community & Sponsoring -->
+        <!-- Support & Links -->
         <div class="editorial-section" id="fundraising">
-            <div class="section-header">
-                <span class="section-tag">Sponsorship</span>
-                <h2 class="section-title">Support Independent Development</h2>
-            </div>
+            <span class="section-tag">Project &amp; Support</span>
+            <h2 class="section-title">Independent Development</h2>
             <p class="paragraph">
-                ondwave is an independent open-source project published by <strong>Fokk Labs</strong> (maintained by Kimmoji Raja) without corporate investment, ads, or user profiling. Direct backing supports ongoing maintenance, security fixes, and infrastructure costs.
+                ondwave is an independent open-source project published by <strong>Fokk Labs</strong> (maintained by Kimmoji Raja) without corporate funding, ads, or user profiling. Direct support covers maintenance, security fixes, and hosting costs.
             </p>
 
             <div class="links-list">
                 <a href="fokk_privacy.html" class="link-row">
                     <div class="link-meta">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--fokk-cyan)"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+                        <svg class="link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
                         <div>
                             <div class="link-title">Privacy Policy &amp; AI Disclosure</div>
-                            <div class="link-sub">Exactly what stays local vs. named cloud providers</div>
+                            <div class="link-sub">What stays on-device vs. named cloud providers</div>
                         </div>
                     </div>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-secondary)"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
-                </a>
-                <a href="fokk_contributing.html" class="link-row">
-                    <div class="link-meta">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--fokk-gold)"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-                        <div>
-                            <div class="link-title">ondwave Pro Plans &amp; Sustainable Model</div>
-                            <div class="link-sub">Monthly ($4.99) &amp; Annual ($39.99) &bull; 2 Devices</div>
-                        </div>
-                    </div>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-secondary)"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    <svg class="link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                 </a>
 
                 <a href="fokk_contributing.html" class="link-row">
                     <div class="link-meta">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--fokk-cyan)"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        <svg class="link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+                        <div>
+                            <div class="link-title">ondwave Pro</div>
+                            <div class="link-sub">Monthly ($4.99) &amp; Annual ($39.99) &middot; 2 Devices</div>
+                        </div>
+                    </div>
+                    <svg class="link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                </a>
+
+                <a href="fokk_contributing.html" class="link-row">
+                    <div class="link-meta">
+                        <svg class="link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
                         <div>
                             <div class="link-title">Contributing Guidelines</div>
                             <div class="link-sub">Architecture standards &amp; code contributions</div>
                         </div>
                     </div>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-secondary)"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    <svg class="link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                 </a>
 
                 <a href="https://github.com/fokk-labs/ondwave" class="link-row">
                     <div class="link-meta">
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--fokk-green)"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
+                        <svg class="link-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></svg>
                         <div>
                             <div class="link-title">GitHub Repository</div>
-                            <div class="link-sub">Report issues, inspect source, and submit pull requests</div>
+                            <div class="link-sub">Source code, issues, and pull requests</div>
                         </div>
                     </div>
-                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-secondary)"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    <svg class="link-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
                 </a>
             </div>
 
-            <!-- Cryptocurrency Tip Jar -->
-            <p class="paragraph" style="font-size:12.5px; color:var(--text-secondary); margin-bottom:10px;">
-                Direct cryptocurrency support (tap Copy to copy receiving address):
-            </p>
+            <div class="sub-heading">Direct cryptocurrency support</div>
             <div class="crypto-list">
                 <div class="crypto-row">
                     <div class="crypto-token">
-                        <span class="token-badge" style="background:#F7931A;">BTC</span>
+                        <span class="token-label">BTC</span>
                         <span class="token-addr" id="btcAddr">bc1qwxnv6uphj0ke8q50gdx6ew8j3lgvwhk6k2kaet</span>
                     </div>
                     <button class="btn-copy" onclick="copyAddress('btcAddr', this)">Copy</button>
                 </div>
                 <div class="crypto-row">
                     <div class="crypto-token">
-                        <span class="token-badge" style="background:#627EEA; color:#FFF;">ETH</span>
+                        <span class="token-label">ETH</span>
                         <span class="token-addr" id="ethAddr">0x54BB111a33Cae41F63Bad6E9D1Eb65341f561525</span>
                     </div>
                     <button class="btn-copy" onclick="copyAddress('ethAddr', this)">Copy</button>
                 </div>
                 <div class="crypto-row">
                     <div class="crypto-token">
-                        <span class="token-badge" style="background:#F0B90B;">BNB</span>
+                        <span class="token-label">BNB</span>
                         <span class="token-addr" id="bnbAddr">0x54BB111a33Cae41F63Bad6E9D1Eb65341f561525</span>
                     </div>
                     <button class="btn-copy" onclick="copyAddress('bnbAddr', this)">Copy</button>
                 </div>
                 <div class="crypto-row">
                     <div class="crypto-token">
-                        <span class="token-badge" style="background:#14F195;">SOL</span>
+                        <span class="token-label">SOL</span>
                         <span class="token-addr" id="solAddr">DqgAgDj4PjvR4K1wtYfpaZuYNeNZgj2fQoKnXApWKuTj</span>
                     </div>
                     <button class="btn-copy" onclick="copyAddress('solAddr', this)">Copy</button>
@@ -682,37 +683,37 @@
             </div>
         </div>
 
-        <!-- 6. Privacy & Licensing -->
-        <div class="editorial-section" style="border-bottom: none; padding-bottom: 0;">
-            <div class="section-header">
-                <span class="section-tag">Privacy Policy &amp; License</span>
-                <h2 class="section-title">Transparent Privacy Boundaries</h2>
-            </div>
+        <!-- Privacy & License -->
+        <div class="editorial-section" style="border-bottom: none; padding-bottom: 0; margin-bottom: 0;">
+            <span class="section-tag">Privacy &amp; License</span>
+            <h2 class="section-title">Transparent Boundaries</h2>
             <p class="paragraph">
-                All bookmarks, history, Epoch snapshots, and configuration files are stored locally in your Android app sandbox:
-                <br><code style="color:var(--fokk-cyan); font-size:11.5px;">/data/data/com.adshield.app/</code>
+                Bookmarks, history, Epoch snapshots, and settings are stored locally inside your Android app sandbox: <code>/data/data/com.adshield.app/</code>
             </p>
-            <p class="paragraph" style="font-size: 12.5px; color: var(--text-muted); margin-bottom: 12px;">
-                No analytics SDKs or browsing-history telemetry servers exist. Optional Oryn AI cloud requests and search grounding are fully disclosed in our <a href="fokk_privacy.html" style="color:var(--fokk-cyan);">Privacy Policy</a>.
+            <p class="paragraph">
+                No analytics SDKs or browsing-history telemetry servers exist. Optional Oryn AI cloud requests and search grounding are disclosed in <a href="fokk_privacy.html" class="text-link">Privacy Policy</a>.
             </p>
 
-            <details class="details-block">
-                <summary class="details-summary">Legal &amp; Non-Affiliation Notice</summary>
-                <div class="details-content">
-                    ondwave's filtering, cookie suppression, and storage operate locally on your device. Optional cloud AI and search queries are sent only when explicitly triggered (see Privacy Policy). ondwave is published independently by Fokk Labs and is <strong>not affiliated with Wave Browser (wavebrowser.co)</strong>. All product names and registered trademarks remain the property of their respective owners.
-                </div>
-            </details>
-            <details class="details-block">
-                <summary class="details-summary">Open Source Licenses &amp; Third-Party Notices</summary>
-                <div class="details-content">
-                    ondwave Project is open-source software licensed under the <strong>Apache License, Version 2.0</strong> (Android) and <strong>MIT License</strong> (Desktop).<br><br>
-                    AdShield incorporates <strong>Brave adblock-rust</strong>, <strong>adblock-rs-kt-wrapper</strong>, <strong>brave/adblock-resources</strong>, and <strong>brave/adblock-lists</strong> (<strong>MPL-2.0</strong>), community filter lists from <strong>EasyList &amp; EasyPrivacy</strong> (<strong>CC BY-SA 3.0 / GPLv3+</strong>), <strong>uBlock Origin uAssets &amp; scriptlets</strong> (<strong>GPLv3</strong>), and <strong>Readability4J</strong> (Apache-2.0) / <strong>Jsoup</strong> (MIT). See <code>THIRD_PARTY_NOTICES.md</code> in our repository for complete attributions.
-                </div>
-            </details>
+            <div class="details-group">
+                <details class="details-block">
+                    <summary class="details-summary">Legal &amp; Non-Affiliation Notice</summary>
+                    <div class="details-content">
+                        ondwave's filtering, cookie suppression, and storage operate locally on your device. Optional cloud AI and search queries are sent only when explicitly triggered. ondwave is published independently by Fokk Labs and is <strong>not affiliated with Wave Browser (wavebrowser.co)</strong>. All product names and trademarks remain the property of their respective owners.
+                    </div>
+                </details>
+                <details class="details-block">
+                    <summary class="details-summary">Open Source Licenses &amp; Third-Party Notices</summary>
+                    <div class="details-content">
+                        ondwave is open-source software licensed under the <strong>Apache License, Version 2.0</strong> (Android) and <strong>MIT License</strong> (Desktop).<br><br>
+                        ondwave Shield incorporates <strong>Brave adblock-rust</strong>, <strong>adblock-rs-kt-wrapper</strong>, <strong>brave/adblock-resources</strong>, and <strong>brave/adblock-lists</strong> (<strong>MPL-2.0</strong>), community filter lists from <strong>EasyList &amp; EasyPrivacy</strong> (<strong>CC BY-SA 3.0 / GPLv3+</strong>), <strong>uBlock Origin uAssets &amp; scriptlets</strong> (<strong>GPLv3</strong>), and <strong>Readability4J</strong> (Apache-2.0) / <strong>Jsoup</strong> (MIT). See <code>THIRD_PARTY_NOTICES.md</code> in the repository for complete attributions.
+                    </div>
+                </details>
+            </div>
         </div>
 
         <div class="footer-note">
-            &copy; 2027 ondwave &bull; Published by Fokk Labs &bull; Not affiliated with Wave Browser
+            &copy; 2027 ondwave &middot; Published by Fokk Labs<br>
+            Not affiliated with Wave Browser (wavebrowser.co)
         </div>
     </div>
 
@@ -721,24 +722,23 @@
             const el = document.getElementById(id);
             if (!el) return;
             const text = el.innerText.trim();
+            const markCopied = () => {
+                const orig = btn.innerText;
+                btn.innerText = "Copied";
+                btn.classList.add("copied");
+                setTimeout(() => {
+                    btn.innerText = orig;
+                    btn.classList.remove("copied");
+                }, 1600);
+            };
             if (navigator.clipboard && navigator.clipboard.writeText) {
-                navigator.clipboard.writeText(text).then(() => {
-                    const orig = btn.innerText;
-                    btn.innerText = "Copied!";
-                    btn.style.background = "var(--fokk-green)";
-                    btn.style.color = "#000";
-                    setTimeout(() => {
-                        btn.innerText = orig;
-                        btn.style.background = "";
-                        btn.style.color = "";
-                    }, 1800);
-                }).catch(() => fallbackCopy(text, btn));
+                navigator.clipboard.writeText(text).then(markCopied).catch(() => fallbackCopy(text, markCopied));
             } else {
-                fallbackCopy(text, btn);
+                fallbackCopy(text, markCopied);
             }
         }
 
-        function fallbackCopy(text, btn) {
+        function fallbackCopy(text, done) {
             const ta = document.createElement('textarea');
             ta.value = text;
             ta.style.position = 'fixed';
@@ -747,18 +747,9 @@
             ta.select();
             document.execCommand('copy');
             document.body.removeChild(ta);
-            const orig = btn.innerText;
-            btn.innerText = "Copied!";
-            btn.style.background = "var(--fokk-green)";
-            btn.style.color = "#000";
-            setTimeout(() => {
-                btn.innerText = orig;
-                btn.style.background = "";
-                btn.style.color = "";
-            }, 1800);
+            done();
         }
 
-        // Realtime theme synchronization
         (function() {
             function syncTheme() {
                 var isLight = false;

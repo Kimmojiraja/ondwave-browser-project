@@ -27731,6 +27731,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
 
             fun updateComposerSendButton() {
+                val hasDraft = !sheetBinding.editAiUserQuestion.text.isNullOrBlank()
                 if (isAiGenerating) {
                     sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
                     sheetBinding.btnSendAiQuestion.contentDescription = "Generating Answer"
@@ -27738,12 +27739,25 @@ open class MediaHubActivity : AppCompatActivity() {
                     sheetBinding.btnSendAiQuestion.alpha = 0.45f
                     sheetBinding.btnSendAiQuestion.backgroundTintList = null
                     sheetBinding.btnSendAiQuestion.background = makeMutedCircleBg(
-                        fillHex = if (isLight) "#F1F5F9" else "#121A29",
-                        strokeHex = if (isLight) "#CBD5E1" else "#1F2B40"
+                        fillHex = if (isLight) "#F1F5F9" else "#1A1D24",
+                        strokeHex = if (isLight) "#CBD5E1" else "#262A33"
                     )
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
                         Color.parseColor(if (isLight) "#94A3B8" else "#64748B")
                     )
+                } else if (!hasDraft) {
+                    sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
+                    sheetBinding.btnSendAiQuestion.contentDescription = "Send Question"
+                    sheetBinding.btnSendAiQuestion.backgroundTintList = null
+                    sheetBinding.btnSendAiQuestion.background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(Color.parseColor(if (isLight) "#E5E7EB" else "#262930"))
+                    }
+                    sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
+                        Color.parseColor(if (isLight) "#94A3B8" else "#71717A")
+                    )
+                    sheetBinding.btnSendAiQuestion.isEnabled = true
+                    sheetBinding.btnSendAiQuestion.alpha = 1f
                 } else {
                     sheetBinding.btnSendAiQuestion.setImageResource(R.drawable.ic_send)
                     sheetBinding.btnSendAiQuestion.contentDescription = "Send Question"
@@ -27753,7 +27767,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         setColor(Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7"))
                     }
                     sheetBinding.btnSendAiQuestion.imageTintList = ColorStateList.valueOf(
-                        Color.parseColor(if (isLight) "#FFFFFF" else "#08090C")
+                        Color.parseColor(if (isLight) "#FFFFFF" else "#090B0E")
                     )
                     sheetBinding.btnSendAiQuestion.isEnabled = true
                     sheetBinding.btnSendAiQuestion.alpha = 1f
@@ -27773,13 +27787,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 sheetBinding.layoutWelcomeAiHalo.elevation = 0f
                 sheetBinding.layoutAiComposerCard.elevation = if (isLight) 2f * density else 0f
             }
-            // Inject the exact unified top bar ([ Flows | AI ] left · [ (logo) Oryn AI ▾ ] + ⋮ + × right)
+            // Minimal flat top bar inspired by Brave Leo & Opera Aria (History left · Oryn AI ▾ · New / More / Close right)
             run {
                 val uDp = { v: Int -> (v * density).toInt() }
-                val uChipBg = Color.parseColor(if (isLight) "#ECEFF3" else "#171A22")
-                val uStrokeCol = Color.parseColor(if (isLight) "#E4E7EC" else "#1F242D")
+                val uChipBg = Color.parseColor(if (isLight) "#F1F5F9" else "#15171C")
+                val uStrokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#23262E")
                 val uTitleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
-                val uSubCol = Color.parseColor(if (isLight) "#64748B" else "#8A92A2")
+                val uSubCol = Color.parseColor(if (isLight) "#475569" else "#9CA3AF")
+                val hasWebpageContextHdr = (activeUrl.startsWith("http://", ignoreCase = true) ||
+                    activeUrl.startsWith("https://", ignoreCase = true) ||
+                    activeUrl.startsWith("epoch://", ignoreCase = true)) && !isHomePageUrl(activeUrl)
                 val oldBar = sheetBinding.layoutAiTopFixedArea.getChildAt(1)
                 oldBar?.visibility = View.GONE
                 val unifiedHeader = LinearLayout(this@MediaHubActivity).apply {
@@ -27790,29 +27807,29 @@ open class MediaHubActivity : AppCompatActivity() {
                         ViewGroup.LayoutParams.WRAP_CONTENT
                     ).apply { bottomMargin = uDp(2) }
                 }
+                val rippleAttr = android.util.TypedValue()
+                theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, rippleAttr, true)
                 unifiedHeader.addView(FrameLayout(this@MediaHubActivity).apply {
                     layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34))
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(uChipBg)
-                    }
+                    setBackgroundResource(rippleAttr.resourceId)
                     isClickable = true
                     isFocusable = true
-                    contentDescription = "New chat"
-                    setOnClickListener { sheetBinding.btnAiNewChat.performClick() }
+                    contentDescription = "AI history"
+                    setOnClickListener { sheetBinding.btnAiHistory.performClick() }
                     addView(ImageView(this@MediaHubActivity).apply {
-                        setImageResource(R.drawable.ic_add)
-                        imageTintList = ColorStateList.valueOf(uTitleCol)
-                        layoutParams = FrameLayout.LayoutParams(uDp(16), uDp(16), Gravity.CENTER)
+                        setImageResource(R.drawable.ic_clock)
+                        imageTintList = ColorStateList.valueOf(uSubCol)
+                        layoutParams = FrameLayout.LayoutParams(uDp(18), uDp(18), Gravity.CENTER)
                     })
-                })
-                unifiedHeader.addView(View(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
                 })
                 val providerChip = LinearLayout(this@MediaHubActivity).apply {
                     orientation = LinearLayout.HORIZONTAL
                     gravity = Gravity.CENTER_VERTICAL
-                    setPadding(uDp(9), uDp(6), uDp(8), uDp(6))
+                    setPadding(uDp(9), uDp(5), uDp(8), uDp(5))
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = uDp(6) }
                     background = android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = 999f
                         setColor(uChipBg)
@@ -27824,12 +27841,12 @@ open class MediaHubActivity : AppCompatActivity() {
                     setOnClickListener {
                         showAiProviderPickerSheet(
                             currentProvider = com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN,
-                            hasAttachableContext = false,
+                            hasAttachableContext = hasWebpageContextHdr,
                             onPick = { prov ->
                                 if (prov == com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN) return@showAiProviderPickerSheet
                                 com.adshield.app.engine.OndwaveAiPanelEngine.saveSelectedProvider(this@MediaHubActivity, prov)
                                 sheetDialog.dismiss()
-                                showAiProviderPanel(preferredProvider = prov, attachActivePage = true)
+                                showAiProviderPanel(preferredProvider = prov, attachActivePage = hasWebpageContextHdr)
                             },
                             onPasteContext = {}
                         )
@@ -27838,12 +27855,12 @@ open class MediaHubActivity : AppCompatActivity() {
                 providerChip.addView(ImageView(this@MediaHubActivity).apply {
                     setImageResource(aiLogoRes)
                     imageTintList = null
-                    layoutParams = LinearLayout.LayoutParams(uDp(17), uDp(17)).apply { marginEnd = uDp(6) }
+                    layoutParams = LinearLayout.LayoutParams(uDp(16), uDp(16)).apply { marginEnd = uDp(6) }
                     scaleType = ImageView.ScaleType.FIT_CENTER
                 })
                 providerChip.addView(TextView(this@MediaHubActivity).apply {
                     text = "Oryn AI"
-                    textSize = 12.4f
+                    textSize = 13f
                     typeface = orynTypeface(semibold = true)
                     setTextColor(uTitleCol)
                     maxLines = 1
@@ -27852,36 +27869,62 @@ open class MediaHubActivity : AppCompatActivity() {
                     setImageResource(R.drawable.ic_expand)
                     rotation = 180f
                     imageTintList = ColorStateList.valueOf(uSubCol)
-                    layoutParams = LinearLayout.LayoutParams(uDp(14), uDp(14)).apply { marginStart = uDp(4) }
+                    layoutParams = LinearLayout.LayoutParams(uDp(13), uDp(13)).apply { marginStart = uDp(3) }
                 })
                 unifiedHeader.addView(providerChip)
+                unifiedHeader.addView(View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                })
+                unifiedHeader.addView(FrameLayout(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34))
+                    setBackgroundResource(rippleAttr.resourceId)
+                    isClickable = true
+                    isFocusable = true
+                    contentDescription = "New chat"
+                    setOnClickListener { sheetBinding.btnAiNewChat.performClick() }
+                    addView(ImageView(this@MediaHubActivity).apply {
+                        setImageResource(R.drawable.ic_add)
+                        imageTintList = ColorStateList.valueOf(uSubCol)
+                        layoutParams = FrameLayout.LayoutParams(uDp(18), uDp(18), Gravity.CENTER)
+                    })
+                })
                 val moreBtn = FrameLayout(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(uDp(32), uDp(32)).apply { marginStart = uDp(6) }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(uChipBg)
-                    }
+                    layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34)).apply { marginStart = uDp(2) }
+                    setBackgroundResource(rippleAttr.resourceId)
                     isClickable = true
                     isFocusable = true
                     contentDescription = "More options"
                     addView(ImageView(this@MediaHubActivity).apply {
                         setImageResource(R.drawable.ic_more_vert)
                         imageTintList = ColorStateList.valueOf(uSubCol)
-                        layoutParams = FrameLayout.LayoutParams(uDp(16), uDp(16), Gravity.CENTER)
+                        layoutParams = FrameLayout.LayoutParams(uDp(18), uDp(18), Gravity.CENTER)
                     })
                 }
                 moreBtn.setOnClickListener { v ->
                     val popup = android.widget.PopupMenu(this@MediaHubActivity, v)
-                    popup.menu.add(0, 1, 0, "Clean Page Nuisances")
-                    popup.menu.add(0, 2, 1, "Save Summary")
-                    popup.menu.add(0, 3, 2, "Refresh Analysis")
-                    popup.menu.add(0, 4, 3, "AI History")
+                    if (hasWebpageContextHdr) {
+                        popup.menu.add(0, 1, 0, "Clean Page Nuisances")
+                        popup.menu.add(0, 2, 1, "Save Summary")
+                        popup.menu.add(0, 3, 2, "Refresh Analysis")
+                        popup.menu.add(0, 4, 3, "AI History")
+                    } else {
+                        popup.menu.add(0, 4, 0, "AI History")
+                        popup.menu.add(0, 15, 1, "Oryn Cards")
+                        popup.menu.add(0, 17, 2, "Missions")
+                        popup.menu.add(0, 13, 3, "Web Brain & Digest")
+                    }
                     popup.setOnMenuItemClickListener { item ->
                         when (item.itemId) {
                             1 -> sheetBinding.btnCleanPageNuisances.performClick()
                             2 -> sheetBinding.btnSaveSummary.performClick()
                             3 -> sheetBinding.btnRefreshAiSummary.performClick()
                             4 -> sheetBinding.btnAiHistory.performClick()
+                            13 -> {
+                                sheetDialog.dismiss()
+                                showWebBrainSheet()
+                            }
+                            15 -> showOrynCardsManagerDialog(runOnCurrent = false)
+                            17 -> showMissionsDialog()
                         }
                         true
                     }
@@ -27889,11 +27932,8 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
                 unifiedHeader.addView(moreBtn)
                 unifiedHeader.addView(FrameLayout(this@MediaHubActivity).apply {
-                    layoutParams = LinearLayout.LayoutParams(uDp(32), uDp(32)).apply { marginStart = uDp(6) }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(uChipBg)
-                    }
+                    layoutParams = LinearLayout.LayoutParams(uDp(34), uDp(34)).apply { marginStart = uDp(2) }
+                    setBackgroundResource(rippleAttr.resourceId)
                     isClickable = true
                     isFocusable = true
                     contentDescription = "Close Oryn AI"
@@ -27901,7 +27941,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     addView(ImageView(this@MediaHubActivity).apply {
                         setImageResource(R.drawable.ic_close)
                         imageTintList = ColorStateList.valueOf(uSubCol)
-                        layoutParams = FrameLayout.LayoutParams(uDp(14), uDp(14), Gravity.CENTER)
+                        layoutParams = FrameLayout.LayoutParams(uDp(16), uDp(16), Gravity.CENTER)
                     })
                 })
                 sheetBinding.layoutAiTopFixedArea.addView(unifiedHeader, 0)
@@ -27924,6 +27964,13 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.editAiUserQuestion.setOnFocusChangeListener { _, hasFocus ->
                 applyComposerCardChrome(hasFocus)
             }
+            sheetBinding.editAiUserQuestion.addTextChangedListener(object : android.text.TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+                override fun afterTextChanged(s: android.text.Editable?) {
+                    updateComposerSendButton()
+                }
+            })
             val greetingHour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
             sheetBinding.textWelcomeAiTitle.text = when {
                 greetingHour in 5..11 -> "Good morning"
@@ -28820,6 +28867,11 @@ open class MediaHubActivity : AppCompatActivity() {
                 val targetMode = mode.coerceIn(0, 2)
                 currentAiMode = targetMode
                 sheetBinding.textAiHeaderModeSubtitle.text = if (targetMode == 2) "· Verify" else ""
+                val hasWebpageContextMode = (activeUrl.startsWith("http://", ignoreCase = true) ||
+                    activeUrl.startsWith("https://", ignoreCase = true) ||
+                    activeUrl.startsWith("epoch://", ignoreCase = true)) && !isHomePageUrl(activeUrl)
+                sheetBinding.layoutAiChatContainer.findViewWithTag<View>("ondwave_ask_back_summary")?.visibility =
+                    if (targetMode == 1 && hasWebpageContextMode) View.VISIBLE else View.GONE
                 if (isAiTabsCollapsed) {
                     expandAiHeader()
                 }
@@ -30040,7 +30092,10 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.layoutSummaryActionBar.addView(verifyBtnRef)
             sheetBinding.layoutSummaryActionBar.addView(deeperBtnRef)
 
-            // Subtle "← Summary" back link on Ask page (no tab bar needed!)
+            // Subtle "← Summary" back link only when opened from a real webpage (never on Home chat)
+            val hasWebpageSummaryForBack = (activeUrl.startsWith("http://", ignoreCase = true) ||
+                activeUrl.startsWith("https://", ignoreCase = true) ||
+                activeUrl.startsWith("epoch://", ignoreCase = true)) && !isHomePageUrl(activeUrl)
             if (sheetBinding.layoutAiChatContainer.findViewWithTag<View>("ondwave_ask_back_summary") == null) {
                 sheetBinding.layoutAiChatContainer.addView(TextView(this@MediaHubActivity).apply {
                     tag = "ondwave_ask_back_summary"
@@ -30049,6 +30104,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     typeface = orynTypeface(semibold = true)
                     setTextColor(Color.parseColor(if (isLight) "#64748B" else "#8A92A2"))
                     setPadding((2 * density).toInt(), (4 * density).toInt(), (8 * density).toInt(), (10 * density).toInt())
+                    visibility = if (hasWebpageSummaryForBack) View.VISIBLE else View.GONE
                     isClickable = true
                     isFocusable = true
                     setOnClickListener { switchAiMode(0) }
@@ -31736,29 +31792,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     s.domain.trim().lowercase(Locale.ROOT).removePrefix("www.").takeIf { it.contains(".") }
                 }.toSet()
 
-                // 1. Minimal Clean Header: Oryn AI logo + "Oryn AI" (no score, no verdict, no source count)
-                val aiHeaderRow = LinearLayout(this@MediaHubActivity).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = (6 * density).toInt()
-                        bottomMargin = (8 * density).toInt()
-                    }
-                }
-
-                val aiLogo = ImageView(this@MediaHubActivity).apply {
-                    val currentAiLogo = if (isLight) R.drawable.ic_fokk_ai_logo_light else R.drawable.ic_fokk_ai_logo
-                    setImageResource(currentAiLogo)
-                    imageTintList = null
-                    layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt())
-                    scaleType = ImageView.ScaleType.FIT_CENTER
-                }
-
-                aiHeaderRow.addView(aiLogo)
-                container.addView(aiHeaderRow)
+                // 1. Clean editorial spacing under user prompt (no floating icon stamp, matching Leo / Aria)
+                container.addView(View(this@MediaHubActivity).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (8 * density).toInt())
+                })
 
                 // Normalize conversational preamble ("Ook leave that. Now can you say...") for badge, showcase & image intent routing
                 val cleanIntentQuestion = run {
@@ -39801,6 +39838,17 @@ open class MediaHubActivity : AppCompatActivity() {
 
             // Thin bar that keeps the current question visible on long answers (+ respects manual touch scroll)
             val stickyQuestionBar = sheetBinding.textAiStickyQuestion
+            val scrollBottomBtn = sheetBinding.btnAiScrollBottom
+            scrollBottomBtn.setBackgroundResource(if (isLight) R.drawable.bg_ai_pill_light else R.drawable.bg_ai_pill)
+            scrollBottomBtn.imageTintList = ColorStateList.valueOf(Color.parseColor(if (isLight) "#334155" else "#CBD5E1"))
+            scrollBottomBtn.setOnClickListener {
+                val sv = sheetBinding.scrollAiChatResponses
+                isAiProgrammaticScroll = true
+                sv.post {
+                    sv.fullScroll(View.FOCUS_DOWN)
+                    sv.postDelayed({ isAiProgrammaticScroll = false }, 360L)
+                }
+            }
             var lastStickyMatchedTurnTop = 0
             stickyQuestionBar.setOnClickListener {
                 val sv = sheetBinding.scrollAiChatResponses
@@ -39824,6 +39872,8 @@ open class MediaHubActivity : AppCompatActivity() {
                         oldScrollX: Int,
                         oldScrollY: Int
                     ) {
+                        val canScrollDown = v.canScrollVertically(1)
+                        scrollBottomBtn.visibility = if (canScrollDown && scrollY > (48 * density).toInt()) View.VISIBLE else View.GONE
                         val responsesBox = sheetBinding.layoutAiChatResponses
                         val baseTop = responsesBox.top
                         val probeY = scrollY + (14 * density).toInt()
@@ -46942,24 +46992,19 @@ open class MediaHubActivity : AppCompatActivity() {
                         row.tag = "oryn_ordered_item"
                         orderedListCounter
                     }
-                    // Minimalist circular index badge (preserves sequential numbered sections across prose blocks,
-                    // while re-indexing contiguous ordered lists cleanly 1..N)
-                    val badge = TextView(this@MediaHubActivity).apply {
-                        text = displayNum.toString()
-                        textSize = 11.4f
-                        typeface = orynTypeface(semibold = true, mono = true)
-                        setTextColor(Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC"))
-                        gravity = Gravity.CENTER
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            shape = android.graphics.drawable.GradientDrawable.OVAL
-                            setColor(Color.parseColor(if (isLight) "#E2E8F0" else "#1E293B"))
-                        }
-                        layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), (22 * density).toInt()).apply {
-                            topMargin = (2 * density).toInt()
-                            marginEnd = (12 * density).toInt()
+                    // Clean typographic ordered index (matching Brave Leo / Opera Aria editorial clarity)
+                    val numLabel = TextView(this@MediaHubActivity).apply {
+                        text = "$displayNum."
+                        textSize = 14.5f
+                        typeface = orynTypeface(medium = true)
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#8E95A2"))
+                        gravity = Gravity.END
+                        setLineSpacing(2.8f * density, 1.24f)
+                        layoutParams = LinearLayout.LayoutParams((22 * density).toInt(), ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                            marginEnd = (8 * density).toInt()
                         }
                     }
-                    row.addView(badge)
+                    row.addView(numLabel)
                 } else {
                     row.tag = "oryn_bullet_item"
                     // Open neutral bullet dot (replaces the old left-side blue vertical bar)
@@ -46967,7 +47012,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         layoutParams = LinearLayout.LayoutParams((4.5f * density).toInt().coerceAtLeast(3), (4.5f * density).toInt().coerceAtLeast(3)).apply {
                             topMargin = (9 * density).toInt()
                             marginStart = (2 * density).toInt()
-                            marginEnd = (12 * density).toInt()
+                            marginEnd = (11 * density).toInt()
                         }
                         background = android.graphics.drawable.GradientDrawable().apply {
                             shape = android.graphics.drawable.GradientDrawable.OVAL
@@ -46976,8 +47021,8 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     row.addView(dot)
                 }
-                val itemTv = makeStyledTv(renderSpanned(contentRaw), if (isKeyPointBullet) 15.1f else 14.8f).apply {
-                    setLineSpacing(4.2f * density, 1.34f)
+                val itemTv = makeStyledTv(renderSpanned(contentRaw), if (isKeyPointBullet) 14.8f else 14.5f).apply {
+                    setLineSpacing(2.8f * density, 1.24f)
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 row.addView(itemTv)

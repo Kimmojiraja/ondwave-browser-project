@@ -6,42 +6,33 @@
     <title>Privacy Policy — ondwave</title>
     <style>
         :root {
-            --bg-color: #080C14;
-            --accent: #00E5FF;
-            --accent-green: #10B981;
-            --text-primary: #F3F4F6;
-            --text-secondary: #9CA3AF;
-            --text-muted: #64748B;
-            --hairline: rgba(255, 255, 255, 0.08);
-            --pill-bg: rgba(255, 255, 255, 0.04);
-            --item-hover: rgba(255, 255, 255, 0.06);
+            --bg-color: #090B0E;
+            --text-primary: #F4F5F7;
+            --text-secondary: #A1A1AA;
+            --text-muted: #71717A;
+            --hairline: rgba(255, 255, 255, 0.09);
+            --surface-subtle: rgba(255, 255, 255, 0.04);
         }
 
         @media (prefers-color-scheme: light) {
             :root {
-                --bg-color: #F8FAFC;
-                --accent: #0284C7;
-                --accent-green: #059669;
+                --bg-color: #FFFFFF;
                 --text-primary: #0F172A;
                 --text-secondary: #475569;
                 --text-muted: #64748B;
-                --hairline: rgba(0, 0, 0, 0.08);
-                --pill-bg: rgba(0, 0, 0, 0.03);
-                --item-hover: rgba(0, 0, 0, 0.06);
+                --hairline: #E5E7EB;
+                --surface-subtle: #F4F4F5;
             }
         }
 
         body.theme-light,
         body.light-theme {
-            --bg-color: #F8FAFC;
-            --accent: #0284C7;
-            --accent-green: #059669;
+            --bg-color: #FFFFFF;
             --text-primary: #0F172A;
             --text-secondary: #475569;
             --text-muted: #64748B;
-            --hairline: rgba(0, 0, 0, 0.08);
-            --pill-bg: rgba(0, 0, 0, 0.03);
-            --item-hover: rgba(0, 0, 0, 0.06);
+            --hairline: #E5E7EB;
+            --surface-subtle: #F4F4F5;
         }
 
         * {
@@ -50,13 +41,14 @@
             padding: 0;
             -webkit-tap-highlight-color: transparent;
             font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            -webkit-font-smoothing: antialiased;
         }
 
         body {
             background-color: var(--bg-color);
             color: var(--text-primary);
             min-height: 100vh;
-            padding: calc(24px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 20px calc(60px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 20px;
+            padding: calc(18px + var(--fokk-safe-top, env(safe-area-inset-top, 0px))) 22px calc(112px + var(--fokk-safe-bottom, env(safe-area-inset-bottom, 0px))) 22px;
             display: flex;
             flex-direction: column;
             align-items: center;
@@ -75,40 +67,33 @@
             align-items: center;
             justify-content: space-between;
             width: 100%;
-            padding-bottom: 18px;
-            margin-bottom: 24px;
+            padding-bottom: 16px;
+            margin-bottom: 28px;
             border-bottom: 1px solid var(--hairline);
         }
 
         .btn-back {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
-            background: var(--pill-bg);
-            border: 1px solid var(--hairline);
-            border-radius: 10px;
-            padding: 7px 14px;
+            gap: 5px;
             color: var(--text-secondary);
-            font-size: 13px;
-            font-weight: 700;
+            font-size: 13.5px;
+            font-weight: 500;
             cursor: pointer;
             text-decoration: none;
+            padding: 4px 0;
         }
 
         .btn-back:active {
-            background: var(--item-hover);
             color: var(--text-primary);
         }
 
-        .brand-badge {
+        .brand-eyebrow {
             font-size: 11px;
-            font-weight: 800;
+            font-weight: 600;
             text-transform: uppercase;
-            letter-spacing: 0.8px;
-            color: var(--accent);
-            background: rgba(0, 229, 255, 0.08);
-            padding: 4px 10px;
-            border-radius: 12px;
+            letter-spacing: 0.1em;
+            color: var(--text-muted);
         }
 
         @font-face {
@@ -120,8 +105,8 @@
         }
 
         .hero {
-            padding-bottom: 22px;
-            margin-bottom: 24px;
+            padding-bottom: 24px;
+            margin-bottom: 26px;
             border-bottom: 1px solid var(--hairline);
         }
 
@@ -134,22 +119,22 @@
         }
 
         .meta {
-            font-size: 12px;
+            font-size: 12.5px;
             color: var(--text-muted);
-            margin-bottom: 12px;
+            margin-bottom: 14px;
         }
 
-        .callout {
-            background: var(--pill-bg);
-            border: 1px solid var(--hairline);
-            border-left: 3px solid var(--accent);
-            padding: 12px 14px;
-            font-size: 12.8px;
+        .summary-note {
+            font-size: 13.8px;
+            line-height: 1.62;
             color: var(--text-secondary);
+            padding-top: 14px;
+            border-top: 1px solid var(--hairline);
         }
 
-        .callout strong {
+        .summary-note strong {
             color: var(--text-primary);
+            font-weight: 600;
         }
 
         .section {
@@ -159,31 +144,36 @@
         }
 
         .section-tag {
-            font-size: 10.5px;
-            font-weight: 800;
+            font-size: 11px;
+            font-weight: 600;
             text-transform: uppercase;
             letter-spacing: 0.1em;
-            color: var(--accent);
+            color: var(--text-muted);
             display: block;
-            margin-bottom: 4px;
+            margin-bottom: 5px;
         }
 
         h2 {
             font-family: 'Sora', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 18px;
+            font-size: 18.5px;
             font-weight: 700;
-            letter-spacing: -0.2px;
+            letter-spacing: -0.02em;
             margin-bottom: 10px;
         }
 
         p, li {
-            font-size: 13.2px;
+            font-size: 13.5px;
             color: var(--text-secondary);
             margin-bottom: 10px;
         }
 
+        p:last-child, ul:last-child {
+            margin-bottom: 0;
+        }
+
         p strong, li strong, td strong {
             color: var(--text-primary);
+            font-weight: 600;
         }
 
         ul {
@@ -194,53 +184,66 @@
         table {
             width: 100%;
             border-collapse: collapse;
-            margin: 10px 0 8px;
-            font-size: 12.5px;
+            margin: 8px 0 4px;
+            font-size: 12.8px;
         }
 
         th, td {
             text-align: left;
-            padding: 9px 6px;
+            padding: 10px 6px 10px 0;
             border-bottom: 1px solid var(--hairline);
             vertical-align: top;
             color: var(--text-secondary);
         }
 
+        tr:last-child td {
+            border-bottom: none;
+        }
+
         th {
-            color: var(--text-primary);
-            font-size: 11px;
+            color: var(--text-muted);
+            font-size: 10.5px;
+            font-weight: 600;
             text-transform: uppercase;
-            letter-spacing: 0.05em;
+            letter-spacing: 0.06em;
         }
 
         code {
-            font-family: monospace;
-            font-size: 11.5px;
-            background: var(--pill-bg);
-            border: 1px solid var(--hairline);
-            padding: 1px 4px;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11.6px;
+            background: var(--surface-subtle);
+            padding: 1px 5px;
+            border-radius: 4px;
             color: var(--text-primary);
             word-break: break-all;
         }
 
         a {
-            color: var(--accent);
-            text-decoration: none;
+            color: var(--text-primary);
+            text-decoration: underline;
+            text-decoration-color: var(--text-muted);
+            text-underline-offset: 3px;
         }
 
         .footer-links {
             display: flex;
             align-items: center;
             justify-content: center;
-            gap: 12px;
+            gap: 14px;
             font-size: 12.5px;
-            margin-top: 6px;
-            margin-bottom: 12px;
+            margin-top: 10px;
+            margin-bottom: 10px;
+        }
+
+        .footer-links a {
+            color: var(--text-secondary);
+            text-decoration: none;
         }
 
         .footer-note {
             text-align: center;
-            font-size: 11.5px;
+            font-size: 12px;
+            line-height: 1.5;
             color: var(--text-muted);
         }
     </style>
@@ -249,18 +252,18 @@
     <div class="container">
         <div class="top-nav">
             <a href="file:///android_asset/fokk_about.html" onclick="if(window.history.length > 1){window.history.back(); return false;}" class="btn-back">
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
                 <span>Back</span>
             </a>
-            <span class="brand-badge">Privacy Policy</span>
+            <span class="brand-eyebrow">Privacy Policy</span>
         </div>
 
         <div class="hero">
             <h1>Privacy Policy</h1>
-            <div class="meta">Last updated: January 2, 2027 &bull; ondwave by Fokk Labs</div>
-            <div class="callout">
-                <strong>Clear boundaries:</strong> ondwave has <strong>no account, no ads, no analytics SDKs, and no browsing-history telemetry servers.</strong> Below is exactly what stays on your device and what leaves it when you trigger optional network features. ondwave is <strong>not affiliated with Wave Browser (wavebrowser.co).</strong>
-            </div>
+            <div class="meta">Last updated January 2, 2027 &middot; ondwave by Fokk Labs</div>
+            <p class="summary-note">
+                ondwave has <strong>no account, no ads, no analytics SDKs, and no browsing-history telemetry servers.</strong> Below is exactly what stays on your device and what leaves it when you trigger optional network features. ondwave is <strong>not affiliated with Wave Browser (wavebrowser.co).</strong>
+            </p>
         </div>
 
         <div class="section">
@@ -268,7 +271,7 @@
             <h2>On-Device vs. Network</h2>
             <table>
                 <thead>
-                    <tr><th>Data / Action</th><th>Leaves Device?</th><th>Destination</th></tr>
+                    <tr><th>Data / Action</th><th>Leaves?</th><th>Destination</th></tr>
                 </thead>
                 <tbody>
                     <tr><td>History, bookmarks, tabs &amp; tab groups</td><td><strong>No</strong></td><td>Local Android sandbox</td></tr>
@@ -277,11 +280,11 @@
                     <tr><td><strong>Privacy Vault</strong> logins &amp; TOTP codes</td><td><strong>No</strong></td><td>Encrypted local storage + biometrics</td></tr>
                     <tr><td>Private tab cookies, cache &amp; storage</td><td><strong>No</strong></td><td>Isolated directory, purged on close</td></tr>
                     <tr><td>Websites you visit</td><td><strong>Yes</strong></td><td>Target websites directly</td></tr>
-                    <tr><td><strong>Oryn AI</strong> (user-initiated)</td><td><strong>Yes</strong> (cloud mode)</td><td>Named providers below, optional Worker relay, or your API key</td></tr>
+                    <tr><td><strong>Oryn AI</strong> (user-initiated)</td><td><strong>Yes</strong> (cloud)</td><td>Named providers below, optional Worker relay, or your API key</td></tr>
                     <tr><td><strong>Oryn AI Verify</strong> / web search</td><td><strong>Yes</strong> (when invoked)</td><td>Public search &amp; open-data feeds (rare fallback APIs)</td></tr>
                     <tr><td><strong>Smart-Cloak (DoH)</strong></td><td><strong>Yes</strong></td><td>Your chosen DNS-over-HTTPS resolver</td></tr>
                     <tr><td>News Brief, Sports &amp; Filter Lists</td><td><strong>Yes</strong></td><td>Public RSS feeds / declarative <code>.txt</code> lists</td></tr>
-                    <tr><td>Direct APK Update Check</td><td><strong>Yes</strong> (direct APK only)</td><td>GitHub Releases API (off on Google Play)</td></tr>
+                    <tr><td>Direct APK Update Check</td><td><strong>Yes</strong> (direct only)</td><td>GitHub Releases API (off on Google Play)</td></tr>
                 </tbody>
             </table>
         </div>
@@ -313,22 +316,23 @@
             <p>Weekly filter updates download public <code>.txt</code> lists (EasyList, EasyPrivacy, uAssets, Brave lists, AdmiraList) every 7 days without sending browsing history. You can turn this off in Shield Settings.</p>
         </div>
 
-        <div class="section" style="border-bottom:none; padding-bottom:10px;">
+        <div class="section" style="border-bottom:none; padding-bottom:6px; margin-bottom:10px;">
             <span class="section-tag">Control &amp; Contact</span>
             <h2>Permissions, Deletion &amp; Source</h2>
             <p>Permissions are requested only when needed (Internet/Network, Biometrics for Vault lock, Notifications for downloads/alerts, optional Camera/Microphone/Location only when approved). Clear all local data anytime in Settings or by uninstalling ondwave.</p>
-            <p>Source code is published under Apache 2.0 (Android) and MIT (Desktop) at <a href="https://github.com/fokk-labs/ondwave">github.com/fokk-labs/ondwave</a>. For privacy questions, open an issue on GitHub or view the full policy at <a href="https://ondwave.com/privacy.html">ondwave.com/privacy.html</a>.</p>
+            <p>Source code is published under Apache 2.0 (Android) and MIT (Desktop) at <a href="https://github.com/fokk-labs/ondwave">github.com/fokk-labs/ondwave</a>. For privacy questions, open an issue on GitHub or read <a href="https://ondwave.com/privacy.html">ondwave.com/privacy.html</a>.</p>
         </div>
 
         <div class="footer-links">
             <a href="fokk_about.html">About</a>
-            <span>&bull;</span>
+            <span style="color:var(--text-muted)">&middot;</span>
             <a href="fokk_contributing.html">Support &amp; Pro</a>
-            <span>&bull;</span>
+            <span style="color:var(--text-muted)">&middot;</span>
             <a href="https://github.com/fokk-labs/ondwave">GitHub</a>
         </div>
         <div class="footer-note">
-            &copy; 2027 ondwave &bull; Published by Fokk Labs &bull; Not affiliated with Wave Browser
+            &copy; 2027 ondwave &middot; Published by Fokk Labs<br>
+            Not affiliated with Wave Browser (wavebrowser.co)
         </div>
     </div>
 

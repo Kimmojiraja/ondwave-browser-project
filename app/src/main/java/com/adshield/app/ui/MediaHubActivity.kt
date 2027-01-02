@@ -415,6 +415,115 @@ open class MediaHubActivity : AppCompatActivity() {
                 transcript
             }.getOrDefault("")
         }
+    private data class FreshYouTubeVideoMeta(
+        val title: String,
+        val author: String,
+        val description: String,
+        val captionUrl: String
+    )
+    private val ytVideoMetaCache = java.util.concurrent.ConcurrentHashMap<String, FreshYouTubeVideoMeta>()
+
+    private fun isYouTubeContextCoherent(pageCtx: String, videoId: String, expectedTitle: String): Boolean {
+        if (pageCtx.isBlank()) return false
+        val ctxVid = Regex("""(?im)^VideoId:\s*([A-Za-z0-9_-]{6,})\s*$""").find(pageCtx)?.groupValues?.get(1)?.trim().orEmpty()
+        if (videoId.isNotBlank() && ctxVid.isNotBlank() && ctxVid != videoId) return false
+        val cleanExpected = expectedTitle
+            .replace(Regex("""^\(\d+\)\s*"""), "")
+            .replace(Regex("""\s*[-–|]\s*YouTube\s*$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        val expectedTokens = cleanExpected.lowercase(Locale.ROOT)
+            .split(Regex("""[^a-z0-9]+"""))
+            .filter { it.length >= 3 && !FokkSearchAggregator.isFunctionalStopWord(it) && it !in setOf("official", "video", "audio", "lyrics", "hd", "4k") }
+            .distinct()
+        if (expectedTokens.isEmpty()) return true
+        val ctxTitleLine = Regex("""(?im)^Video Title:\s*(.+)$""").find(pageCtx)?.groupValues?.get(1)?.trim().orEmpty()
+        val ctxDescBody = Regex("""(?is)^.*?Description:\s*(.+)$""").find(pageCtx)?.groupValues?.get(1)?.trim().orEmpty()
+        val lowCtx = pageCtx.lowercase(Locale.ROOT)
+        if (ctxTitleLine.isNotBlank() && !expectedTokens.any { ctxTitleLine.lowercase(Locale.ROOT).contains(it) }) {
+            return false
+        }
+        val sharesExpected = expectedTokens.any { lowCtx.contains(it) }
+        if (!sharesExpected && ctxDescBody.length >= 24) return false
+        if (ctxDescBody.isNotBlank() && Regex("""\|.*\|.*\|""").containsMatchIn(ctxDescBody.take(160)) &&
+            !expectedTokens.any { ctxDescBody.lowercase(Locale.ROOT).contains(it) }
+        ) {
+            return false
+        }
+        return true
+    }
+
+    private suspend fun fetchFreshYouTubeVideoMeta(videoId: String): FreshYouTubeVideoMeta? =
+        withContext(Dispatchers.IO) {
+            if (videoId.isBlank()) return@withContext null
+            ytVideoMetaCache[videoId]?.let { return@withContext it }
+            runCatching {
+                var oTitle = ""
+                var oAuthor = ""
+                runCatching {
+                    val oeUrl = "https://www.youtube.com/oembed?url=${Uri.encode("https://www.youtube.com/watch?v=$videoId")}&format=json"
+                    val conn = (URL(oeUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 2500
+                        readTimeout = 2500
+                        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            val jsonStr = conn.inputStream.bufferedReader().use { it.readText() }
+                            val jo = JSONObject(jsonStr)
+                            oTitle = jo.optString("title", "").trim()
+                            oAuthor = jo.optString("author_name", "").trim()
+                        }
+                    } finally { conn.disconnect() }
+                }
+                var desc = ""
+                var captionUrl = ""
+                runCatching {
+                    val wUrl = "https://www.youtube.com/watch?v=$videoId"
+                    val conn = (URL(wUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 3000
+                        readTimeout = 3500
+                        setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/126.0.0.0 Mobile Safari/537.36")
+                        setRequestProperty("Accept-Language", "en-US,en;q=0.9")
+                    }
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            val html = conn.inputStream.bufferedReader().use { it.readText() }
+                            val prMatch = Regex("""ytInitialPlayerResponse\s*=\s*(\{.+?\})\s*;(?:\s*(?:var|const|let|<\/script>))""", RegexOption.DOT_MATCHES_ALL)
+                                .find(html)
+                            if (prMatch != null) {
+                                val prObj = JSONObject(prMatch.groupValues[1])
+                                val vd = prObj.optJSONObject("videoDetails")
+                                if (vd != null && vd.optString("videoId") == videoId) {
+                                    if (oTitle.isBlank()) oTitle = vd.optString("title", "").trim()
+                                    if (oAuthor.isBlank()) oAuthor = vd.optString("author", "").trim()
+                                    desc = vd.optString("shortDescription", "").trim()
+                                }
+                                val tracks = prObj.optJSONObject("captions")
+                                    ?.optJSONObject("playerCaptionsTracklistRenderer")
+                                    ?.optJSONArray("captionTracks")
+                                if (tracks != null && tracks.length() > 0) {
+                                    for (i in 0 until tracks.length()) {
+                                        val tr = tracks.optJSONObject(i) ?: continue
+                                        val bUrl = tr.optString("baseUrl", "").trim()
+                                        if (bUrl.startsWith("http")) {
+                                            if (tr.optString("languageCode", "").startsWith("en", ignoreCase = true) || captionUrl.isBlank()) {
+                                                captionUrl = bUrl
+                                            }
+                                            if (tr.optString("languageCode", "").startsWith("en", ignoreCase = true)) break
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } finally { conn.disconnect() }
+                }
+                if (oTitle.isBlank() && desc.isBlank()) return@runCatching null
+                val meta = FreshYouTubeVideoMeta(oTitle, oAuthor, desc.take(3000), captionUrl)
+                ytVideoMetaCache[videoId] = meta
+                meta
+            }.getOrNull()
+        }
+
     private var pendingAiSummaryInitialTab: Int = 0
     private var activeAiSummarySheetDialog: android.app.Dialog? = null
     private var activeBottomSheetDialog: BottomSheetDialog? = null
@@ -30172,7 +30281,19 @@ open class MediaHubActivity : AppCompatActivity() {
                         val spacedAns = formatReadableParagraphs(cleanAns)
                         runCatching { orynMarkwon.setMarkdown(ansTv, spacedAns) }
                             .onFailure { ansTv.text = formatMarkdownToSpanned(spacedAns) }
+                        val ansEngineTag = FokkAiEngine.lastUsedProviderLabel.ifBlank {
+                            FokkAiEngine.getActiveProviderLabel(this@MediaHubActivity)
+                        }
                         renderInlineSourceChipsInto(inlineSourcesRow, inlineSourcesScroll, reply.sources)
+                        qaBlock.addView(TextView(this@MediaHubActivity).apply {
+                            text = ansEngineTag
+                            textSize = 10.4f
+                            setTextColor(Color.parseColor(if (isLight) "#64748B" else "#7E8BA0"))
+                            setPadding((2 * density).toInt(), (5 * density).toInt(), 0, 0)
+                            isClickable = true
+                            isFocusable = true
+                            setOnClickListener { showAiApiKeyConfigDialog() }
+                        })
                         upsertInlineRecord(cleanQ, cleanAns, reply.sources, emptyList())
                         // Also tuck away the detached bottom SOURCES bar once inline sources are attached to an answer
                         if (reply.sources.isNotEmpty()) {
@@ -32327,7 +32448,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
                 }
-            } else if (topEntitiesFromJs.isNotEmpty()) {
+            } else if (topEntitiesFromJs.isNotEmpty() &&
+                !(activeYtId.isNotBlank() && !isYouTubeContextCoherent(lastAiPageContext, activeYtId, title)) &&
+                !com.adshield.app.engine.OndwavePageLensEngine.analyze(
+                    sourceHost, activeUrl, displayHeadline.ifBlank { title }, lastAiPageContext, topEntitiesFromJs
+                ).isLikelyMusicVideo
+            ) {
                 val filteredQuick = topEntitiesFromJs.filter { it.trim().lowercase(Locale.ROOT) !in serpPublisherIgnore }
                 if (filteredQuick.isNotEmpty()) {
                     lifecycleScope.launch(Dispatchers.IO) {
@@ -34944,6 +35070,18 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                     actionRow.addView(makeQuickActionPill("TL;DR", "Give a crisp 3-bullet TL;DR of your previous answer"))
                     actionRow.addView(makeQuickActionPill("Deeper", "Go deeper with more detail, context, and cross-checked sources on: $question"))
+                    val engineBadgeLabel = FokkAiEngine.lastUsedProviderLabel.ifBlank {
+                        FokkAiEngine.getActiveProviderLabel(this@MediaHubActivity)
+                    }
+                    actionRow.addView(TextView(this@MediaHubActivity).apply {
+                        text = engineBadgeLabel
+                        textSize = 10.6f
+                        setTextColor(Color.parseColor(if (isLight) "#64748B" else "#7E8BA0"))
+                        setPadding((8 * density).toInt(), (5 * density).toInt(), (6 * density).toInt(), (5 * density).toInt())
+                        isClickable = true
+                        isFocusable = true
+                        setOnClickListener { showAiApiKeyConfigDialog() }
+                    })
                 }
                 populateMoreMiniCardsAndPills()
 
@@ -38988,8 +39126,29 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 } else null
 
-                // Retain active webpage context or document context for grounded research
-                val scopedAiPageContext = if (lastAiPageContextUrl.isBlank() || lastAiPageContextUrl == activeUrl || lastAiPageContextUrl == sessionKey) lastAiPageContext else ""
+                // Retain active webpage context or document context for grounded research (purge stale YouTube SPA DOM)
+                val chatYtId = if (activeUrl.contains("youtube.com", true) || activeUrl.contains("youtu.be", true)) {
+                    com.adshield.app.engine.OndwaveOpenDataEngine.extractYouTubeVideoId(activeUrl)
+                } else ""
+                val rawScopedCtx = if (lastAiPageContextUrl.isBlank() || lastAiPageContextUrl == activeUrl || lastAiPageContextUrl == sessionKey) lastAiPageContext else ""
+                val scopedAiPageContext = if (chatYtId.isNotBlank() && !isYouTubeContextCoherent(rawScopedCtx, chatYtId, title)) {
+                    val freshMeta = fetchFreshYouTubeVideoMeta(chatYtId)
+                    if (freshMeta != null) {
+                        buildString {
+                            append("VideoId: ").append(chatYtId).append("\n")
+                            if (freshMeta.title.isNotBlank()) append("Video Title: ").append(freshMeta.title).append("\n")
+                            if (freshMeta.author.isNotBlank()) append("Channel: ").append(freshMeta.author).append("\n")
+                            if (freshMeta.description.isNotBlank()) append("Description:\n").append(freshMeta.description)
+                        }.trim().also { rebuilt ->
+                            lastAiPageContext = rebuilt
+                            lastAiPageContextUrl = activeUrl
+                            if (freshMeta.captionUrl.isNotBlank()) {
+                                lastAiYouTubeCaptionUrl = freshMeta.captionUrl
+                                lastAiYouTubeCaptionPageUrl = activeUrl
+                            }
+                        }
+                    } else ""
+                } else rawScopedCtx
                 val pageCtx = when {
                     !attachedDoc.isNullOrBlank() && !isInternalOrHomePage -> {
                         "ATTACHED DOCUMENT CONTENT:\n${attachedDoc.take(5000)}\n\nACTIVE PAGE CONTEXT:\n${scopedAiPageContext.take(5000)}"
@@ -40840,7 +40999,11 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetDialog.show()
 
             // Background Live Corroboration & Deep AI Synthesis (re-reads late async JS extraction if clicked rapidly)
-            var pageCtx = lastAiPageContext.take(10000)
+            val ytInitialStale = activeYtId.isNotBlank() && !isYouTubeContextCoherent(lastAiPageContext, activeYtId, title)
+            if (ytInitialStale) {
+                synchronized(topEntitiesFromJs) { topEntitiesFromJs.clear() }
+            }
+            var pageCtx = if (ytInitialStale) "" else lastAiPageContext.take(10000)
             // Clean social/notification boilerplate AND extract real query on SERP pages (never search "Search Results"!)
             val serpQuery = runCatching {
                 val u = Uri.parse(activeUrl)
@@ -40943,6 +41106,31 @@ open class MediaHubActivity : AppCompatActivity() {
                         kotlinx.coroutines.delay(240L)
                         val lateCtx = lastAiPageContext.take(10000)
                         if (lateCtx.isNotBlank()) pageCtx = lateCtx
+                    }
+                    // Guard against YouTube mobile/desktop SPA lag where old video text/entities remain in DOM after navigation
+                    if (activeYtId.isNotBlank() && !isYouTubeContextCoherent(pageCtx, activeYtId, title)) {
+                        pageCtx = ""
+                        synchronized(topEntitiesFromJs) { topEntitiesFromJs.clear() }
+                        val freshMeta = fetchFreshYouTubeVideoMeta(activeYtId)
+                        if (freshMeta != null) {
+                            pageCtx = buildString {
+                                append("VideoId: ").append(activeYtId).append("\n")
+                                if (freshMeta.title.isNotBlank()) append("Video Title: ").append(freshMeta.title).append("\n")
+                                if (freshMeta.author.isNotBlank()) append("Channel: ").append(freshMeta.author).append("\n")
+                                if (freshMeta.description.isNotBlank()) append("Description:\n").append(freshMeta.description)
+                            }.trim().take(10000)
+                            lastAiPageContext = pageCtx
+                            lastAiPageContextUrl = activeUrl
+                            if (freshMeta.captionUrl.isNotBlank()) {
+                                lastAiYouTubeCaptionUrl = freshMeta.captionUrl
+                                lastAiYouTubeCaptionPageUrl = activeUrl
+                            }
+                            if (freshMeta.title.isNotBlank()) {
+                                withContext(Dispatchers.Main) {
+                                    if (sheetDialog.isShowing) sheetBinding.textSummaryTitle.text = freshMeta.title
+                                }
+                            }
+                        }
                     }
                     // Fetch YouTube spoken captions/transcript BEFORE Summary & Verify claim extraction so videos are analyzed by speech, not just tags/comments!
                     if ((sourceHost.contains("youtube.com", ignoreCase = true) || sourceHost.contains("youtu.be", ignoreCase = true)) &&
@@ -42548,12 +42736,27 @@ open class MediaHubActivity : AppCompatActivity() {
                         val ownNormHost = sourceHost.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
                             .let { if (it == "youtu.be") "youtube.com" else if (it == "twitter.com") "x.com" else it }
                         val editorialPool = verifyMergedSources.ifEmpty { sources }
+                        val wrTopicAnchor = if (lensProfile.isLikelyMusicVideo && lensProfile.musicArtistHint.isNotBlank()) {
+                            "${lensProfile.musicSongHint} ${lensProfile.musicArtistHint}".trim()
+                        } else {
+                            cleanSearchTitle.ifBlank { title }
+                        }
+                        val wrArtistTokens = lensProfile.musicArtistHint.lowercase(Locale.ROOT)
+                            .split(Regex("""[^a-z0-9]+""")).filter { it.length >= 3 }
+                        val wrMusicCueRx = Regex("""\b(?:song|music|lyrics|album|single|track|band|singer|chart|billboard|spotify|official\s+video|tracklist)\b""", RegexOption.IGNORE_CASE)
                         val worthReading = editorialPool.filter {
                             val d = it.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
                                 .let { h -> if (h == "youtu.be") "youtube.com" else if (h == "twitter.com") "x.com" else h }
                             val tLow = it.title.lowercase(Locale.ROOT)
+                            val hayLow = "${it.title} ${it.snippet}".lowercase(Locale.ROOT)
                             val isSocialOrRef = socialAndRefSkip.any { s -> d == s || d.endsWith(".$s") }
                             val isStale = com.adshield.app.engine.OndwavePageVerifier.isStaleSourceTimestamp(it.timestamp, maxAgeDays = 90)
+                            val passesTopicRelevance = FokkSearchAggregator.isCandidateRelevantToQuery(
+                                wrTopicAnchor, it.title, it.snippet, it.sourceType
+                            )
+                            val passesMusicGuard = !lensProfile.isLikelyMusicVideo ||
+                                (wrArtistTokens.isNotEmpty() && wrArtistTokens.any { at -> hayLow.contains(at) }) ||
+                                wrMusicCueRx.containsMatchIn(hayLow)
                             d.isNotBlank() &&
                                 d.contains('.') &&
                                 !d.equals("epoch", ignoreCase = true) &&
@@ -42565,6 +42768,8 @@ open class MediaHubActivity : AppCompatActivity() {
                                 !isStale &&
                                 !tLow.startsWith("explore ") &&
                                 !tLow.endsWith(" gifs") &&
+                                passesTopicRelevance &&
+                                passesMusicGuard &&
                                 !(it.url.equals(activeUrl, ignoreCase = true))
                         }.take(3)
                         if (worthReading.isNotEmpty()) {
@@ -42730,7 +42935,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
 
                         // 6. Async zero-token Movie & Show banners shelf with ratings/year/runtime + expandable down-arrow (▾)
-                        if (lensProfile.isMovieOrShow && lensProfile.mediaSearchHint.isNotBlank()) {
+                        if (!lensProfile.isLikelyMusicVideo && lensProfile.isMovieOrShow && lensProfile.mediaSearchHint.isNotBlank()) {
                             lifecycleScope.launch(Dispatchers.IO) {
                                 val (primaryMedia, moreMedia) = runCatching {
                                     FokkSearchAggregator.fetchRelatedMediaWithRatings(lensProfile.mediaSearchHint)
@@ -43630,7 +43835,11 @@ open class MediaHubActivity : AppCompatActivity() {
                         }
                     }
 
-                    val isUtilityOrCodePage = codeBlocksFromJs.isNotEmpty() ||
+                    val summaryPageLens = com.adshield.app.engine.OndwavePageLensEngine.analyze(
+                        host = sourceHost, url = activeUrl, title = cleanSearchTitle.ifBlank { title }, bodyText = pageCtx
+                    )
+                    val isUtilityOrCodePage = summaryPageLens.isLikelyMusicVideo ||
+                        codeBlocksFromJs.isNotEmpty() ||
                         Regex("""\b(?:privacy policy|terms of service|login|sign in|cookie settings|documentation|api reference|pull request|commit)\b""", RegexOption.IGNORE_CASE).containsMatchIn(cleanSearchTitle)
                     val lensTopicsForVisuals = if (isUtilityOrCodePage) emptyList() else com.adshield.app.engine.OndwavePageLensEngine.extractRelatedTopics(
                         title = cleanSearchTitle.ifBlank { title },
@@ -43754,6 +43963,12 @@ open class MediaHubActivity : AppCompatActivity() {
                         stopSummaryLoadingAnim?.invoke()
                         stopSummaryLoadingAnim = null
                         sheetBinding.layoutSummaryAiLoading.visibility = View.GONE
+                        val summaryEngineUsed = FokkAiEngine.lastUsedProviderLabel.ifBlank {
+                            FokkAiEngine.getActiveProviderLabel(this@MediaHubActivity)
+                        }
+                        if (sheetBinding.textTtsStatus.text?.toString()?.startsWith("Read aloud") == true) {
+                            sheetBinding.textTtsStatus.text = "Read aloud · $summaryEngineUsed"
+                        }
 
                         if (analysis.executiveBrief.isNotBlank()) {
                             currentExecutiveSummary = stripEmojis(analysis.executiveBrief)
@@ -43917,7 +44132,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val currentCustomKey = prefs.getString("fokk_ai_api_key", "")?.trim().orEmpty()
         val (currentLocalUrl, currentLocalModel) = FokkAiEngine.getLocalLlmConfig(this)
         var selectedMode = FokkAiEngine.getAiExecutionMode(this)
-        val providerLabel = FokkAiEngine.getActiveProviderLabel(this)
+        var nanoReadyNow = com.adshield.app.engine.OrynOnDeviceAiEngine.isAnyReadyNow()
         val density = resources.displayMetrics.density
         val dp = { v: Int -> (v * density).toInt() }
 
@@ -43941,7 +44156,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 setColor(bgCol)
                 cornerRadii = floatArrayOf(24f * density, 24f * density, 24f * density, 24f * density, 0f, 0f, 0f, 0f)
             }
-            setPadding(dp(20), dp(12), dp(20), dp(20))
+            setPadding(dp(20), dp(12), dp(20), dp(18))
         }
         sheetDialog.setContentView(outer)
         sheetDialog.setOnShowListener {
@@ -43950,9 +44165,9 @@ open class MediaHubActivity : AppCompatActivity() {
 
         // Top drag handle
         outer.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(4)).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
-                bottomMargin = dp(14)
+                bottomMargin = dp(12)
             }
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 999f
@@ -43969,54 +44184,57 @@ open class MediaHubActivity : AppCompatActivity() {
         scroll.addView(body)
         outer.addView(scroll)
 
-        // Header
+        // Header + live Active pill
         body.addView(TextView(this).apply {
             text = "Oryn AI Engine"
             textSize = 19f
             typeface = orynTypeface(bold = true)
             setTextColor(titleCol)
         })
-        body.addView(TextView(this).apply {
-            text = "Active: $providerLabel"
-            textSize = 12.2f
+        val activeLabelTv = TextView(this).apply {
+            text = FokkAiEngine.formatEngineModePreview(selectedMode, currentLocalUrl, currentLocalModel, currentCustomKey, nanoReadyNow)
+            textSize = 12f
             setTextColor(accentCol)
             typeface = orynTypeface(semibold = true)
-            setPadding(0, dp(3), 0, dp(12))
-        })
+            setPadding(0, dp(3), 0, dp(10))
+        }
+        body.addView(activeLabelTv)
 
-        // Hardware Gemini Nano / AICore Card
+        // Slim 1-row on-device capability bar
         val hwCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(11), dp(8), dp(11), dp(8))
             background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 14f * density
+                cornerRadius = 11f * density
                 setColor(cardCol)
                 setStroke(dp(1).coerceAtLeast(1), borderCol)
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(14)
+                bottomMargin = dp(12)
             }
         }
         val hwDot = View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(9) }
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(Color.parseColor("#64748B"))
             }
         }
         val hwText = TextView(this).apply {
-            text = "Checking on-device Gemini Nano…"
-            textSize = 12f
+            text = "Checking on-device capability…"
+            textSize = 11.8f
             setTextColor(subCol)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
         val downloadBtn = TextView(this).apply {
             text = "Download"
-            textSize = 11.5f
+            textSize = 11.2f
             typeface = orynTypeface(bold = true)
             setTextColor(Color.WHITE)
-            setPadding(dp(10), dp(5), dp(10), dp(5))
+            setPadding(dp(10), dp(4), dp(10), dp(4))
             background = android.graphics.drawable.GradientDrawable().apply {
                 cornerRadius = 999f
                 setColor(accentCol)
@@ -44026,45 +44244,67 @@ open class MediaHubActivity : AppCompatActivity() {
         hwCard.addView(hwDot); hwCard.addView(hwText); hwCard.addView(downloadBtn)
         body.addView(hwCard)
 
-        // Mode Section Label
-        body.addView(TextView(this).apply {
-            text = "SELECT ENGINE MODE"
-            textSize = 10.6f
-            letterSpacing = 0.08f
-            typeface = orynTypeface(bold = true)
-            setTextColor(subCol)
-            setPadding(0, 0, 0, dp(8))
-        })
-
-        // Modern Selectable Option Cards
+        // Clean Selectable Mode Cards (concise 1-line subtitle, zero clutter)
         data class ModeCardSpec(val mode: FokkAiEngine.AiExecutionMode, val title: String, val desc: String, val badge: String)
         val specs = listOf(
             ModeCardSpec(
                 FokkAiEngine.AiExecutionMode.SMART_HYBRID,
                 "Smart Hybrid",
-                "Tier-1 Cloud first for deep research & full audits, automatic local fallback",
+                "Tier-1 Cloud first with automatic local fallback",
                 "Best Quality"
             ),
             ModeCardSpec(
                 FokkAiEngine.AiExecutionMode.ON_DEVICE_FIRST,
                 "On-Device First",
-                "Runs Local Server / Gemini Nano first at \$0, cloud backup if live web needed",
+                "Local AI first at \$0, cloud backup if needed",
                 "Save Credits"
             ),
             ModeCardSpec(
                 FokkAiEngine.AiExecutionMode.LOCAL_ONLY,
-                "Local Only (Unlimited)",
-                "Zero external cloud API calls — runs Local Server, Nano & smart extraction",
-                "\$0 · Offline"
+                "Local Only",
+                "Zero external cloud calls · unlimited & offline",
+                "\$0 · Unlimited"
             )
         )
         val cardViews = mutableMapOf<FokkAiEngine.AiExecutionMode, Pair<LinearLayout, View>>()
+        fun buildModernInput(hintText: String, initial: String): android.widget.EditText {
+            return android.widget.EditText(this).apply {
+                hint = hintText
+                setText(initial)
+                isSingleLine = true
+                textSize = 12.8f
+                setTextColor(titleCol)
+                setHintTextColor(subCol)
+                setPadding(dp(12), dp(9), dp(12), dp(9))
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    cornerRadius = 11f * density
+                    setColor(inputBgCol)
+                    setStroke(dp(1).coerceAtLeast(1), borderCol)
+                }
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                    bottomMargin = dp(8)
+                }
+            }
+        }
+        val localUrlInput = buildModernInput("http://127.0.0.1:11434/v1 (Ollama / PocketPal / llama.cpp)", currentLocalUrl)
+        val localModelInput = buildModernInput("Model name (e.g. qwen2.5:3b, llama3.2)", currentLocalModel)
+        val input = buildModernInput("AIza... (Gemini), gsk_... (Groq), or sk-or-... (OpenRouter)", currentCustomKey)
+
+        fun updateActiveHeaderPreview() {
+            activeLabelTv.text = FokkAiEngine.formatEngineModePreview(
+                selectedMode,
+                localUrlInput.text?.toString().orEmpty(),
+                localModelInput.text?.toString().orEmpty(),
+                input.text?.toString().orEmpty(),
+                nanoReadyNow
+            )
+        }
         fun refreshModeCards() {
             cardViews.forEach { (m, pair) ->
                 val (card, radioDot) = pair
                 val active = (m == selectedMode)
                 card.background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 14f * density
+                    cornerRadius = 13f * density
                     setColor(if (active) selCardCol else cardCol)
                     setStroke(if (active) dp(2).coerceAtLeast(2) else dp(1).coerceAtLeast(1), if (active) accentCol else borderCol)
                 }
@@ -44074,12 +44314,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     setStroke(dp(2).coerceAtLeast(2), if (active) accentCol else subCol)
                 }
             }
+            updateActiveHeaderPreview()
         }
         specs.forEach { sp ->
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setPadding(dp(14), dp(11), dp(14), dp(11))
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                     bottomMargin = dp(8)
                 }
@@ -44092,7 +44333,7 @@ open class MediaHubActivity : AppCompatActivity() {
             val titleRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
             titleRow.addView(TextView(this).apply {
                 text = sp.title
-                textSize = 14.2f
+                textSize = 14f
                 typeface = orynTypeface(bold = true)
                 setTextColor(titleCol)
             })
@@ -44106,9 +44347,11 @@ open class MediaHubActivity : AppCompatActivity() {
             textCol.addView(titleRow)
             textCol.addView(TextView(this).apply {
                 text = sp.desc
-                textSize = 11.8f
+                textSize = 11.6f
                 setTextColor(subCol)
-                setPadding(0, dp(3), 0, 0)
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setPadding(0, dp(2), 0, 0)
             })
             val radioDot = View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
@@ -44124,49 +44367,110 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         refreshModeCards()
 
-        fun buildModernInput(hintText: String, initial: String): android.widget.EditText {
-            return android.widget.EditText(this).apply {
-                hint = hintText
-                setText(initial)
-                isSingleLine = true
-                textSize = 13f
-                setTextColor(titleCol)
-                setHintTextColor(subCol)
-                setPadding(dp(13), dp(10), dp(13), dp(10))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 12f * density
-                    setColor(inputBgCol)
-                    setStroke(dp(1).coerceAtLeast(1), borderCol)
-                }
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(8)
+        // Collapsible Advanced Settings (Local LLM Server + Personal API Key) so the card stays clean & calm
+        val hasCustomAdvanced = currentLocalUrl.isNotBlank() || currentCustomKey.isNotBlank()
+        var advancedExpanded = hasCustomAdvanced
+        val advToggleRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(2), dp(6), dp(2), dp(6))
+            isClickable = true; isFocusable = true
+        }
+        val advToggleLabel = TextView(this).apply {
+            text = "Local LLM Server & Personal Key"
+            textSize = 12.2f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(subCol)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        val advChevron = ImageView(this).apply {
+            setImageResource(R.drawable.ic_expand)
+            rotation = if (advancedExpanded) 0f else 180f
+            imageTintList = ColorStateList.valueOf(subCol)
+            layoutParams = LinearLayout.LayoutParams(dp(15), dp(15))
+        }
+        advToggleRow.addView(advToggleLabel); advToggleRow.addView(advChevron)
+        body.addView(advToggleRow)
+
+        val advPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = if (advancedExpanded) View.VISIBLE else View.GONE
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val testStatusTv = TextView(this).apply {
+            textSize = 11.2f
+            setTextColor(subCol)
+            visibility = View.GONE
+            setPadding(dp(2), 0, dp(2), dp(6))
+        }
+        val testLocalBtn = TextView(this).apply {
+            text = "Test Server"
+            textSize = 11.4f
+            typeface = orynTypeface(semibold = true)
+            setTextColor(accentCol)
+            setPadding(dp(10), dp(5), dp(10), dp(5))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(cardCol)
+                setStroke(dp(1).coerceAtLeast(1), borderCol)
+            }
+            isClickable = true; isFocusable = true
+        }
+        val localHeaderRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(2), 0, dp(6))
+        }
+        localHeaderRow.addView(TextView(this).apply {
+            text = "LOCAL SERVER (OLLAMA / LLAMA.CPP / POCKETPAL)"
+            textSize = 10.2f
+            letterSpacing = 0.06f
+            typeface = orynTypeface(bold = true)
+            setTextColor(subCol)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        localHeaderRow.addView(testLocalBtn)
+        advPanel.addView(localHeaderRow)
+        advPanel.addView(localUrlInput)
+        advPanel.addView(localModelInput)
+        advPanel.addView(testStatusTv)
+        advPanel.addView(TextView(this).apply {
+            text = "PERSONAL CLOUD API KEY (OPTIONAL)"
+            textSize = 10.2f
+            letterSpacing = 0.06f
+            typeface = orynTypeface(bold = true)
+            setTextColor(subCol)
+            setPadding(0, dp(4), 0, dp(6))
+        })
+        advPanel.addView(input)
+        body.addView(advPanel)
+
+        advToggleRow.setOnClickListener {
+            advancedExpanded = !advancedExpanded
+            advPanel.visibility = if (advancedExpanded) View.VISIBLE else View.GONE
+            advChevron.animate().rotation(if (advancedExpanded) 0f else 180f).setDuration(150L).start()
+        }
+        testLocalBtn.setOnClickListener {
+            val u = localUrlInput.text?.toString().orEmpty()
+            testStatusTv.visibility = View.VISIBLE
+            testStatusTv.setTextColor(subCol)
+            testStatusTv.text = "Testing connection…"
+            lifecycleScope.launch {
+                val (ok, msg) = FokkAiEngine.testLocalLlmConnection(u)
+                if (sheetDialog.isShowing) {
+                    testStatusTv.setTextColor(Color.parseColor(if (ok) "#10B981" else "#F87171"))
+                    testStatusTv.text = msg
                 }
             }
         }
-
-        body.addView(TextView(this).apply {
-            text = "LOCAL / LITE LLM SERVER (OPTIONAL)"
-            textSize = 10.6f
-            letterSpacing = 0.08f
-            typeface = orynTypeface(bold = true)
-            setTextColor(subCol)
-            setPadding(0, dp(8), 0, dp(6))
-        })
-        val localUrlInput = buildModernInput("e.g. http://127.0.0.1:11434/v1 (Ollama / llama.cpp)", currentLocalUrl)
-        val localModelInput = buildModernInput("Model name (e.g. qwen2.5:3b, llama3.2)", currentLocalModel)
-        body.addView(localUrlInput)
-        body.addView(localModelInput)
-
-        body.addView(TextView(this).apply {
-            text = "PERSONAL CLOUD API KEY (OPTIONAL)"
-            textSize = 10.6f
-            letterSpacing = 0.08f
-            typeface = orynTypeface(bold = true)
-            setTextColor(subCol)
-            setPadding(0, dp(6), 0, dp(6))
-        })
-        val input = buildModernInput("AIza... (Gemini), gsk_... (Groq), or sk-or-... (OpenRouter)", currentCustomKey)
-        body.addView(input)
+        val liveWatcher = object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { updateActiveHeaderPreview() }
+        }
+        localUrlInput.addTextChangedListener(liveWatcher)
+        localModelInput.addTextChangedListener(liveWatcher)
+        input.addTextChangedListener(liveWatcher)
 
         // Bottom CTA row
         val btnRow = LinearLayout(this).apply {
@@ -44179,7 +44483,7 @@ open class MediaHubActivity : AppCompatActivity() {
             textSize = 13f
             typeface = orynTypeface(semibold = true)
             setTextColor(subCol)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             isClickable = true; isFocusable = true
         }
         val cancelBtn = TextView(this).apply {
@@ -44187,7 +44491,7 @@ open class MediaHubActivity : AppCompatActivity() {
             textSize = 13f
             typeface = orynTypeface(semibold = true)
             setTextColor(subCol)
-            setPadding(dp(14), dp(10), dp(14), dp(10))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
             isClickable = true; isFocusable = true
         }
         val saveBtn = TextView(this).apply {
@@ -44208,22 +44512,24 @@ open class MediaHubActivity : AppCompatActivity() {
         outer.addView(btnRow)
 
         fun renderOnDevice(snap: com.adshield.app.engine.OrynOnDeviceAiEngine.StatusSnapshot) {
+            nanoReadyNow = snap.isAnyReady
             val dotCol = when {
                 snap.isAnyReady -> "#10B981"
                 snap.isAnyDownloadable || snap.isAnyDownloading -> "#F59E0B"
-                else -> "#64748B"
+                else -> "#38BDF8"
             }
             hwDot.background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(Color.parseColor(dotCol))
             }
             hwText.text = when {
-                snap.isAnyReady -> "On-Device Gemini Nano: Ready (AICore active)"
-                snap.isAnyDownloading -> "Gemini Nano: Downloading${snap.downloadProgressPercent?.let { " $it%" }.orEmpty()}"
-                snap.isAnyDownloadable -> "Gemini Nano: Supported — ready to download"
-                else -> "Gemini Nano not on device — Local Server & Smart Search ready"
+                snap.isAnyReady -> "Gemini Nano active on this device"
+                snap.isAnyDownloading -> "Gemini Nano downloading${snap.downloadProgressPercent?.let { " $it%" }.orEmpty()}"
+                snap.isAnyDownloadable -> "Gemini Nano supported — tap Download"
+                else -> "Smart Local Engine active (unlimited & offline-ready)"
             }
             downloadBtn.visibility = if (snap.isAnyDownloadable && !snap.isAnyDownloading) View.VISIBLE else View.GONE
+            updateActiveHeaderPreview()
         }
 
         downloadBtn.setOnClickListener {
@@ -49483,12 +49789,16 @@ open class MediaHubActivity : AppCompatActivity() {
                             } catch (_) {}
                             var ytCfgPr = (window.ytplayer && window.ytplayer.config && window.ytplayer.config.args && window.ytplayer.config.args.raw_player_response) || null;
                             var initPr = window.ytInitialPlayerResponse;
+                            var initVid = initPr && initPr.videoDetails ? String(initPr.videoDetails.videoId || '') : '';
+                            var isSpaChanged = !!(initVid && curVid && initVid !== curVid);
                             function matchesVid(cand) {
                                 return cand && cand.videoDetails && (!curVid || String(cand.videoDetails.videoId || '') === curVid);
                             }
                             var pr = matchesVid(livePr) ? livePr : (matchesVid(flexyPr) ? flexyPr : (matchesVid(ytCfgPr) ? ytCfgPr : (matchesVid(initPr) ? initPr : null)));
-                            if (pr && pr.videoDetails && pr.videoDetails.shortDescription) {
-                                prDesc = String(pr.videoDetails.shortDescription);
+                            if (pr && pr.videoDetails) {
+                                if (pr.videoDetails.title) ytTitle = String(pr.videoDetails.title).trim();
+                                if (pr.videoDetails.author) ytChan = String(pr.videoDetails.author).trim();
+                                if (pr.videoDetails.shortDescription) prDesc = String(pr.videoDetails.shortDescription);
                             }
                             var tracks = pr && pr.captions && pr.captions.playerCaptionsTracklistRenderer && pr.captions.playerCaptionsTracklistRenderer.captionTracks;
                             if (Array.isArray(tracks) && tracks.length > 0) {
@@ -49508,13 +49818,21 @@ open class MediaHubActivity : AppCompatActivity() {
                                 } catch (_) {}
                             }
                         } catch (_) {}
-                        var domDesc = ((document.querySelector('#description-inline-expander, #description, ytd-expandable-video-description-body-renderer, ytm-structured-description-content-renderer') || {}).innerText || (document.querySelector('meta[name="description"]') || {}).content || '').trim();
-                        var ytDesc = (domDesc.length >= prDesc.length ? domDesc : prDesc).trim();
+                        var descEl = document.querySelector('#description-inline-expander, #description, ytd-expandable-video-description-body-renderer, ytm-structured-description-content-renderer');
+                        var rawDomDesc = (descEl && descEl.offsetParent !== null ? (descEl.innerText || '') : '') || (!isSpaChanged ? ((document.querySelector('meta[name="description"]') || {}).content || '') : '');
+                        var ytDesc = (prDesc || '').trim();
+                        if (!ytDesc && rawDomDesc.trim()) {
+                            var titleToks = (ytTitle || '').toLowerCase().split(/[^a-z0-9]+/).filter(function(w){ return w.length >= 3; });
+                            var lowDom = rawDomDesc.toLowerCase();
+                            var sharesTok = titleToks.length === 0 || titleToks.some(function(t){ return lowDom.indexOf(t) !== -1; });
+                            if (!isSpaChanged || sharesTok) ytDesc = rawDomDesc.trim();
+                        }
                         ytDesc = ytDesc.replace(/(?:^|\s)(?:#[\p{L}\p{N}_]+(?:\s+|$)){3,}/gu, ' ').replace(/\s{2,}/g, ' ').trim();
                         var ytComments = Array.from(document.querySelectorAll('#content-text, ytd-comment-thread-renderer #content-text, ytm-comment-thread-renderer .comment-text, ytm-comment-renderer'))
                             .map(function(el){ return (el.innerText || '').replace(/\s+/g, ' ').trim(); })
                             .filter(function(t){ return t.length >= 10 && t.length < 500; })
                             .slice(0, 5);
+                        if (curVid) ytParts.push('VideoId: ' + curVid);
                         if (prCaptionUrl) ytParts.push('CaptionTrackUrl: ' + prCaptionUrl);
                         if (ytTitle) ytParts.push('Video Title: ' + ytTitle);
                         if (ytChan) ytParts.push('Channel: ' + ytChan);

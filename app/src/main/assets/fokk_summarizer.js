@@ -39,9 +39,31 @@
         let title = '';
         const host = window.location.hostname.replace(/^www\./i, '').toLowerCase();
         if (host.includes('youtube.com') || host.includes('youtu.be')) {
-            // YouTube is an SPA: og:title is stale after playlist/video navigation, so prefer live DOM/document.title
-            const ytLive = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1.ytd-watch-metadata, .slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.media-item-headline, #title h1')?.innerText?.trim();
-            title = (ytLive && ytLive.length > 2) ? ytLive : (document.title || '').replace(/^\(\d+\)\s*/, '').trim();
+            // YouTube is an SPA: og:title and <meta name="title"> are stale after navigation
+            let curVid = '';
+            try {
+                const u = new URL(window.location.href);
+                curVid = u.searchParams.get('v') || (u.pathname.match(/^\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/) || [])[1] || '';
+                if (!curVid && host.includes('youtu.be')) {
+                    curVid = (u.pathname.match(/^\/([A-Za-z0-9_-]{6,})/) || [])[1] || '';
+                }
+            } catch (_) {}
+            let matchedTitle = '';
+            try {
+                const mp = document.querySelector('#movie_player');
+                const livePr = (mp && typeof mp.getPlayerResponse === 'function') ? mp.getPlayerResponse() : null;
+                const flexyPr = document.querySelector('ytd-watch-flexy')?.playerData?.playerResponse || null;
+                const initPr = window.ytInitialPlayerResponse || null;
+                const picks = [livePr, flexyPr, initPr];
+                for (const pr of picks) {
+                    if (pr && pr.videoDetails && (!curVid || String(pr.videoDetails.videoId || '') === curVid) && pr.videoDetails.title) {
+                        matchedTitle = String(pr.videoDetails.title).trim();
+                        break;
+                    }
+                }
+            } catch (_) {}
+            const ytLive = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1.ytd-watch-metadata, .slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.slim-video-information-title, h2.media-item-headline, #title h1')?.innerText?.trim();
+            title = matchedTitle || ((ytLive && ytLive.length > 2) ? ytLive : (document.title || '').replace(/^\(\d+\)\s*/, '').trim());
         } else {
             const ogTitle = document.querySelector('meta[property="og:title"]')?.content ||
                             document.querySelector('meta[name="twitter:title"]')?.content;
@@ -564,47 +586,64 @@
 
         // 3. Adapter: YouTube (Mobile & Desktop live video title, channel name, and description)
         if (pageType === 'youtube') {
-            const ytTitle = document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1.ytd-watch-metadata, .slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.media-item-headline, h1.ytd-video-primary-info-renderer, #title h1')?.innerText ||
-                            (document.title || '').replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/i, '').trim() ||
-                            document.querySelector('meta[name="title"]')?.content || '';
-
-            const ytChannel = document.querySelector('.ytm-slim-owner-channel-name, ytm-channel-name a, ytd-channel-name #text a, #channel-name a, #owner #channel-name')?.innerText ||
-                              document.querySelector('meta[itemprop="name"]')?.content || '';
-
-            const ytDesc = document.querySelector('ytm-expandable-video-description-body-renderer, .expandable-video-description-body, #description-inline-expander, ytd-text-inline-expander, #description')?.innerText ||
-                           document.querySelector('meta[name="description"]')?.content || '';
-
-            // Verify active YouTube videoId before reading ytInitialPlayerResponse (SPA never refreshes it!)
-            let activeYtDesc = ytDesc || '';
+            let curVid = '';
             try {
-                let curVid = '';
                 const curUrl = new URL(window.location.href);
                 curVid = curUrl.searchParams.get('v') || '';
                 if (!curVid) {
-                    const sm = curUrl.pathname.match(/\/shorts\/([A-Za-z0-9_-]{6,})/);
+                    const sm = curUrl.pathname.match(/\/(?:shorts|live|embed)\/([A-Za-z0-9_-]{6,})/);
                     if (sm) curVid = sm[1];
                 }
                 if (!curVid && curUrl.hostname.includes('youtu.be')) {
                     const bm = curUrl.pathname.match(/^\/([A-Za-z0-9_-]{6,})/);
                     if (bm) curVid = bm[1];
                 }
-                let livePr = null;
-                try {
-                    const mp = document.querySelector('#movie_player');
-                    if (mp && typeof mp.getPlayerResponse === 'function') livePr = mp.getPlayerResponse();
-                } catch (_mp) {}
-                const initPr = window.ytInitialPlayerResponse;
-                const matchedPr = (livePr && livePr.videoDetails && curVid && String(livePr.videoDetails.videoId || '') === curVid)
-                    ? livePr
-                    : ((initPr && initPr.videoDetails && curVid && String(initPr.videoDetails.videoId || '') === curVid) ? initPr : null);
-                const fullDesc = matchedPr?.videoDetails?.shortDescription || '';
-                if (fullDesc) {
-                    activeYtDesc = fullDesc;
-                }
             } catch (_e) {}
 
-            // Replace raw ytDesc entry with verified active description (never leaks prior SPA song!)
+            let livePr = null;
+            let flexyPr = null;
+            try {
+                const mp = document.querySelector('#movie_player');
+                if (mp && typeof mp.getPlayerResponse === 'function') livePr = mp.getPlayerResponse();
+            } catch (_mp) {}
+            try {
+                const flexy = document.querySelector('ytd-watch-flexy');
+                if (flexy && flexy.playerData && flexy.playerData.playerResponse) flexyPr = flexy.playerData.playerResponse;
+            } catch (_fx) {}
+            const initPr = window.ytInitialPlayerResponse;
+            const initVid = initPr && initPr.videoDetails ? String(initPr.videoDetails.videoId || '') : '';
+            const isSpaVideoChanged = !!(initVid && curVid && initVid !== curVid);
+            const matchesCur = (pr) => !!(pr && pr.videoDetails && (!curVid || String(pr.videoDetails.videoId || '') === curVid));
+            const matchedPr = matchesCur(livePr) ? livePr : (matchesCur(flexyPr) ? flexyPr : (matchesCur(initPr) ? initPr : null));
+
+            const ytTitle = (matchedPr?.videoDetails?.title || '') ||
+                            document.querySelector('h1.ytd-watch-metadata yt-formatted-string, h1.ytd-watch-metadata, .slim-video-metadata-title, ytm-slim-video-metadata-section-renderer h2, h2.slim-video-information-title, h2.media-item-headline, h1.ytd-video-primary-info-renderer, #title h1')?.innerText ||
+                            (document.title || '').replace(/^\(\d+\)\s*/, '').replace(/\s*-\s*YouTube$/i, '').trim() ||
+                            (!isSpaVideoChanged ? (document.querySelector('meta[name="title"]')?.content || '') : '');
+
+            const ytChannel = (matchedPr?.videoDetails?.author || '') ||
+                              document.querySelector('.ytm-slim-owner-channel-name, ytm-channel-name a, ytd-channel-name #text a, #channel-name a, #owner #channel-name')?.innerText ||
+                              (!isSpaVideoChanged ? (document.querySelector('meta[itemprop="name"]')?.content || '') : '');
+
+            const domDescEl = document.querySelector('ytm-expandable-video-description-body-renderer, .expandable-video-description-body, #description-inline-expander, ytd-text-inline-expander, #description');
+            const rawDomDesc = (domDescEl && domDescEl.offsetParent !== null ? (domDescEl.innerText || '') : '') ||
+                               (!isSpaVideoChanged ? (document.querySelector('meta[name="description"]')?.content || '') : '');
+
+            // Always prefer verified active PlayerResponse description; guard DOM fallback against stale SPA text
+            let activeYtDesc = (matchedPr?.videoDetails?.shortDescription || '').trim();
+            if (!activeYtDesc && rawDomDesc.trim()) {
+                const titleToks = (ytTitle || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w.length >= 3 && !STOP_WORDS.has(w));
+                const lowDom = rawDomDesc.toLowerCase();
+                const sharesTitleToken = titleToks.length === 0 || titleToks.some(t => lowDom.includes(t));
+                const looksLikeOtherTitleDump = /\|.*\|.*\|/.test(rawDomDesc.slice(0, 140)) && !sharesTitleToken;
+                if (!looksLikeOtherTitleDump && (!isSpaVideoChanged || sharesTitleToken)) {
+                    activeYtDesc = rawDomDesc.trim();
+                }
+            }
+
+            // Replace raw ytDesc entry with verified active description (never leaks prior SPA song/movie!)
             const ytLines = [];
+            if (curVid) ytLines.push(`VideoId: ${curVid}`);
             if (ytTitle.trim()) ytLines.push(`Video Title: ${ytTitle.trim()}`);
             if (ytChannel.trim()) ytLines.push(`Channel: ${ytChannel.trim()}`);
             if (activeYtDesc.trim()) {

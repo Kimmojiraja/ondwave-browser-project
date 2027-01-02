@@ -5467,7 +5467,7 @@ object FokkSearchAggregator {
                     val deferLeadThumb = hasValidLeadThumb && wantsFilmOrSeries && imdbDef != null
 
                     val skipFileRx = Regex(
-                        """(?i)(?:commons-logo|ambox|flag[_\s]of|symbol[_\s]|icon|edit-ltr|noun-|map[_\s]of|locator|coat[_\s]of[_\s]arms|seal[_\s]of|signature|autograph|chart|graph|diagram|wordmark|lock-|star[_\s]|question[_\s]|placeholder|disambig|blue[_\s]pencil|wikiquote|wiktionary|wikisource|wikinews|red[_\s]pog|blank|logo\.|logo_|poster[_\s]logo|soundtrack|rating|tv-ma|pg-13|mpaa|certificate|warning|arrow|button|badge|emblem|stamp|coin|banknote|medal|trophy[_\s]icon|qr[_\s]code|screenshot|webpage)"""
+                        """(?i)(?:commons-logo|ambox|flag[_\s]of|symbol[_\s]|icon|edit-ltr|noun-|map[_\s]of|locator|coat[_\s]of[_\s]arms|seal[_\s]of|signature|autograph|chart|graph|diagram|wordmark|lock-|star[_\s]|question[_\s]|placeholder|disambig|blue[_\s]pencil|wikiquote|wiktionary|wikisource|wikinews|wikipe[-_\s]?tan|comic[-_\s]?book|stub[-_\s]?|red[_\s]pog|blank|logo\.|logo_|poster[_\s]logo|soundtrack|rating|tv-ma|pg-13|mpaa|certificate|warning|arrow|button|badge|emblem|stamp|coin|banknote|medal|trophy[_\s]icon|qr[_\s]code|screenshot|webpage|search[_\s-]?engine|search[_\s-]?results|results[_\s-]?page|serp)"""
                     )
                     val skipCorpBuildingRx = Regex("""(?i)\b(?:headquarters|office[_\s]building|hq|studios?[_\s]lot|campus)\b""")
                     val wantsCorpBuilding = Regex("""(?i)\b(?:headquarters|building|office|campus|architecture|tower|stadium|studio\s+lot)\b""").containsMatchIn(ctxLow)
@@ -5643,6 +5643,14 @@ object FokkSearchAggregator {
                         lowerThumb.contains("no_image") ||
                         lowerThumb.contains("placeholder") ||
                         lowerThumb.contains("disambig") ||
+                        lowerThumb.contains("wikipe-tan") ||
+                        lowerThumb.contains("wikipe_tan") ||
+                        lowerThumb.contains("comic_book") ||
+                        lowerThumb.contains("comic-book") ||
+                        lowerThumb.contains("search_engine") ||
+                        lowerThumb.contains("search_results") ||
+                        lowerDesc.contains("results page") ||
+                        lowerDesc.contains("display of results") ||
                         lowerDesc.contains("disambiguation") ||
                         lowerDesc.contains("wikimedia list article") ||
                         lowerDesc.contains("topics referred to by") ||

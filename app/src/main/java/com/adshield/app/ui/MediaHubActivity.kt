@@ -22143,6 +22143,80 @@ open class MediaHubActivity : AppCompatActivity() {
         com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.ORYN -> "Built-in · Summary & verify"
     }
 
+    /**
+     * Builds a concise context-relevant card subtitle from the current summary or answer text
+     * (zero extra tokens/requests). Keeps structured media/source labels (e.g. "2026 · Film") intact,
+     * and strips generic "(born YYYY)" boilerplate when falling back to a wiki bio.
+     */
+    private fun buildContextEntityCaption(
+        entityTitle: String,
+        contextText: String,
+        fallbackCaption: String
+    ): String {
+        val rawFallback = fallbackCaption.trim()
+        val isStructuredLabel = Regex("""^(?:\d{4}\s*·\s*|YouTube\s*·\s*)""", RegexOption.IGNORE_CASE).containsMatchIn(rawFallback)
+        if (isStructuredLabel) return rawFallback
+
+        val cleanEntity = entityTitle
+            .replace(Regex("""\s*\([^)]*\)\s*$"""), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+        if (cleanEntity.length >= 3 && contextText.isNotBlank()) {
+            val tokens = cleanEntity.split(Regex("""\s+""")).filter { it.length >= 4 }
+            val fullLow = cleanEntity.lowercase(Locale.ROOT)
+            val surname = tokens.lastOrNull()?.lowercase(Locale.ROOT).orEmpty()
+            val sentences = contextText
+                .replace(Regex("""\s+"""), " ")
+                .replace(Regex("""\[\d+(?:\s*,\s*\d+)*]"""), "")
+                .replace(Regex("""[*_`]+"""), "")
+                .split(Regex("""(?<=[.!?])\s+"""))
+                .map { it.trim() }
+                .filter { it.length in 18..280 }
+
+            val matched = sentences.firstOrNull { s ->
+                val sLow = s.lowercase(Locale.ROOT)
+                sLow.contains(fullLow)
+            } ?: if (surname.length >= 5) {
+                sentences.firstOrNull { s ->
+                    Regex("""\b${Regex.escape(surname)}\b""", RegexOption.IGNORE_CASE).containsMatchIn(s)
+                }
+            } else null
+
+            if (matched != null) {
+                val maxLen = 64
+                // Prefer the tightest action clause around the entity mention when sentence is long
+                val cleanedMatch = matched
+                    .replace(Regex("""^(?:and|but|while|meanwhile|also|however|in addition),?\s+""", RegexOption.IGNORE_CASE), "")
+                    .trim()
+                val candidate = if (cleanedMatch.length <= maxLen) {
+                    cleanedMatch.trimEnd('.')
+                } else {
+                    val mIdx = cleanedMatch.lowercase(Locale.ROOT).indexOf(fullLow)
+                        .takeIf { it >= 0 } ?: if (surname.length >= 5) cleanedMatch.lowercase(Locale.ROOT).indexOf(surname) else 0
+                    val afterIdx = (mIdx + cleanEntity.length).coerceAtMost(cleanedMatch.length)
+                    val tail = cleanedMatch.substring(afterIdx).trimStart(',', ':', ';', '-', ' ')
+                    when {
+                        tail.length in 14..maxLen -> tail.replaceFirstChar { it.uppercaseChar() }.trimEnd('.')
+                        tail.length > maxLen -> {
+                            val cut = tail.take(maxLen)
+                            cut.substringBeforeLast(' ').ifBlank { cut }.trimEnd(',', ';', '-', '.') + "…"
+                        }
+                        else -> {
+                            val cut = cleanedMatch.take(maxLen)
+                            cut.substringBeforeLast(' ').ifBlank { cut }.trimEnd(',', ';', '-', '.') + "…"
+                        }
+                    }
+                }
+                if (candidate.length >= 12) return candidate
+            }
+        }
+        return rawFallback
+            .replace(Regex("""\s*\(\s*born[^)]*\)\s*""", RegexOption.IGNORE_CASE), " ")
+            .replace(Regex(""",?\s*born\s+(?:in\s+)?\d{4}.*$""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+    }
+
     private fun showAiProviderPickerSheet(
         currentProvider: com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider,
         hasAttachableContext: Boolean,
@@ -22158,13 +22232,11 @@ open class MediaHubActivity : AppCompatActivity() {
         val d = resources.displayMetrics.density
         fun dp(v: Int) = (v * d).toInt()
         val isLight = isAppInLightMode()
-        val bgCol = Color.parseColor(if (isLight) "#FAFBFD" else "#0F141E")
-        val rowBg = Color.parseColor(if (isLight) "#FFFFFF" else "#161D2A")
-        val rowSelBg = Color.parseColor(if (isLight) "#F0FDFA" else "#102826")
-        val strokeCol = Color.parseColor(if (isLight) "#E2E8F0" else "#232D3F")
-        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F8FAFC")
-        val subCol = Color.parseColor(if (isLight) "#64748B" else "#94A3B8")
-        val accentCol = Color.parseColor(if (isLight) "#0F766E" else "#2DD4BF")
+        val bgCol = Color.parseColor(if (isLight) "#FFFFFF" else "#0E1015")
+        val divCol = Color.parseColor(if (isLight) "#E5E7EB" else "#1E222B")
+        val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
+        val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A92A2")
+        val accentCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
 
         dlg.setOnShowListener {
             dlg.findViewById<FrameLayout>(com.google.android.material.R.id.design_bottom_sheet)?.let { s ->
@@ -22178,32 +22250,32 @@ open class MediaHubActivity : AppCompatActivity() {
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(10), dp(16), dp(16) + systemBottomInsetPx)
+            setPadding(dp(20), dp(10), dp(20), dp(18) + systemBottomInsetPx)
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(bgCol)
-                cornerRadii = floatArrayOf(24f * d, 24f * d, 24f * d, 24f * d, 0f, 0f, 0f, 0f)
+                cornerRadii = floatArrayOf(22f * d, 22f * d, 22f * d, 22f * d, 0f, 0f, 0f, 0f)
             }
         }
         root.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(dp(36), dp(4)).apply {
-                gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(12)
+                gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14)
             }
             background = android.graphics.drawable.GradientDrawable().apply {
-                cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#CBD5E1" else "#334155"))
+                cornerRadius = 999f; setColor(Color.parseColor(if (isLight) "#D1D5DB" else "#2F3440"))
             }
         })
         root.addView(TextView(this).apply {
             text = sheetTitle
-            textSize = 18f
+            textSize = 18.5f
             typeface = orynTypeface(bold = true)
             setTextColor(titleCol)
-            setPadding(dp(4), 0, dp(4), dp(2))
+            setPadding(0, 0, 0, dp(2))
         })
         root.addView(TextView(this).apply {
             text = sheetSubtitle
-            textSize = 12f
+            textSize = 12.2f
             setTextColor(subCol)
-            setPadding(dp(4), 0, dp(4), dp(12))
+            setPadding(0, 0, 0, dp(10))
         })
 
         val scroll = androidx.core.widget.NestedScrollView(this).apply {
@@ -22212,25 +22284,20 @@ open class MediaHubActivity : AppCompatActivity() {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         }
         val listCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val rippleAttr = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, rippleAttr, true)
         val orderedProviders = if (putCurrentFirst) {
             listOf(currentProvider) + com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.values().filterNot { it == currentProvider }
         } else {
             com.adshield.app.engine.OndwaveAiPanelEngine.AiProvider.values().toList()
         }
-        orderedProviders.forEach { prov ->
+        orderedProviders.forEachIndexed { idx, prov ->
             val sel = prov == currentProvider
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(10), dp(12), dp(10))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    bottomMargin = dp(6)
-                }
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 14f * d
-                    setColor(if (sel) rowSelBg else rowBg)
-                    setStroke(dp(if (sel) 1 else 1), if (sel) accentCol else strokeCol)
-                }
+                setPadding(dp(2), dp(12), dp(2), dp(12))
+                setBackgroundResource(rippleAttr.resourceId)
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -22239,17 +22306,17 @@ open class MediaHubActivity : AppCompatActivity() {
                 }
             }
             val logoWrap = FrameLayout(this).apply {
-                layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(12) }
+                layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginEnd = dp(13) }
                 background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 10f * d
-                    setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#1E2636"))
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(Color.parseColor(if (isLight) "#F4F4F5" else "#171A21"))
                 }
             }
             val logoIv = ImageView(this).apply {
-                layoutParams = FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER)
+                layoutParams = FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER)
                 scaleType = ImageView.ScaleType.FIT_CENTER
             }
-            loadAiProviderLogoInto(logoIv, prov)
+            loadAiProviderLogoInto(logoIv, prov, useLightSurface = isLight, monochromeGlyph = true)
             logoWrap.addView(logoIv)
             row.addView(logoWrap)
 
@@ -22271,35 +22338,28 @@ open class MediaHubActivity : AppCompatActivity() {
                 nameRow.addView(TextView(this).apply {
                     text = badgeText
                     textSize = 10f
-                    typeface = orynTypeface(bold = true)
-                    setTextColor(accentCol)
-                    setPadding(dp(7), dp(2), dp(7), dp(2))
+                    typeface = orynTypeface(medium = true)
+                    setTextColor(subCol)
+                    setPadding(dp(7), dp(1), dp(7), dp(1))
                     layoutParams = LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT,
                         ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { marginStart = dp(7) }
+                    ).apply { marginStart = dp(8) }
                     background = android.graphics.drawable.GradientDrawable().apply {
                         cornerRadius = 999f
-                        setColor(Color.parseColor(if (isLight) "#CCFBF1" else "#123834"))
+                        setStroke(dp(1).coerceAtLeast(1), divCol)
                     }
                 })
             }
             meta.addView(nameRow)
             meta.addView(TextView(this).apply {
                 text = aiProviderSubtitle(prov)
-                textSize = 11.4f
+                textSize = 11.8f
                 setTextColor(subCol)
             })
             row.addView(meta)
 
             if (sel) {
-                row.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(dp(8), dp(8)).apply { marginEnd = dp(6) }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        shape = android.graphics.drawable.GradientDrawable.OVAL
-                        setColor(accentCol)
-                    }
-                })
                 row.addView(ImageView(this).apply {
                     setImageResource(R.drawable.ic_check)
                     imageTintList = ColorStateList.valueOf(accentCol)
@@ -22307,24 +22367,26 @@ open class MediaHubActivity : AppCompatActivity() {
                 })
             }
             listCol.addView(row)
+            if (idx < orderedProviders.lastIndex) {
+                listCol.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+                    setBackgroundColor(divCol)
+                })
+            }
         }
 
         if (hasAttachableContext) {
             listCol.addView(View(this).apply {
                 layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
-                    topMargin = dp(6); bottomMargin = dp(10)
+                    topMargin = dp(4)
                 }
-                setBackgroundColor(strokeCol)
+                setBackgroundColor(divCol)
             })
             val pasteRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(12), dp(11), dp(12), dp(11))
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    cornerRadius = 14f * d
-                    setColor(rowBg)
-                    setStroke(dp(1).coerceAtLeast(1), strokeCol)
-                }
+                setPadding(dp(2), dp(13), dp(2), dp(10))
+                setBackgroundResource(rippleAttr.resourceId)
                 isClickable = true
                 isFocusable = true
                 setOnClickListener {
@@ -22334,13 +22396,13 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             pasteRow.addView(ImageView(this).apply {
                 setImageResource(R.drawable.ic_paste)
-                imageTintList = ColorStateList.valueOf(accentCol)
-                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(10) }
+                imageTintList = ColorStateList.valueOf(subCol)
+                layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { marginEnd = dp(12) }
             })
             pasteRow.addView(TextView(this).apply {
                 text = "Paste page context"
-                textSize = 13.5f
-                typeface = orynTypeface(semibold = true)
+                textSize = 13.8f
+                typeface = orynTypeface(medium = true)
                 setTextColor(titleCol)
             })
             listCol.addView(pasteRow)
@@ -29259,7 +29321,8 @@ open class MediaHubActivity : AppCompatActivity() {
 
             fun renderInlineMediaCardsInto(
                 holder: LinearLayout,
-                cards: List<Pair<Triple<String, String, Pair<String, String>>, Boolean>>
+                cards: List<Pair<Triple<String, String, Pair<String, String>>, Boolean>>,
+                contextText: String = currentExecutiveSummary
             ) {
                 if (cards.isEmpty()) return
                 holder.removeAllViews()
@@ -29278,10 +29341,11 @@ open class MediaHubActivity : AppCompatActivity() {
                     val cardW = if (usePosterStyle) 114 else 168
                     val cardH = if (usePosterStyle) 164 else 132
                     val dest = if (openUrl.startsWith("http")) openUrl else currentSearchEngine.searchUrl + Uri.encode(cTitle)
+                    val smartSub = if (usePosterStyle) cSub else buildContextEntityCaption(cTitle, contextText, cSub)
                     val cardWrap = buildVisualCardFunc?.invoke(
                         imgUrl,
                         cTitle,
-                        cSub,
+                        smartSub,
                         dest,
                         cardW,
                         cardH - 18,
@@ -29819,7 +29883,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                     if (fetched.isNotEmpty()) {
                                         withContext(Dispatchers.Main) {
                                             if (!sheetDialog.isShowing) return@withContext
-                                            renderInlineMediaCardsInto(inlineMediaHolder, fetched)
+                                            renderInlineMediaCardsInto(inlineMediaHolder, fetched, cleanAns)
                                             upsertInlineRecord(cleanQ, cleanAns, reply.sources, fetched)
                                         }
                                     }
@@ -31153,9 +31217,10 @@ open class MediaHubActivity : AppCompatActivity() {
                                 ""
                             ).trim()
                             if (shouldUseEntityCard(it) && !showPlusWatermark) {
+                                val smartCap = buildContextEntityCaption(it.title, currentExecutiveSummary, it.caption)
                                 labelTitleTv.text = cleanT.ifBlank { it.title }
-                                labelCapTv.text = it.caption
-                                labelCapTv.visibility = if (it.caption.isNotBlank()) View.VISIBLE else View.GONE
+                                labelCapTv.text = smartCap
+                                labelCapTv.visibility = if (smartCap.isNotBlank()) View.VISIBLE else View.GONE
                                 labelWrap.visibility = View.VISIBLE
                             } else {
                                 labelWrap.visibility = View.GONE
@@ -31290,7 +31355,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             buildDarkFooterVisualCard(
                                 imgUrl = item.imageUrl,
                                 cardTitle = item.title,
-                                cardCaption = item.caption,
+                                cardCaption = buildContextEntityCaption(item.title, currentExecutiveSummary, item.caption),
                                 sourceUrl = item.sourceUrl,
                                 widthDp = 172,
                                 imgHeightDp = if (useCurved) 124 else 178,
@@ -31327,7 +31392,7 @@ open class MediaHubActivity : AppCompatActivity() {
                         buildDarkFooterVisualCard(
                             imgUrl = item.imageUrl,
                             cardTitle = item.title,
-                            cardCaption = item.caption,
+                            cardCaption = buildContextEntityCaption(item.title, currentExecutiveSummary, item.caption),
                             sourceUrl = item.sourceUrl,
                             widthDp = 172,
                             imgHeightDp = if (useCurved) 124 else 178,
@@ -31636,7 +31701,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             ).apply { topMargin = (10 * density).toInt() }
                         }
                         qaBlock.addView(mediaHolder)
-                        renderInlineMediaCardsInto(mediaHolder, restoredCards)
+                        renderInlineMediaCardsInto(mediaHolder, restoredCards, rec.optString("answer"))
                     }
                     val restoredSrcs = mutableListOf<CorroboratedSource>()
                     rec.optJSONArray("sources")?.let { sArr ->
@@ -32847,7 +32912,7 @@ open class MediaHubActivity : AppCompatActivity() {
                                             VisualStripCard(
                                                 bmp = bmp,
                                                 pillLabel = wordSafePill.ifBlank { "Wikipedia" },
-                                                previewTitle = "${vItem.title} — ${vItem.caption}",
+                                                previewTitle = "${vItem.title} — ${buildContextEntityCaption(cleanEntityTitle, cleanAnswerText, vItem.caption)}",
                                                 sourceDomain = runCatching { Uri.parse(vItem.sourceUrl).host?.removePrefix("www.").orEmpty() }.getOrDefault("").ifBlank { "Wikipedia" },
                                                 targetUrl = vItem.sourceUrl.ifBlank { imgUrl }
                                             )
@@ -41877,6 +41942,10 @@ open class MediaHubActivity : AppCompatActivity() {
                             val isSocialOrRef = socialAndRefSkip.any { s -> d == s || d.endsWith(".$s") }
                             val isStale = com.adshield.app.engine.OndwavePageVerifier.isStaleSourceTimestamp(it.timestamp, maxAgeDays = 90)
                             d.isNotBlank() &&
+                                d.contains('.') &&
+                                !d.equals("epoch", ignoreCase = true) &&
+                                !it.url.startsWith("epoch://", ignoreCase = true) &&
+                                !tLow.contains("epoch terminal") &&
                                 d != ownNormHost &&
                                 d !in lowValueHosts &&
                                 !isSocialOrRef &&
@@ -42956,7 +43025,9 @@ open class MediaHubActivity : AppCompatActivity() {
                         .filter { it.length >= 3 && it.lowercase(Locale.ROOT) !in serpPublisherIgnore }
                         .distinct()
                         .take(6)
-                    if (currentVisualEvidence.isEmpty()) {
+                    // Load visual gallery only on cached restores here; fresh summaries wait for the post-LLM
+                    // pass below so raw search-engine/preload thumbnails never flash during "Preparing brief".
+                    if (isRestoredFinalized && currentVisualEvidence.isEmpty()) {
                         lifecycleScope.launch(Dispatchers.IO) {
                             val focalSubject = cleanSearchTitle.ifBlank { title }
                             val isSingleSubjectMode = isSerpPageNow || (!isSocialPostHost && activeYtId.isBlank() && focalSubject.split(Regex("""\s+""")).size <= 5)
@@ -47269,23 +47340,52 @@ open class MediaHubActivity : AppCompatActivity() {
         val isLight = isAppInLightMode()
         val density = resources.displayMetrics.density
         fun wDp(v: Int) = (v * density).toInt()
-        val dlg = BottomSheetDialog(this, R.style.Theme_AdShield_BottomSheet)
+        val dlg = android.app.Dialog(this, android.R.style.Theme_NoTitleBar)
+        val bgCol = Color.parseColor(if (isLight) "#FFFFFF" else "#090B0E")
+        configureFullScreenAssistantDialog(dlg, bgCol, isLight)
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(wDp(20), wDp(20), wDp(20), wDp(28))
-            setBackgroundColor(Color.parseColor(if (isLight) "#FAF9F6" else "#0A0C12"))
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+            setPadding(wDp(20), systemTopInsetPx + wDp(12), wDp(20), systemBottomInsetPx + wDp(18))
+            setBackgroundColor(bgCol)
         }
         val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
         val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A92A2")
-        val divCol = Color.parseColor(if (isLight) "#E4E7EC" else "#1F242D")
-        val softBg = Color.parseColor(if (isLight) "#ECEFF3" else "#151820")
+        val divCol = Color.parseColor(if (isLight) "#E5E7EB" else "#1E222B")
+        val btnBg = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
+        val btnInk = Color.parseColor(if (isLight) "#FFFFFF" else "#090B0E")
 
-        root.addView(TextView(this).apply {
-            text = "Web Brain"; textSize = 20f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(titleCol)
+        val headerRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        headerRow.addView(TextView(this).apply {
+            text = "Web Brain"
+            textSize = 22f
+            typeface = orynTypeface(bold = true)
+            setTextColor(titleCol)
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         })
+        headerRow.addView(ImageView(this).apply {
+            setImageResource(R.drawable.ic_close)
+            imageTintList = ColorStateList.valueOf(subCol)
+            setPadding(wDp(8), wDp(8), wDp(8), wDp(8))
+            layoutParams = LinearLayout.LayoutParams(wDp(36), wDp(36))
+            isClickable = true
+            isFocusable = true
+            contentDescription = "Close Web Brain"
+            setOnClickListener { dlg.dismiss() }
+        })
+        root.addView(headerRow)
         root.addView(TextView(this).apply {
             text = "Topics & pages you've read recently — all stored privately on device."
-            textSize = 12.6f; setTextColor(subCol); setPadding(0, wDp(4), 0, wDp(14))
+            textSize = 12.8f
+            setTextColor(subCol)
+            setPadding(0, wDp(4), 0, wDp(16))
+        })
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
+            setBackgroundColor(divCol)
         })
 
         val histRaw = localPrefs.getString(PREF_FOKK_AI_HISTORY, "[]") ?: "[]"
@@ -47300,20 +47400,24 @@ open class MediaHubActivity : AppCompatActivity() {
                 ))
             }
         }
-        val clusters = com.adshield.app.engine.OndwaveIntelligenceSuite.buildWebBrainClusters(items, maxClusters = 8)
+        val clusters = com.adshield.app.engine.OndwaveIntelligenceSuite.buildWebBrainClusters(items, maxClusters = 16)
         val scroll = android.widget.ScrollView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (resources.displayMetrics.heightPixels * 0.48f).toInt())
+            overScrollMode = View.OVER_SCROLL_NEVER
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
-        val listBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val listBox = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, wDp(4), 0, wDp(12))
+        }
         if (clusters.isEmpty()) {
             listBox.addView(TextView(this).apply {
                 text = "Summarize a few pages to build your topic memory automatically."
-                textSize = 13f; setTextColor(subCol); setPadding(0, wDp(8), 0, wDp(8))
+                textSize = 13.5f; setTextColor(subCol); setPadding(0, wDp(18), 0, wDp(8))
             })
         } else {
             clusters.forEachIndexed { idx, cl ->
                 val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL; setPadding(0, wDp(10), 0, wDp(10))
+                    orientation = LinearLayout.VERTICAL; setPadding(0, wDp(13), 0, wDp(13))
                     isClickable = true; isFocusable = true
                     setOnClickListener {
                         dlg.dismiss()
@@ -47322,13 +47426,13 @@ open class MediaHubActivity : AppCompatActivity() {
                     }
                 }
                 row.addView(TextView(this).apply {
-                    text = "${cl.topic}  ·  ${cl.count} pages"
-                    textSize = 14.5f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD); setTextColor(titleCol)
+                    text = "${cl.topic} · ${cl.count} pages"
+                    textSize = 14.8f; typeface = orynTypeface(semibold = true); setTextColor(titleCol)
                 })
                 row.addView(TextView(this).apply {
-                    text = "${cl.latestVerdict} — ${cl.latestTitle}"
-                    textSize = 12f; setTextColor(subCol); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
-                    setPadding(0, wDp(2), 0, 0)
+                    text = if (cl.latestVerdict.isNotBlank()) "${cl.latestVerdict} — ${cl.latestTitle}" else cl.latestTitle
+                    textSize = 12.2f; setTextColor(subCol); maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+                    setPadding(0, wDp(3), 0, 0)
                 })
                 listBox.addView(row)
                 if (idx < clusters.lastIndex) listBox.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1); setBackgroundColor(divCol) })
@@ -47340,11 +47444,11 @@ open class MediaHubActivity : AppCompatActivity() {
         if (items.isNotEmpty()) {
             root.addView(TextView(this).apply {
                 text = "Listen to recent 5 briefings"
-                textSize = 12.6f; typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                setTextColor(titleCol); gravity = Gravity.CENTER
-                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 999f; setColor(softBg) }
-                setPadding(wDp(16), wDp(11), wDp(16), wDp(11))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = wDp(14) }
+                textSize = 13f; typeface = orynTypeface(semibold = true)
+                setTextColor(btnInk); gravity = Gravity.CENTER
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 10f * density; setColor(btnBg) }
+                setPadding(wDp(16), wDp(13), wDp(16), wDp(13))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = wDp(12) }
                 isClickable = true; isFocusable = true
                 setOnClickListener {
                     briefingQueue.clear()

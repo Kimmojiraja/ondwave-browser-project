@@ -1,0 +1,78 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Architecture — ondwave</title>
+    <link rel="canonical" href="https://ondwave.com/architecture.html">
+    <meta name="description" content="How ondwave works under the hood: adblock-rust, Smart-Cloak, Oryn AI hybrid routing, zero-token Verify, and Epoch offline storage.">
+    <link rel="icon" type="image/png" sizes="512x512" href="assets/ondwave_orb_dark.png">
+    <style>
+        :root { --bg:#080B10; --card:#10151E; --text:#F4F5F7; --muted:#98A2B3; --line:#1E2532; --accent:#E2E8F0; --pill:#171E2A; }
+        @media (prefers-color-scheme: light) { :root { --bg:#F9FAFB; --card:#FFFFFF; --text:#0F172A; --muted:#475569; --line:#E2E8F0; --accent:#0F172A; --pill:#F1F5F9; } }
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.68; -webkit-font-smoothing:antialiased; }
+        .wrap { max-width:780px; margin:0 auto; padding:28px 20px 64px; }
+        nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:20px; margin-bottom:32px; border-bottom:1px solid var(--line); }
+        .brand { display:inline-flex; align-items:center; gap:9px; color:var(--text); text-decoration:none; font-weight:700; font-size:16px; letter-spacing:-0.02em; }
+        .brand img { width:26px; height:26px; border-radius:6px; }
+        .navlinks { display:flex; gap:16px; flex-wrap:wrap; font-size:13.5px; }
+        .navlinks a { color:var(--muted); text-decoration:none; font-weight:500; }
+        .navlinks a:hover, .navlinks a.active { color:var(--text); }
+        .eyebrow { font-size:11.5px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+        h1 { font-size:clamp(28px,4vw,36px); letter-spacing:-0.03em; line-height:1.15; margin-bottom:10px; }
+        .updated { font-size:13px; color:var(--muted); margin-bottom:22px; }
+        h2 { font-size:19px; letter-spacing:-0.02em; margin:30px 0 10px; padding-top:20px; border-top:1px solid var(--line); }
+        p, li { font-size:14.8px; color:var(--muted); margin-bottom:10px; }
+        p strong, li strong { color:var(--text); }
+        ul { padding-left:20px; margin-bottom:14px; }
+        code { background:var(--pill); border:1px solid var(--line); padding:1px 5px; font-size:12.8px; color:var(--text); }
+        a { color:var(--accent); text-underline-offset:3px; }
+        footer { margin-top:44px; padding-top:20px; border-top:1px solid var(--line); font-size:12.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <nav>
+        <a class="brand" href="index.html"><img src="assets/ondwave_orb_dark.png" alt="ondwave">ondwave</a>
+        <div class="navlinks">
+            <a href="privacy.html">Privacy</a>
+            <a href="security.html">Security</a>
+            <a href="architecture.html" class="active">Architecture</a>
+            <a href="terms.html">Terms</a>
+            <a href="https://github.com/fokk-labs/ondwave" target="_blank" rel="noopener">GitHub</a>
+        </div>
+    </nav>
+
+    <div class="eyebrow">Official Documentation · Fokk Labs</div>
+    <h1>Technical Architecture</h1>
+    <p class="updated">Last updated: January 2, 2027 · Matches Android release v3.2.26</p>
+
+    <p>Every privacy and engineering claim in ondwave maps directly to inspectable source code in our public repository. Here is how each subsystem operates.</p>
+
+    <h2>1. ondwave Shield (<code>libadblock_ffi.so</code>)</h2>
+    <p>Local request and cosmetic filtering built on Brave's Rust <code>adblock-rust</code> engine (MPL-2.0) paired with community filter lists (EasyList, EasyPrivacy, uAssets, Brave lists, AdmiraList). Scriptlet bundles are merged at CI build time via <code>tools/merge_adblock_resources.js</code>.</p>
+
+    <h2>2. Smart-Cloak &amp; Veil Routing</h2>
+    <p><strong>Smart-Cloak</strong> encrypts DNS via DoH and performs local browser-level TLS SNI fragmentation. <strong>ondwave Veil</strong> supports browser-WebView SOCKS/HTTP proxy routing, compatible Tor endpoints, an optional Cloudflare edge relay, or local Wi-Fi desktop pairing (Home-Base). Android does <strong>not</strong> run a system-wide VPN tunnel or request <code>VpnService</code>.</p>
+
+    <h2>3. Oryn AI &amp; Zero-Token Verify</h2>
+    <ul>
+        <li><strong><code>OndwavePageVerifier.kt</code>:</strong> Deterministic pure-JVM claim extraction and multi-source verification. Separates official media, reference docs, news reports, and social posts; blocks social echo laundering; validates timestamps against the device clock; and caps external comparison sources at 10.</li>
+        <li><strong><code>FokkSearchAggregator.kt</code>:</strong> Free-first parallel search across DuckDuckGo, Google News RSS, Bing News RSS, Wikipedia/Wikidata, and Readability4J, with sliding-window throttling on optional backup APIs.</li>
+        <li><strong><code>FokkAiEngine.kt</code>:</strong> Hybrid inference supporting on-device models where available, user-supplied API keys (BYOK), or the optional Cloudflare Worker relay (<code>cloudflare-worker/worker.js</code>) across named providers listed in <a href="privacy.html">Privacy Policy</a>.</li>
+    </ul>
+
+    <h2>4. ondwave Epoch, Pulse &amp; Privacy Vault</h2>
+    <p>Offline snapshots, Myers word-level page revision diffs, third-party connection inspection, and encrypted credential/TOTP storage live inside the app's private Android sandbox (<code>/data/data/com.adshield.app/</code>).</p>
+
+    <h2>5. Build &amp; Verification</h2>
+    <p>Android builds and unit tests run on GitHub Actions CI (JDK 17, Android SDK 35, Gradle 8.9+), including Kotlin compilation, unit tests (<code>testDirectReleaseUnitTest</code>), Android lint checks, and R8 minification. Full Markdown doc: <a href="https://github.com/fokk-labs/ondwave/blob/main/ARCHITECTURE.md" target="_blank" rel="noopener">ARCHITECTURE.md</a>.</p>
+
+    <footer>
+        <span>&copy; 2027 ondwave · Published by Fokk Labs</span>
+        <span>Not affiliated with Wave Browser (wavebrowser.co)</span>
+    </footer>
+</div>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Privacy Policy — ondwave</title>
+    <link rel="canonical" href="https://ondwave.com/privacy.html">
+    <meta name="description" content="Exact privacy boundaries for ondwave by Fokk Labs: what stays on-device, what leaves your device, and every named AI and search provider.">
+    <link rel="icon" type="image/png" sizes="512x512" href="assets/ondwave_orb_dark.png">
+    <style>
+        :root { --bg:#080B10; --card:#10151E; --text:#F4F5F7; --muted:#98A2B3; --line:#1E2532; --accent:#E2E8F0; --pill:#171E2A; }
+        @media (prefers-color-scheme: light) { :root { --bg:#F9FAFB; --card:#FFFFFF; --text:#0F172A; --muted:#475569; --line:#E2E8F0; --accent:#0F172A; --pill:#F1F5F9; } }
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.68; -webkit-font-smoothing:antialiased; }
+        .wrap { max-width:780px; margin:0 auto; padding:28px 20px 64px; }
+        nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:20px; margin-bottom:32px; border-bottom:1px solid var(--line); }
+        .brand { display:inline-flex; align-items:center; gap:9px; color:var(--text); text-decoration:none; font-weight:700; font-size:16px; letter-spacing:-0.02em; }
+        .brand img { width:26px; height:26px; border-radius:6px; }
+        .navlinks { display:flex; gap:16px; flex-wrap:wrap; font-size:13.5px; }
+        .navlinks a { color:var(--muted); text-decoration:none; font-weight:500; }
+        .navlinks a:hover, .navlinks a.active { color:var(--text); }
+        .eyebrow { font-size:11.5px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+        h1 { font-size:clamp(28px,4vw,36px); letter-spacing:-0.03em; line-height:1.15; margin-bottom:10px; }
+        .updated { font-size:13px; color:var(--muted); margin-bottom:22px; }
+        .callout { background:var(--pill); border:1px solid var(--line); padding:14px 16px; font-size:13.8px; color:var(--text); margin:20px 0 28px; }
+        h2 { font-size:19px; letter-spacing:-0.02em; margin:30px 0 10px; padding-top:20px; border-top:1px solid var(--line); }
+        p, li { font-size:14.8px; color:var(--muted); margin-bottom:10px; }
+        p strong, li strong, td strong { color:var(--text); }
+        ul { padding-left:20px; margin-bottom:14px; }
+        table { width:100%; border-collapse:collapse; margin:14px 0 18px; font-size:13.8px; }
+        th, td { text-align:left; padding:10px 10px; border-bottom:1px solid var(--line); vertical-align:top; color:var(--muted); }
+        th { color:var(--text); font-weight:600; font-size:12.5px; text-transform:uppercase; letter-spacing:0.04em; }
+        code { background:var(--pill); border:1px solid var(--line); padding:1px 5px; font-size:12.8px; color:var(--text); }
+        a { color:var(--accent); text-underline-offset:3px; }
+        footer { margin-top:44px; padding-top:20px; border-top:1px solid var(--line); font-size:12.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <nav>
+        <a class="brand" href="index.html"><img src="assets/ondwave_orb_dark.png" alt="ondwave">ondwave</a>
+        <div class="navlinks">
+            <a href="privacy.html" class="active">Privacy</a>
+            <a href="security.html">Security</a>
+            <a href="architecture.html">Architecture</a>
+            <a href="terms.html">Terms</a>
+            <a href="https://github.com/fokk-labs/ondwave" target="_blank" rel="noopener">GitHub</a>
+        </div>
+    </nav>
+
+    <div class="eyebrow">Official Documentation · Fokk Labs</div>
+    <h1>Privacy Policy</h1>
+    <p class="updated">Last updated: January 2, 2027 · Applies to ondwave Android &amp; Desktop Alpha</p>
+
+    <div class="callout">
+        <strong>Identity &amp; honesty notice:</strong> <strong>ondwave</strong> (ondwave.com, published by Fokk Labs) is an independent open-source browser — <strong>not affiliated with Wave Browser (wavebrowser.co)</strong>. We operate no ad network, no analytics SDKs, no account system, and no browsing-history telemetry servers. Below is the exact list of what stays local and what leaves your device when you invoke optional features.
+    </div>
+
+    <h2>1. On-Device vs. Network at a Glance</h2>
+    <table>
+        <thead><tr><th>Data / Feature</th><th>Leaves Device?</th><th>Destination</th></tr></thead>
+        <tbody>
+            <tr><td>History, bookmarks, tabs &amp; tab groups</td><td><strong>No</strong></td><td>Local Android sandbox only</td></tr>
+            <tr><td><strong>ondwave Shield</strong> ad &amp; tracker blocking</td><td><strong>No</strong></td><td>Local Rust engine (<code>adblock-rust</code>)</td></tr>
+            <tr><td><strong>ondwave Epoch</strong> offline snapshots &amp; monitors</td><td><strong>No</strong></td><td>Local Android sandbox only</td></tr>
+            <tr><td><strong>Privacy Vault</strong> logins &amp; TOTP codes</td><td><strong>No</strong></td><td>Encrypted local storage + biometrics</td></tr>
+            <tr><td>Private tab cookies, cache &amp; storage</td><td><strong>No</strong></td><td>Isolated local directory, purged on close</td></tr>
+            <tr><td>Websites you browse</td><td><strong>Yes</strong></td><td>Target websites directly (HTTPS/HTTP)</td></tr>
+            <tr><td><strong>Oryn AI</strong> (only when invoked)</td><td><strong>Yes</strong> (cloud mode)</td><td>Named inference providers below, optional Worker relay, or your own API key</td></tr>
+            <tr><td><strong>Oryn AI Verify</strong> / web grounding</td><td><strong>Yes</strong> (when invoked)</td><td>Public search &amp; open-data feeds (plus rare fallback APIs)</td></tr>
+            <tr><td><strong>Smart-Cloak (DoH)</strong></td><td><strong>Yes</strong></td><td>DNS resolver you choose (Cloudflare, Quad9, AdGuard, Control D)</td></tr>
+            <tr><td>News Brief, Sports &amp; Weekly Filter Lists</td><td><strong>Yes</strong></td><td>Public RSS feeds / declarative <code>.txt</code> list hosts</td></tr>
+            <tr><td>Direct APK Update Check</td><td><strong>Yes</strong> (direct APK only)</td><td>GitHub Releases API (disabled on Google Play builds)</td></tr>
+        </tbody>
+    </table>
+
+    <h2>2. Data Stored Only on Your Device</h2>
+    <p>Unless you explicitly export or share it, history, bookmarks, tabs, offline Epoch snapshots, encrypted Privacy Vault logins/TOTP codes (exported only as encrypted <code>.fokkvault</code> files), ondwave Shield settings, and private tab storage stay inside <code>/data/data/com.adshield.app/</code>. There are no analytics SDKs (no Firebase Analytics, Crashlytics, or ad IDs).</p>
+
+    <h2>3. Oryn AI &amp; Third-Party Providers (User-Initiated Only)</h2>
+    <p>Oryn AI runs <strong>only when you tap Summary, Verify, Analyze, or submit a question.</strong></p>
+    <ul>
+        <li><strong>On-device mode (when supported):</strong> Prompts run locally without calling external LLM APIs.</li>
+        <li><strong>Cloud inference mode:</strong> Your prompt, relevant page excerpts (and an image only when explicitly attached/analyzed) may be sent either through Fokk Labs' optional Cloudflare Worker relay (<code>workers.dev</code>) or directly using your own API key (BYOK) to one of these configured providers:
+            <strong>Groq</strong>, <strong>Google Gemini</strong>, <strong>Cerebras</strong>, <strong>NVIDIA NIM</strong>, <strong>Mistral</strong>, <strong>Cloudflare Workers AI</strong>, <strong>GitHub Models</strong>, <strong>OpenRouter</strong>, or <strong>Zhipu GLM</strong>.
+        </li>
+        <li><strong>Edge relay policy:</strong> The relay code (open source in <code>cloudflare-worker/worker.js</code>) does not persistently log prompts, URLs, or response bodies; it applies temporary in-memory per-IP rate limiting against abuse.</li>
+        <li><strong>Search &amp; open-data grounding:</strong> Queries sent by Oryn AI or Verify may reach <strong>DuckDuckGo</strong>, <strong>Google News RSS</strong>, <strong>Bing News RSS</strong>, <strong>Wikipedia / Wikidata</strong>, <strong>Open Library</strong>, <strong>OpenAlex</strong>, <strong>MusicBrainz</strong>, <strong>TVMaze</strong>, <strong>iTunes Search</strong>, and <strong>SponsorBlock</strong> — plus rate-limited backups (<strong>TinyFish</strong>, <strong>GNews</strong>, <strong>NewsAPI</strong>, <strong>NewsData</strong>) only when configured.</li>
+    </ul>
+    <p><strong>Safety advice:</strong> Avoid running cloud Oryn AI on banking pages, passwords, private emails, medical records, or government IDs.</p>
+
+    <h2>4. Routing &amp; No-VPN Architecture</h2>
+    <p>Smart-Cloak performs encrypted DoH DNS lookups and local browser-level TLS SNI fragmentation. Optional proxy/relay routing (ondwave Veil / custom proxy / Home-Base) applies strictly inside browser WebViews. <strong>Android does not request <code>VpnService</code> or inspect traffic from other apps.</strong></p>
+
+    <h2>5. Permissions &amp; Deletion</h2>
+    <p>Permissions are requested only when required (Internet/Network, Biometrics for Vault lock, Notifications for downloads/alerts, optional Camera/Mic/Location strictly when approved). Clear all data anytime in Settings or by uninstalling the app.</p>
+
+    <h2>6. Contact &amp; Source</h2>
+    <p>Source code is public under Apache 2.0 (Android) and MIT (Desktop). For privacy questions or deletion inquiries, open an issue at <a href="https://github.com/fokk-labs/ondwave/issues" target="_blank" rel="noopener">github.com/fokk-labs/ondwave/issues</a> or read <a href="https://github.com/fokk-labs/ondwave/blob/main/PRIVACY.md" target="_blank" rel="noopener">PRIVACY.md</a> on GitHub.</p>
+
+    <footer>
+        <span>&copy; 2027 ondwave · Published by Fokk Labs</span>
+        <span>Not affiliated with Wave Browser (wavebrowser.co)</span>
+    </footer>
+</div>
+</body>
+</html>

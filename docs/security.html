@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <title>Security Policy — ondwave</title>
+    <link rel="canonical" href="https://ondwave.com/security.html">
+    <meta name="description" content="Security policy, vulnerability disclosure, and client-side defense architecture for ondwave by Fokk Labs.">
+    <link rel="icon" type="image/png" sizes="512x512" href="assets/ondwave_orb_dark.png">
+    <style>
+        :root { --bg:#080B10; --card:#10151E; --text:#F4F5F7; --muted:#98A2B3; --line:#1E2532; --accent:#E2E8F0; --pill:#171E2A; }
+        @media (prefers-color-scheme: light) { :root { --bg:#F9FAFB; --card:#FFFFFF; --text:#0F172A; --muted:#475569; --line:#E2E8F0; --accent:#0F172A; --pill:#F1F5F9; } }
+        * { box-sizing:border-box; margin:0; padding:0; }
+        body { font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.68; -webkit-font-smoothing:antialiased; }
+        .wrap { max-width:780px; margin:0 auto; padding:28px 20px 64px; }
+        nav { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px; padding-bottom:20px; margin-bottom:32px; border-bottom:1px solid var(--line); }
+        .brand { display:inline-flex; align-items:center; gap:9px; color:var(--text); text-decoration:none; font-weight:700; font-size:16px; letter-spacing:-0.02em; }
+        .brand img { width:26px; height:26px; border-radius:6px; }
+        .navlinks { display:flex; gap:16px; flex-wrap:wrap; font-size:13.5px; }
+        .navlinks a { color:var(--muted); text-decoration:none; font-weight:500; }
+        .navlinks a:hover, .navlinks a.active { color:var(--text); }
+        .eyebrow { font-size:11.5px; font-weight:700; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); margin-bottom:8px; }
+        h1 { font-size:clamp(28px,4vw,36px); letter-spacing:-0.03em; line-height:1.15; margin-bottom:10px; }
+        .updated { font-size:13px; color:var(--muted); margin-bottom:22px; }
+        h2 { font-size:19px; letter-spacing:-0.02em; margin:30px 0 10px; padding-top:20px; border-top:1px solid var(--line); }
+        p, li { font-size:14.8px; color:var(--muted); margin-bottom:10px; }
+        p strong, li strong, td strong { color:var(--text); }
+        ul { padding-left:20px; margin-bottom:14px; }
+        table { width:100%; border-collapse:collapse; margin:14px 0 18px; font-size:13.8px; }
+        th, td { text-align:left; padding:10px; border-bottom:1px solid var(--line); color:var(--muted); }
+        th { color:var(--text); font-weight:600; font-size:12.5px; text-transform:uppercase; letter-spacing:0.04em; }
+        code { background:var(--pill); border:1px solid var(--line); padding:1px 5px; font-size:12.8px; color:var(--text); }
+        a { color:var(--accent); text-underline-offset:3px; }
+        footer { margin-top:44px; padding-top:20px; border-top:1px solid var(--line); font-size:12.5px; color:var(--muted); display:flex; justify-content:space-between; flex-wrap:wrap; gap:10px; }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <nav>
+        <a class="brand" href="index.html"><img src="assets/ondwave_orb_dark.png" alt="ondwave">ondwave</a>
+        <div class="navlinks">
+            <a href="privacy.html">Privacy</a>
+            <a href="security.html" class="active">Security</a>
+            <a href="architecture.html">Architecture</a>
+            <a href="terms.html">Terms</a>
+            <a href="https://github.com/fokk-labs/ondwave" target="_blank" rel="noopener">GitHub</a>
+        </div>
+    </nav>
+
+    <div class="eyebrow">Official Documentation · Fokk Labs</div>
+    <h1>Security Policy</h1>
+    <p class="updated">Last updated: January 2, 2027</p>
+
+    <p>ondwave is open-source software maintained independently under Fokk Labs. We welcome responsible security reviews and vulnerability disclosures from the community.</p>
+
+    <h2>1. Supported Versions</h2>
+    <table>
+        <thead><tr><th>Platform / Version</th><th>Status</th></tr></thead>
+        <tbody>
+            <tr><td><strong>Android v3.2.x</strong></td><td>Actively supported with security fixes</td></tr>
+            <tr><td><strong>Android &lt; 3.2</strong></td><td>Update to latest release recommended</td></tr>
+            <tr><td><strong>Desktop (Windows / Linux / macOS)</strong></td><td>Early Alpha — best-effort fixes only</td></tr>
+        </tbody>
+    </table>
+
+    <h2>2. Reporting a Vulnerability Privately</h2>
+    <p>Please do <strong>not</strong> post exploitable security vulnerabilities in public issues. Submit private reports via GitHub Security Advisories:</p>
+    <ul>
+        <li><a href="https://github.com/fokk-labs/ondwave/security/advisories/new" target="_blank" rel="noopener">github.com/fokk-labs/ondwave/security/advisories/new</a></li>
+    </ul>
+    <p>Include the app version (Settings &rarr; About), Android OS version, reproduction steps, and expected impact. We aim to acknowledge reports within <strong>72 hours</strong>.</p>
+
+    <h2>3. Key Security Protections</h2>
+    <ul>
+        <li><strong>No <code>VpnService</code> / cross-app inspection:</strong> ondwave filters and routes strictly inside its own browser WebViews.</li>
+        <li><strong>Build-time scriptlet packaging:</strong> Executable adblock scriptlets and redirects are bundled inside the APK at CI build time — weekly updates fetch declarative <code>.txt</code> rule lists only.</li>
+        <li><strong>Local Vault &amp; Private Tabs:</strong> Encrypted logins/TOTP codes are gated by device biometrics/lock; private tabs use an isolated local directory purged on close.</li>
+        <li><strong>Transport &amp; spoofing warnings:</strong> Oryn AI Verify flags unencrypted <code>http://</code> pages, punycode (<code>xn--</code>) lookalike domains, high-abuse TLDs, and debunk/scam signals.</li>
+    </ul>
+
+    <h2>4. Verifying Official Downloads</h2>
+    <p>Only install ondwave from <a href="https://github.com/fokk-labs/ondwave/releases" target="_blank" rel="noopener">official GitHub Releases</a> or verified store listings. Official builds are compiled from public source via GitHub Actions CI. <strong>ondwave is unrelated to Wave Browser (wavebrowser.co).</strong></p>
+
+    <footer>
+        <span>&copy; 2027 ondwave · Published by Fokk Labs</span>
+        <span>Not affiliated with Wave Browser (wavebrowser.co)</span>
+    </footer>
+</div>
+</body>
+</html>

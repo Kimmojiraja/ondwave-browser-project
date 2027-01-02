@@ -1853,7 +1853,7 @@
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:text="Fokk Shield Protection"
+                            android:text="ondwave Shield Protection"
                             android:textColor="@color/text_primary"
                             android:textSize="13.5sp" />
 

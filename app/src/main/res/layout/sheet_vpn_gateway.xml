@@ -54,12 +54,12 @@
                     android:layout_marginEnd="8dp"
                     android:src="@drawable/ic_fokk_veil_logo"
                     android:scaleType="fitCenter"
-                    android:contentDescription="Fokk Veil Logo" />
+                    android:contentDescription="ondwave Veil Logo" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="FOKK VEIL"
+                    android:text="ONDWAVE VEIL"
                     android:textColor="#F8FAFC"
                     android:textSize="16sp"
                     android:letterSpacing="0.08"
@@ -102,7 +102,7 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:src="@drawable/ic_info"
                 app:tint="#94A3B8"
-                android:contentDescription="Fokk Mesh Architecture" />
+                android:contentDescription="ondwave Mesh Architecture" />
         </LinearLayout>
 
         <!-- SECTION 1: CONNECTION DECK -->
@@ -143,7 +143,7 @@
                         android:backgroundTint="#05080F"
                         android:src="@drawable/ic_fokk_relay"
                         app:tint="#94A3B8"
-                        android:contentDescription="Toggle Fokk Mesh" />
+                        android:contentDescription="Toggle ondwave Mesh" />
                 </FrameLayout>
 
                 <LinearLayout
@@ -705,7 +705,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="2dp"
-                        android:text="Route only Incognito tabs through Fokk Veil"
+                        android:text="Route only Incognito tabs through ondwave Veil"
                         android:textColor="#94A3B8"
                         android:textSize="11.5sp" />
                 </LinearLayout>
@@ -1078,7 +1078,7 @@
                     android:id="@+id/textProCardTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Fokk Veil Pro"
+                    android:text="ondwave Veil Pro"
                     android:textColor="#FFFFFF"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />

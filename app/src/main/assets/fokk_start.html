@@ -7375,7 +7375,7 @@
                     <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
                 </svg>
             </button>
-            <button class="home-essential" onclick="openShieldAction()" title="Fokk Shield Defense" aria-label="Fokk Shield">
+            <button class="home-essential" onclick="openShieldAction()" title="ondwave Shield Defense" aria-label="ondwave Shield">
                 <svg viewBox="0 0 24 24" width="22" height="22" fill="none">
                     <path d="M12 2L4 5.5v6c0 5.5 3.4 10.7 8 12.5 4.6-1.8 8-7 8-12.5v-6L12 2z" stroke="#FFFFFF" stroke-width="2.2" stroke-linejoin="round"/>
                     <path d="M9 12.2l2.2 2.3 4.3-4.5" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
@@ -7818,7 +7818,7 @@
                 </button>
                 <button class="visual-sheet-btn primary" onclick="applyWallpaperFromSheet()">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
-                    <span>Apply as Fokk Startpage Wallpaper</span>
+                    <span>Apply as ondwave Startpage Wallpaper</span>
                 </button>
                 <button class="visual-sheet-btn" onclick="downloadWallpaperFromSheet()">
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
@@ -12617,7 +12617,7 @@
         function shareVideoFromSheet() {
             if (!activeVideoSheetData) return;
             const { title, url } = activeVideoSheetData;
-            const text = `${title}\n${url}\nWatch ad-free on Fokk Shield`;
+            const text = `${title}\n${url}\nWatch ad-free on ondwave Shield`;
             if (window.FokkShieldBridge && typeof window.FokkShieldBridge.shareContent === 'function') {
                 window.FokkShieldBridge.shareContent(text, title);
             } else if (navigator.share) {

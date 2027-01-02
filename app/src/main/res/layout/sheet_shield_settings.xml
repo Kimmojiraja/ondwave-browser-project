@@ -79,7 +79,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="Fokk Shield Engine"
+                    android:text="ondwave Shield Engine"
                     android:textColor="@color/text_primary"
                     android:textSize="14.5sp"
                     android:textStyle="bold" />
@@ -229,7 +229,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:text="Fokk Secure DNS"
+                    android:text="ondwave Secure DNS"
                     android:textColor="@color/fokk_cyan"
                     android:textSize="12.5sp"
                     android:textStyle="bold" />
@@ -354,7 +354,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Refreshes Fokk Shield filter lists from their maintainers every 7 days."
+                    android:text="Refreshes ondwave Shield filter lists from their maintainers every 7 days."
                     android:textColor="@color/text_secondary"
                     android:textSize="12sp" />
             </LinearLayout>

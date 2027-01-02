@@ -1122,7 +1122,7 @@ open class MediaHubActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
-            Toast.makeText(this, "Fokk is now your default browser!", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "ondwave is now your default browser!", Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -4180,7 +4180,7 @@ open class MediaHubActivity : AppCompatActivity() {
                     val name = if (filename.isNotBlank()) filename else URLUtil.guessFileName(url, null, null)
                     val req = DownloadManager.Request(Uri.parse(url)).apply {
                         setTitle(name)
-                        setDescription("Downloading via Fokk Shield")
+                        setDescription("Downloading via ondwave Shield")
                         setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                         setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
                         setAllowedOverMetered(true)
@@ -7735,6 +7735,7 @@ open class MediaHubActivity : AppCompatActivity() {
         if (isHomePageUrl(url)) return true
         val safeUrl = url.orEmpty()
         return safeUrl.contains("fokk_about.html") ||
+            safeUrl.contains("fokk_privacy.html") ||
             safeUrl.contains("fokk_contributing.html") ||
             safeUrl.contains("fokk_webtorrent.html")
     }
@@ -9208,7 +9209,7 @@ open class MediaHubActivity : AppCompatActivity() {
                             if (loadedTab?.isPrivate != true) {
                                 pushHomeLiveSportsToWebView(view)
                             }
-                        } else if (loadedUrl.contains("fokk_about.html") || loadedUrl.contains("fokk_contributing.html") || loadedUrl.contains("fokk_webtorrent.html")) {
+                        } else if (loadedUrl.contains("fokk_about.html") || loadedUrl.contains("fokk_privacy.html") || loadedUrl.contains("fokk_contributing.html") || loadedUrl.contains("fokk_webtorrent.html")) {
                             val isLight = isAppInLightMode()
                             view?.evaluateJavascript(
                                 "if (typeof applyThemeFromNative === 'function') applyThemeFromNative('default', '', $isLight);",
@@ -10088,7 +10089,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 )
                 val cookies = runCatching { CookieManager.getInstance().getCookie(downloadUrl) }.getOrNull()
                 com.adshield.app.service.FokkDownloadService.start(this, downloadUrl, fileName, userAgent, cookies)
-                Toast.makeText(this, "Downloading with Fokk High-Speed Service: $fileName", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Downloading with ondwave High-Speed Service: $fileName", Toast.LENGTH_SHORT).show()
             } catch (_: Exception) {
                 Toast.makeText(this, "Could not queue this download. Check the link and try again.", Toast.LENGTH_LONG).show()
             }
@@ -11871,10 +11872,14 @@ open class MediaHubActivity : AppCompatActivity() {
             binding.cardSuggestions.visibility = View.GONE
             if (query.isNotEmpty()) {
                 val rawTarget = when {
-                    query.equals("fokk://home", ignoreCase = true) || query.equals("fokk://start", ignoreCase = true) ->
+                    query.equals("fokk://home", ignoreCase = true) || query.equals("fokk://start", ignoreCase = true) ||
+                        query.equals("ondwave://home", ignoreCase = true) || query.equals("ondwave://start", ignoreCase = true) ->
                         "file:///android_asset/fokk_start.html"
-                    query.equals("fokk://about", ignoreCase = true) || query.equals("fokk://info", ignoreCase = true) ->
+                    query.equals("fokk://about", ignoreCase = true) || query.equals("fokk://info", ignoreCase = true) ||
+                        query.equals("ondwave://about", ignoreCase = true) || query.equals("ondwave://info", ignoreCase = true) ->
                         "file:///android_asset/fokk_about.html"
+                    query.equals("fokk://privacy", ignoreCase = true) || query.equals("ondwave://privacy", ignoreCase = true) ->
+                        "file:///android_asset/fokk_privacy.html"
                     query.startsWith("http://") || query.startsWith("https://") || query.startsWith("file://") -> query
                     query.contains(".") && !query.contains(" ") -> "https://$query"
                     else -> currentSearchEngine.searchUrl + Uri.encode(query)
@@ -12606,8 +12611,11 @@ open class MediaHubActivity : AppCompatActivity() {
             }
             binding.imgEngineIcon.setImageResource(currentSearchEngine.iconRes)
         } else if (url?.contains("fokk_about.html") == true) {
-            binding.urlInput.setText("fokk://about")
+            binding.urlInput.setText("ondwave://about")
             binding.imgEngineIcon.setImageResource(R.drawable.ic_info)
+        } else if (url?.contains("fokk_privacy.html") == true) {
+            binding.urlInput.setText("ondwave://privacy")
+            binding.imgEngineIcon.setImageResource(R.drawable.ic_shield_check)
         } else {
             binding.imgEngineIcon.setImageResource(currentSearchEngine.iconRes)
             try {
@@ -12770,7 +12778,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 val intent = Intent(Settings.ACTION_SETTINGS)
                 startActivity(intent)
             } catch (e2: Exception) {
-                Toast.makeText(this, "Please set Fokk as default browser in Android Settings", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Please set ondwave as default browser in Android Settings", Toast.LENGTH_SHORT).show()
             }
         }
     }
@@ -14307,6 +14315,7 @@ open class MediaHubActivity : AppCompatActivity() {
         val displayTitle = when {
             lowerUrl.contains("fokk_start.html") -> "New Tab"
             lowerUrl.contains("fokk_about.html") -> "About ondwave"
+            lowerUrl.contains("fokk_privacy.html") -> "Privacy Policy"
             tab.title.isNotBlank() && !tab.title.startsWith("http://") && !tab.title.startsWith("https://") -> tab.title
             lowerUrl.contains("youtube.com") -> "YouTube"
             lowerUrl.contains("reddit.com") -> "Reddit"
@@ -14320,7 +14329,16 @@ open class MediaHubActivity : AppCompatActivity() {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_info)
                 cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
                 cardBinding.textTabDomain.text = "About ondwave"
-                cardBinding.textTabUrl.text = "fokk://about"
+                cardBinding.textTabUrl.text = "ondwave://about"
+                cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_shield_check)
+                cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
+                cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#E0F2FE") else Color.parseColor("#0C2338"))
+            }
+            lowerUrl.contains("fokk_privacy.html") -> {
+                cardBinding.imgTabIcon.setImageResource(R.drawable.ic_shield_check)
+                cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
+                cardBinding.textTabDomain.text = "Privacy Policy"
+                cardBinding.textTabUrl.text = "ondwave://privacy"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_shield_check)
                 cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
                 cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#E0F2FE") else Color.parseColor("#0C2338"))
@@ -14329,7 +14347,7 @@ open class MediaHubActivity : AppCompatActivity() {
                 cardBinding.imgTabIcon.setImageResource(R.drawable.ic_home)
                 cardBinding.imgTabIcon.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
                 cardBinding.textTabDomain.text = "ondwave Home"
-                cardBinding.textTabUrl.text = "fokk://home"
+                cardBinding.textTabUrl.text = "ondwave://home"
                 cardBinding.imgPreviewLogo.setImageResource(R.drawable.ic_home)
                 cardBinding.imgPreviewLogo.imageTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#0284C7") else Color.parseColor("#38BDF8"))
                 cardBinding.wrapPreviewIcon.backgroundTintList = ColorStateList.valueOf(if (isLight) Color.parseColor("#E0F2FE") else Color.parseColor("#0C2338"))
@@ -16360,14 +16378,14 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.badgeSocialShield.alpha = if (newGlobalState) 1.0f else 0.4f
             sheetBinding.badgeAiFilter.alpha = if (newGlobalState) 1.0f else 0.4f
 
-            val msg = if (newGlobalState) "Ad Blocker Enabled (Fokk Shield Active)" else "Ad Blocker Paused (All sites allowed)"
+            val msg = if (newGlobalState) "Ad Blocker Enabled (ondwave Shield Active)" else "Ad Blocker Paused (All sites allowed)"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             activeWebView?.reload()
         }
         sheetBinding.btnMenuShieldInfo.setOnClickListener {
             AlertDialog.Builder(this)
-                .setTitle("About Fokk Shield")
-                .setMessage("Fokk Shield blocks aggressive ads, third-party tracking scripts, malware domains, and telemetry trackers to deliver a faster and private browsing experience.")
+                .setTitle("About ondwave Shield")
+                .setMessage("ondwave Shield blocks aggressive ads, third-party tracking scripts, malware domains, and telemetry trackers to deliver a faster and private browsing experience.")
                 .setPositiveButton("Got it", null)
                 .show()
         }
@@ -16562,7 +16580,7 @@ open class MediaHubActivity : AppCompatActivity() {
             sheetBinding.badgeSocialShield.alpha = if (isChecked) 1.0f else 0.4f
             val isAiOn = prefs.getBoolean(PREF_AI_FILTER, true)
             sheetBinding.badgeAiFilter.alpha = if (isChecked && isAiOn) 1.0f else 0.4f
-            val msg = if (isChecked) "Fokk Shield Protection Enabled" else "Fokk Shield Paused"
+            val msg = if (isChecked) "ondwave Shield Protection Enabled" else "ondwave Shield Paused"
             Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
             activeWebView?.reload()
         }
@@ -18469,7 +18487,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             b.textVpnProtocol.text = when (activeMode) {
                 com.adshield.app.engine.VpnEngine.VpnMode.OFF -> "Direct"
-                com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "Fokk Smart-Cloak (DoH + SNI)"
+                com.adshield.app.engine.VpnEngine.VpnMode.SMART_CLOAK -> "ondwave Smart-Cloak (DoH + SNI)"
                 com.adshield.app.engine.VpnEngine.VpnMode.CUSTOM -> "ondwave Veil ($locationLabel)"
                 else -> "ondwave Veil (Auto)"
             }
@@ -18611,7 +18629,7 @@ open class MediaHubActivity : AppCompatActivity() {
         b.btnProGetStarted.setOnClickListener(proClickListener)
 
         b.rowAutoConnect.setOnClickListener {
-            Toast.makeText(this, "Auto-connect is managed automatically by Fokk Engine", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Auto-connect is managed automatically by ondwave Engine", Toast.LENGTH_SHORT).show()
         }
 
         b.btnRotateCircuit.setOnClickListener {
@@ -19107,7 +19125,7 @@ open class MediaHubActivity : AppCompatActivity() {
             addView(input)
         }
         AlertDialog.Builder(this)
-            .setTitle("Fokk Private Server")
+            .setTitle("ondwave Private Server")
             .setMessage("Enter the address of your private proxy or VPN server:")
             .setView(container)
             .setPositiveButton("Connect") { _, _ ->
@@ -19151,8 +19169,8 @@ open class MediaHubActivity : AppCompatActivity() {
             addView(input)
         }
         AlertDialog.Builder(this)
-            .setTitle("Fokk Home-Base (Beta)")
-            .setMessage("Use your paired home PC as a private route while both devices are on trusted home Wi-Fi.\n\nRemote access is not available in this beta. Enter the pairing string shown by Fokk Desktop:")
+            .setTitle("ondwave Home-Base (Beta)")
+            .setMessage("Use your paired home PC as a private route while both devices are on trusted home Wi-Fi.\n\nRemote access is not available in this beta. Enter the pairing string shown by ondwave Desktop:")
             .setView(container)
             .setPositiveButton("Save & Connect") { _, _ ->
                 val raw = input.text.toString().trim()
@@ -47573,7 +47591,7 @@ open class MediaHubActivity : AppCompatActivity() {
 
             if (filtered.isEmpty()) {
                 b.textEmptySavedSummaries.text = if (summaries.isEmpty()) {
-                    "No saved summaries yet.\nTap the Bookmark button on any Fokk Summary to save it for offline review!"
+                    "No saved summaries yet.\nTap the Bookmark button on any ondwave Summary to save it for offline review!"
                 } else {
                     "No saved summaries match \"$q\"."
                 }

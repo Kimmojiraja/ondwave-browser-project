@@ -34,7 +34,8 @@ data class EpochMonitor(
     val lastCheckedAt: Long,
     val lastChangedAt: Long,
     val hasUnreadChange: Boolean,
-    val createdAt: Long
+    val createdAt: Long,
+    val lastCheckError: String = ""
 )
 
 data class EpochMonitorHistoryEntry(
@@ -98,7 +99,8 @@ class FokkEpochStore private constructor(context: Context) :
                 last_checked_at INTEGER NOT NULL,
                 last_changed_at INTEGER NOT NULL DEFAULT 0,
                 has_unread_change INTEGER NOT NULL DEFAULT 0,
-                created_at INTEGER NOT NULL
+                created_at INTEGER NOT NULL,
+                last_check_error TEXT NOT NULL DEFAULT ''
             )
             """.trimIndent()
         )
@@ -158,6 +160,9 @@ class FokkEpochStore private constructor(context: Context) :
         super.onOpen(db)
         runCatching {
             db.execSQL("ALTER TABLE epoch_snapshots ADD COLUMN image_urls TEXT NOT NULL DEFAULT ''")
+        }
+        runCatching {
+            db.execSQL("ALTER TABLE epoch_monitors ADD COLUMN last_check_error TEXT NOT NULL DEFAULT ''")
         }
         runCatching {
             ensureHistoryAndRevisionTables(db)
@@ -550,7 +555,7 @@ class FokkEpochStore private constructor(context: Context) :
     fun listMonitors(): List<EpochMonitor> {
         val raw = mutableListOf<EpochMonitor>()
         readableDatabase.rawQuery(
-            "SELECT id, url, domain, title, selector, target_label, baseline_value, current_value, previous_value, last_checked_at, last_changed_at, has_unread_change, created_at FROM epoch_monitors ORDER BY has_unread_change DESC, created_at DESC",
+            "SELECT id, url, domain, title, selector, target_label, baseline_value, current_value, previous_value, last_checked_at, last_changed_at, has_unread_change, created_at, COALESCE(last_check_error, '') FROM epoch_monitors ORDER BY has_unread_change DESC, created_at DESC",
             null
         ).use { c ->
             while (c.moveToNext()) {
@@ -568,7 +573,8 @@ class FokkEpochStore private constructor(context: Context) :
                         lastCheckedAt = c.getLong(9),
                         lastChangedAt = c.getLong(10),
                         hasUnreadChange = c.getInt(11) == 1,
-                        createdAt = c.getLong(12)
+                        createdAt = c.getLong(12),
+                        lastCheckError = if (c.columnCount > 13) c.getString(13).orEmpty() else ""
                     )
                 )
             }
@@ -585,6 +591,20 @@ class FokkEpochStore private constructor(context: Context) :
         return out
     }
 
+    fun getUnreadMonitorCount(): Int {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM epoch_monitors WHERE has_unread_change = 1", null).use { c ->
+            return if (c.moveToFirst()) c.getInt(0) else 0
+        }
+    }
+
+    fun recordMonitorCheckError(id: Long, errorMsg: String) {
+        val cv = ContentValues().apply {
+            put("last_checked_at", System.currentTimeMillis())
+            put("last_check_error", errorMsg.trim().take(120))
+        }
+        writableDatabase.update("epoch_monitors", cv, "id = ?", arrayOf(id.toString()))
+    }
+
     fun updateMonitorValue(id: Long, newValue: String): Boolean {
         val cleanNew = newValue.replace(Regex("\\s+"), " ").trim().take(280)
         if (cleanNew.isBlank()) return false
@@ -597,6 +617,7 @@ class FokkEpochStore private constructor(context: Context) :
         val changed = current.isNotBlank() && current != cleanNew
         val cv = ContentValues().apply {
             put("last_checked_at", now)
+            put("last_check_error", "")
             if (changed) {
                 put("previous_value", current)
                 put("current_value", cleanNew)

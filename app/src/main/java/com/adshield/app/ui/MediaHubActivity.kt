@@ -3928,6 +3928,13 @@ open class MediaHubActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openEpoch() {
+            activity.runOnUiThread {
+                activity.showFokkEpochDialog()
+            }
+        }
+
+        @JavascriptInterface
         fun getHomePrefs(): String = activity.buildHomePrefsJson()
 
         @JavascriptInterface
@@ -16104,11 +16111,29 @@ open class MediaHubActivity : AppCompatActivity() {
         run {
             val epochStore = com.adshield.app.engine.FokkEpochStore.getInstance(this)
             val mCount = epochStore.getMonitorCount()
+            val unreadCount = epochStore.getUnreadMonitorCount()
             val sCount = epochStore.getSnapshotCount()
-            sheetBinding.textMenuEpochSub.text = if (mCount > 0 || sCount > 0) {
-                "$mCount watching · $sCount snapshots"
-            } else {
-                "Snapshots & live monitors"
+            sheetBinding.textMenuEpochSub.text = when {
+                unreadCount > 0 -> "$unreadCount change${if (unreadCount == 1) "" else "s"} · $mCount watched"
+                mCount > 0 || sCount > 0 -> "$mCount watched · $sCount saved"
+                else -> "Changes & saved pages"
+            }
+            val activeUrlNow = activeWebView?.url.orEmpty()
+            val canWatchNow = activeUrlNow.startsWith("http", ignoreCase = true) && !isHomePageUrl(activeUrlNow)
+            sheetBinding.btnMenuEpochWatch.visibility = if (canWatchNow) View.VISIBLE else View.GONE
+            sheetBinding.btnMenuEpochWatch.setOnClickListener {
+                val isProNow = com.adshield.app.engine.VpnEngine.isProModeEnabled(this)
+                dialog.dismiss()
+                if (!epochStore.canAddMonitor(isProNow)) {
+                    showVpnProDialog()
+                    Toast.makeText(
+                        this@MediaHubActivity,
+                        "Free includes up to 3 live monitors. Upgrade to ondwave Pro for 25 monitors, 1h checks & AI diffs.",
+                        Toast.LENGTH_LONG
+                    ).show()
+                } else {
+                    startEpochElementPicker()
+                }
             }
         }
 
@@ -19956,6 +19981,150 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         }
         return iv
+    }
+
+    private fun createEpochSourceBadge(domain: String, sizeDp: Int = 34, marginEndDp: Int = 12): ImageView {
+        val d = resources.displayMetrics.density
+        val px = (sizeDp * d).toInt().coerceAtLeast(24)
+        val radiusPx = (8f * d).coerceAtLeast(6f)
+        val isLight = isAppInLightMode()
+        val cleanDomain = domain.trim().lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+        val iv = ImageView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(px, px).apply {
+                marginEnd = (marginEndDp * d).toInt()
+            }
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: android.graphics.Outline) {
+                    outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
+                }
+            }
+        }
+
+        // Crisp instant vector-drawn rounded-square marks for YouTube and X
+        if (cleanDomain == "youtube.com" || cleanDomain == "youtu.be" || cleanDomain.endsWith(".youtube.com")) {
+            val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
+                val c = Canvas(b)
+                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#E62117") }
+                c.drawRoundRect(0f, 0f, b.width.toFloat(), b.height.toFloat(), radiusPx, radiusPx, p)
+                val cx = b.width / 2f
+                val cy = b.height / 2f
+                val tri = android.graphics.Path().apply {
+                    moveTo(cx - b.width * 0.14f, cy - b.height * 0.19f)
+                    lineTo(cx + b.width * 0.21f, cy)
+                    lineTo(cx - b.width * 0.14f, cy + b.height * 0.19f)
+                    close()
+                }
+                p.color = Color.WHITE
+                c.drawPath(tri, p)
+            }
+            iv.setImageBitmap(bmp)
+            return iv
+        }
+        if (cleanDomain == "x.com" || cleanDomain == "twitter.com" || cleanDomain.endsWith(".x.com")) {
+            val bmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
+                val c = Canvas(b)
+                val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor("#0B0F14") }
+                c.drawRoundRect(0f, 0f, b.width.toFloat(), b.height.toFloat(), radiusPx, radiusPx, p)
+                if (!isLight) {
+                    p.style = Paint.Style.STROKE
+                    p.strokeWidth = d.coerceAtLeast(1f)
+                    p.color = Color.parseColor("#2A2F3A")
+                    c.drawRoundRect(0.5f, 0.5f, b.width - 0.5f, b.height - 0.5f, radiusPx, radiusPx, p)
+                }
+                p.style = Paint.Style.FILL
+                p.color = Color.WHITE
+                p.textAlign = Paint.Align.CENTER
+                p.isFakeBoldText = true
+                p.textSize = b.height * 0.48f
+                val yPos = b.height / 2f - (p.descent() + p.ascent()) / 2f
+                c.drawText("X", b.width / 2f, yPos, p)
+            }
+            iv.setImageBitmap(bmp)
+            return iv
+        }
+
+        val cached = epochLogoCache.get(cleanDomain)
+        if (cached != null && !cached.isRecycled) {
+            iv.background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = radiusPx
+                setColor(Color.parseColor(if (isLight) "#F1F5F9" else "#1A1E28"))
+            }
+            iv.setImageBitmap(cached)
+            return iv
+        }
+        val hostPart = cleanDomain.substringBefore('.').replace(Regex("""[^a-zA-Z0-9]"""), "")
+        val monogram = when {
+            hostPart.length <= 2 -> hostPart.uppercase(Locale.ROOT)
+            else -> hostPart.take(2).uppercase(Locale.ROOT)
+        }.ifBlank { "?" }
+        val palette = listOf("#334155", "#0F766E", "#1D4ED8", "#4338CA", "#0369A1", "#6D28D9", "#B45309")
+        val badgeBgHex = if (isLight) "#E2E8F0" else palette[(cleanDomain.hashCode() and 0x7FFFFFFF) % palette.size]
+        val badgeFgHex = if (isLight) "#0F172A" else "#FFFFFF"
+        val fallbackBmp = Bitmap.createBitmap(px, px, Bitmap.Config.ARGB_8888).also { b ->
+            val c = Canvas(b)
+            val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.parseColor(badgeBgHex) }
+            c.drawRoundRect(0f, 0f, b.width.toFloat(), b.height.toFloat(), radiusPx, radiusPx, p)
+            p.color = Color.parseColor(badgeFgHex)
+            p.textAlign = Paint.Align.CENTER
+            p.isFakeBoldText = true
+            p.textSize = b.height * (if (monogram.length >= 2) 0.36f else 0.46f)
+            val yPos = b.height / 2f - (p.descent() + p.ascent()) / 2f
+            c.drawText(monogram, b.width / 2f, yPos, p)
+        }
+        iv.setImageBitmap(fallbackBmp)
+        if (cleanDomain.isNotBlank() && cleanDomain != "web") {
+            lifecycleScope.launch(Dispatchers.IO) {
+                val bmp = fetchOrgFaviconBitmap(cleanDomain)
+                if (bmp != null && !bmp.isRecycled) {
+                    withContext(Dispatchers.Main) {
+                        if (!isFinishing && !isDestroyed) iv.setImageBitmap(bmp)
+                    }
+                }
+            }
+        }
+        return iv
+    }
+
+    private fun formatEpochAge(ts: Long): String {
+        if (ts <= 0L) return ""
+        val diffMs = (System.currentTimeMillis() - ts).coerceAtLeast(0L)
+        val mins = diffMs / 60_000L
+        val hrs = diffMs / 3_600_000L
+        val days = diffMs / 86_400_000L
+        return when {
+            mins < 1L -> "now"
+            mins < 60L -> "$mins min"
+            hrs < 24L -> "$hrs h"
+            days < 7L -> "$days d"
+            else -> java.text.SimpleDateFormat("MMM d", Locale.getDefault()).format(java.util.Date(ts))
+        }
+    }
+
+    private fun cleanEpochRowTitle(rawTitle: String, domain: String): String {
+        var t = rawTitle.trim()
+            .replace(Regex("""^\(\d+\)\s*"""), "")
+            .replace(Regex("""\s*[-–—|]\s*YouTube\s*$""", RegexOption.IGNORE_CASE), "")
+            .trim()
+        val socialOn = Regex("""^([^:]{2,42}?)(?:\s*\(@[^)]+\))?\s+on\s+(?:X|Twitter|Threads|Reddit)\s*:\s*.*$""", RegexOption.IGNORE_CASE).find(t)
+        if (socialOn != null) {
+            t = socialOn.groupValues[1].trim()
+        }
+        return t.ifBlank { domain }
+    }
+
+    private fun epochDayBucket(ts: Long): String {
+        if (ts <= 0L) return "Earlier"
+        val nowCal = java.util.Calendar.getInstance()
+        val itemCal = java.util.Calendar.getInstance().apply { timeInMillis = ts }
+        return when {
+            nowCal.get(java.util.Calendar.YEAR) == itemCal.get(java.util.Calendar.YEAR) &&
+                nowCal.get(java.util.Calendar.DAY_OF_YEAR) == itemCal.get(java.util.Calendar.DAY_OF_YEAR) -> "Today"
+            nowCal.get(java.util.Calendar.YEAR) == itemCal.get(java.util.Calendar.YEAR) &&
+                nowCal.get(java.util.Calendar.DAY_OF_YEAR) - itemCal.get(java.util.Calendar.DAY_OF_YEAR) == 1 -> "Yesterday"
+            else -> java.text.SimpleDateFormat("MMM d", Locale.getDefault()).format(java.util.Date(ts))
+        }
     }
 
     private fun scheduleEpochSnapshotCapture(view: WebView, pageUrl: String) {
@@ -24854,123 +25023,63 @@ open class MediaHubActivity : AppCompatActivity() {
         fun dp(v: Int) = (v * d).toInt()
 
         val bgCol = Color.parseColor(if (isLight) "#F9F9F8" else "#08090C")
-        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#111318")
-        val pillBgCol = Color.parseColor(if (isLight) "#ECEEF2" else "#161920")
-        val strokeCol = Color.parseColor(if (isLight) "#E4E7EC" else "#1E222B")
+        val cardCol = Color.parseColor(if (isLight) "#FFFFFF" else "#1F2430")
+        val trackCol = Color.parseColor(if (isLight) "#EEF0F3" else "#14171E")
+        val pillBgCol = Color.parseColor(if (isLight) "#EFF1F5" else "#161920")
+        val strokeCol = Color.parseColor(if (isLight) "#E5E7EB" else "#1E222B")
         val titleCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
         val subCol = Color.parseColor(if (isLight) "#64748B" else "#8A909B")
-        val accentCol = Color.parseColor(if (isLight) "#047857" else "#34D399")
-        val accentSoftCol = Color.parseColor(if (isLight) "#E8F8F2" else "#1434D399")
-        val primaryBgCol = Color.parseColor(if (isLight) "#0F172A" else "#F4F5F7")
-        val primaryFgCol = Color.parseColor(if (isLight) "#FFFFFF" else "#08090C")
+        val emeraldCol = Color.parseColor(if (isLight) "#059669" else "#34D399")
+        val warnBadgeCol = Color.parseColor(if (isLight) "#B45309" else "#D97706")
+        val ctaBgCol = Color.parseColor(if (isLight) "#111827" else "#F4F5F7")
+        val ctaFgCol = Color.parseColor(if (isLight) "#FFFFFF" else "#08090C")
 
+        val rowRipple = android.util.TypedValue()
+        theme.resolveAttribute(android.R.attr.selectableItemBackground, rowRipple, true)
+
+        val dialogRootFrame = android.widget.FrameLayout(this).apply {
+            setBackgroundColor(bgCol)
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(bgCol)
             isFocusable = true
             isFocusableInTouchMode = true
-            setPadding(dp(20), systemTopInsetPx + dp(10), dp(20), dp(0))
-            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        }
-        val dialogRootFrame = android.widget.FrameLayout(this).apply {
-            setBackgroundColor(bgCol)
+            setPadding(dp(20), systemTopInsetPx + dp(12), dp(20), 0)
             layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         }
         dialogRootFrame.addView(root)
 
-        // Header row: crisp monochrome Brand icon + Title + Search / Check / "+ Watch" / Close (flush below status bar)
+        // Header: clean bold "Epoch" left + circular Search & Close right
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = android.view.Gravity.CENTER_VERTICAL
-            setPadding(0, 0, 0, dp(14))
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(10))
         }
-        val logo = ImageView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(28), dp(28)).apply { marginEnd = dp(10) }
-            setImageResource(if (isLight) R.drawable.ic_fokk_epoch_light else R.drawable.ic_fokk_epoch_dark)
-        }
-        header.addView(logo)
-
-        val titleColBox = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-        }
-        titleColBox.addView(TextView(this).apply {
+        header.addView(TextView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
             text = "Epoch"
             setTextColor(titleCol)
-            textSize = 18.5f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
+            textSize = 23f
             typeface = orynTypeface(bold = true)
-            letterSpacing = -0.02f
+            letterSpacing = -0.025f
         })
-        header.addView(titleColBox)
-
         val btnSearchEpoch = ImageButton(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply {
-                marginEnd = dp(6)
-            }
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(8) }
             setImageResource(R.drawable.ic_search)
             imageTintList = ColorStateList.valueOf(titleCol)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
-            setPadding(dp(8), dp(8), dp(8), dp(8))
-            contentDescription = "Search snapshots or watched pages"
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            contentDescription = "Search changes or saved pages"
             background = android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(pillBgCol)
-                cornerRadius = 999f
             }
         }
         header.addView(btnSearchEpoch)
-
-        val btnCheckNow = TextView(this).apply {
-            text = "Check"
-            setTextColor(titleCol)
-            textSize = 11.8f
-            typeface = orynTypeface(semibold = true)
-            setPadding(dp(11), dp(6), dp(11), dp(6))
-            visibility = if (store.getMonitorCount() > 0) View.VISIBLE else View.GONE
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                marginEnd = dp(6)
-            }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(pillBgCol)
-                cornerRadius = 999f
-            }
-        }
-        header.addView(btnCheckNow)
-
-        val btnWatchCurrent = TextView(this).apply {
-            text = "+ Watch"
-            setTextColor(primaryFgCol)
-            textSize = 12f
-            typeface = orynTypeface(semibold = true)
-            setPadding(dp(13), dp(7), dp(13), dp(7))
-            background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(primaryBgCol)
-                cornerRadius = 999f
-            }
-            setOnClickListener {
-                if (!store.canAddMonitor(isPro)) {
-                    dialog.dismiss()
-                    showVpnProDialog()
-                    Toast.makeText(
-                        this@MediaHubActivity,
-                        "Free includes up to 3 live monitors. Upgrade to ondwave Pro for 25 monitors, 1h checks & AI diffs.",
-                        Toast.LENGTH_LONG
-                    ).show()
-                    return@setOnClickListener
-                }
-                val urlNow = activeWebView?.url.orEmpty()
-                if (urlNow.isBlank() || isHomePageUrl(urlNow)) {
-                    Toast.makeText(this@MediaHubActivity, "Open a webpage first to watch an element", Toast.LENGTH_SHORT).show()
-                    return@setOnClickListener
-                }
-                dialog.dismiss()
-                startEpochElementPicker()
-            }
-        }
-        header.addView(btnWatchCurrent)
         header.addView(FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(dp(32), dp(32)).apply { marginStart = dp(6) }
+            layoutParams = LinearLayout.LayoutParams(dp(34), dp(34))
             background = android.graphics.drawable.GradientDrawable().apply {
                 shape = android.graphics.drawable.GradientDrawable.OVAL
                 setColor(pillBgCol)
@@ -24981,104 +25090,55 @@ open class MediaHubActivity : AppCompatActivity() {
             setOnClickListener { dialog.dismiss() }
             addView(ImageView(this@MediaHubActivity).apply {
                 setImageResource(R.drawable.ic_close)
-                imageTintList = ColorStateList.valueOf(subCol)
+                imageTintList = ColorStateList.valueOf(titleCol)
                 layoutParams = FrameLayout.LayoutParams(dp(14), dp(14), Gravity.CENTER)
             })
         })
         root.addView(header)
 
-        // Minimalist hairline telemetry strip (replaces 4 heavy bordered mini-boxes)
-        val initialMonitors = store.listMonitors()
-        val unreadCountInit = initialMonitors.count { it.hasUnreadChange }
-        val statsStrip = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(4), 0, dp(10))
-        }
-        fun addEpochStatTile(label: String, value: String, highlight: Boolean = false) {
-            val tile = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            }
-            tile.addView(TextView(this).apply {
-                text = value
-                textSize = 16.5f
-                typeface = orynTypeface(semibold = true, mono = true)
-                setTextColor(if (highlight) accentCol else titleCol)
-            })
-            tile.addView(TextView(this).apply {
-                text = label
-                textSize = 10.6f
-                typeface = orynTypeface(medium = true)
-                setTextColor(subCol)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.END
-            })
-            statsStrip.addView(tile)
-        }
-        fun addStatDivider() {
-            statsStrip.addView(View(this).apply {
-                layoutParams = LinearLayout.LayoutParams(1, dp(24))
-                setBackgroundColor(strokeCol)
-            })
-        }
+        // Status row: "3 changes · 7 watched" left | clickable "Alerts on/off" right
         val epochPrefs = getSharedPreferences("adshield_prefs", Context.MODE_PRIVATE)
         var notifEnabled = epochPrefs.getBoolean(com.adshield.app.engine.FokkEpochMonitorWorker.PREF_EPOCH_NOTIFICATIONS_ENABLED, true)
-        val distinctTopicsCount = runCatching {
-            store.listSnapshots(100).map { it.domain.lowercase(Locale.ROOT).removePrefix("www.") }.distinct().size
-        }.getOrDefault(0)
-        addEpochStatTile("Monitors", "${initialMonitors.size}")
-        addStatDivider()
-        addEpochStatTile("Updates", "$unreadCountInit", highlight = unreadCountInit > 0)
-        addStatDivider()
-        addEpochStatTile("Topics", "$distinctTopicsCount")
-        addStatDivider()
-        val notifTile = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
+        val statusRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, 0, 0, dp(14))
+        }
+        val statusSummaryTv = TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            textSize = 13f
+            typeface = orynTypeface(medium = true)
+            setTextColor(subCol)
+        }
+        val alertsToggleTv = TextView(this).apply {
+            textSize = 13f
+            typeface = orynTypeface(semibold = true)
+            setPadding(dp(8), dp(2), 0, dp(2))
             isClickable = true
             isFocusable = true
         }
-        val notifValTv = TextView(this).apply {
-            textSize = 16f
-            typeface = orynTypeface(semibold = true, mono = true)
+        fun refreshAlertsToggle() {
+            alertsToggleTv.text = if (notifEnabled) "Alerts on" else "Alerts off"
+            alertsToggleTv.setTextColor(if (notifEnabled) emeraldCol else subCol)
         }
-        val notifLblTv = TextView(this).apply {
-            text = "Alerts"
-            textSize = 10.6f
-            typeface = orynTypeface(medium = true)
-            setTextColor(subCol)
-            maxLines = 1
-        }
-        fun refreshNotifTile() {
-            notifValTv.text = if (notifEnabled) "ON" else "OFF"
-            notifValTv.setTextColor(if (notifEnabled) accentCol else subCol)
-        }
-        refreshNotifTile()
-        notifTile.addView(notifValTv)
-        notifTile.addView(notifLblTv)
-        notifTile.setOnClickListener {
+        refreshAlertsToggle()
+        alertsToggleTv.setOnClickListener {
             notifEnabled = !notifEnabled
             epochPrefs.edit().putBoolean(com.adshield.app.engine.FokkEpochMonitorWorker.PREF_EPOCH_NOTIFICATIONS_ENABLED, notifEnabled).apply()
-            refreshNotifTile()
+            refreshAlertsToggle()
             Toast.makeText(
                 this@MediaHubActivity,
                 if (notifEnabled) "Epoch change alerts enabled" else "Epoch change alerts muted",
                 Toast.LENGTH_SHORT
             ).show()
         }
-        statsStrip.addView(notifTile)
-        root.addView(statsStrip)
-        root.addView(View(this).apply {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { bottomMargin = dp(12) }
-            setBackgroundColor(strokeCol)
-        })
+        statusRow.addView(statusSummaryTv)
+        statusRow.addView(alertsToggleTv)
+        root.addView(statusRow)
 
-        // Collapsible Search Input (toggled smoothly from the top search button)
+        // Collapsible search box (toggled from top-right search button)
         val searchBox = EditText(this).apply {
-            hint = "Search snapshots or watched pages..."
+            hint = "Search changes or saved pages..."
             setHintTextColor(subCol)
             setTextColor(titleCol)
             textSize = 13.5f
@@ -25086,7 +25146,7 @@ open class MediaHubActivity : AppCompatActivity() {
             visibility = View.GONE
             setPadding(dp(14), dp(10), dp(14), dp(10))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(pillBgCol)
+                setColor(trackCol)
                 cornerRadius = 999f
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -25095,47 +25155,40 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         root.addView(searchBox)
 
-        // Clean 3-tab segmented pill: Monitors | Snapshots | Pulse
-        var activeSection = 0 // 0 = Monitors, 1 = Snapshots, 2 = Pulse
+        // Clean 2-tab segmented control: Changes | Saved
+        var activeSection = 0
+        var noChangesExpanded = false
+        var noChangesUserToggled = false
+        var isCheckingAll = false
         val tabBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
-            setPadding(dp(4), dp(4), dp(4), dp(4))
+            setPadding(dp(3), dp(3), dp(3), dp(3))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(pillBgCol)
-                cornerRadius = 12f * d
+                setColor(trackCol)
+                cornerRadius = 14f * d
             }
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                bottomMargin = dp(12)
+                bottomMargin = dp(14)
             }
         }
-        val tabMonitors = TextView(this).apply {
+        val tabChanges = TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            gravity = android.view.Gravity.CENTER
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(8), 0, dp(8))
+            gravity = Gravity.CENTER
+            text = "Changes"
+            textSize = 13.2f
+            setPadding(0, dp(9), 0, dp(9))
         }
-        val tabSnapshots = TextView(this).apply {
+        val tabSaved = TextView(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            gravity = android.view.Gravity.CENTER
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(8), 0, dp(8))
+            gravity = Gravity.CENTER
+            text = "Saved"
+            textSize = 13.2f
+            setPadding(0, dp(9), 0, dp(9))
         }
-        val tabPulse = TextView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            gravity = android.view.Gravity.CENTER
-            textSize = 12f
-            setTypeface(null, Typeface.BOLD)
-            setPadding(0, dp(8), 0, dp(8))
-            text = "Pulse"
-        }
-        tabBar.addView(tabMonitors)
-        tabBar.addView(tabSnapshots)
-        tabBar.addView(tabPulse)
+        tabBar.addView(tabChanges)
+        tabBar.addView(tabSaved)
         root.addView(tabBar)
 
-        val pulsePayloads = mutableListOf<com.adshield.app.engine.EpochPulsePayload>()
         val listContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val scroll = androidx.core.widget.NestedScrollView(this).apply {
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
@@ -25146,231 +25199,459 @@ open class MediaHubActivity : AppCompatActivity() {
         }
         root.addView(scroll)
 
+        fun addHairline(topDp: Int = 0, bottomDp: Int = 0) {
+            listContainer.addView(View(this).apply {
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                    topMargin = dp(topDp)
+                    bottomMargin = dp(bottomDp)
+                }
+                setBackgroundColor(strokeCol)
+            })
+        }
+
         fun renderList() {
             listContainer.removeAllViews()
             val q = searchBox.text?.toString()?.trim().orEmpty()
-            val monitors = store.listMonitors().let { all ->
-                if (q.isBlank()) all else all.filter {
-                    it.title.contains(q, true) || it.domain.contains(q, true) || it.currentValue.contains(q, true)
-                }
-            }
-            val snapshots = store.searchSnapshots(q, limit = 80)
-
-            tabMonitors.text = "Monitors (${monitors.size})"
-            tabSnapshots.text = "Snapshots (${snapshots.size})"
+            val allMonitors = store.listMonitors()
+            val totalUnread = allMonitors.count { it.hasUnreadChange && it.lastCheckError.isBlank() }
+            statusSummaryTv.text = "$totalUnread change${if (totalUnread == 1) "" else "s"} · ${allMonitors.size} watched"
 
             val selectedBg = android.graphics.drawable.GradientDrawable().apply {
                 setColor(cardCol)
-                cornerRadius = 9f * d
+                cornerRadius = 11f * d
             }
-            tabMonitors.background = if (activeSection == 0) selectedBg else null
-            tabMonitors.setTextColor(if (activeSection == 0) titleCol else subCol)
-            tabSnapshots.background = if (activeSection == 1) selectedBg else null
-            tabSnapshots.setTextColor(if (activeSection == 1) titleCol else subCol)
-            tabPulse.background = if (activeSection == 2) selectedBg else null
-            tabPulse.setTextColor(if (activeSection == 2) titleCol else subCol)
+            tabChanges.background = if (activeSection == 0) selectedBg else null
+            tabChanges.elevation = if (activeSection == 0 && isLight) 1.5f * d else 0f
+            tabChanges.setTextColor(if (activeSection == 0) titleCol else subCol)
+            tabChanges.typeface = orynTypeface(semibold = activeSection == 0, medium = activeSection != 0)
+            tabSaved.background = if (activeSection == 1) selectedBg else null
+            tabSaved.elevation = if (activeSection == 1 && isLight) 1.5f * d else 0f
+            tabSaved.setTextColor(if (activeSection == 1) titleCol else subCol)
+            tabSaved.typeface = orynTypeface(semibold = activeSection == 1, medium = activeSection != 1)
 
             if (activeSection == 0) {
-                // Pro AI Monitor Briefing banner whenever user has active monitors
-                if (monitors.isNotEmpty()) {
-                    val unreadMons = monitors.count { it.hasUnreadChange }
-                    val briefBanner = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        gravity = android.view.Gravity.CENTER_VERTICAL
-                        setPadding(dp(14), dp(12), dp(14), dp(12))
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(pillBgCol)
-                            cornerRadius = 14f * d
-                        }
-                        layoutParams = LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.WRAP_CONTENT
-                        ).apply { bottomMargin = dp(8) }
-                        setOnClickListener {
-                            if (!isPro) {
-                                dialog.dismiss()
-                                showVpnProDialog()
-                                return@setOnClickListener
-                            }
-                            dialog.dismiss()
-                            val monDigest = monitors.take(20).joinToString("\n") { m ->
-                                val flag = if (m.hasUnreadChange) " [UPDATED]" else ""
-                                "- ${m.title} (${m.domain})$flag | Baseline: ${m.baselineValue.take(80)} | Prev: ${m.previousValue.take(80)} | Now: ${m.currentValue.take(120)}"
-                            }
-                            confirmAiProviderForEpoch(
-                                title = "Epoch Monitor Briefing (${monitors.size} tracked)",
-                                url = "epoch://monitors",
-                                domain = "ondwave Epoch",
-                                contextText = monDigest,
-                                autoAskPrompt = "Give me a concise executive briefing across my tracked Epoch monitors: highlight every meaningful change, drop, or status shift, and tell me which pages deserve action first.",
-                                followUps = listOf(
-                                    "Which tracked items changed the most since baseline?",
-                                    "Summarize the most actionable price or status updates",
-                                    "Which monitors have stayed unchanged the longest?"
-                                )
-                            )
-                        }
-                    }
-                    val bCol = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-                    }
-                    bCol.addView(TextView(this).apply {
-                        text = if (isPro) {
-                            if (unreadMons > 0) "Brief Me on $unreadMons Change${if (unreadMons > 1) "s" else ""}" else "AI Monitor Briefing"
-                        } else "AI Monitor Briefing · Pro"
-                        setTextColor(titleCol)
-                        textSize = 13f
-                        typeface = orynTypeface(semibold = true)
-                    })
-                    bCol.addView(TextView(this).apply {
-                        text = "Executive digest across ${monitors.size} tracked page${if (monitors.size > 1) "s" else ""}"
-                        setTextColor(subCol)
-                        textSize = 11.4f
-                        typeface = orynTypeface()
-                    })
-                    briefBanner.addView(bCol)
-                    briefBanner.addView(TextView(this).apply {
-                        text = if (isPro) "Brief →" else "Unlock"
-                        setTextColor(primaryFgCol)
-                        textSize = 11.4f
-                        typeface = orynTypeface(semibold = true)
-                        setPadding(dp(12), dp(6), dp(12), dp(6))
-                        background = android.graphics.drawable.GradientDrawable().apply {
-                            setColor(primaryBgCol)
-                            cornerRadius = 999f
-                        }
-                    })
-                    listContainer.addView(briefBanner)
+                val monitors = if (q.isBlank()) allMonitors else allMonitors.filter {
+                    it.title.contains(q, true) || it.domain.contains(q, true) || it.currentValue.contains(q, true)
                 }
                 if (monitors.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = if (q.isBlank()) {
-                            "No active monitors yet. Open any webpage and tap + Watch to track a price, status, or paragraph."
+                            "Nothing watched yet.\nOpen any webpage and tap + Watch to track a price, post, or update."
                         } else {
-                            "No monitors match \"$q\"."
+                            "No watched pages match \"$q\"."
                         }
                         setTextColor(subCol)
-                        textSize = 13f
-                        setPadding(dp(8), dp(28), dp(8), dp(28))
-                        gravity = android.view.Gravity.CENTER
+                        textSize = 13.5f
+                        setLineSpacing(3f * d, 1.05f)
+                        setPadding(dp(12), dp(42), dp(12), dp(28))
+                        gravity = Gravity.CENTER
                     })
-                } else {
-                    monitors.forEachIndexed { idx, mon ->
-                        val row = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(12), dp(12), dp(12), dp(12))
-                            setOnClickListener {
+                    return
+                }
+
+                val changedList = monitors.filter { it.hasUnreadChange && it.lastCheckError.isBlank() }
+                val failedList = monitors.filter { it.lastCheckError.isNotBlank() }
+                val unchangedList = monitors.filter { !it.hasUnreadChange && it.lastCheckError.isBlank() }
+                if (!noChangesUserToggled) {
+                    noChangesExpanded = changedList.isEmpty() && failedList.isEmpty()
+                }
+
+                fun openMonitorRowActions(anchor: View, mon: com.adshield.app.engine.EpochMonitor) {
+                    val pop = android.widget.PopupMenu(this@MediaHubActivity, anchor)
+                    pop.menu.add(0, 1, 0, "Open page")
+                    pop.menu.add(0, 2, 1, "View history")
+                    pop.menu.add(0, 3, 2, "Check now")
+                    pop.menu.add(0, 4, 3, "Remove")
+                    pop.setOnMenuItemClickListener { item ->
+                        when (item.itemId) {
+                            1 -> {
                                 store.markMonitorRead(mon.id)
                                 dialog.dismiss()
                                 loadUrlInActiveWebView(mon.url)
                             }
-                        }
-                        val topRow = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = android.view.Gravity.CENTER_VERTICAL
-                        }
-                        topRow.addView(createEpochSourceLogoView(mon.domain, 20))
-                        topRow.addView(TextView(this).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            text = mon.title
-                            setTextColor(titleCol)
-                            textSize = 14f
-                            typeface = orynTypeface(semibold = true)
-                            maxLines = 1
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                        })
-                        if (mon.hasUnreadChange) {
-                            topRow.addView(TextView(this).apply {
-                                text = "Changed"
-                                setTextColor(accentCol)
-                                textSize = 10.5f
-                                setTypeface(null, Typeface.BOLD)
-                                setPadding(dp(8), dp(2), dp(8), dp(2))
-                                background = android.graphics.drawable.GradientDrawable().apply {
-                                    setColor(accentSoftCol)
-                                    cornerRadius = 8f * d
-                                }
-                            })
-                        }
-                        row.addView(topRow)
-
-                        val valText = if (mon.previousValue.isNotBlank() && mon.previousValue != mon.currentValue) {
-                            "${mon.previousValue}  →  ${mon.currentValue}"
-                        } else {
-                            mon.currentValue
-                        }
-                        row.addView(TextView(this).apply {
-                            text = valText
-                            setTextColor(if (mon.hasUnreadChange) accentCol else titleCol)
-                            textSize = 13f
-                            maxLines = 2
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                            setPadding(0, dp(4), 0, dp(4))
-                        })
-
-                        val metaRow = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = android.view.Gravity.CENTER_VERTICAL
-                        }
-                        val timeStr = android.text.format.DateUtils.getRelativeTimeSpanString(
-                            mon.lastCheckedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
-                        )
-                        metaRow.addView(TextView(this).apply {
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            text = "${mon.domain} · Checked $timeStr"
-                            setTextColor(subCol)
-                            textSize = 11.5f
-                        })
-                        metaRow.addView(TextView(this).apply {
-                            text = "History"
-                            setTextColor(accentCol)
-                            textSize = 11.5f
-                            setTypeface(null, Typeface.BOLD)
-                            setPadding(dp(8), dp(4), dp(8), dp(4))
-                            setOnClickListener {
-                                showEpochMonitorHistoryDialog(mon, isPro, dialog)
+                            2 -> showEpochMonitorHistoryDialog(mon, isPro, dialog)
+                            3 -> lifecycleScope.launch {
+                                val ok = com.adshield.app.engine.FokkEpochMonitorWorker.checkSingleMonitorNow(this@MediaHubActivity, mon.id)
+                                renderList()
+                                Toast.makeText(
+                                    this@MediaHubActivity,
+                                    if (ok) "Checked ${cleanEpochRowTitle(mon.title, mon.domain)}" else "Page didn't load",
+                                    Toast.LENGTH_SHORT
+                                ).show()
                             }
-                        })
-                        metaRow.addView(TextView(this).apply {
-                            text = "Remove"
-                            setTextColor(subCol)
-                            textSize = 11.5f
-                            setPadding(dp(8), dp(4), 0, dp(4))
-                            setOnClickListener {
+                            4 -> {
                                 store.deleteMonitor(mon.id)
                                 com.adshield.app.engine.FokkEpochMonitorWorker.schedule(this@MediaHubActivity)
                                 renderList()
                             }
-                        })
-                        row.addView(metaRow)
-                        listContainer.addView(row)
-                        if (idx < monitors.lastIndex) {
-                            listContainer.addView(View(this).apply {
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
-                                setBackgroundColor(strokeCol)
+                        }
+                        true
+                    }
+                    pop.show()
+                }
+
+                // 1. Changed items with vertical emerald indicator bar
+                changedList.forEachIndexed { idx, mon ->
+                    val rowWrap = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.TOP
+                        setBackgroundResource(rowRipple.resourceId)
+                        isClickable = true
+                        isFocusable = true
+                        setPadding(0, dp(12), 0, dp(12))
+                        setOnClickListener {
+                            store.markMonitorRead(mon.id)
+                            showEpochMonitorHistoryDialog(mon, isPro, dialog)
+                            renderList()
+                        }
+                        setOnLongClickListener { v ->
+                            v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            openMonitorRowActions(v, mon)
+                            true
+                        }
+                    }
+                    rowWrap.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(dp(3).coerceAtLeast(3), dp(42)).apply {
+                            marginEnd = dp(10)
+                            topMargin = dp(2)
+                        }
+                        setBackgroundColor(emeraldCol)
+                    })
+                    rowWrap.addView(createEpochSourceBadge(mon.domain, sizeDp = 30, marginEndDp = 11))
+                    val col = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    }
+                    val topLine = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                    }
+                    topLine.addView(TextView(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                        text = cleanEpochRowTitle(mon.title, mon.domain)
+                        setTextColor(titleCol)
+                        textSize = 14f
+                        typeface = orynTypeface(bold = true)
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    })
+                    topLine.addView(TextView(this).apply {
+                        text = formatEpochAge(mon.lastChangedAt.takeIf { it > 0L } ?: mon.lastCheckedAt)
+                        setTextColor(subCol)
+                        textSize = 11.8f
+                        typeface = orynTypeface()
+                    })
+                    col.addView(topLine)
+                    val previewVal = if (mon.previousValue.isNotBlank() &&
+                        mon.previousValue != mon.currentValue &&
+                        mon.previousValue.length <= 24 && mon.currentValue.length <= 24
+                    ) {
+                        "${mon.previousValue} → ${mon.currentValue}"
+                    } else {
+                        mon.currentValue
+                    }
+                    col.addView(TextView(this).apply {
+                        text = previewVal
+                        setTextColor(if (isLight) Color.parseColor("#334155") else Color.parseColor("#CBD5E1"))
+                        textSize = 13f
+                        maxLines = 2
+                        ellipsize = TextUtils.TruncateAt.END
+                        setLineSpacing(2f * d, 1.05f)
+                        setPadding(0, dp(2), 0, 0)
+                    })
+                    rowWrap.addView(col)
+                    listContainer.addView(rowWrap)
+                    if (idx < changedList.lastIndex) addHairline()
+                }
+
+                // 2. Couldn't check section (failed fetches with inline underlined Retry)
+                if (failedList.isNotEmpty()) {
+                    listContainer.addView(TextView(this).apply {
+                        text = "Couldn't check"
+                        setTextColor(subCol)
+                        textSize = 12.2f
+                        typeface = orynTypeface(semibold = true)
+                        setPadding(0, if (changedList.isEmpty()) dp(4) else dp(18), 0, dp(6))
+                    })
+                    failedList.forEachIndexed { idx, mon ->
+                        val fRow = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, dp(10), 0, dp(10))
+                            setOnLongClickListener { v ->
+                                v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                openMonitorRowActions(v, mon)
+                                true
+                            }
+                        }
+                        fRow.addView(FrameLayout(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(12) }
+                            background = android.graphics.drawable.GradientDrawable().apply {
+                                shape = android.graphics.drawable.GradientDrawable.OVAL
+                                setColor(warnBadgeCol)
+                            }
+                            addView(TextView(this@MediaHubActivity).apply {
+                                text = "!"
+                                setTextColor(Color.WHITE)
+                                textSize = 14.5f
+                                typeface = orynTypeface(bold = true)
+                                layoutParams = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
                             })
+                        })
+                        val col = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        }
+                        val topLine = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                        topLine.addView(TextView(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                            text = cleanEpochRowTitle(mon.title, mon.domain)
+                            setTextColor(titleCol)
+                            textSize = 14f
+                            typeface = orynTypeface(bold = true)
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                        })
+                        topLine.addView(TextView(this).apply {
+                            text = formatEpochAge(mon.lastCheckedAt)
+                            setTextColor(subCol)
+                            textSize = 11.8f
+                        })
+                        col.addView(topLine)
+                        val errLine = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setPadding(0, dp(2), 0, 0)
+                        }
+                        errLine.addView(TextView(this).apply {
+                            text = "${mon.lastCheckError.ifBlank { "Page didn't load" }}. "
+                            setTextColor(subCol)
+                            textSize = 12.6f
+                        })
+                        val retryTv = TextView(this).apply {
+                            text = "Retry"
+                            setTextColor(emeraldCol)
+                            textSize = 12.6f
+                            typeface = orynTypeface(semibold = true)
+                            paintFlags = paintFlags or android.graphics.Paint.UNDERLINE_TEXT_FLAG
+                            isClickable = true
+                            isFocusable = true
+                            setPadding(0, dp(2), dp(8), dp(2))
+                        }
+                        retryTv.setOnClickListener {
+                            retryTv.isEnabled = false
+                            retryTv.text = "Retrying…"
+                            lifecycleScope.launch {
+                                val ok = com.adshield.app.engine.FokkEpochMonitorWorker.checkSingleMonitorNow(this@MediaHubActivity, mon.id)
+                                renderList()
+                                Toast.makeText(
+                                    this@MediaHubActivity,
+                                    if (ok) "Checked ${cleanEpochRowTitle(mon.title, mon.domain)}" else "Still couldn't load page",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                        errLine.addView(retryTv)
+                        col.addView(errLine)
+                        fRow.addView(col)
+                        listContainer.addView(fRow)
+                        if (idx < failedList.lastIndex) addHairline()
+                    }
+                }
+
+                // 3. Collapsible "No changes" section
+                if (unchangedList.isNotEmpty()) {
+                    addHairline(topDp = if (changedList.isNotEmpty() || failedList.isNotEmpty()) 10 else 0)
+                    val ncHeader = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL
+                        gravity = Gravity.CENTER_VERTICAL
+                        setBackgroundResource(rowRipple.resourceId)
+                        isClickable = true
+                        isFocusable = true
+                        setPadding(0, dp(14), 0, dp(10))
+                        setOnClickListener {
+                            noChangesUserToggled = true
+                            noChangesExpanded = !noChangesExpanded
+                            renderList()
+                        }
+                    }
+                    ncHeader.addView(TextView(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                        text = if (noChangesExpanded) "No changes (${unchangedList.size})" else "No changes"
+                        setTextColor(subCol)
+                        textSize = 12.8f
+                        typeface = orynTypeface(medium = true)
+                    })
+                    ncHeader.addView(ImageView(this).apply {
+                        setImageResource(R.drawable.ic_expand)
+                        rotation = if (noChangesExpanded) 0f else 180f
+                        imageTintList = ColorStateList.valueOf(subCol)
+                        layoutParams = LinearLayout.LayoutParams(dp(16), dp(16))
+                    })
+                    listContainer.addView(ncHeader)
+                    if (noChangesExpanded) {
+                        unchangedList.forEachIndexed { idx, mon ->
+                            val uRow = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                                setBackgroundResource(rowRipple.resourceId)
+                                isClickable = true
+                                isFocusable = true
+                                setPadding(0, dp(10), 0, dp(10))
+                                setOnClickListener { showEpochMonitorHistoryDialog(mon, isPro, dialog) }
+                                setOnLongClickListener { v ->
+                                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                                    openMonitorRowActions(v, mon)
+                                    true
+                                }
+                            }
+                            uRow.addView(createEpochSourceBadge(mon.domain, sizeDp = 30, marginEndDp = 11))
+                            val col = LinearLayout(this).apply {
+                                orientation = LinearLayout.VERTICAL
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                            }
+                            val topLine = LinearLayout(this).apply {
+                                orientation = LinearLayout.HORIZONTAL
+                                gravity = Gravity.CENTER_VERTICAL
+                            }
+                            topLine.addView(TextView(this).apply {
+                                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                                text = cleanEpochRowTitle(mon.title, mon.domain)
+                                setTextColor(titleCol)
+                                textSize = 13.8f
+                                typeface = orynTypeface(semibold = true)
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                            })
+                            topLine.addView(TextView(this).apply {
+                                text = formatEpochAge(mon.lastCheckedAt)
+                                setTextColor(subCol)
+                                textSize = 11.4f
+                            })
+                            col.addView(topLine)
+                            col.addView(TextView(this).apply {
+                                text = mon.currentValue
+                                setTextColor(subCol)
+                                textSize = 12.2f
+                                maxLines = 1
+                                ellipsize = TextUtils.TruncateAt.END
+                                setPadding(0, dp(1), 0, 0)
+                            })
+                            uRow.addView(col)
+                            listContainer.addView(uRow)
+                            if (idx < unchangedList.lastIndex) addHairline()
                         }
                     }
                 }
-            } else if (activeSection == 1) {
+
+                // Quiet utility footer links: Check all + AI briefing
+                addHairline(topDp = 10)
+                val utilRow = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(12), 0, dp(6))
+                }
+                val checkAllTv = TextView(this).apply {
+                    text = if (isCheckingAll) "Checking…" else "Check all now"
+                    setTextColor(subCol)
+                    textSize = 12.5f
+                    typeface = orynTypeface(medium = true)
+                    setPadding(0, dp(4), dp(14), dp(4))
+                    isClickable = !isCheckingAll
+                    isFocusable = true
+                }
+                checkAllTv.setOnClickListener {
+                    if (isCheckingAll) return@setOnClickListener
+                    isCheckingAll = true
+                    checkAllTv.text = "Checking…"
+                    lifecycleScope.launch {
+                        val changed = com.adshield.app.engine.FokkEpochMonitorWorker.checkAllMonitorsNow(
+                            this@MediaHubActivity,
+                            notifyOnChange = false
+                        )
+                        isCheckingAll = false
+                        renderList()
+                        Toast.makeText(
+                            this@MediaHubActivity,
+                            if (changed > 0) "$changed watch${if (changed == 1) "" else "es"} updated" else "Checks complete",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                utilRow.addView(checkAllTv)
+                utilRow.addView(TextView(this).apply {
+                    text = if (isPro) "AI change briefing" else "AI briefing · Pro"
+                    setTextColor(emeraldCol)
+                    textSize = 12.5f
+                    typeface = orynTypeface(semibold = true)
+                    setPadding(dp(8), dp(4), dp(4), dp(4))
+                    isClickable = true
+                    isFocusable = true
+                    setOnClickListener {
+                        if (!isPro) {
+                            dialog.dismiss()
+                            showVpnProDialog()
+                            return@setOnClickListener
+                        }
+                        dialog.dismiss()
+                        val monDigest = allMonitors.take(20).joinToString("\n") { m ->
+                            val flag = if (m.hasUnreadChange) " [UPDATED]" else ""
+                            "- ${m.title} (${m.domain})$flag | Baseline: ${m.baselineValue.take(80)} | Prev: ${m.previousValue.take(80)} | Now: ${m.currentValue.take(120)}"
+                        }
+                        confirmAiProviderForEpoch(
+                            title = "Epoch Briefing (${allMonitors.size} watched)",
+                            url = "epoch://monitors",
+                            domain = "ondwave Epoch",
+                            contextText = monDigest,
+                            autoAskPrompt = "Give me a concise executive briefing across my watched Epoch pages: highlight every meaningful change, drop, or status shift, and note which ones deserve attention first.",
+                            followUps = listOf(
+                                "Which watched items changed the most since baseline?",
+                                "Summarize the most actionable price or status updates",
+                                "Which watches have stayed unchanged the longest?"
+                            )
+                        )
+                    }
+                })
+                listContainer.addView(utilRow)
+            } else {
+                // Saved tab — day-grouped offline snapshots matching mockup
+                val snapshots = store.searchSnapshots(q, limit = 80)
                 if (snapshots.isEmpty()) {
                     listContainer.addView(TextView(this).apply {
                         text = if (q.isBlank()) {
-                            "No saved snapshots yet. Pages you spend time reading are captured here."
+                            "No saved pages yet.\nPages you read are stored here offline."
                         } else {
-                            "No snapshots match \"$q\"."
+                            "No saved pages match \"$q\"."
                         }
                         setTextColor(subCol)
-                        textSize = 13f
-                        setPadding(dp(8), dp(28), dp(8), dp(28))
-                        gravity = android.view.Gravity.CENTER
+                        textSize = 13.5f
+                        setLineSpacing(3f * d, 1.05f)
+                        setPadding(dp(12), dp(42), dp(12), dp(28))
+                        gravity = Gravity.CENTER
                     })
-                } else {
-                    snapshots.forEachIndexed { idx, snap ->
-                        val row = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(12), dp(12), dp(12), dp(12))
+                    return
+                }
+
+                val grouped = snapshots.groupBy { epochDayBucket(it.updatedAt) }
+                grouped.entries.forEachIndexed { gIdx, (bucket, items) ->
+                    listContainer.addView(TextView(this).apply {
+                        text = bucket
+                        setTextColor(subCol)
+                        textSize = 12.2f
+                        typeface = orynTypeface(semibold = true)
+                        setPadding(0, if (gIdx == 0) dp(2) else dp(16), 0, dp(6))
+                    })
+                    items.forEachIndexed { idx, snap ->
+                        val sRow = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                            setBackgroundResource(rowRipple.resourceId)
+                            isClickable = true
+                            isFocusable = true
+                            setPadding(0, dp(10), 0, dp(10))
                             setOnClickListener {
                                 showEpochSnapshotViewer(snap, onDeleted = { renderList() }, onOpenUrl = {
                                     dialog.dismiss()
@@ -25381,369 +25662,86 @@ open class MediaHubActivity : AppCompatActivity() {
                                 })
                             }
                         }
-                        val snapTop = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = android.view.Gravity.CENTER_VERTICAL
-                        }
-                        snapTop.addView(createEpochSourceLogoView(snap.domain, 20))
-                        snapTop.addView(TextView(this).apply {
+                        sRow.addView(createEpochSourceBadge(snap.domain, sizeDp = 34, marginEndDp = 12))
+                        val col = LinearLayout(this).apply {
+                            orientation = LinearLayout.VERTICAL
                             layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                            text = snap.title
+                        }
+                        val topLine = LinearLayout(this).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            gravity = Gravity.CENTER_VERTICAL
+                        }
+                        topLine.addView(TextView(this).apply {
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
+                            text = cleanEpochRowTitle(snap.title, snap.domain)
                             setTextColor(titleCol)
                             textSize = 14f
-                            typeface = orynTypeface(semibold = true)
+                            typeface = orynTypeface(bold = true)
                             maxLines = 1
-                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            ellipsize = TextUtils.TruncateAt.END
                         })
-                        row.addView(snapTop)
-                        row.addView(TextView(this).apply {
-                            text = snap.cleanText.replace("\n", " ").take(140)
+                        topLine.addView(TextView(this).apply {
+                            text = formatEpochAge(snap.updatedAt)
                             setTextColor(subCol)
-                            textSize = 12f
-                            maxLines = 2
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                            setPadding(0, dp(3), 0, dp(4))
+                            textSize = 11.8f
                         })
-                        val timeStr = android.text.format.DateUtils.getRelativeTimeSpanString(
-                            snap.updatedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS
-                        )
-                        row.addView(TextView(this).apply {
-                            text = "${snap.domain} · ${snap.wordCount} words · $timeStr"
-                            setTextColor(subCol)
-                            textSize = 11f
-                        })
-                        listContainer.addView(row)
-                        if (idx < snapshots.lastIndex) {
-                            listContainer.addView(View(this).apply {
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
-                                setBackgroundColor(strokeCol)
-                            })
+                        col.addView(topLine)
+                        val domLow = snap.domain.lowercase(Locale.ROOT).removePrefix("www.").removePrefix("m.")
+                        val metaLabel = when {
+                            domLow == "youtube.com" || domLow == "youtu.be" -> "YouTube"
+                            domLow == "x.com" || domLow == "twitter.com" -> "X post · ${snap.wordCount} words"
+                            else -> "${com.adshield.app.engine.FokkSearchAggregator.cleanPublisherName(snap.domain)} · ${snap.wordCount} words"
                         }
+                        col.addView(TextView(this).apply {
+                            text = metaLabel
+                            setTextColor(subCol)
+                            textSize = 12.2f
+                            maxLines = 1
+                            ellipsize = TextUtils.TruncateAt.END
+                            setPadding(0, dp(2), 0, 0)
+                        })
+                        sRow.addView(col)
+                        listContainer.addView(sRow)
+                        if (idx < items.lastIndex) addHairline()
                     }
                 }
-            } else {
-                // Pulse: Live 3rd-party connections, outbound JS payloads, and 1-tap domain kill
-                val summary = com.adshield.app.engine.FokkEpochPulse.getSummary(activeWebView?.url)
-                val statusColor = when (summary.severity) {
-                    "TRACKING" -> Color.parseColor("#EF4444")
-                    "ADS" -> Color.parseColor("#F59E0B")
-                    else -> Color.parseColor("#10B981")
-                }
-                val statusLabel = when (summary.severity) {
-                    "TRACKING" -> "Active tracking"
-                    "ADS" -> "Ad activity"
-                    else -> "Clean"
-                }
 
-                val (gradeLetter, gradeHex) = com.adshield.app.engine.FokkEpochPulse.computePrivacyGrade(summary)
-                val statusRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), dp(4), dp(4), dp(10))
-                }
-                statusRow.addView(TextView(this).apply {
-                    text = gradeLetter
+                // Quiet Ask AI memory footer link
+                addHairline(topDp = 12)
+                listContainer.addView(TextView(this).apply {
+                    text = if (isPro) "Ask AI across saved pages" else "Ask AI across saved pages · Pro"
+                    setTextColor(emeraldCol)
                     textSize = 12.5f
-                    typeface = orynTypeface(bold = true, mono = true)
-                    setTextColor(Color.WHITE)
-                    gravity = android.view.Gravity.CENTER
-                    setPadding(dp(8), dp(3), dp(8), dp(3))
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(Color.parseColor(gradeHex))
-                        cornerRadius = 8f * d
-                    }
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                        marginEnd = dp(9)
-                    }
-                })
-                statusRow.addView(TextView(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    text = "${summary.pageHost} · $statusLabel · ${summary.totalThirdPartyDomains} 3rd-party"
-                    setTextColor(titleCol)
-                    textSize = 13f
                     typeface = orynTypeface(semibold = true)
-                    maxLines = 1
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                })
-                statusRow.addView(TextView(this).apply {
-                    text = "Export"
-                    textSize = 11.2f
-                    typeface = orynTypeface(semibold = true)
-                    setTextColor(accentCol)
-                    setPadding(dp(8), dp(4), dp(4), dp(4))
-                    setOnClickListener {
-                        val report = buildString {
-                            append("ondwave Epoch Privacy Report — ${summary.pageHost}\n")
-                            append("Grade: $gradeLetter · Status: $statusLabel · 3rd-Party: ${summary.totalThirdPartyDomains} · Blocked: ${summary.blockedCount}\n\n")
-                            summary.connections.take(30).forEach { c ->
-                                append("- ${c.host} (${c.category}) · ${c.hits} hits, ${c.blockedHits} blocked\n")
-                            }
-                        }
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_SUBJECT, "Privacy Report: ${summary.pageHost} ($gradeLetter)")
-                            putExtra(Intent.EXTRA_TEXT, report)
-                        }
-                        runCatching { startActivity(Intent.createChooser(shareIntent, "Share Privacy Report")) }
-                    }
-                })
-                listContainer.addView(statusRow)
-
-                // Pulse Pro Action Bar: Audit with Oryn AI + One-Tap Kill All Trackers
-                val pulseActionRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { bottomMargin = dp(8) }
-                }
-                val btnAuditPulse = TextView(this).apply {
-                    text = if (isPro) "Audit with Oryn AI" else "AI Privacy Audit · Pro"
-                    setTextColor(if (isLight) Color.WHITE else Color.parseColor("#042F2E"))
-                    textSize = 12f
-                    setTypeface(null, Typeface.BOLD)
-                    gravity = android.view.Gravity.CENTER
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(accentCol)
-                        cornerRadius = 12f * d
-                    }
+                    setPadding(0, dp(12), 0, dp(6))
+                    isClickable = true
+                    isFocusable = true
                     setOnClickListener {
                         if (!isPro) {
                             dialog.dismiss()
                             showVpnProDialog()
                             return@setOnClickListener
                         }
-                        val connSummaryText = if (summary.connections.isEmpty()) {
-                            "No third-party connections logged yet."
-                        } else {
-                            summary.connections.take(30).joinToString("\n") { c ->
-                                val kTag = if (com.adshield.app.engine.FokkEpochPulse.isDomainKilled(this@MediaHubActivity, c.host)) " [KILLED]" else ""
-                                "- ${c.host} | Category: ${c.category} | Hits: ${c.hits} | Auto-blocked: ${c.blockedHits}$kTag"
-                            }
-                        }
-                        val payloadText = if (pulsePayloads.isEmpty()) {
-                            "No outbound XHR/Fetch/Beacon payloads intercepted on this page yet."
-                        } else {
-                            pulsePayloads.take(15).joinToString("\n") { pl ->
-                                "- ${pl.method} -> ${pl.targetHost} (${pl.sizeBytes} bytes): ${pl.preview.replace("\n", " ").take(160)}"
-                            }
-                        }
+                        val latestSnaps = store.listSnapshots(8)
                         dialog.dismiss()
+                        val recentDigest = latestSnaps.joinToString("\n\n") { s ->
+                            val dateStr = android.text.format.DateFormat.format("MMM d, HH:mm", s.updatedAt)
+                            "SAVED_PAGE [${s.title}] (${s.domain} · $dateStr):\n${s.cleanText.replace("\n", " ").take(450)}"
+                        }
                         confirmAiProviderForEpoch(
-                            title = "Pulse Privacy Audit · ${summary.pageHost}",
-                            url = "epoch://pulse/${summary.pageHost}",
-                            domain = summary.pageHost,
-                            contextText = "PAGE HOST: ${summary.pageHost}\nSEVERITY: ${summary.severity}\nTHIRD-PARTY DOMAINS: ${summary.totalThirdPartyDomains} (Trackers: ${summary.trackerCount}, Blocked Hits: ${summary.blockedCount})\n\nCONNECTIONS:\n$connSummaryText\n\nINTERCEPTED OUTBOUND PAYLOADS:\n$payloadText",
-                            autoAskPrompt = "Audit the third-party connections and outbound payloads captured on ${summary.pageHost}. Explain what data is being sent, highlight high-risk trackers, and recommend which domains to kill.",
+                            title = "Epoch Memory (${store.getSnapshotCount()} saved)",
+                            url = "epoch://memory",
+                            domain = "ondwave Epoch",
+                            contextText = recentDigest,
+                            autoAskPrompt = "Summarize key themes from my recent saved reading pages and highlight what stands out.",
                             followUps = listOf(
-                                "Which of these domains perform session replay or fingerprinting?",
-                                "Which third-party connections are safe to keep for site functionality?",
-                                "How can I tighten tracking protection further on ${summary.pageHost}?"
+                                "Compare two topics or products I read about recently",
+                                "Which articles did I save most recently?",
+                                "Find insights across my saved pages about privacy or AI"
                             )
                         )
                     }
-                }
-                val trackerHosts = summary.connections
-                    .filter { it.category in setOf("Replay / Heatmap", "Analytics", "Advertising") }
-                    .map { it.host }
-                val allTrackersKilled = trackerHosts.isNotEmpty() && trackerHosts.all {
-                    com.adshield.app.engine.FokkEpochPulse.isDomainKilled(this@MediaHubActivity, it)
-                }
-                val btnKillAllTrackers = TextView(this).apply {
-                    text = if (allTrackersKilled) "Restore Trackers" else "Kill All Trackers (${trackerHosts.size})"
-                    setTextColor(if (allTrackersKilled) accentCol else Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
-                    textSize = 12f
-                    setTypeface(null, Typeface.BOLD)
-                    gravity = android.view.Gravity.CENTER
-                    setPadding(dp(12), dp(8), dp(12), dp(8))
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                    background = android.graphics.drawable.GradientDrawable().apply {
-                        setColor(pillBgCol)
-                        setStroke(dp(1), strokeCol)
-                        cornerRadius = 12f * d
-                    }
-                    setOnClickListener {
-                        if (!isPro) {
-                            dialog.dismiss()
-                            showVpnProDialog()
-                            return@setOnClickListener
-                        }
-                        if (trackerHosts.isEmpty()) {
-                            Toast.makeText(this@MediaHubActivity, "No active trackers detected on this page", Toast.LENGTH_SHORT).show()
-                            return@setOnClickListener
-                        }
-                        if (allTrackersKilled) {
-                            trackerHosts.forEach { com.adshield.app.engine.FokkEpochPulse.restoreDomain(this@MediaHubActivity, it) }
-                            Toast.makeText(this@MediaHubActivity, "Restored ${trackerHosts.size} tracker domain(s)", Toast.LENGTH_SHORT).show()
-                        } else {
-                            trackerHosts.forEach { com.adshield.app.engine.FokkEpochPulse.killDomain(this@MediaHubActivity, it) }
-                            Toast.makeText(this@MediaHubActivity, "Killed ${trackerHosts.size} tracker domain(s)", Toast.LENGTH_SHORT).show()
-                        }
-                        renderList()
-                    }
-                }
-                pulseActionRow.addView(btnAuditPulse)
-                pulseActionRow.addView(btnKillAllTrackers)
-                listContainer.addView(pulseActionRow)
-
-                // Auto-Mute Bloat row
-                val muteRow = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = android.view.Gravity.CENTER_VERTICAL
-                    setPadding(dp(4), dp(8), dp(4), dp(10))
-                }
-                val muteTextCol = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-                }
-                muteTextCol.addView(TextView(this).apply {
-                    text = "Mute heavy video bloat"
-                    setTextColor(titleCol)
-                    textSize = 13f
-                    setTypeface(null, Typeface.BOLD)
                 })
-                muteTextCol.addView(TextView(this).apply {
-                    text = "Block background media streams on non-video sites"
-                    setTextColor(subCol)
-                    textSize = 11.5f
-                })
-                muteRow.addView(muteTextCol)
-                val muteSwitch = androidx.appcompat.widget.SwitchCompat(this).apply {
-                    isChecked = com.adshield.app.engine.FokkEpochPulse.isAutoMuteBloatEnabled(this@MediaHubActivity)
-                    setOnCheckedChangeListener { _, checked ->
-                        if (!isPro && checked) {
-                            isChecked = false
-                            dialog.dismiss()
-                            showVpnProDialog()
-                            return@setOnCheckedChangeListener
-                        }
-                        com.adshield.app.engine.FokkEpochPulse.setAutoMuteBloatEnabled(this@MediaHubActivity, checked)
-                    }
-                }
-                muteRow.addView(muteSwitch)
-                listContainer.addView(muteRow)
-                listContainer.addView(View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply { bottomMargin = dp(6) }
-                    setBackgroundColor(strokeCol)
-                })
-
-                val filteredPayloads = if (q.isBlank()) pulsePayloads else pulsePayloads.filter {
-                    it.targetHost.contains(q, true) || it.preview.contains(q, true)
-                }
-                if (filteredPayloads.isNotEmpty()) {
-                    listContainer.addView(TextView(this).apply {
-                        text = "OUTBOUND PAYLOADS (${filteredPayloads.size})"
-                        setTextColor(subCol)
-                        textSize = 10.5f
-                        setTypeface(null, Typeface.BOLD)
-                        setPadding(dp(4), dp(8), dp(4), dp(4))
-                    })
-                    filteredPayloads.take(8).forEach { pl ->
-                        val pRow = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            setPadding(dp(4), dp(6), dp(4), dp(6))
-                            setOnClickListener {
-                                MaterialAlertDialogBuilder(this@MediaHubActivity)
-                                    .setTitle("${pl.method} · ${pl.targetHost}")
-                                    .setMessage("${pl.sizeBytes} bytes\n\n${pl.preview}")
-                                    .setPositiveButton("Close", null)
-                                    .show()
-                            }
-                        }
-                        pRow.addView(TextView(this).apply {
-                            text = "${pl.targetHost} · ${pl.method} (${pl.sizeBytes} B)"
-                            setTextColor(titleCol)
-                            textSize = 12.5f
-                            setTypeface(null, Typeface.BOLD)
-                        })
-                        pRow.addView(TextView(this).apply {
-                            text = pl.preview
-                            setTextColor(subCol)
-                            textSize = 11.5f
-                            maxLines = 1
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                        })
-                        listContainer.addView(pRow)
-                    }
-                }
-
-                val filteredConns = if (q.isBlank()) summary.connections else summary.connections.filter {
-                    it.host.contains(q, true) || it.category.contains(q, true)
-                }
-                if (filteredConns.isEmpty()) {
-                    listContainer.addView(TextView(this).apply {
-                        text = "No third-party connections recorded for this page yet."
-                        setTextColor(subCol)
-                        textSize = 13f
-                        setPadding(dp(8), dp(24), dp(8), dp(24))
-                        gravity = android.view.Gravity.CENTER
-                    })
-                } else {
-                    listContainer.addView(TextView(this).apply {
-                        text = "THIRD-PARTY CONNECTIONS (${filteredConns.size})"
-                        setTextColor(subCol)
-                        textSize = 10.5f
-                        setTypeface(null, Typeface.BOLD)
-                        setPadding(dp(4), dp(10), dp(4), dp(4))
-                    })
-                    filteredConns.forEachIndexed { idx, conn ->
-                        val isKilled = com.adshield.app.engine.FokkEpochPulse.isDomainKilled(this@MediaHubActivity, conn.host)
-                        val cRow = LinearLayout(this).apply {
-                            orientation = LinearLayout.HORIZONTAL
-                            gravity = android.view.Gravity.CENTER_VERTICAL
-                            setPadding(dp(4), dp(10), dp(4), dp(10))
-                        }
-                        val cText = LinearLayout(this).apply {
-                            orientation = LinearLayout.VERTICAL
-                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-                        }
-                        cText.addView(TextView(this).apply {
-                            text = conn.host
-                            setTextColor(if (isKilled) subCol else titleCol)
-                            textSize = 13f
-                            setTypeface(null, Typeface.BOLD)
-                            maxLines = 1
-                            ellipsize = android.text.TextUtils.TruncateAt.END
-                        })
-                        cText.addView(TextView(this).apply {
-                            text = "${conn.category} · ${conn.hits} req" + if (isKilled) " · Killed" else ""
-                            setTextColor(subCol)
-                            textSize = 11.5f
-                        })
-                        cRow.addView(cText)
-
-                        cRow.addView(TextView(this).apply {
-                            text = if (isKilled) "Restore" else "Kill"
-                            setTextColor(if (isKilled) accentCol else Color.parseColor(if (isLight) "#DC2626" else "#F87171"))
-                            textSize = 12f
-                            setTypeface(null, Typeface.BOLD)
-                            setPadding(dp(10), dp(6), dp(6), dp(6))
-                            setOnClickListener {
-                                if (!isPro) {
-                                    dialog.dismiss()
-                                    showVpnProDialog()
-                                    return@setOnClickListener
-                                }
-                                if (isKilled) {
-                                    com.adshield.app.engine.FokkEpochPulse.restoreDomain(this@MediaHubActivity, conn.host)
-                                } else {
-                                    com.adshield.app.engine.FokkEpochPulse.killDomain(this@MediaHubActivity, conn.host)
-                                }
-                                renderList()
-                            }
-                        })
-                        listContainer.addView(cRow)
-                        if (idx < filteredConns.lastIndex) {
-                            listContainer.addView(View(this).apply {
-                                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1)
-                                setBackgroundColor(strokeCol)
-                            })
-                        }
-                    }
-                }
             }
         }
 
@@ -25756,83 +25754,25 @@ open class MediaHubActivity : AppCompatActivity() {
             val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
             if (expanding) {
                 searchBox.visibility = View.VISIBLE
-                btnSearchEpoch.imageTintList = ColorStateList.valueOf(accentCol)
-                btnSearchEpoch.background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(accentSoftCol)
-                    setStroke(dp(1), accentCol)
-                    cornerRadius = 15f * d
-                }
                 searchBox.requestFocus()
                 searchBox.postDelayed({
                     imm?.showSoftInput(searchBox, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
                 }, 80L)
             } else {
                 imm?.hideSoftInputFromWindow(searchBox.windowToken, 0)
-                if (searchBox.text?.isNotEmpty() == true) {
-                    searchBox.setText("")
-                }
+                if (searchBox.text?.isNotEmpty() == true) searchBox.setText("")
                 searchBox.clearFocus()
                 searchBox.visibility = View.GONE
-                btnSearchEpoch.imageTintList = ColorStateList.valueOf(titleCol)
-                btnSearchEpoch.background = android.graphics.drawable.GradientDrawable().apply {
-                    setColor(pillBgCol)
-                    setStroke(dp(1), strokeCol)
-                    cornerRadius = 15f * d
-                }
             }
         }
 
-        btnCheckNow.setOnClickListener {
-            btnCheckNow.isEnabled = false
-            btnCheckNow.text = "Checking..."
-            lifecycleScope.launch {
-                val changed = com.adshield.app.engine.FokkEpochMonitorWorker.checkAllMonitorsNow(
-                    this@MediaHubActivity,
-                    notifyOnChange = false
-                )
-                btnCheckNow.isEnabled = true
-                btnCheckNow.text = "Check"
-                renderList()
-                val msg = if (changed > 0) "$changed monitor(s) updated" else "No changes detected"
-                Toast.makeText(this@MediaHubActivity, msg, Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        tabMonitors.setOnClickListener {
+        tabChanges.setOnClickListener {
             activeSection = 0
             renderList()
         }
-        tabSnapshots.setOnClickListener {
+        tabSaved.setOnClickListener {
             activeSection = 1
             renderList()
-        }
-        tabPulse.setOnClickListener {
-            activeSection = 2
-            val wv = activeWebView
-            if (wv != null && !isHomePageUrl(wv.url)) {
-                wv.evaluateJavascript("JSON.stringify(window.__fokkPulsePayloads || [])") { raw ->
-                    val jsonStr = runCatching { org.json.JSONTokener(raw).nextValue()?.toString() }.getOrNull().orEmpty()
-                    pulsePayloads.clear()
-                    runCatching {
-                        val arr = org.json.JSONArray(jsonStr)
-                        for (i in 0 until arr.length()) {
-                            val o = arr.getJSONObject(i)
-                            pulsePayloads.add(
-                                com.adshield.app.engine.EpochPulsePayload(
-                                    targetHost = o.optString("host"),
-                                    method = o.optString("method"),
-                                    sizeBytes = o.optInt("size"),
-                                    preview = o.optString("preview"),
-                                    timestamp = o.optLong("ts")
-                                )
-                            )
-                        }
-                    }
-                    renderList()
-                }
-            } else {
-                renderList()
-            }
         }
         searchBox.addTextChangedListener(object : android.text.TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
@@ -25845,68 +25785,91 @@ open class MediaHubActivity : AppCompatActivity() {
             }
         })
 
-        // Floating circular Oryn AI FAB (bottom-right, X/Twitter compose button style)
+        // Floating dark "+ Watch" pill CTA (bottom-right on both tabs, matching mockup)
         val fallbackNavBarH = runCatching {
             val resId = resources.getIdentifier("navigation_bar_height", "dimen", "android")
             if (resId > 0) resources.getDimensionPixelSize(resId) else dp(48)
         }.getOrDefault(dp(48))
-        val fabAi = android.widget.FrameLayout(this).apply {
-            layoutParams = android.widget.FrameLayout.LayoutParams(dp(54), dp(54), Gravity.BOTTOM or Gravity.END).apply {
-                marginEnd = dp(18)
+        val fabWatch = TextView(this).apply {
+            text = "+ Watch"
+            setTextColor(ctaFgCol)
+            textSize = 14f
+            typeface = orynTypeface(semibold = true)
+            gravity = Gravity.CENTER
+            setPadding(dp(20), dp(12), dp(20), dp(12))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                cornerRadius = 999f
+                setColor(ctaBgCol)
+            }
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                elevation = 6f * d
+            }
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM or Gravity.END
+            ).apply {
+                marginEnd = dp(20)
                 bottomMargin = fallbackNavBarH + dp(18)
             }
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(Color.parseColor(if (isLight) "#0F172A" else "#1E293B"))
-                setStroke(dp(1), Color.parseColor("#334155"))
-            }
-            elevation = 8f * d
             isClickable = true
             isFocusable = true
-            contentDescription = "Ask AI about your saved memory"
             setOnClickListener {
-                if (!isPro) {
+                if (!store.canAddMonitor(isPro)) {
                     dialog.dismiss()
                     showVpnProDialog()
+                    Toast.makeText(
+                        this@MediaHubActivity,
+                        "Free includes up to 3 live monitors. Upgrade to ondwave Pro for 25 monitors, 1h checks & AI diffs.",
+                        Toast.LENGTH_LONG
+                    ).show()
                     return@setOnClickListener
                 }
-                val latestSnaps = store.listSnapshots(8)
-                dialog.dismiss()
-                val recentDigest = latestSnaps.joinToString("\n\n") { s ->
-                    val dateStr = android.text.format.DateFormat.format("MMM d, HH:mm", s.updatedAt)
-                    "SAVED_PAGE [${s.title}] (${s.domain} · $dateStr):\n${s.cleanText.replace("\n", " ").take(450)}"
+                val urlNow = activeWebView?.url.orEmpty()
+                if (urlNow.startsWith("http", ignoreCase = true) && !isHomePageUrl(urlNow)) {
+                    dialog.dismiss()
+                    startEpochElementPicker()
+                } else {
+                    val input = EditText(this@MediaHubActivity).apply {
+                        hint = "https://example.com/page"
+                        inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+                        setSingleLine(true)
+                    }
+                    val wrap = FrameLayout(this@MediaHubActivity).apply {
+                        setPadding(dp(20), dp(10), dp(20), 0)
+                        addView(input)
+                    }
+                    AlertDialog.Builder(this@MediaHubActivity)
+                        .setTitle("Watch a page")
+                        .setMessage("Enter a webpage address to open and pick an element to watch.")
+                        .setView(wrap)
+                        .setPositiveButton("Open") { _, _ ->
+                            var target = input.text?.toString()?.trim().orEmpty()
+                            if (target.isNotBlank()) {
+                                if (!target.startsWith("http://", true) && !target.startsWith("https://", true)) {
+                                    target = "https://$target"
+                                }
+                                dialog.dismiss()
+                                loadUrlInActiveWebView(target)
+                                Toast.makeText(this@MediaHubActivity, "Once loaded, open Menu → + Watch to pick an element", Toast.LENGTH_LONG).show()
+                            }
+                        }
+                        .setNegativeButton("Cancel", null)
+                        .show()
                 }
-                confirmAiProviderForEpoch(
-                    title = "Epoch Memory (${store.getSnapshotCount()} saved)",
-                    url = "epoch://memory",
-                    domain = "ondwave Epoch",
-                    contextText = recentDigest,
-                    autoAskPrompt = "Summarize key themes from my recent saved reading pages and highlight what stands out.",
-                    followUps = listOf(
-                        "Compare two topics or products I read about recently",
-                        "Which articles did I save most recently?",
-                        "Find insights across my saved pages about privacy or AI"
-                    )
-                )
             }
         }
-        fabAi.addView(ImageView(this).apply {
-            setImageResource(R.drawable.ic_nav_ai_wave)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            layoutParams = android.widget.FrameLayout.LayoutParams(dp(26), dp(26), Gravity.CENTER)
-        })
-        dialogRootFrame.addView(fabAi)
+        dialogRootFrame.addView(fabWatch)
 
-        // Apply live edge-to-edge top/bottom window insets so header sits flush below status bar (zero gap)
         ViewCompat.setOnApplyWindowInsetsListener(dialogRootFrame) { _, insets ->
             val sysBars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
             val bottomClear = maxOf(sysBars.bottom, ime.bottom)
-            root.setPadding(dp(20), maxOf(sysBars.top, systemTopInsetPx) + dp(10), dp(20), 0)
+            root.setPadding(dp(20), maxOf(sysBars.top, systemTopInsetPx) + dp(12), dp(20), 0)
             listContainer.setPadding(0, 0, 0, bottomClear + dp(88))
-            (fabAi.layoutParams as? android.widget.FrameLayout.LayoutParams)?.let { lp ->
+            (fabWatch.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
                 lp.bottomMargin = bottomClear + dp(18)
-                fabAi.layoutParams = lp
+                fabWatch.layoutParams = lp
             }
             insets
         }
@@ -25927,6 +25890,7 @@ open class MediaHubActivity : AppCompatActivity() {
         searchBox.clearFocus()
         root.requestFocus()
     }
+
 
     private fun launchFokkAiWithCustomContext(
         title: String,
@@ -28061,6 +28025,10 @@ open class MediaHubActivity : AppCompatActivity() {
                     addSidebarAction(R.drawable.ic_refresh, "Refresh Analysis") { sheetBinding.btnRefreshAiSummary.performClick() }
                 }
                 addSidebarAction(R.drawable.ic_layers, "Oryn Cards") { openOrynCardsAction?.invoke() }
+                addSidebarAction(R.drawable.ic_clock, "Epoch · Changes & Saved") {
+                    sheetDialog.dismiss()
+                    showFokkEpochDialog()
+                }
                 addSidebarAction(R.drawable.ic_tab_group, "Missions") { openMissionsAction?.invoke() }
                 addSidebarAction(R.drawable.ic_globe, "Web Brain & Digest") {
                     sheetDialog.dismiss()
